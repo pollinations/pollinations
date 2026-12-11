@@ -77,7 +77,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -110,6 +110,16 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -318,7 +328,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[env.production.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -351,6 +361,16 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[env.production.migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.production.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.production.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -547,7 +567,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[env.staging.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -590,6 +610,16 @@ deleted_classes = ["GenerationAuthAdmission"]
 [[env.staging.migrations]]
 tag = "v9"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.staging.migrations]]
+tag = "v10"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.staging.migrations]]
+tag = "v11"
+deleted_classes = ["GenerationCoordinator"]
 
 [[env.staging.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -726,7 +756,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[env.test.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -759,6 +789,16 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[env.test.migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.test.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.test.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

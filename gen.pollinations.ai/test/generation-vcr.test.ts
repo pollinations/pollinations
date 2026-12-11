@@ -1425,7 +1425,7 @@ test("speech without a model, or with the tts alias, uses free OpenAI TTS", asyn
         ...env,
         AZURE_MYCELI_PROD_SWEDEN_API_KEY: "azure-speech-test-key",
     });
-    // Quest Pollen only: a paid-only model would answer 402.
+    // quest-only: a paid-only model would answer 402.
     const { key } = await createTestApiKey({ user: { tierBalance: 100 } });
     const speech = (body: Record<string, unknown>): RequestInit => ({
         method: "POST",
@@ -3688,7 +3688,7 @@ test("caller-list skips a choice over a finite key budget", async ({
     await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
     const caller = await createTestApiKey({
         user: { tierBalance: 100, packBalance: 100 },
-        pollenBudget: 0.05,
+        pollenBudget: 0.04,
     });
     await env.KV.put(
         "model-stats-v3",
@@ -3730,7 +3730,7 @@ test("caller-list skips a choice over a finite key budget", async ({
         .select()
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, caller.id));
-    expect(key.pollenBalance).toBe(0.05);
+    expect(key.pollenBalance).toBe(0.04);
     expect(await getUserBalance(db, caller.userId)).toEqual({
         tierBalance: 100,
         packBalance: 100,

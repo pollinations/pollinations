@@ -9,7 +9,7 @@ import type { HarnessOnOptions } from "./types.js";
  * valid, otherwise a child key named after the harness, minted from the polli
  * login (logging in first if needed). A login that can't create keys, like the
  * one gen writes into a sandbox, is the harness's key itself, and so is one
- * with a pollen budget, which a key it creates would have to split.
+ * with a credit budget, which a key it creates would have to split.
  *
  * `accountPermissions` are forwarded to the key creation endpoint. Harness
  * integrations that surface usage or balance (like the Pollinations OpenCode

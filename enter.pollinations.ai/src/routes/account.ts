@@ -1586,7 +1586,16 @@ export const accountRoutes = new Hono<Env>()
             const canViewAccount = hasAccountPermission(apiKey, "usage");
 
             // Unbudgeted keys cannot see any balance without account:usage.
-            if (keyBudget == null) requireAccountPermission(c, "usage");
+            // Agent runs never get it, but they see their parent key's budget.
+            if (keyBudget == null) {
+                if (c.var.auth.agentRun) {
+                    throw new HTTPException(403, {
+                        message:
+                            "Agent runs can't read the account balance. Call the agent with a key that has a Pollen budget to see what it can spend.",
+                    });
+                }
+                requireAccountPermission(c, "usage");
+            }
 
             let accountBalance:
                 | z.infer<typeof accountBalanceSchema>

@@ -242,7 +242,7 @@ describe("GET /api/account/balance", () => {
         expect(fix.searchParams.get("id")).toBe(created.id);
     });
 
-    test("an agent run gets no grant link for a balance it can't read", async ({
+    test("an agent run of an unbudgeted key is told to use a budgeted key", async ({
         accountToken,
     }) => {
         // The parent key already has account:usage, so granting it again would
@@ -262,9 +262,28 @@ describe("GET /api/account/balance", () => {
             error: { message: string; fixUrl?: string };
         }>();
         expect(error.message).toContain(
-            "Agent runs can't use 'account:usage'.",
+            "Call the agent with a key that has a Pollen budget",
         );
         expect(error).not.toHaveProperty("fixUrl");
+    });
+
+    test("an agent run of a budgeted key sees that budget", async ({
+        accountToken,
+    }) => {
+        const parent = await createApiKeyViaApi(accountToken, {
+            name: "agent-budget-parent",
+            pollenBudget: 7,
+        });
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: parent.id,
+            parentRequestId: crypto.randomUUID(),
+        });
+        const res = await getBalance({ Authorization: `Bearer ${token}` });
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as BalanceBody;
+        expect(body.balance).toBe(7);
+        expect(body.accountBalance).toBeUndefined();
     });
 
     // A pack balance can go negative after a settlement overshoots. Spending

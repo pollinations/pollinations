@@ -482,7 +482,7 @@ describe("sandbox id validation", () => {
         // A traversal id must never reach fetch as an authenticated path
         // (it would normalize to another gen route with the account's key).
         await expect(
-            command.run("kill", "../../account/keys"),
+            command.run("kill", "../../../account/keys"),
         ).rejects.toMatchObject({ code: 1 });
         await expect(command.run("pause", "sbx1?x=2")).rejects.toMatchObject({
             code: 1,
@@ -491,7 +491,7 @@ describe("sandbox id validation", () => {
             code: 1,
         });
         await expect(
-            command.run("timeout", "../../account/keys", "0"),
+            command.run("timeout", "../../../account/keys", "0"),
         ).rejects.toMatchObject({ code: 1 });
 
         expect(command.stderr()).toContain("Expected a sandbox id");

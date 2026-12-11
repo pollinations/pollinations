@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Rulebook Arcade",
+    "url": "https://rulebook-arcade.jm716111.chatgpt.site",
+    "description": "Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/rulebook-arcade",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-05",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21419",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/31ed6dab-4656-4590-9060-b714746c91de"
+  },
+  {
     "emoji": "📚",
     "name": "Sing It Straight",
     "url": "https://tomdacatto.github.io/pollinations-sing-it-straight",

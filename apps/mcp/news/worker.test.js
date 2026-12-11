@@ -571,6 +571,8 @@ test("feed_discover reads a page built to make its patterns backtrack", async (t
         "/doctype": "<!DOCTYPE ".repeat(900),
         "/declaration": "<?xml ".repeat(80_000),
         "/link": "<link ".repeat(80_000),
+        "/links": `<link ${"a".repeat(2040)}>`.repeat(250),
+        "/base": `<base ${"a".repeat(80_000)}>`,
         "/prolog":
             '<?xml version="1.0"?>\n<?xml-stylesheet href="a.xsl"?>\n<!DOCTYPE rss [<!ENTITY a "b">]>\n<rss version="2.0"></rss>',
     };
@@ -590,7 +592,7 @@ test("feed_discover reads a page built to make its patterns backtrack", async (t
     };
     const started = performance.now();
     // The hostile pages declare no feed and no conventional path answers.
-    for (const path of ["/doctype", "/declaration", "/link"])
+    for (const path of ["/doctype", "/declaration", "/link", "/links", "/base"])
         assert.deepEqual(await discover(path), []);
     assert.ok(performance.now() - started < 5000);
     // A real prolog is still skipped to reach the root element.

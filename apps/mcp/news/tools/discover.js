@@ -26,10 +26,12 @@ const CONVENTIONAL_PATHS = [
 // The page fetch plus this many candidate reads is the whole cost of one call.
 const MAX_CANDIDATES = 6;
 
+// A name starts only where no name character precedes it, so a giant tag of
+// name characters is read once instead of once per character.
 function attributes(tag) {
     const found = {};
     for (const match of tag.matchAll(
-        /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
+        /(?<![-a-zA-Z0-9_:.])([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
     ))
         found[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
     return found;
@@ -37,9 +39,10 @@ function attributes(tag) {
 
 function declaredFeeds(html, base) {
     const feeds = [];
-    // The length bound keeps a page of unclosed "<link" from rescanning the
-    // whole input at every marker.
-    for (const match of html.matchAll(/<link\b[^>]{0,2048}>/gi)) {
+    // An unclosed "<link" runs to the end of the page and ends the scan, so a
+    // page of unclosed markers is read once instead of once per marker.
+    for (const match of html.matchAll(/<link\b[^>]*(>|$)/gi)) {
+        if (!match[1]) break;
         const found = attributes(match[0]);
         const rel = (found.rel ?? "").toLowerCase().split(/\s+/);
         // A media type can carry parameters; only the type itself decides.

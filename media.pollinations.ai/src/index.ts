@@ -861,9 +861,17 @@ api.post(
                 }
                 requestedId = parsedId.data;
                 fileSize = stagedUpload.size;
+                // A part sent without a Content-Type (Python requests does
+                // this) reaches us as busboy's RFC 7578 default, text/plain,
+                // so a known media extension decides, as before streaming.
                 contentType =
-                    stagedUpload.contentType ||
-                    detectContentType(stagedUpload.fileName);
+                    !stagedUpload.contentType ||
+                    stagedUpload.contentType === "text/plain"
+                        ? detectContentType(
+                              stagedUpload.fileName,
+                              stagedUpload.contentType,
+                          )
+                        : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
             } else if (requestContentType.includes("application/json")) {
@@ -1710,9 +1718,9 @@ const MIME_TYPES: Record<string, string> = {
     mkv: "video/x-matroska",
 };
 
-function detectContentType(filename: string): string {
+function detectContentType(filename: string, fallback?: string): string {
     const ext = filename.split(".").pop()?.toLowerCase() || "";
-    return MIME_TYPES[ext] || "application/octet-stream";
+    return MIME_TYPES[ext] || fallback || "application/octet-stream";
 }
 
 // Records D1 calls in Tinybird when D1_CALL_TELEMETRY is "on", so a D1 stall

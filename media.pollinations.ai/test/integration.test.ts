@@ -2104,6 +2104,45 @@ describe("media.pollinations.ai", () => {
         );
     });
 
+    it("types a multipart file part sent without Content-Type by its extension", async () => {
+        // Python requests sends `files={"file": open(...)}` parts with no
+        // Content-Type; RFC 7578 makes that text/plain.
+        const upload = async (fileName: string, bytes: Uint8Array) => {
+            const boundary = "untyped-part";
+            const body = new Blob([
+                `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\n\r\n`,
+                bytes,
+                `\r\n--${boundary}--\r\n`,
+            ]);
+            const response = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    body,
+                    headers: {
+                        Authorization: `Bearer ${VALID_KEY}`,
+                        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+                    },
+                },
+            );
+            expect(response.status).toBe(200);
+            return (await response.json()) as UploadResponse;
+        };
+
+        const image = await upload("cat.png", TINY_PNG);
+        expect(image.contentType).toBe("image/png");
+        const served = await SELF.fetch(image.url);
+        expect(served.headers.get("content-type")).toBe("image/png");
+        expect(served.headers.get("content-disposition")).toMatch(/^inline;/);
+        await served.arrayBuffer();
+
+        const notes = await upload(
+            "notes.txt",
+            new TextEncoder().encode("hello"),
+        );
+        expect(notes.contentType).toBe("text/plain");
+    });
+
     it("stops a multipart upload at the file-byte limit and clears staged parts", async () => {
         const fileSize = 8 * 1024 * 1024 + 17;
         const form = new FormData();

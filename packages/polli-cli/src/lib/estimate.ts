@@ -195,7 +195,7 @@ export async function printEstimate(
             lines
                 .map(
                     (l) =>
-                        `${round(l.quantity)} ${l.unit} Ã— ${round(l.rate)} (${l.field})`,
+                        `${round(l.quantity)} ${l.unit} × ${round(l.rate)} (${l.field})`,
                 )
                 .join(", ") || undefined,
         rates: Object.entries(model?.pricing ?? {})

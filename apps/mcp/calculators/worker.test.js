@@ -1147,6 +1147,34 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
     }
 });
 
+test("integer_math uses the whole digit budget for a power", async (t) => {
+    const client = await clientFor(t);
+    // 10**50001 has 50002 digits, but counting the base's digits (2) times
+    // the exponent overestimates it at 100002 and refused a result that fits.
+    const belowCap = await call(client, "integer_math", {
+        a: "10",
+        operator: "power",
+        b: "50001",
+    });
+    assert.equal(belowCap.result.length, 50002);
+    assert.match(belowCap.result, /^1(?:0+)$/);
+
+    // 2**332192 is exactly 100000 digits, the largest accepted result;
+    // 2**332193 is one digit over.
+    const atCap = await call(client, "integer_math", {
+        a: "2",
+        operator: "power",
+        b: "332192",
+    });
+    assert.equal(atCap.result.length, 100000);
+    const overCap = await client.callTool({
+        name: "integer_math",
+        arguments: { a: "2", operator: "power", b: "332193" },
+    });
+    assert.equal(overCap.isError, true);
+    assert.match(overCap.content[0].text, /100001 digits/);
+});
+
 test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "summarize_numbers", {

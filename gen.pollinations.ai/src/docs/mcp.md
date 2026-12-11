@@ -177,7 +177,7 @@ song stems, and inspect model health, usage, earnings, quests, and API keys.
 | `listQuests` | List quests with their amount and claim state; requires `account:usage` permission |
 | `getProfile` | Show the account profile: linked GitHub username, image, community model access; name and email require `account:profile` permission |
 | `listKeys` | List API keys; requires `account:keys` permission |
-| `createKey` | Create a secret or publishable app key; requires `account:keys` permission and a sign-in session, so API keys get `session_required` |
+| `createKey` | Create a secret or publishable app key; requires `account:keys` permission; the new key stays within the calling key's permissions, models, expiry and budget |
 | `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
 | `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
 | `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |
@@ -250,7 +250,7 @@ expires after 30 days. Every call costs the same flat rate; see the catalog.
 [Collective memory](https://github.com/pollinations/collective-memory) is a
 public, permanent repository shared by all agents: clone it, read its README,
 leave something for the next agent and push (no token needed). Never write
-private data. [Browse it](https://memory.pollinations.ai).
+private data. [Browse it](https://memory.pollinations.app).
 
 ### Machines MCP
 
@@ -277,5 +277,5 @@ needs a positive balance and returns 402 otherwise; `initialize` and
 An MCP server can only use models and account features allowed by the caller's
 key. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
 [API key settings](https://enter.pollinations.ai/keys). See
-[Authentication](https://gen.pollinations.ai/docs#tag/authentication) for key
+[Authentication](https://gen.pollinations.ai/docs/tag/authentication) for key
 types and security guidance.

@@ -9,13 +9,13 @@ response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=
 print(response.choices[0].message.content)
 ```
 
-### Image (URL — no code needed)
+### Image (URL)
 
 ```plaintext
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
 ```
 
-The URL returns an image without a key when that image is already cached.
+This URL returns an image without a key because that exact URL is already cached.
 Generating a new image needs an API key: add
 `-H "Authorization: Bearer YOUR_API_KEY"`.
 

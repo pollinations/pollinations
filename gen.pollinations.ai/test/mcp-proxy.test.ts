@@ -669,6 +669,42 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
+test("fails with 502 and charges nothing when a receipt is malformed", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const response = await SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            ...MCP_REQUEST,
+            params: { name: "broken", arguments: {} },
+        }),
+    });
+
+    // A receipt Gen can't bill fails the call and names the server, so the
+    // server gets fixed instead of running unbilled.
+    expect(response.status).toBe(502);
+    const body = await response.json<{ error: { message: string } }>();
+    expect(body.error.message).toBe(
+        "Exa Search returned an invalid usage receipt, so this call was not charged.",
+    );
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 0,
+    });
+    // The hold reserved before the call is released, not left for an hour.
+    const holds = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .first<{ n: number }>();
+    expect(holds?.n).toBe(0);
+});
+
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1 },

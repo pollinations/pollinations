@@ -72,10 +72,7 @@ import { withZeroClick } from "./zeroclick.ts";
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
-export {
-    GenerationCoordinator,
-    GenerationCoordinatorV2,
-} from "./durable-objects/GenerationCoordinator.ts";
+export { GenerationCoordinatorV2 } from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();

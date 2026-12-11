@@ -29,6 +29,11 @@ jobs:
         with:
           node-version: "24"
 
+      # A release that fails its own tests never reaches the sandbox.
+      - name: Test Polli
+        working-directory: apps/discord-bots/polli
+        run: npm ci --no-audit --no-fund && npm test
+
       - name: Setup SOPS
         uses: nhedger/setup-sops@v3
 

@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     chatMessages,
+    emptyText,
+    extractMedia,
+    historyMarkers,
     hourlyLimit,
+    STATUSES,
     splitImages,
-    splitReply,
+    statusPicker,
     threadName,
-    withoutToolCalls,
-    withTrigger,
+    userMessage,
+    withReplyContext,
 } from "./context.js";
 
 test("hosted images leave the text to be attached; other links and spacing stay", () => {
@@ -46,29 +50,6 @@ test("the model's own links to an attached image are dropped, so it shows once",
     );
 });
 
-test("tool-call traces are dropped from a reply; the answer and media links stay", () => {
-    const trace = (name) =>
-        `\n\n<details type="tool_calls" done="true" id="c" name="${name}" arguments="{}">\n<summary>Tool Executed</summary>\n{&quot;results&quot;:[]}\n</details>\n\n`;
-    assert.equal(
-        withoutToolCalls(
-            `${trace("search_code")}${trace("read_file")}![Generated image](<https://x/y.png>)\n\nThe limit is 30 per minute.`,
-        ),
-        "![Generated image](<https://x/y.png>)\n\nThe limit is 30 per minute.",
-    );
-});
-
-test("markup and spacing the answer quotes are kept", () => {
-    const quoted =
-        'Gen wraps each call like `<details type="tool_calls" done="true">…</details>`.\n\n\n```\na\n\n\n\nb\n```';
-    assert.equal(
-        withoutToolCalls(
-            `\n\n<details type="tool_calls" done="true" id="c" name="read_file" arguments="{&quot;path&quot;:&quot;x&quot;}">\n<summary>Tool Failed</summary>\nnot found\n</details>\n\n${quoted}`,
-        ),
-        quoted,
-    );
-    assert.equal(withoutToolCalls(quoted), quoted);
-});
-
 const BOT = "999";
 const ana = { id: "1", username: "ana", displayName: "Ana" };
 const polli = { id: BOT, username: "polli" };
@@ -90,50 +71,16 @@ test("a thread becomes the thread name, its starter and its history, as the curr
                 role: "user",
                 content: "Discord thread title: How do keys work?",
             },
-            { role: "user", content: "Ana (@ana): how do keys work?" },
+            {
+                role: "user",
+                content:
+                    "Ana (@ana) (THREAD STARTER MESSAGE): how do keys work?",
+            },
             { role: "assistant", content: "Use an sk_ key." },
             { role: "user", content: "Ana (@ana): and pk_?" },
             { role: "user", content: "bo (@bo): [no text]" },
         ],
     );
-});
-
-test("the starter appears once and the bot's role mention is stripped", () => {
-    const starter = {
-        id: "10",
-        author: ana,
-        content: "<@&777> how do keys work?",
-    };
-    assert.deepEqual(
-        chatMessages({
-            threadName: "t",
-            starter,
-            history: [
-                starter,
-                { id: "11", author: polli, content: "Use an sk_ key." },
-            ],
-            botId: BOT,
-            botRoleId: "777",
-        }),
-        [
-            { role: "user", content: "Discord thread title: t" },
-            { role: "user", content: "Ana (@ana): how do keys work?" },
-            { role: "assistant", content: "Use an sk_ key." },
-        ],
-    );
-});
-
-test("a bot-authored thread starter is assistant context", () => {
-    const messages = chatMessages({
-        threadName: "t",
-        starter: { author: polli, content: "Rate limit reached" },
-        history: [],
-        botId: BOT,
-    });
-    assert.deepEqual(messages[1], {
-        role: "assistant",
-        content: "Rate limit reached",
-    });
 });
 
 test("a member's thread title never reaches the model as a system message", () => {
@@ -155,37 +102,12 @@ test("only the latest 50 thread messages are sent", () => {
     assert.equal(messages[1].content, "Ana (@ana): m10");
 });
 
-test("the question being answered comes last, even past 50 newer replies", () => {
-    const replies = Array.from({ length: 50 }, (_, index) => ({
-        id: String(index + 11),
-        author: polli,
-        content: `r${index}`,
-    }));
-    const trigger = { id: "1", author: ana, content: "the question" };
-    const history = withTrigger(replies, trigger, null);
-    assert.equal(history.length, 50);
-    assert.equal(history.at(-1), trigger);
-    // Already fetched, it moves to the end once; a starter is not repeated.
-    assert.deepEqual(withTrigger([trigger, replies[0]], trigger, null), [
-        replies[0],
-        trigger,
-    ]);
-    assert.equal(withTrigger(replies, trigger, { id: "1" }), replies);
-});
-
-test("long replies split at line breaks into Discord-sized messages", () => {
-    const text = `${"a".repeat(1500)}\n\n${"b".repeat(1500)}`;
-    assert.deepEqual(splitReply(text), ["a".repeat(1500), "b".repeat(1500)]);
-    const solid = "c".repeat(4000);
-    const parts = splitReply(solid);
-    assert.ok(parts.every((part) => part.length <= 1900));
-    assert.equal(parts.join(""), solid);
-});
-
 test("thread names use the question's first line, shortened", () => {
     assert.equal(threadName("Why 402?\nmore"), "Why 402?");
     assert.equal(threadName("x".repeat(100)).length, 80);
     assert.equal(threadName("   "), "Question for Polli");
+    assert.equal(threadName("@Polli how do keys work?"), "how do keys work?");
+    assert.equal(threadName("<@999> <@!5>\n"), "Question for Polli");
 });
 
 test("each person gets at most the hourly limit, and the hour rolls", () => {
@@ -199,49 +121,175 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     assert.equal(allowed("ana"), true);
 });
 
-test("a reply carries the message it answers, and images reach the model as pictures", () => {
-    const ana = { id: "1", username: "ana", displayName: "Ana" };
-    const bo = { id: "2", username: "bo", displayName: "Bo" };
-    const shot = {
-        url: "https://cdn/x.png",
-        name: "x.png",
-        contentType: "image/png",
-    };
-    const log = {
-        url: "https://cdn/a.log",
-        name: "a.log",
-        contentType: "text/plain",
-    };
-    const original = {
-        id: "10",
-        author: bo,
-        content: "it crashes on start",
-        attachments: new Map([["a", shot]]),
-    };
-    const reply = {
-        id: "11",
+test("images go to vision; videos, gifs and files are named in text", () => {
+    const message = {
         author: ana,
-        content: "<@999> same here",
-        reference: { messageId: "10" },
-        attachments: new Map([["b", log]]),
+        content: "look",
+        attachments: [
+            {
+                url: "https://cdn/a.png",
+                contentType: "image/png",
+                name: "a.png",
+            },
+            {
+                url: "https://cdn/b.gif",
+                contentType: "image/gif",
+                name: "b.gif",
+            },
+            {
+                url: "https://cdn/c.py",
+                contentType: "text/x-python",
+                name: "c.py",
+            },
+        ],
+        embeds: [
+            { url: "https://youtu.be/x" },
+            {
+                video: { url: "https://t/v.mp4" },
+                thumbnail: { url: "https://t/v.webp" },
+            },
+        ],
     };
-    const [, message] = chatMessages({
-        threadName: "t",
-        history: [reply],
-        botId: "999",
-        repliedTo: () => original,
+    assert.deepEqual(extractMedia(message), {
+        images: ["https://cdn/a.png", "https://t/v.webp"],
+        videos: ["https://cdn/b.gif", "https://youtu.be/x"],
+        files: ["https://cdn/c.py"],
     });
-    assert.deepEqual(message.content, [
-        {
-            type: "text",
-            text: "[In reply to Bo (@bo): it crashes on start]\nAna (@ana): same here\n[attached file: a.log https://cdn/a.log]",
-        },
-        { type: "image_url", image_url: { url: "https://cdn/x.png" } },
+    const user = userMessage(message, BOT);
+    assert.deepEqual(user.content[1], {
+        type: "image_url",
+        image_url: { url: "https://cdn/a.png" },
+    });
+    const text = user.content[0].text;
+    assert.ok(
+        text.includes(
+            "[User attached 1 text/code file(s). Use the scrape tools' fetch_file (or parse_file",
+        ),
+    );
+    assert.ok(text.includes("- https://cdn/c.py]"));
+    assert.ok(
+        text.includes(
+            "[User attached or linked 2 video/GIF(s). These URLs are context, not image inputs:\n- https://cdn/b.gif\n- https://youtu.be/x]",
+        ),
+    );
+});
+
+test("history messages with only attachments show a placeholder", () => {
+    const [, bare] = chatMessages({
+        threadName: "t",
+        history: [
+            {
+                author: polli,
+                content: "",
+                attachments: [{ url: "u", name: "table_1.png" }],
+            },
+        ],
+        botId: BOT,
+    });
+    assert.deepEqual(bare, {
+        role: "assistant",
+        content: "[Attached: table image]",
+    });
+});
+
+test("a reply puts the quoted message first and names both authors", () => {
+    const bo = { id: "2", username: "bo" };
+    assert.equal(
+        withReplyContext("why?", { author: bo, content: "it broke" }, ana),
+        "it broke\n\n[Authors: `bo (@bo)`, `Ana (@ana)`]\n\nAdditional context: why?",
+    );
+    assert.equal(
+        withReplyContext("why?", { author: ana, content: "it broke" }, ana),
+        "it broke\n\nAdditional context: why?",
+    );
+    assert.equal(
+        withReplyContext("", { author: ana, content: "it broke" }, ana),
+        "it broke",
+    );
+    assert.equal(withReplyContext("hi", null, ana), "hi");
+});
+
+test("empty messages get a placeholder the agent can answer", () => {
+    assert.equal(
+        emptyText({ images: ["x"], videos: [], files: [] }),
+        "[User attached media/files]",
+    );
+    assert.match(
+        emptyText({ images: [], videos: [], files: [] }),
+        /greet them/,
+    );
+});
+
+test("every status is used before any repeats, and a new bag never opens with the last one", () => {
+    const next = statusPicker(() => 0);
+    const first = Array.from(STATUSES, next);
+    assert.deepEqual([...first].sort(), [...STATUSES].sort());
+    assert.notEqual(next(), first.at(-1));
+});
+
+test("only the trigger carries images, capped at ten; history names them in text", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+        url: `https://cdn/${i}.png`,
+        contentType: "image/png",
+    }));
+    const msg = { author: ana, content: "look", attachments: many };
+    assert.equal(
+        userMessage(msg, BOT).content.filter((p) => p.type === "image_url")
+            .length,
+        10,
+    );
+    const [, starter, hist] = chatMessages({
+        threadName: "t",
+        starter: msg,
+        history: [msg],
+        botId: BOT,
+    });
+    for (const m of [starter, hist]) {
+        assert.equal(typeof m.content, "string");
+        assert.match(m.content, /\[Earlier images, not shown/);
+        assert.match(m.content, /- https:\/\/cdn\/0\.png/);
+    }
+});
+
+test("RAW photos count as images", () => {
+    assert.deepEqual(
+        extractMedia({ attachments: [{ url: "https://c/x.cr2" }] }).images,
+        ["https://c/x.cr2"],
+    );
+});
+
+test("a thread mention with no text points the agent at the conversation", () => {
+    const none = { images: [], videos: [], files: [] };
+    assert.equal(
+        emptyText(none, true),
+        "[User mentioned bot - respond to the conversation context]",
+    );
+    assert.equal(
+        emptyText({ ...none, files: ["f"] }, true),
+        "[User attached media/files]",
+    );
+});
+
+test("history markers count the thread's user and bot messages", () => {
+    assert.equal(historyMarkers([]), null);
+    const { open, close } = historyMarkers([
+        { role: "user", content: "a" },
+        { role: "assistant", content: "b" },
+        { role: "user", content: "c" },
     ]);
-    const [, plain] = chatMessages({
-        threadName: "t",
-        history: [{ id: "12", author: ana, content: "hi" }],
-        botId: "999",
-    });
-    assert.equal(plain.content, "Ana (@ana): hi");
+    assert.equal(open.role, "system");
+    assert.match(
+        open.content,
+        /THREAD CONVERSATION HISTORY \(most recent 3 messages: 2 user \+ 1 bot\)/,
+    );
+    assert.match(
+        close.content,
+        /END OF THREAD HISTORY - User's current message is BELOW/,
+    );
+});
+
+test("the full status list is kept", () => {
+    assert.equal(STATUSES.length, 60);
+    assert.ok(STATUSES.includes("🚨 Definitely not looping"));
+    assert.ok(STATUSES.includes("🤖 Asking the fallback model"));
 });

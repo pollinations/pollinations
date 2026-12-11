@@ -298,7 +298,7 @@ describe("BYOP markup", () => {
         expect(await resolveDevMarkup(db, pkId, 4, payerId)).toBeNull();
     });
 
-    it("credits creator Quest Pollen when payer spends Quest Pollen", async () => {
+    it("pays the creator in quest credit when the payer spends quest credit", async () => {
         const { payerId, devId, pkId } = await setupPayerAndDev();
 
         const { markup } = await handleBalanceDeduction({
@@ -415,7 +415,7 @@ describe("BYOP markup", () => {
         );
     });
 
-    it("rejects a Quest Pollen only key when Quest Pollen can't cover the estimate", async () => {
+    it("rejects a quest-only key when quest credit can't cover the estimate", async () => {
         const vars = {
             auth: {
                 user: { id: "preflight-payer" },
@@ -436,7 +436,7 @@ describe("BYOP markup", () => {
         );
     });
 
-    it("rejects paid-only models for a Quest Pollen only key", async () => {
+    it("rejects paid-only models for a quest-only key", async () => {
         const vars = {
             auth: {
                 user: { id: "preflight-payer" },
@@ -448,12 +448,12 @@ describe("BYOP markup", () => {
                     packBalance: 100,
                 }),
             },
-            model: testModel("meta/llama-4-maverick"),
+            model: testModel("openai/gpt-4o-mini"),
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
         await expect(
-            checkBalance(vars, fakeStatsEnv(0.01, "meta/llama-4-maverick")),
+            checkBalance(vars, fakeStatsEnv(0.01, "openai/gpt-4o-mini")),
         ).rejects.toMatchObject({
             status: 402,
             errorCode: "QUEST_POLLEN_ONLY",
@@ -561,12 +561,12 @@ describe("BYOP markup", () => {
                     packBalance: 1,
                 }),
             },
-            model: testModel("meta/llama-4-maverick"),
+            model: testModel("openai/gpt-4o-mini"),
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
         await expect(
-            checkBalance(vars, fakeStatsEnv(1, "meta/llama-4-maverick")),
+            checkBalance(vars, fakeStatsEnv(1, "openai/gpt-4o-mini")),
         ).rejects.toMatchObject({
             status: 402,
         });

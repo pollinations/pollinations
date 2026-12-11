@@ -329,9 +329,11 @@ const chatParamsSchema = {
     seed: z
         .number()
         .int()
-        .min(0)
+        .min(-1)
         .optional()
-        .describe("Random seed for reproducibility"),
+        .describe(
+            "Random seed for reproducibility. -1 requests a fresh random seed and generation for each request.",
+        ),
     stop: z
         .union([z.string(), z.array(z.string()).max(4)])
         .optional()
@@ -344,7 +346,7 @@ const chatParamsSchema = {
             "Response format. Use 'json_object' for JSON output, 'json_schema' for structured data",
         ),
     reasoning_effort: z
-        .enum(["none", "minimal", "low", "medium", "high", "xhigh"])
+        .enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"])
         .optional()
         .describe(
             "Reasoning effort level. Use 'none' to request no reasoning on supported models",

@@ -2697,6 +2697,30 @@ describe("static provider fallbacks", () => {
         }
     });
 
+    it("ignores media part names inside tool schemas", () => {
+        const request = {
+            messages: [{ role: "user", content: "Describe the clip tool." }],
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "describe",
+                        parameters: {
+                            type: "object",
+                            examples: [
+                                { type: "video_url" },
+                                { type: "input_audio" },
+                            ],
+                        },
+                    },
+                },
+            ],
+        };
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], request),
+        ).toBeUndefined();
+    });
+
     it("enforces the declared reference-video limit", () => {
         const request = (count: number) => ({
             messages: [

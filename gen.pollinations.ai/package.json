@@ -59,6 +59,8 @@
         "hono-openapi": "1.2.0",
         "jose": "^6.2.3",
         "mediabunny": "^1.66.5",
+        "micromark": "^4.0.3",
+        "micromark-extension-gfm": "^3.0.0",
         "music-metadata": "^11.16.1",
         "piexif-ts": "^2.1.0",
         "yaml": "^2.9.0",

@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { type D1Env, rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import {
     DELETABLE_CACHE_CONTROL,
     IMMUTABLE_CACHE_CONTROL,
@@ -64,6 +65,13 @@ export type UnlistedMediaUploadResult = {
 };
 
 const FILENAME_EXT_PARAM = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;\s]+)/i;
+
+/** RFC 8187 ext-value: encodeURIComponent leaves its delimiters and attr-char gaps. */
+const encodeExtValue = (value: string) =>
+    encodeURIComponent(value).replace(
+        /['()*]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
 
 /**
  * Original filename of a raw upload. Header values cannot carry CJK or emoji
@@ -319,7 +327,7 @@ async function mediaHeaders(
         "X-Content-Size": object.size.toString(),
         Link: `<${mediaUrl(id, env.MEDIA_ORIGIN)}>; rel="enclosure"`,
         "Content-Disposition": originalName
-            ? `${disposition}; filename*=UTF-8''${encodeURIComponent(originalName)}`
+            ? `${disposition}; filename*=UTF-8''${encodeExtValue(originalName)}`
             : disposition,
     });
     // Generated files replay the headers gen chose for them. Only the trusted
@@ -401,15 +409,26 @@ function generationMediaOptions(id: string, headers: Headers) {
     };
 }
 
-export class MediaUpload extends WorkerEntrypoint<
-    MediaStorageEnv & { DB: D1Database }
-> {
+export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
     /**
      * An upload with a `userId` joins that account's library like its own
      * upload. A repair marker written first lets the cron record or delete
      * the file if this call stops between storing and recording it.
      */
-    async upload(
+    upload(
+        body: ReadableStream<Uint8Array>,
+        input: UnlistedMediaUpload,
+    ): Promise<UnlistedMediaUploadResult> {
+        return withD1Calls(
+            "media",
+            this.env,
+            this.ctx,
+            rpcCaller("MediaUpload.upload"),
+            () => this.recordedUpload(body, input),
+        );
+    }
+
+    private async recordedUpload(
         body: ReadableStream<Uint8Array>,
         input: UnlistedMediaUpload,
     ): Promise<UnlistedMediaUploadResult> {

@@ -211,7 +211,7 @@ async function resizeInputImageForGptImage(
 }
 
 /**
- * Calls self-hosted image generation servers (zimage or flux pool).
+ * Calls self-hosted image generation servers (zimage, flux, sana, or moss pool).
  * @param {string} prompt - The prompt for image generation.
  * @param {Object} safeParams - The parameters for image generation.
  * @param {ServerType} poolType - Which registered server pool to use.
@@ -652,8 +652,11 @@ const callGPTImageWithEndpoint = async (
         const longEdge = Math.max(w, h);
         if (longEdge > 3840) {
             const scale = 3840 / longEdge;
-            w = Math.floor((w * scale) / 16) * 16;
-            h = Math.floor((h * scale) / 16) * 16;
+            // Round each edge to the nearest step. Flooring them independently
+            // can shorten both by one step and push a 3:1 request past the
+            // provider's cap (7392x2464 became 3824x1264).
+            w = Math.round((w * scale) / 16) * 16;
+            h = Math.round((h * scale) / 16) * 16;
         }
         let pixels = w * h;
         if (pixels < 655360) {
@@ -1310,6 +1313,9 @@ const generateImage = async (
 
         case "black-forest-labs/flux.1-schnell":
             return await callSelfHostedServer(prompt, safeParams, "flux");
+
+        case "openmoss/moss-image":
+            return await callSelfHostedServer(prompt, safeParams, "moss");
 
         case "black-forest-labs/flux.1-schnell:deepinfra":
             return await callFluxSchnellDeepInfraAPI(prompt, safeParams);

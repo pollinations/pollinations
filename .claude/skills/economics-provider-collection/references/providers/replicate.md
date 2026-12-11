@@ -87,7 +87,7 @@ Seedance 2.0 pricing witness:
 
 Known traps:
 
-- `modelLabels` can map one Replicate slug to several Pollen IDs, but the
+- `modelLabels` can map one Replicate slug to several metered model IDs, but the
   vendor ledger's `model` column accepts one string. For a SKU-specific line,
   use its exact reviewed canonical model ID when the billed tier identifies
   one; never serialize the registry's array into a ledger row. Preserve the

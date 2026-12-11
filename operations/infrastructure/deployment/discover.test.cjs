@@ -24,7 +24,7 @@ function fixture() {
     fs.writeFileSync(
         path.join(root, "apps", "chat", "deploy.json"),
         JSON.stringify({
-            target: "pages",
+            target: "worker",
             credentials: "apps",
             watch: ["packages/ui/"],
         }),
@@ -78,6 +78,15 @@ test("selects direct and shared dependency changes", () => {
         0,
     );
     fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("selects visuals and machines when the shared MCP request parser changes", () => {
+    const apps = discover("apps");
+    const selected = new Set(
+        selectChanged(apps, ["shared/mcp-request.ts"]).map((app) => app.path),
+    );
+    assert.ok(selected.has("apps/mcp/machines"));
+    assert.ok(selected.has("apps/mcp/visuals"));
 });
 
 test("keeps the deployment IDs of grouped MCP servers", () => {

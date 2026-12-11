@@ -1,21 +1,5 @@
 {
-  "held": {
-    "21556": {
-      "merge_sha": "9f5a6d3458c629a8d6d965ddf38d0bbffe8d71ff",
-      "merged_at": "2026-12-11T16:56:39Z",
-      "required": []
-    },
-    "21977": {
-      "merge_sha": "b2595beb4ac7a597d32989c95c85a3ad1a7ca3eb",
-      "merged_at": "2026-12-11T17:21:44Z",
-      "required": []
-    },
-    "21999": {
-      "merge_sha": "97a4508080a814e9b05a9e3a0a375bd97d69030c",
-      "merged_at": "2026-12-11T19:18:48Z",
-      "required": []
-    }
-  },
+  "held": {},
   "production": "ad41153a13a5863b26c47cb4e05e765d60a89ef5",
   "master": "2ce02ec283747057a48b3689d7fb4e1a475c050a"
 }

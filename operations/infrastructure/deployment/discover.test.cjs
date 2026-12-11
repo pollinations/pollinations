@@ -24,7 +24,7 @@ function fixture() {
     fs.writeFileSync(
         path.join(root, "apps", "chat", "deploy.json"),
         JSON.stringify({
-            target: "pages",
+            target: "worker",
             credentials: "apps",
             watch: ["packages/ui/"],
         }),

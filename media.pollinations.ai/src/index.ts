@@ -1,6 +1,7 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
+import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import {
     DELETABLE_CACHE_CONTROL,
     IMMUTABLE_CACHE_CONTROL,
@@ -116,6 +117,10 @@ interface Env extends LibraryEnv {
     UPLOAD_RATE_LIMITER?: RateLimit;
     LIST_RATE_LIMITER?: RateLimit;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
+    ENVIRONMENT?: string;
+    D1_CALL_TELEMETRY?: string;
+    TINYBIRD_INGEST_URL: string;
+    TINYBIRD_INGEST_TOKEN: string;
 }
 
 /**
@@ -479,10 +484,14 @@ const OwnerMediaQuerySchema = MediaListQuerySchema.omit({ tag: true }).extend({
         ),
 });
 
-// Emit query validation failures in the same {error} shape as every other
-// error response instead of the validator's default body.
-function validateQuery<T extends z.ZodType>(schema: T) {
-    return validator("query", schema, (result, c) => {
+// Emit query and body validation failures in the same {error} shape as every
+// other error response instead of the validator's default body.
+function validateInput<T extends z.ZodType>(
+    target: "query" | "json",
+    schema: T,
+) {
+    const label = target === "query" ? "Invalid query" : "Invalid JSON body";
+    return validator(target, schema, (result, c) => {
         if (!result.success) {
             const issue = result.error[0];
             const path = issue?.path
@@ -492,7 +501,7 @@ function validateQuery<T extends z.ZodType>(schema: T) {
                 .join(".");
             return c.json(
                 {
-                    error: `Invalid query${path ? ` (${path})` : ""}: ${issue?.message ?? "validation failed"}`,
+                    error: `${label}${path ? ` (${path})` : ""}: ${issue?.message ?? "validation failed"}`,
                 },
                 400,
             );
@@ -856,9 +865,17 @@ api.post(
                 }
                 requestedId = parsedId.data;
                 fileSize = stagedUpload.size;
+                // A part sent without a Content-Type (Python requests does
+                // this) reaches us as busboy's RFC 7578 default, text/plain,
+                // so a known media extension decides, as before streaming.
                 contentType =
-                    stagedUpload.contentType ||
-                    detectContentType(stagedUpload.fileName);
+                    !stagedUpload.contentType ||
+                    stagedUpload.contentType === "text/plain"
+                        ? detectContentType(
+                              stagedUpload.fileName,
+                              stagedUpload.contentType,
+                          )
+                        : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
             } else if (requestContentType.includes("application/json")) {
@@ -1167,7 +1184,7 @@ api.get(
         },
     }),
     keyCheckRateLimit,
-    validateQuery(MediaListQuerySchema),
+    validateInput("query", MediaListQuerySchema),
     async (c) => {
         const query = c.req.valid("query");
         const limit = query.limit ?? DEFAULT_LIMIT;
@@ -1273,7 +1290,7 @@ api.get(
         },
     }),
     keyCheckRateLimit,
-    validateQuery(OwnerMediaQuerySchema),
+    validateInput("query", OwnerMediaQuerySchema),
     async (c) => {
         const auth = await verifyOwnerKey(c, "Listing your media");
         if (auth instanceof Response) return auth;
@@ -1330,7 +1347,12 @@ api.post(
                     },
                 },
             },
-            400: { description: "Invalid storedAt timestamp" },
+            400: {
+                description: "Invalid storedAt timestamp",
+                content: {
+                    "application/json": { schema: resolver(ErrorSchema) },
+                },
+            },
             401: { description: "Missing or invalid key" },
             403: { description: "A user-owned secret key is required" },
             404: { description: "Entry missing, expired or replaced" },
@@ -1339,7 +1361,7 @@ api.post(
         },
     }),
     keyCheckRateLimit,
-    validator("json", z.object({ storedAt: z.iso.datetime() })),
+    validateInput("json", z.object({ storedAt: z.iso.datetime() })),
     async (c) => {
         const auth = await verifyOwnerKey(c, "Extending media");
         if (auth instanceof Response) return auth;
@@ -1627,6 +1649,7 @@ app.use(
         ],
     }),
 );
+app.use("*", nameD1Caller);
 
 app.get("/", (c) => {
     return c.json({
@@ -1704,20 +1727,39 @@ const MIME_TYPES: Record<string, string> = {
     mkv: "video/x-matroska",
 };
 
-function detectContentType(filename: string): string {
+function detectContentType(filename: string, fallback?: string): string {
     const ext = filename.split(".").pop()?.toLowerCase() || "";
-    return MIME_TYPES[ext] || "application/octet-stream";
+    return MIME_TYPES[ext] || fallback || "application/octet-stream";
 }
 
+// Records D1 calls in Tinybird when D1_CALL_TELEMETRY is "on", so a D1 stall
+// can be traced to media queries as well as Gen's and Enter's.
+const appFetch = app.fetch;
 export default Object.assign(app, {
+    fetch: (request: Request, env: Env, ctx: ExecutionContext) =>
+        withD1Calls(
+            "media",
+            env,
+            ctx,
+            () => ({ route_path: "", method: request.method }),
+            () => appFetch(request, env, ctx),
+        ),
     scheduled(
-        _controller: ScheduledController,
+        controller: ScheduledController,
         env: Env,
         ctx: ExecutionContext,
     ) {
-        ctx.waitUntil(retryUploadRecords(env));
-        ctx.waitUntil(pruneExpiredUploads(env));
-        ctx.waitUntil(purgeDeletedUploads(env));
-        ctx.waitUntil(backfillUploadNames(env));
+        withD1Calls(
+            "media",
+            env,
+            ctx,
+            () => ({ route_path: controller.cron, method: "CRON" }),
+            () => {
+                ctx.waitUntil(retryUploadRecords(env));
+                ctx.waitUntil(pruneExpiredUploads(env));
+                ctx.waitUntil(purgeDeletedUploads(env));
+                ctx.waitUntil(backfillUploadNames(env));
+            },
+        );
     },
 });

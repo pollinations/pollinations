@@ -65,6 +65,12 @@ export default {
             return Response.redirect("https://pollinations.ai/play", 301);
         }
 
+        // The Myceli mirror duplicates the site; send it to the canonical host.
+        if (url.hostname === "pollinations.myceli.ai") {
+            url.hostname = "pollinations.ai";
+            return Response.redirect(url.toString(), 301);
+        }
+
         // www is routed only so it can redirect to the canonical apex host.
         if (url.hostname.startsWith("www.")) {
             url.hostname = url.hostname.slice(4);

@@ -118,7 +118,7 @@ export const mcpCommand = new Command("mcp")
     .description("Install Pollinations MCP servers into coding agents and IDEs")
     .addHelpText(
         "after",
-        `\nSupported clients: ${MCP_CLIENTS.map((client) => client.id).join(", ")}\nGuide: https://gen.pollinations.ai/docs#tag/mcp\n`,
+        `\nSupported clients: ${MCP_CLIENTS.map((client) => client.id).join(", ")}\nGuide: https://gen.pollinations.ai/docs#tag/mcp-servers\n`,
     );
 
 mcpCommand.addCommand(

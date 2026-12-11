@@ -182,6 +182,13 @@ const REFUSAL_HINTS: Record<string, string> = {
         "Callers’ accounts are unverified, so their Quest balance is locked.",
     KEY_BUDGET_EXHAUSTED: "Callers’ keys reached the budget their owner set.",
     CONCURRENCY_LIMIT: "Callers sent more requests at once than allowed.",
+    output_token_limit_exceeded:
+        "The model used its whole output token limit, often on reasoning, before answering. Callers need a higher max_tokens or lower reasoning effort.",
+    community_model_rate_limit:
+        "Callers went over your per-user limit (RPM/user). Raise it in this model’s settings if it is too low.",
+    content_blocked:
+        "A safety check the caller asked for, or one your model requires, blocked the prompt.",
+    410: "Your upstream answered 410 Gone: the model may no longer exist there.",
     400: "The request was invalid, for example a bad parameter or input.",
     403: "Callers’ keys are not allowed to use this model.",
     429: "Callers hit a rate limit.",

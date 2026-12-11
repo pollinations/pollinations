@@ -14,6 +14,15 @@ export function validAddress(text) {
         ipaddr.IPv4.isValidFourPartDecimal(text) || ipaddr.IPv6.isValid(text)
     );
 }
+// ipaddr.js reads the deprecated IPv4-compatible form `::a.b.c.d` as the
+// IPv4-mapped `::ffff:a.b.c.d`, which changes the subnet and PTR name. Spelling
+// out one zero group (`::0:a.b.c.d`) keeps the address's own bytes.
+export function canonicalAddress(text) {
+    return text.replace(/^::(?=\d+\.)/, "::0:");
+}
+export function parseAddress(text) {
+    return ipaddr.parse(canonicalAddress(text));
+}
 export function inspect(cidr, addresses) {
     const [input, prefixText, extra] = cidr.split("/");
     if (
@@ -24,14 +33,22 @@ export function inspect(cidr, addresses) {
         throw new Error(
             "Use dotted-decimal IPv4 or zone-free IPv6 with a CIDR prefix",
         );
-    const parsed = ipaddr.parseCIDR(cidr),
-        [ip, prefix] = parsed;
-    const version = ip.kind() === "ipv4" ? 4 : 6,
-        bits = version === 4 ? 32 : 128;
+    // Bound the prefix by family before the library sees it: ipaddr throws its
+    // own "neither IPv6 nor IPv4 CIDR format" for 33 or 129.
+    const bits = input.includes(":") ? 128 : 32;
+    const prefix = Number(prefixText);
+    if (prefix > bits)
+        throw new Error(
+            `An ${bits === 32 ? "IPv4" : "IPv6"} prefix must be 0-${bits}.`,
+        );
+    const normalizedCidr = `${canonicalAddress(input)}/${prefixText}`;
+    const parsed = ipaddr.parseCIDR(normalizedCidr),
+        [ip] = parsed;
+    const version = ip.kind() === "ipv4" ? 4 : 6;
     // Reuse the library's subnet operations instead of duplicating mask arithmetic.
     const family = version === 4 ? ipaddr.IPv4 : ipaddr.IPv6;
-    const network = family.networkAddressFromCIDR(cidr).toString();
-    const last = family.broadcastAddressFromCIDR(cidr).toString();
+    const network = family.networkAddressFromCIDR(normalizedCidr).toString();
+    const last = family.broadcastAddressFromCIDR(normalizedCidr).toString();
     return {
         cidr: `${network}/${prefix}`,
         version,
@@ -44,7 +61,7 @@ export function inspect(cidr, addresses) {
         checks: addresses.map((input) => {
             if (!validAddress(input))
                 return { address: input, valid: false, contained: false };
-            const candidate = ipaddr.parse(input);
+            const candidate = parseAddress(input);
             return {
                 address: input,
                 valid: true,

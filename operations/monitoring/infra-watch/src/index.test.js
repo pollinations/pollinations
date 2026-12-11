@@ -114,9 +114,17 @@ async function fake(input, init = {}) {
             : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_errors.json"))
         return Response.json({ data: [] });
+    if (url.pathname.endsWith("/infra_watch_sign_in.json"))
+        return world.signIn
+            ? Response.json({ data: [world.signIn] })
+            : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_payments.json"))
         return world.payments
             ? Response.json({ data: world.payments })
+            : new Response("unavailable", { status: 503 });
+    if (url.pathname.endsWith("/infra_watch_d1.json"))
+        return world.d1
+            ? Response.json({ data: world.d1 })
             : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_early_errors.json"))
         return world.early
@@ -191,7 +199,9 @@ beforeEach(async () => {
         legacy: [],
         legacyReads: 0,
         payments: [],
+        signIn: { returned: 40, completed: 38 },
         early: [],
+        d1: [],
         enter: 200,
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
@@ -803,7 +813,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -851,7 +862,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -1205,6 +1217,32 @@ const tells =
     };
 const HOURS = (n) => n * 60 * 60_000;
 
+it("opens a sign-in card after three failing checks with a ping, keeps it while Tinybird can't say, and closes it once sessions come back", async () => {
+    const stub = watch();
+    const signin = async () => (await stored(stub, "state")).open?.signin;
+    // Too few returns to judge, then failing for two checks only.
+    world.signIn = { returned: 9, completed: 0 };
+    await checks(stub, 3);
+    world.signIn = { returned: 40, completed: 12 };
+    await checks(stub, 2);
+    expect(await signin()).toBeUndefined();
+    await stub.check();
+    const card = await signin();
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.text).toContain("FAILING: sign-in (GitHub, Google)");
+    expect(post.text).toContain("12 of 40 returns 30m (30%)");
+    // The read fails: the card stays open.
+    world.signIn = null;
+    await stub.check();
+    expect(await signin()).toBeDefined();
+    world.signIn = { returned: 40, completed: 38 };
+    await stub.check();
+    await settle(stub);
+    expect(await signin()).toBeUndefined();
+    expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
 it("opens an Enter card after three failed key checks, never for a refused key, and closes it once Enter answers", async () => {
     const stub = watch();
     const enter = async () => (await stored(stub, "state")).open?.enter;
@@ -1227,6 +1265,50 @@ it("opens an Enter card after three failed key checks, never for a refused key, 
     await settle(stub);
     expect(await enter()).toBeUndefined();
     expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
+it("reports sustained Enter throttling as degraded and recovers after a successful probe", async () => {
+    const stub = watch();
+    world.enter = 429;
+    await checks(stub, 3);
+    const card = (await stored(stub, "state")).open.enter;
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("DEGRADED: enter.pollinations.ai");
+    expect(post.text).toContain("HTTP 429");
+    world.enter = 200;
+    await stub.check();
+    await settle(stub);
+    expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
+it("alerts on D1 overloads and sustained latency and needs a complete healthy window to recover", async () => {
+    const stub = watch();
+    const card = async () => (await stored(stub, "state")).open?.d1;
+    const row = (minute, mean_ms, overloads = 0) => ({
+        minute: `2026-12-04 10:${minute}:00`,
+        mean_ms,
+        overloads,
+    });
+    world.d1 = [row("01", 400), row("03", 400)];
+    await stub.check();
+    expect(await card()).toBeUndefined();
+    world.d1 = [row("03", 400), row("04", 250)];
+    await stub.check();
+    const { messageId } = await card();
+    expect(posts(INFRA)[0].text).toContain(
+        "mean 250+ ms in consecutive minutes",
+    );
+    world.d1 = null;
+    await stub.check();
+    world.d1 = [];
+    await stub.check();
+    expect((await card()).messageId).toBe(messageId);
+    world.d1 = [row("05", 125), row("06", 120), row("07", 100)];
+    await stub.check();
+    expect(await card()).toBeUndefined();
+    world.d1 = [row("08", 125, 1)];
+    await stub.check();
+    expect((await card()).info.overloads).toBe(1);
 });
 
 it("opens a payments card on the first unpaid payment with a ping, keeps it while Tinybird can't say, and closes it once credited", async () => {
@@ -1636,7 +1718,9 @@ it("sends a stream broken for three owners' working models at once to the mainta
 it("tells the day's listing changes once, moving the saved set only once they are delivered", async () => {
     const stub = watch();
     const model = (name, success_rate) =>
-        community(name, { health: { success_rate } });
+        community(name, {
+            health: { success_rate, listed: success_rate > 80 },
+        });
     world.probe = answers(() => false);
     world.catalog = [model("community/o/a", 40), model("community/o/b", 95)];
     world.shown = [model("community/o/b", 95)];

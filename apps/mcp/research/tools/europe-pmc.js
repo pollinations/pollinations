@@ -51,12 +51,13 @@ const BREAK_TAGS = new Set([
 
 export function abstractToText(html) {
     if (!html) return null;
-    const input = String(html);
+    const input = [...String(html)];
     let text = "";
     let inTag = false;
     let tagName = "";
 
-    for (const char of input) {
+    for (let index = 0; index < input.length; index += 1) {
+        const char = input[index];
         if (inTag) {
             if (char === ">") {
                 inTag = false;
@@ -64,6 +65,7 @@ export function abstractToText(html) {
                     .trim()
                     .replace(/^\//, "")
                     .split(/\s+/)[0]
+                    .replace(/\/$/, "")
                     .toLowerCase();
                 if (BREAK_TAGS.has(name)) text += "\n\n";
                 continue;
@@ -72,9 +74,20 @@ export function abstractToText(html) {
             continue;
         }
         if (char === "<") {
-            inTag = true;
-            tagName = "";
-            continue;
+            // Markup starts with /, !, ? or an ASCII letter, and a closing
+            // tag is / followed by an ASCII letter. A literal less-than in
+            // prose ("p < 0.05", "<30%", "</⩾0.25") is text, not a tag.
+            const next = input[index + 1] ?? "";
+            if (
+                next === "!" ||
+                next === "?" ||
+                /[A-Za-z]/.test(next) ||
+                (next === "/" && /[A-Za-z]/.test(input[index + 2] ?? ""))
+            ) {
+                inTag = true;
+                tagName = "";
+                continue;
+            }
         }
         text += char;
     }
@@ -83,8 +96,9 @@ export function abstractToText(html) {
         .replace(/[ \t]+\n/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
-    return cleaned.length > ABSTRACT_LIMIT
-        ? `${cleaned.slice(0, ABSTRACT_LIMIT)}\n[cut at ${ABSTRACT_LIMIT} characters]`
+    const characters = [...cleaned];
+    return characters.length > ABSTRACT_LIMIT
+        ? `${characters.slice(0, ABSTRACT_LIMIT).join("")}\n[cut at ${ABSTRACT_LIMIT} characters]`
         : cleaned;
 }
 

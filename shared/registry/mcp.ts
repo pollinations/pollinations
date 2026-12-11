@@ -75,6 +75,7 @@ export type McpPricingInfo = {
 
 export type McpBindingName =
     | "POLLINATIONS_MCP"
+    | "POLLINATIONS_CODE_MCP"
     | "ASK_JEV_MCP"
     | "FFMPEG_MCP"
     | "EXA_MCP"
@@ -102,7 +103,8 @@ export const FFMPEG_MCP_PRICE_PER_SECOND =
     0.25 * 0.00002 + 1 * 0.0000025 + 4 * 0.00000007;
 
 const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
-const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+export const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+export const EXA_MAX_FETCH_URLS = 20;
 // What the Connectors and Computer Workers put in their receipts; Gen bills
 // from the registry rates below instead.
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
@@ -114,7 +116,7 @@ export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
 // allowance most actions cost nothing beyond the plan fee, but apps such as
 // Google Maps use credits from the first call, even on Hobby; actual spend
 // depends on the account terms.
-const COMPOSIO_TOOL_CALL_COST = 0.002;
+export const COMPOSIO_TOOL_CALL_COST = 0.002;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic
@@ -172,7 +174,7 @@ export const MCP_SERVERS = [
         description:
             "Access Pollinations models and API capabilities through agent tools.",
         catalogDescription:
-            "Generate images, video, audio, and text. Discover models and check your Pollen balance.",
+            "Generate images, video, audio, and text. Discover models and check your credit balance.",
         binding: "POLLINATIONS_MCP",
         priceMultiplier: 1,
         billing: "downstream",
@@ -246,6 +248,8 @@ export const MCP_SERVERS = [
             "Search the live web with highlights, or fetch clean text from specific pages.",
         binding: "EXA_MCP",
         priceMultiplier: 1,
+        // Holds the list rate up front; Exa's reported cost settles the call.
+        toolCallCosts: { web_search_exa: EXA_SEARCH_PRICE_PER_REQUEST },
         costFromReceipt: true,
         billing: "usage_receipt",
         provider: "exa",
@@ -398,6 +402,23 @@ export const MCP_SERVERS = [
         billing: "downstream",
         pricing: {
             description: "Research lookups are free. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "pollinations-code",
+        alpha: true,
+        forwardAuthorization: true,
+        agents: false,
+        name: "Pollinations Code",
+        description:
+            "Run JavaScript that combines Pollinations discovery and generation tools.",
+        binding: "POLLINATIONS_CODE_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description:
+                "Generation uses the selected model's listed rate. No additional execution fee.",
             rates: [],
         },
     },

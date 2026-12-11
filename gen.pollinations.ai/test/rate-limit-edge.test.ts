@@ -70,6 +70,65 @@ describe("edge rate limit", () => {
         }
     });
 
+    it("records the matched endpoint and colo without caller data, even before auth", async () => {
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            EDGE_RATE_LIMITER: limiter(0),
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "gen",
+        };
+        const app = new Hono()
+            .use(edgeRateLimit)
+            .get("/text/:prompt", (c) => c.text("ok"));
+        const request = new Request(
+            "https://gen.example/text/private-prompt?key=sk_private",
+            { cf: { colo: "BER" } },
+        );
+        expect((await app.fetch(request, bindings)).status).toBe(429);
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
+            indexes: ["gen:EDGE_RATE_LIMITER"],
+            blobs: ["gen", "/text/:prompt", "EDGE_RATE_LIMITER", "BER"],
+        });
+
+        writeDataPoint.mockImplementationOnce(() => {
+            throw new Error("metrics unavailable");
+        });
+        expect((await app.fetch(request, bindings)).status).toBe(429);
+    });
+
+    it("records the first IP refusal even during a burst of key refusals", async ({
+        onTestFinished,
+    }) => {
+        const clock = vi.spyOn(Date, "now").mockReturnValue(20_000);
+        const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+        onTestFinished(() => {
+            clock.mockRestore();
+            random.mockRestore();
+        });
+        const writeDataPoint = vi.fn();
+        const env = {
+            EDGE_RATE_LIMITER: limiter(1),
+            EDGE_IP_RATE_LIMITER: limiter(1),
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "gen",
+        };
+
+        expect((await send(env, { key: "sk_first" })).status).toBe(200);
+        for (let i = 0; i < 9; i++) {
+            expect((await send(env, { key: "sk_first" })).status).toBe(429);
+        }
+        expect(writeDataPoint).toHaveBeenCalledTimes(8);
+        expect((await send(env, { key: "sk_second" })).status).toBe(429);
+        expect(writeDataPoint).toHaveBeenCalledTimes(9);
+        expect(writeDataPoint).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                indexes: ["gen:EDGE_IP_RATE_LIMITER"],
+                doubles: [1],
+            }),
+        );
+    });
+
     it("caps rotating keys from one IP at the IP limit", async () => {
         const env = bindings();
         const statuses = [];

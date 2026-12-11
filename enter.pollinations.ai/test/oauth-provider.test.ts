@@ -109,8 +109,11 @@ describe("Better Auth OAuth Provider", () => {
         );
         const code = callback.searchParams.get("code") || "";
         expect(code).toBeTruthy();
-        const tokenResponse = await exchangeCode(code, "wrong-verifier");
-        expect(tokenResponse.status).toBe(401);
+        const tokenResponse = await exchangeCode(code, "x".repeat(43));
+        expect(tokenResponse.status).toBe(400);
+        expect(await tokenResponse.json()).toMatchObject({
+            error: "invalid_grant",
+        });
     });
 
     test("does not exchange the same code twice", async ({ sessionToken }) => {
@@ -332,3 +335,26 @@ for (const [app, clientId] of [
         });
     }
 }
+
+test("accepts the registered docs and pitch callbacks", async ({
+    sessionToken,
+}) => {
+    for (const redirectUri of [
+        "https://docs.pollinations.ai/auth/callback",
+        "https://pitch.pollinations.ai/auth/callback",
+        "https://preview.myceli-ai-docs.pages.dev/auth/callback",
+        "https://preview.myceli-ai-pitch.pages.dev/auth/callback",
+    ]) {
+        const response = await authorize(
+            sessionToken,
+            redirectUri,
+            "pk_1cB3vDyI6HNrunSV",
+        );
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
+        expect(callback.origin + callback.pathname).toBe(redirectUri);
+        expect(callback.searchParams.get("code")).toBeTruthy();
+    }
+});

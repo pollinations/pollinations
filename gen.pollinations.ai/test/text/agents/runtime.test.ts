@@ -1277,11 +1277,18 @@ describe("prompt-agent runtime", () => {
         }
     });
 
-    it.each([false, true])(
-        "returns generated image links when stream:%s",
-        async (stream) => {
+    it.each([
+        { stream: false, finishAfterImage: false, retryImage: false },
+        { stream: true, finishAfterImage: false, retryImage: false },
+        { stream: false, finishAfterImage: true, retryImage: false },
+        { stream: true, finishAfterImage: true, retryImage: false },
+        { stream: false, finishAfterImage: true, retryImage: true },
+    ])(
+        "returns generated image links (stream: $stream, finish after image: $finishAfterImage, retry image: $retryImage)",
+        async ({ stream, finishAfterImage, retryImage }) => {
             let modelCalls = 0;
             let toolCalls = 0;
+            const caption = "The desk was mine.";
             const modelResponse = (
                 message: Record<string, unknown>,
                 finishReason: "stop" | "tool_calls",
@@ -1383,6 +1390,21 @@ describe("prompt-agent runtime", () => {
                         });
                         expect(body.method).toBe("tools/call");
                         toolCalls++;
+                        if (retryImage && toolCalls === 1) {
+                            return Response.json({
+                                jsonrpc: "2.0",
+                                id: body.id,
+                                result: {
+                                    isError: true,
+                                    content: [
+                                        {
+                                            type: "text",
+                                            text: "Image generation failed",
+                                        },
+                                    ],
+                                },
+                            });
+                        }
                         return Response.json({
                             jsonrpc: "2.0",
                             id: body.id,
@@ -1408,6 +1430,12 @@ describe("prompt-agent runtime", () => {
                     }
 
                     modelCalls++;
+                    if (finishAfterImage && modelCalls > (retryImage ? 2 : 1)) {
+                        return Response.json(
+                            { error: { message: "Empty model response" } },
+                            { status: 502 },
+                        );
+                    }
                     const body = (await request.json()) as {
                         messages: { role: string; content: string }[];
                     };
@@ -1416,21 +1444,26 @@ describe("prompt-agent runtime", () => {
                             (message) => message.role === "tool",
                         );
                         expect(toolMessage?.content).toContain(
-                            "https://images.example/pirate.png",
+                            retryImage
+                                ? "Image generation failed"
+                                : "https://images.example/pirate.png",
                         );
                         expect(JSON.stringify(toolMessage)).not.toContain(
                             "U0hPVUxEX05PVF9SRUFDSF9NT0RFTA==",
                         );
                     }
-                    if (modelCalls === 1) {
+                    if (modelCalls === 1 || retryImage) {
                         return modelResponse(
                             {
                                 role: "assistant",
-                                content: "",
+                                content:
+                                    finishAfterImage && modelCalls === 1
+                                        ? caption
+                                        : "",
                                 tool_calls: [
                                     {
                                         index: 0,
-                                        id: "c1",
+                                        id: `c${modelCalls}`,
                                         type: "function",
                                         function: {
                                             name: "mcp__pollinations__generateImage",
@@ -1459,6 +1492,7 @@ describe("prompt-agent runtime", () => {
                 },
                 {
                     ...BASE_RUNTIME,
+                    finishAfterImage,
                     config: {
                         ...BASE_RUNTIME.config,
                         mcpServers: ["pollinations"],
@@ -1466,6 +1500,28 @@ describe("prompt-agent runtime", () => {
                 },
             );
             expect(response.status).toBe(200);
+
+            if (finishAfterImage) {
+                const body = stream
+                    ? responseStreamEvents(await response.text()).at(-1)
+                          ?.response
+                    : await response.json();
+                expect(body).toMatchObject({
+                    status: "completed",
+                    usage: {
+                        total_tokens: retryImage ? 6 : 3,
+                        tool_call_counts: { mcp_call: retryImage ? 2 : 1 },
+                    },
+                });
+                expect(responseOutputText(body)).toBe(caption);
+                const content = chatOutputText(body);
+                expect(content).toContain(
+                    "![Generated image](<https://images.example/pirate.png>)",
+                );
+                expect(modelCalls).toBe(retryImage ? 2 : 1);
+                expect(toolCalls).toBe(retryImage ? 2 : 1);
+                return;
+            }
 
             let content: string;
             let body: unknown;

@@ -68,6 +68,41 @@ describe("device login output", () => {
         },
     );
 
+    it("backs off for every subsequent poll after slow_down", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        const polls: number[] = [];
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({
+                    verification_uri_complete: "https://example.test/authorize",
+                    user_code: "DEMO1234",
+                    device_code: "private-device-code",
+                    interval: 10,
+                    expires_in: 60,
+                });
+            }
+            polls.push(Date.now() - start);
+            return Response.json(
+                {
+                    error: [
+                        "slow_down",
+                        "authorization_pending",
+                        "access_denied",
+                    ][polls.length - 1],
+                },
+                { status: 400 },
+            );
+        });
+        const login = expect(
+            loginWithDeviceFlow({ browser: false }),
+        ).rejects.toThrow(ExitSignal);
+        await vi.runAllTimersAsync();
+        await login;
+        expect(polls).toEqual([10_000, 25_000, 40_000]);
+    });
+
     it.each(["command", "helper"] as const)(
         "keeps %s JSON output separate from credentials",
         async (caller) => {

@@ -126,7 +126,31 @@ import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import { videoOptions } from "./video-options";
 
+const RECONNECT_ATTEMPTS = 3;
+
+// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
+// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
+// 4xx/5xx answers arrive as PollinationsError and are never resent.
+const connectionDropped = (error: unknown) =>
+    error instanceof TypeError &&
+    /failed to fetch|load failed|network ?error/i.test(error.message);
+
+// A phone that locks its screen suspends the page and drops the request, so
+// reconnect once the visitor is back rather than while the network is down.
+const pageVisible = () =>
+    new Promise<void>((resolve) => {
+        const check = () => {
+            if (document.visibilityState !== "visible") return;
+            document.removeEventListener("visibilitychange", check);
+            resolve();
+        };
+        document.addEventListener("visibilitychange", check);
+        check();
+    });
+
 function errorMessage(error: unknown): string {
+    if (connectionDropped(error))
+        return "The connection dropped. Generate again: the same seed picks up your result without paying twice.";
     if (error instanceof Error) return error.message;
     return "Something went wrong. Please try again.";
 }
@@ -1227,6 +1251,7 @@ export function Playground({
         sound = "",
     } = params;
     const duration = Number(params.duration) || 0;
+    const [autoSeed, setAutoSeed] = useState(randomGenerationSeed);
     function setParam(key: keyof PlaySearch, value: string) {
         setParams((previous) => ({ ...previous, [key]: value }));
     }
@@ -1253,7 +1278,7 @@ export function Playground({
     );
     const linkedModelRef = useRef(selectedModel);
     const { runStore } = task;
-    const { result, running, error } = useSyncExternalStore(
+    const { result, running, error, notice } = useSyncExternalStore(
         runStore.subscribe,
         runStore.get,
     );
@@ -1558,11 +1583,16 @@ export function Playground({
     const MediaUploadIcon = isAudioTranscription
         ? MicIcon
         : CATEGORY_ICON[uploadMedia[0] ?? "audio"];
-    const showPromptInput = formatInfo
-        ? formatInfo.input_modalities.includes("text")
-        : currentModel?.category !== "audio" ||
-          (transcription?.prompt ??
-              currentModel.inputModalities.includes("text"));
+    const videoWithoutPrompt =
+        currentModel?.category === "video" &&
+        !currentModel.inputModalities.includes("text");
+    const showPromptInput =
+        !videoWithoutPrompt &&
+        (formatInfo
+            ? formatInfo.input_modalities.includes("text")
+            : currentModel?.category !== "audio" ||
+              (transcription?.prompt ??
+                  currentModel.inputModalities.includes("text")));
     const promptLabel = isDecide
         ? "Context"
         : isAudioTranscription
@@ -1683,8 +1713,9 @@ export function Playground({
               height: Number(height) || undefined,
           }
         : {};
-    // Blank means a new random seed each run; a fixed seed repeats a result.
-    const fixedSeed = Number(seed) || undefined;
+    // A blank field sends the shown random seed. It changes only after a
+    // success, so resending a failed run reuses the same generation and cache.
+    const requestSeed = Number(seed) || autoSeed;
     // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
@@ -1732,11 +1763,12 @@ export function Playground({
         : currentAudioEndpoint === "/audio/{text}"
           ? "/v1/audio/speech"
           : currentAudioEndpoint;
+    const routePrompt = videoWithoutPrompt ? "generate" : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
             ? `${API_BASE_URL}${postEndpoint}`
             : `${API_BASE_URL}/${currentModel.category}/${encodeURIComponent(
-                  prompt.trim() || "your-prompt-here",
+                  routePrompt || "your-prompt-here",
               )}?${new URLSearchParams(
                   Object.entries({
                       model: currentModel.id,
@@ -1750,7 +1782,7 @@ export function Playground({
                                 resolution: mediaSettings.resolution,
                                 aspectRatio: videoAspectRatio,
                                 duration: videoDuration?.value,
-                                seed: fixedSeed,
+                                seed: requestSeed,
                                 image: acceptsImageParam
                                     ? exampleReferenceUrls(
                                           "image",
@@ -1911,11 +1943,38 @@ export function Playground({
     }
 
     async function generate() {
-        const trimmedPrompt = prompt.trim();
+        const trimmedPrompt = routePrompt;
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.set({ running: activeCategory, error: null, result: null });
+        runStore.set({
+            running: activeCategory,
+            error: null,
+            result: null,
+            notice: null,
+        });
+        // Resending the identical request joins the generation still running
+        // or returns its cached file, so a reconnect is billed once.
+        const reconnecting = async <T,>(send: () => Promise<T>) => {
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    return await send();
+                } catch (err) {
+                    if (
+                        !connectionDropped(err) ||
+                        attempt === RECONNECT_ATTEMPTS
+                    )
+                        throw err;
+                    runStore.set({
+                        notice: `Connection dropped, reconnecting to your ${currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
+                    });
+                    await new Promise((resolve) =>
+                        setTimeout(resolve, attempt * 2000),
+                    );
+                    await pageVisible();
+                }
+            }
+        };
 
         try {
             const { client } = session;
@@ -1935,12 +1994,17 @@ export function Playground({
                 return;
             }
             const uploadFiles = (files: File[]) =>
-                Promise.all(
-                    files.map((file) =>
-                        uploadReference(client, file, session.referenceUrls),
+                reconnecting(() =>
+                    Promise.all(
+                        files.map((file) =>
+                            uploadReference(
+                                client,
+                                file,
+                                session.referenceUrls,
+                            ),
+                        ),
                     ),
                 );
-            const requestSeed = fixedSeed ?? randomGenerationSeed();
             const referenceUrls = acceptsImageParam
                 ? await uploadFiles(referenceImages)
                 : [];
@@ -1953,43 +2017,53 @@ export function Playground({
                             : Promise.resolve([]),
                     ),
                 );
-                const response = await client.video(trimmedPrompt, {
-                    audio:
-                        videoConfig.sound === "optional"
-                            ? videoSound
-                            : undefined,
-                    referenceImages: images.length ? images : undefined,
-                    referenceVideos: videos.length ? videos : undefined,
-                    referenceAudios: audios.length ? audios : undefined,
+                const response = await reconnecting(() =>
+                    client.video(trimmedPrompt, {
+                        audio:
+                            videoConfig.sound === "optional"
+                                ? videoSound
+                                : undefined,
+                        referenceImages: images.length ? images : undefined,
+                        referenceVideos: videos.length ? videos : undefined,
+                        referenceAudios: audios.length ? audios : undefined,
 
-                    model: currentModel.id,
-                    duration: videoDuration?.value,
-                    aspectRatio: videoAspectRatio || undefined,
-                    resolution: mediaSettings.resolution,
-                    seed: requestSeed,
-                    referenceImage:
-                        referenceUrls.length > 0 ? referenceUrls : undefined,
-                });
+                        model: currentModel.id,
+                        duration: videoDuration?.value,
+                        aspectRatio: videoAspectRatio || undefined,
+                        resolution: mediaSettings.resolution,
+                        seed: requestSeed,
+                        referenceImage:
+                            referenceUrls.length > 0
+                                ? referenceUrls
+                                : undefined,
+                    }),
+                );
                 runStore.set({ result: mediaResult("video", response) });
+                setAutoSeed(randomGenerationSeed());
                 return;
             }
 
             if (currentModel.category === "image") {
-                const response = await client.image(trimmedPrompt, {
-                    model: currentModel.id,
-                    ...imageSize,
-                    ...outputOptions,
-                    resolution: mediaSettings.resolution,
-                    seed: requestSeed,
-                    referenceImage:
-                        referenceUrls.length > 0 ? referenceUrls : undefined,
-                });
+                const response = await reconnecting(() =>
+                    client.image(trimmedPrompt, {
+                        model: currentModel.id,
+                        ...imageSize,
+                        ...outputOptions,
+                        resolution: mediaSettings.resolution,
+                        seed: requestSeed,
+                        referenceImage:
+                            referenceUrls.length > 0
+                                ? referenceUrls
+                                : undefined,
+                    }),
+                );
                 runStore.set({
                     result: imageResult(
                         response,
                         formatInfo?.mode === "default" ? undefined : format,
                     ),
                 });
+                setAutoSeed(randomGenerationSeed());
                 return;
             }
 
@@ -2026,7 +2100,7 @@ export function Playground({
         } catch (err) {
             runStore.set({ error: errorMessage(err) });
         } finally {
-            runStore.set({ running: null });
+            runStore.set({ running: null, notice: null });
         }
     }
 
@@ -2082,9 +2156,18 @@ export function Playground({
     // Signed out is a step, not a fault — handled by the button itself.
     const needsSignIn = isHydrated && !apiKey;
     const needsEditImage = requiresImage && referenceImages.length === 0;
-    const missingInput = requiresMediaUpload
-        ? audioFiles.length === 0
-        : !prompt.trim();
+    const missingVideoReference = videoWithoutPrompt
+        ? videoReferenceMedia.find(
+              (media) => videoReferences[media].length === 0,
+          )
+        : undefined;
+    const missingInput = videoWithoutPrompt
+        ? missingVideoReference && `Upload ${missingVideoReference} first`
+        : requiresMediaUpload && audioFiles.length === 0
+          ? `Upload ${mediaUploadLabel} first`
+          : !requiresMediaUpload && !routePrompt
+            ? `Add ${promptLabel.toLowerCase()} first`
+            : undefined;
 
     /** Why the button cannot fire, or null when it can. Shown beside the button. */
     const blockedReason = recording
@@ -2096,9 +2179,7 @@ export function Playground({
             : needsEditImage
               ? "Add an image to edit"
               : missingInput
-                ? requiresMediaUpload
-                    ? `Upload ${mediaUploadLabel} first`
-                    : `Add ${promptLabel.toLowerCase()} first`
+                ? missingInput
                 : !selectedModelAllowed
                   ? isLoading
                       ? "Models are loading"
@@ -2866,7 +2947,7 @@ export function Playground({
                                             min={1}
                                             max={2147483647}
                                             step={1}
-                                            placeholder="Random"
+                                            placeholder={String(autoSeed)}
                                             value={seed}
                                             onChange={(event) =>
                                                 setParam(
@@ -2889,12 +2970,10 @@ export function Playground({
                             size="lg"
                             intent="brand"
                             // The page's main action: nectar whether it signs
-                            // in or generates. Busy fills with honey and shows
-                            // Polli. aria-disabled, not disabled, so focus
-                            // stays on the button; generate() ignores repeats.
+                            // in or generates. Loading fills with honey, shows
+                            // Polli and keeps focus on the button.
                             disabled={!!blockedReason}
-                            aria-disabled={isGenerating || undefined}
-                            aria-busy={isGenerating}
+                            loading={isGenerating}
                             aria-describedby={
                                 clipError && blockedReason === clipError
                                     ? clipStatusId
@@ -2921,7 +3000,8 @@ export function Playground({
                             tone="muted"
                             className="empty:hidden max-sm:w-full"
                         >
-                            {blockedReason !== clipError && blockedReason}
+                            {(blockedReason !== clipError && blockedReason) ||
+                                notice}
                         </Text>
                     </div>
 

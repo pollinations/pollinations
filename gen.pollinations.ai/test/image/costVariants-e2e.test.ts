@@ -367,7 +367,7 @@ test("qwen-image selects text-to-image and edit billing from the real handler in
     });
 });
 
-test("p-video sends the selected resolution upstream and bills its variant", async ({
+test("P-Video fallback preserves the requested resolution and settles once", async ({
     paidApiKey,
     mocks,
 }) => {
@@ -383,10 +383,19 @@ test("p-video sends the selected resolution upstream and bills its variant", asy
         model: "prunaai/p-video",
         input: { resolution: "1080p", duration: 5 },
     });
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
+    const events = mocks.tinybird.state.events;
+    expect(events).toHaveLength(2);
+    expect(events.find((event) => !event.isFinal)).toMatchObject({
+        modelProviderUsed: "deepinfra",
+        isBilledUsage: false,
+        totalPrice: 0,
+    });
+    expect(events.find((event) => event.isFinal)).toMatchObject({
+        modelProviderUsed: "replicate",
+        fallbackUsed: true,
+        isBilledUsage: true,
         modelRequested: "prunaai/p-video",
-        modelUsed: "prunaai/p-video",
+        modelUsed: "prunaai/p-video:replicate",
         costVariant: "1080p",
         tokenCountCompletionVideoSeconds: 5,
         tokenPriceCompletionVideoSeconds: 0.04,
@@ -461,7 +470,7 @@ test("Pro Replace rejects an oversized source before submitting to Replicate", a
     await waitOnExecutionContext(context);
 });
 
-test("Lipsync bills reported seconds once and preserves Quest Pollen", async ({
+test("Lipsync bills reported seconds once and preserves quest credit", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird", "replicate", "media");

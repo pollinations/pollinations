@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
+                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),
@@ -819,6 +819,7 @@ export const OpenAIModelSchema = z
         title: z.string(),
         description: z.string().optional(),
         input_modalities: z.array(z.string()).optional(),
+        output_formats: ModelInfoSchema.shape.output_formats,
         output_modalities: z.array(z.string()).optional(),
         required_safety: ModelInfoSchema.shape.required_safety.describe(
             "Safety checks the gateway always applies to text input for this model; callers cannot disable them.",
@@ -901,10 +902,12 @@ export const OpenAIModelSchema = z
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),
+        aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
+        sizes: ModelInfoSchema.shape.sizes,
         per_user_rpm: z.number().positive().nullable().optional(),
         max_reference_images:
             ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts. Omitted when the model declares none.",
+                "Most reference or input images one request accepts; 0 when it accepts none. Omitted when the model declares no limit.",
             ),
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(

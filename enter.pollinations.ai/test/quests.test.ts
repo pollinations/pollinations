@@ -900,7 +900,7 @@ test("quest check records product rewards and claim endpoint credits one", async
     );
 });
 
-test("top-up 100 quest records for exactly 100 paid checkout pollen", async ({
+test("top-up 100 quest records for exactly $100 in top-ups", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -947,7 +947,7 @@ test("top-up 100 quest records for exactly 100 paid checkout pollen", async ({
     });
 });
 
-test("top-up quests ignore paid checkout pollen before quest launch", async ({
+test("top-up quests ignore paid top-ups before quest launch", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -995,7 +995,7 @@ test("top-up quests ignore paid checkout pollen before quest launch", async ({
     expect(questIds.has(LEGACY_TOP_UP_100_QUEST_ID)).toBe(false);
 });
 
-test("top-up quests ignore Polar checkout pollen", async ({
+test("top-up quests ignore Polar top-ups", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -1034,7 +1034,7 @@ test("top-up quests ignore Polar checkout pollen", async ({
     expect(questIds.has(LEGACY_TOP_UP_100_QUEST_ID)).toBe(false);
 });
 
-test("top-up 100 quest only sums checkout pollen since quest launch", async ({
+test("top-up 100 quest only sums top-ups since quest launch", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -1586,7 +1586,7 @@ test("app milestones award their rewards at inclusive thresholds", async ({
     );
 });
 
-test("app milestones do not record below their thresholds, even with Quest Pollen usage", async ({
+test("app milestones do not record below their thresholds, even with quest credit usage", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -1622,7 +1622,7 @@ test("app milestones do not record below their thresholds, even with Quest Polle
     expect(questIds.has("app_pollen_10")).toBe(false);
 });
 
-test("app spending quests do not use gross Pollen when Paid usage is missing", async ({
+test("app spending quests do not use gross usage when Paid usage is missing", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2050,7 +2050,7 @@ test("quest check rewards every merged author without duplicating a legacy assig
     await checkQuestsForUser(env, user.id);
     await checkQuestsForUser(env, "github-quest-second-author");
 
-    // Recording does not credit either balance; pollen moves only when claimed.
+    // Recording does not credit either balance; credit moves only when claimed.
     const [balance] = await db
         .select({ tierBalance: schema.user.tierBalance })
         .from(schema.user)
@@ -2400,7 +2400,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
     expect(rewards).toEqual([{ questId: "github:issue:941" }]);
 });
 
-test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including converted quests", async ({
+test("reporters earn 2 credits per issue fixed since the 90-day cutoff, including converted quests", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2435,6 +2435,8 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
         { number: 9109, labels: [], mergedAt: afterLaunch },
         { number: 9110, labels: [], mergedAt: afterLaunch },
         { number: 9111, labels: [], mergedAt: afterLaunch },
+        { number: 9112, labels: [], mergedAt: null },
+        { number: 9113, labels: [], mergedAt: null },
     ];
     for (const issue of issues) {
         mocks.github.state.questIssues.push({
@@ -2458,6 +2460,15 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
                     author: { databaseId: 999999 },
                 },
             ],
+            crossReferencedPullRequests:
+                issue.number === 9112 || issue.number === 9113
+                    ? [
+                          {
+                              mergedAt: afterLaunch,
+                              willCloseTarget: issue.number === 9112,
+                          },
+                      ]
+                    : [],
         });
     }
 
@@ -2483,10 +2494,11 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
             `quest:github:reported_issue:9105:github:${user.githubId}`,
             `quest:github:reported_issue:9108:github:${user.githubId}`,
             `quest:github:reported_issue:9111:github:${user.githubId}`,
+            `quest:github:reported_issue:9112:github:${user.githubId}`,
         ],
     );
     expect(reportRewards.map((reward) => reward.pollenAmount)).toEqual([
-        2, 2, 2, 2, 2,
+        2, 2, 2, 2, 2, 2,
     ]);
     expect(
         reportRewards.every((reward) => reward.balanceBucket === "tier"),
@@ -2502,7 +2514,7 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
         .select({ tierBalance: schema.user.tierBalance })
         .from(schema.user)
         .where(eq(schema.user.id, user.id));
-    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 10);
+    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 12);
 });
 
 test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or before the report pay nothing", async ({
@@ -2919,7 +2931,7 @@ test("per-PR quest bounties backfill only unpaid merges and preserve manual cred
     ]);
 });
 
-test("Bee Census quest pays 3 Pollen once for the user's own labelled survey issue with enough written answers", async ({
+test("Bee Census quest pays 3 credits once for the user's own labelled survey issue with enough written answers", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -3008,7 +3020,7 @@ test("Bee Census quest pays 3 Pollen once for the user's own labelled survey iss
     ]);
 });
 
-test("Honey Census quest pays 5 Pollen only once the survey author has bought more than 2 Pollen", async ({
+test("Honey Census quest pays 5 credits only once the survey author has bought more than 2 credits", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -3023,7 +3035,7 @@ test("Honey Census quest pays 5 Pollen only once the survey author has bought mo
         labels: [{ name: "HONEY-CENSUS" }],
         html_url: "https://github.com/pollinations/pollinations/issues/9301",
         body: [
-            "### Why did you first buy Pollen?\n\nI ran out of Quest Pollen",
+            "### Why did you first buy credits?\n\nI ran out of quest credit",
             "### What would make you use Pollinations more?\n\nCheaper video models and a monthly invoice for my company.",
             "### Which other AI tools or services do you pay for, and what for?\n\nElevenLabs for character voices, about $22 a month.",
         ].join("\n\n"),
@@ -3079,7 +3091,7 @@ test("Honey Census quest pays 5 Pollen only once the survey author has bought mo
     ]);
 });
 
-test("Invite friends pays 2 Pollen once per referred user who bought more than 2 Pollen with a card of their own and is not banned", async ({
+test("Invite friends pays 2 credits once per referred user who bought more than 2 credits with a card of their own and is not banned", async ({
     sessionToken: _sessionToken,
 }) => {
     const db = drizzle(env.DB, { schema });
@@ -3214,7 +3226,7 @@ test("account quest history includes pending and claimed GitHub quest rewards", 
     };
 
     // Flat list: clients derive claimed/claimable totals from the rewards
-    // themselves. Here the one reward is unclaimed and worth 5 pollen.
+    // themselves. Here the one reward is unclaimed and worth 5 credits.
     expect(payload.rewards).toHaveLength(1);
     expect(payload.rewards[0].claimedAt).toBeNull();
     expect(payload.rewards[0].pollenAmount).toBe(5);

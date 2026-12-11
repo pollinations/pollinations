@@ -15,7 +15,6 @@ import {
     remapReasoningEffort,
 } from "./transforms/createReasoningEffortTransform.ts";
 import { createSystemPromptTransform } from "./transforms/createSystemPromptTransform.js";
-import { inputAudioToFireworks } from "./transforms/inputAudioToFireworks.js";
 import { mediaToBedrock } from "./transforms/mediaToBedrock.ts";
 import { mediaToVercelFiles } from "./transforms/mediaToVercelFiles.ts";
 import {
@@ -317,8 +316,8 @@ const models: ModelDefinition[] = [
         transform: gptOssEffort,
     },
     {
-        name: "openai/gpt-oss-20b:aws",
-        config: portkeyConfig["openai/gpt-oss-20b:aws"],
+        name: "openai/gpt-oss-20b:openrouter:parasail",
+        config: portkeyConfig["openai/gpt-oss-20b:openrouter:parasail"],
         transform: gptOssEffort,
     },
     {
@@ -608,11 +607,6 @@ const models: ModelDefinition[] = [
         transform: createSystemPromptTransform(BASE_PROMPTS.coding),
     },
     {
-        name: "qwen/qwen3-coder-next:openrouter:streamlake",
-        config: portkeyConfig["qwen-coder-large-openrouter-streamlake"],
-        transform: createSystemPromptTransform(BASE_PROMPTS.coding),
-    },
-    {
         name: "qwen/qwen3.7-plus",
         config: portkeyConfig["qwen/qwen3.7-plus"],
         transform: createReasoningEffortTransform("toggle"),
@@ -632,16 +626,19 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
-        name: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        config: portkeyConfig[
-            "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8"
-        ],
-        transform: mandatoryReasoningWithoutCacheControl,
-    },
-    {
         name: "qwen/qwen3.8-27b",
         config: portkeyConfig["qwen/qwen3.8-27b"],
         transform: createReasoningEffortTransform("toggle"),
+    },
+    {
+        name: "qwen/qwen4-35b-a3b",
+        config: portkeyConfig["qwen4-35b-a3b-alibaba"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-35b-a3b:vercel",
+        config: portkeyConfig["qwen4-35b-a3b-vercel"],
+        transform: forcedToolWithoutReasoning,
     },
     {
         name: "qwen/qwen4-max",
@@ -702,11 +699,6 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3-vl-235b-a22b-thinking",
         config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
         // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        config: portkeyConfig["qwen-vision-pro-openrouter-novita"],
         transform: mandatoryReasoning,
     },
     {
@@ -826,11 +818,6 @@ const models: ModelDefinition[] = [
         transform: fireworksThinking,
     },
     {
-        name: "deepseek/deepseek-v4-pro:openrouter:streamlake",
-        config: portkeyConfig["deepseek-v4-pro-openrouter-streamlake"],
-        transform: fireworksThinking,
-    },
-    {
         name: "x-ai/grok-4.20",
         config: (options = {}) =>
             (usesGrokReasoning(options)
@@ -859,11 +846,18 @@ const models: ModelDefinition[] = [
     },
     {
         name: "x-ai/grok-4.7",
-        config: portkeyConfig["grok-4.7-bedrock"],
+        config: portkeyConfig["grok-4.7"],
+        transform: grok46Effort,
+    },
+    {
+        name: "x-ai/grok-4.7:azure:datazone",
+        config: portkeyConfig["grok-4.7-datazone"],
+        transform: grok46Effort,
     },
     {
         name: "x-ai/grok-4.7:xai",
         config: portkeyConfig["grok-4.7-xai"],
+        transform: grok46Effort,
     },
     {
         name: "x-ai/grok-4.6:aws",
@@ -914,12 +908,12 @@ const models: ModelDefinition[] = [
     {
         name: "anthropic/claude-sonnet-4.6",
         config: portkeyConfig["claude-sonnet-4-6"],
-        transform: pipe(claudeSonnet46BedrockThinking, preferTemperature),
+        transform: pipe(claudeAdaptiveThinking, preferTemperature),
     },
     {
-        name: "anthropic/claude-sonnet-4.6:anthropic",
-        config: portkeyConfig["anthropic/claude-sonnet-4.6:anthropic"],
-        transform: pipe(claudeAdaptiveThinking, preferTemperature),
+        name: "anthropic/claude-sonnet-4.6:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-4.6:aws"],
+        transform: pipe(claudeSonnet46BedrockThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-sonnet-5",
@@ -927,8 +921,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-sonnet-5:anthropic",
-        config: portkeyConfig["anthropic/claude-sonnet-5:anthropic"],
+        name: "anthropic/claude-sonnet-5:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-5:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -937,8 +931,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-fable-5.2:anthropic",
-        config: portkeyConfig["anthropic/claude-fable-5.2:anthropic"],
+        name: "anthropic/claude-fable-5.2:aws",
+        config: portkeyConfig["anthropic/claude-fable-5.2:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -974,8 +968,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeOpus5Thinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-5:anthropic",
-        config: portkeyConfig["anthropic/claude-opus-5:anthropic"],
+        name: "anthropic/claude-opus-5:aws",
+        config: portkeyConfig["anthropic/claude-opus-5:aws"],
         transform: pipe(claudeOpus5Thinking, omitClaudeSampling),
     },
     {
@@ -985,8 +979,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-5.5:anthropic",
-        config: portkeyConfig["anthropic/claude-opus-5.5:anthropic"],
+        name: "anthropic/claude-opus-5.5:aws",
+        config: portkeyConfig["anthropic/claude-opus-5.5:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1015,8 +1009,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-fable-5.1:anthropic",
-        config: portkeyConfig["anthropic/claude-fable-5.1:anthropic"],
+        name: "anthropic/claude-fable-5.1:aws",
+        config: portkeyConfig["anthropic/claude-fable-5.1:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1286,11 +1280,6 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
-        name: "liquid/d1",
-        config: portkeyConfig["liquid-d1"],
-        useSystemOneApi: true,
-    },
-    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1306,9 +1295,25 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
-        name: "liquid/d1:openrouter",
-        config: portkeyConfig["liquid/d1:openrouter"],
+        name: "liquid/d1.2:openrouter",
+        config: portkeyConfig["liquid/d1.2:openrouter"],
         useSystemOneApi: true,
+    },
+    {
+        name: "inferenceport-ai/ipai-3-flash",
+        config: portkeyConfig["inferenceport-ai/ipai-3-flash"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-pro",
+        config: portkeyConfig["inferenceport-ai/ipai-3-pro"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-max",
+        config: portkeyConfig["inferenceport-ai/ipai-3-max"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-ultra",
+        config: portkeyConfig["inferenceport-ai/ipai-3-ultra"],
     },
     {
         name: "inferenceport-ai/lightning-text-v2.1",
@@ -1321,6 +1326,11 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna-decisions",
         config: portkeyConfig["gpt-6-luna-decisions"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "openai/gpt-6-luna-decisions:openai",
+        config: portkeyConfig["openai/gpt-6-luna-decisions:openai"],
         useSystemOneApi: true,
     },
     {
@@ -1419,17 +1429,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "moonshotai/kimi-k3",
-        config: portkeyConfig["kimi-k3-bedrock"],
+        config: portkeyConfig["moonshotai/kimi-k3"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
-        name: "moonshotai/kimi-k3:fireworks",
-        config: portkeyConfig["accounts/fireworks/models/kimi-k3"],
-        transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
-        name: "moonshotai/kimi-k3:deepinfra",
-        config: portkeyConfig["moonshotai/Kimi-K3"],
+        name: "moonshotai/kimi-k3:azure:fireworks",
+        config: portkeyConfig["moonshotai/kimi-k3:azure:fireworks"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
@@ -1481,6 +1486,14 @@ const models: ModelDefinition[] = [
         transform: createReasoningEffortTransform("toggle"),
     },
     {
+        name: "reflection/beam-1.0",
+        config: portkeyConfig["reflection/beam-1.0"],
+    },
+    {
+        name: "reflection/beam-1.0:openrouter",
+        config: portkeyConfig["reflection/beam-1.0:openrouter"],
+    },
+    {
         name: "tencent/hy4-flash",
         config: portkeyConfig["accounts/fireworks/models/hy4-flash"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1503,17 +1516,12 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["thinkingmachines/inkling-2-mini"],
     },
     {
-        name: "thinkingmachines/inkling-small",
-        config: portkeyConfig["thinkingmachines/inkling-small"],
+        name: "thinkingmachines/inkling-2-small",
+        config: portkeyConfig["thinkingmachines/inkling-2-small"],
     },
     {
-        name: "thinkingmachines/inkling",
-        config: portkeyConfig["accounts/fireworks/models/inkling"],
-        transform: pipe(
-            stripFireworksCacheControl,
-            inputAudioToFireworks,
-            mandatoryReasoning,
-        ),
+        name: "thinkingmachines/inkling-small",
+        config: portkeyConfig["thinkingmachines/inkling-small"],
     },
     {
         name: "nvidia/nemotron-3-ultra",
@@ -1598,12 +1606,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "z-ai/glm-5.2",
-        config: portkeyConfig["glm-5.2-openrouter-zai"],
+        config: portkeyConfig["zai-org/GLM-5.2"],
         transform: fireworksThinking,
     },
     {
-        name: "z-ai/glm-5.2:deepinfra",
-        config: portkeyConfig["zai-org/GLM-5.2"],
+        name: "z-ai/glm-5.2:openrouter:z-ai-fp8",
+        config: portkeyConfig["glm-5.2-openrouter-zai"],
         transform: fireworksThinking,
     },
     {
@@ -1616,30 +1624,25 @@ const models: ModelDefinition[] = [
     },
     {
         name: "z-ai/glm-5.3",
-        config: portkeyConfig["accounts/fireworks/models/glm-5p3"],
+        config: portkeyConfig["z-ai/glm-5.3"],
         // Reasoning is mandatory; off requests keep the upstream default.
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
-        name: "z-ai/glm-5.3:deepinfra",
-        config: portkeyConfig["zai-org/GLM-5.3"],
+        name: "z-ai/glm-5.3:azure:fireworks",
+        config: portkeyConfig["z-ai/glm-5.3:azure:fireworks"],
         transform: mandatoryReasoningWithoutCacheControl,
-    },
-    {
-        name: "z-ai/glm-5.3:openrouter:friendli",
-        config: portkeyConfig["glm-5.3-openrouter-friendli"],
-        transform: mandatoryReasoning,
     },
     {
         name: "z-ai/glm-5.3-flash",
-        config: portkeyConfig["accounts/fireworks/models/glm-5p3-flash"],
+        config: portkeyConfig["z-ai/glm-5.3-flash"],
         // Reasoning is mandatory; off requests keep the upstream default.
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
-        name: "z-ai/glm-5.3-flash:openrouter",
-        config: portkeyConfig["glm-5.3-flash-openrouter"],
-        transform: mandatoryReasoning,
+        name: "z-ai/glm-5.3-flash:azure:fireworks",
+        config: portkeyConfig["z-ai/glm-5.3-flash:azure:fireworks"],
+        transform: mandatoryReasoningWithoutCacheControl,
     },
     {
         name: "z-ai/glm-5.3-flashx",
@@ -1666,6 +1669,16 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-air",
         config: portkeyConfig["inclusionai/ling-3.2-air"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl",
+        config: portkeyConfig["inclusionai/lingsante-3.1-air-vl"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4"
+        ],
     },
     {
         name: "inclusionai/ling-3.1-flash",

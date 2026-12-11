@@ -1,8 +1,21 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
-import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { limit as limitRequests, rateLimit } from "@shared/rate-limit.ts";
+import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
+import {
+    DELETABLE_CACHE_CONTROL,
+    IMMUTABLE_CACHE_CONTROL,
+} from "@shared/http/cache-control.ts";
+import {
+    MEDIA_LIBRARY_PAGE_SIZE,
+    MEDIA_TYPES,
+    mediaLibraryRateLimited,
+} from "@shared/media-library.ts";
+import {
+    limit as limitRequests,
+    rateLimit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import {
     invalidSafeTokens,
     parseSafeFeatures,
@@ -22,12 +35,10 @@ import { removeMetadata } from "picscrub";
 import { z } from "zod";
 import type { CatalogItem, CatalogPage } from "./catalog.ts";
 import {
-    catalogItemOwner,
     DEFAULT_LIMIT,
     decodeCursor,
-    deleteCatalogItem,
     getDb,
-    insertUploadCatalogItem,
+    InvalidCursorError,
     listMedia,
     MAX_LIMIT,
     normalizeTags,
@@ -35,8 +46,26 @@ import {
     tagsForItems,
 } from "./catalog.ts";
 import {
+    backfillUploadNames,
+    deferUploadRecord,
+    dropUploadMarker,
+    pruneExpiredUploads,
+    purgeDeletedUploads,
+    recordUpload,
+    retryUploadRecords,
+} from "./catalog-maintenance.ts";
+import {
+    deleteUpload,
+    extendLibrary,
+    type LibraryEnv,
+    listLibrary,
+    removeFromLibrary,
+} from "./library.ts";
+import {
+    mediaUrl,
     rawUploadFileName,
     readMedia,
+    servedCacheControl,
     storedFileName,
     storedMediaContentType,
     uploadUnlistedMedia,
@@ -47,6 +76,7 @@ import {
     stageMultipartUpload,
 } from "./multipart-upload.ts";
 
+export { MediaLibrary } from "./library.ts";
 export { MediaUpload } from "./media-upload.ts";
 
 const DOMAIN = "media.pollinations.ai";
@@ -55,11 +85,14 @@ const DOMAIN = "media.pollinations.ai";
 // egress IP that every Worker shares, so it would count against Gen's per-IP
 // limit and a bad-key flood could turn valid uploads into 503s.
 const KEY_VERIFY_URL = "https://enter.pollinations.ai/api/account/key";
-// Random unlisted IDs are immutable. Tagged uploads can be deleted, and custom
-// IDs can be reused after expiry; neither should remain in downstream caches.
+// Tagged uploads leave galleries on delete, and custom IDs can be reused after
+// expiry; neither should remain in downstream caches. Other user uploads can be
+// deleted and get a short browser cache; ownerless uploads stay immutable.
 const UNCACHED_CACHE_CONTROL = "no-store";
 const DEFAULT_MAX_SIZE = 104857600; // 100 MB
-const MAX_BUFFERED_SIZE = 104857600; // JSON base64 uploads still buffer in memory
+// JSON base64 uploads are decoded in Worker memory, several copies at once;
+// larger files stream as multipart or raw uploads.
+const MAX_BUFFERED_SIZE = 25 * 1024 * 1024;
 const MAX_PRIVACY_IMAGE_SIZE = 32 * 1024 * 1024;
 
 function isImage(contentType: string): boolean {
@@ -76,14 +109,18 @@ async function stripImageMetadata(bytes: Uint8Array): Promise<Uint8Array> {
     return data;
 }
 
-interface Env {
-    MEDIA_BUCKET: R2Bucket;
+interface Env extends LibraryEnv {
     MAX_FILE_SIZE: string;
-    DB: D1Database;
     ENTER: Fetcher;
+    REFUSAL_METRICS?: AnalyticsEngineDataset;
+    REFUSAL_SERVICE?: string;
     UPLOAD_RATE_LIMITER?: RateLimit;
     LIST_RATE_LIMITER?: RateLimit;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
+    ENVIRONMENT?: string;
+    D1_CALL_TELEMETRY?: string;
+    TINYBIRD_INGEST_URL: string;
+    TINYBIRD_INGEST_TOKEN: string;
 }
 
 /**
@@ -116,11 +153,21 @@ async function verifyApiKey(
             headers: { Authorization: `Bearer ${apiKey}` },
         })
         .catch(() => undefined);
-    // Only a 4xx means a bad key. A throttled, failing or malformed check must
-    // not tell the owner of a valid key that it is invalid.
-    if (res && res.status >= 400 && res.status < 500 && res.status !== 429) {
-        return null;
+    // Enter refused to check the key: pass its 429 and wait on, so the client
+    // slows down instead of seeing an outage. Thrown before the caller's
+    // invalid-key count, which a valid key must never feed.
+    if (res?.status === 429) {
+        throw new HTTPException(429, {
+            res: new Response("Too many requests. Please slow down.", {
+                headers: {
+                    "Retry-After": res.headers.get("Retry-After") ?? "10",
+                },
+            }),
+        });
     }
+    // Only a 4xx means a bad key. A failing or malformed check must not tell
+    // the owner of a valid key that it is invalid.
+    if (res && res.status >= 400 && res.status < 500) return null;
     const data = res?.ok
         ? await res.json<KeyVerifyResponse>().catch(() => null)
         : null;
@@ -161,6 +208,7 @@ async function checkCallerKey(
     const cache = await caches.open("key-guessing");
     const address = `https://${DOMAIN}/__key-guessing/${encodeURIComponent(ip)}`;
     if (await cache.match(address)) {
+        recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER");
         c.header("Retry-After", String(KEY_GUESSING_BLOCK_SECONDS));
         throw new HTTPException(429, {
             message:
@@ -195,12 +243,45 @@ async function checkCallerKey(
     return null;
 }
 
-function fileTooLargeError(maxSize: number): { error: string } {
-    return { error: `File too large. Max size: ${maxSize / 1024 / 1024}MB` };
+/**
+ * Owner-only routes (list mine, delete) need a secret key attached to a user:
+ * publishable keys ship inside public clients, so anyone holding one could
+ * read or delete the owner's media. Returns the error response on failure.
+ */
+async function verifyOwnerKey(
+    c: Context<{ Bindings: Env }>,
+    action: string,
+): Promise<(AuthResult & { userId: string }) | Response> {
+    const apiKey = extractApiKey(c.req.raw);
+    if (!apiKey) {
+        return c.json(
+            {
+                error: "API key required. Pass via Authorization: Bearer <key> or ?key=<key>",
+            },
+            401,
+        );
+    }
+    const auth = await checkCallerKey(c, apiKey);
+    if (!auth) {
+        return c.json({ error: "Invalid or expired API key" }, 401);
+    }
+    if (auth.userId === null) {
+        return c.json(
+            { error: "This API key is not attached to a user account" },
+            403,
+        );
+    }
+    if (auth.type !== "secret" || apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
+        return c.json(
+            { error: `${action} requires a secret (sk_) API key` },
+            403,
+        );
+    }
+    return { ...auth, userId: auth.userId };
 }
 
-function mediaUrl(id: string): string {
-    return `https://${DOMAIN}/${id}`;
+function fileTooLargeError(maxSize: number): { error: string } {
+    return { error: `File too large. Max size: ${maxSize / 1024 / 1024}MB` };
 }
 
 // Splits comma-separated `tags` values from validated multipart or JSON input.
@@ -226,10 +307,11 @@ interface MediaItemResponse {
 function toItemResponse(
     item: CatalogItem,
     tagsByItem: Map<string, string[]>,
+    origin: string | undefined,
 ): MediaItemResponse {
     return {
         id: item.id,
-        url: mediaUrl(item.id),
+        url: mediaUrl(item.id, origin),
         contentType: item.contentType,
         size: item.size,
         tags: tagsByItem.get(item.id) ?? [],
@@ -240,6 +322,7 @@ function toItemResponse(
 async function toPageResponse(
     db: ReturnType<typeof getDb>,
     page: CatalogPage,
+    origin: string | undefined,
 ): Promise<{
     items: MediaItemResponse[];
     nextCursor: string | null;
@@ -248,7 +331,9 @@ async function toPageResponse(
     const itemIds = page.items.map((item) => item.id);
     const tagsByItem = await tagsForItems(db, itemIds);
     return {
-        items: page.items.map((item) => toItemResponse(item, tagsByItem)),
+        items: page.items.map((item) =>
+            toItemResponse(item, tagsByItem, origin),
+        ),
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,
     };
@@ -263,7 +348,7 @@ const UploadResponseSchema = z.object({
         .array(z.string())
         .optional()
         .describe(
-            "Tags the upload was published with; present only when tagged",
+            "Requested gallery tags. A 202 response means publication is pending.",
         ),
 });
 
@@ -352,19 +437,22 @@ const DeleteResponseSchema = z.object({
 // (query values arrive as strings) bounded to [1, MAX_LIMIT]; non-numeric,
 // out-of-range, or repeated values are rejected with a 400 — the standard
 // behavior for a scalar param. `cursor` is a plain optional string.
+function pageLimit(maximum: number) {
+    return z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(maximum)
+        .optional()
+        .describe(`Page size, 1–${maximum}. Omitted → ${DEFAULT_LIMIT}.`);
+}
 const MediaListQuerySchema = z.object({
     tag: z
         .string()
         .describe(
             "Required. The public gallery to list: items carrying this tag, any owner.",
         ),
-    limit: z.coerce
-        .number()
-        .int()
-        .min(1)
-        .max(MAX_LIMIT)
-        .optional()
-        .describe(`Page size, 1–${MAX_LIMIT}. Omitted → ${DEFAULT_LIMIT}.`),
+    limit: pageLimit(MAX_LIMIT),
     cursor: z
         .string()
         .optional()
@@ -372,6 +460,54 @@ const MediaListQuerySchema = z.object({
             "Opaque pagination cursor from a previous response's nextCursor.",
         ),
 });
+
+const OwnerMediaQuerySchema = MediaListQuerySchema.omit({ tag: true }).extend({
+    limit: pageLimit(MEDIA_LIBRARY_PAGE_SIZE),
+    q: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+            "Search by part of an upload's file name or tag, or of the model that generated a file.",
+        ),
+    source: z
+        .enum(["uploaded", "generated"])
+        .optional()
+        .describe("List only uploads or only generated files."),
+    type: z
+        .enum(MEDIA_TYPES)
+        .optional()
+        .describe(
+            "List only images, videos or audio, or `other` for every other upload type.",
+        ),
+});
+
+// Emit query and body validation failures in the same {error} shape as every
+// other error response instead of the validator's default body.
+function validateInput<T extends z.ZodType>(
+    target: "query" | "json",
+    schema: T,
+) {
+    const label = target === "query" ? "Invalid query" : "Invalid JSON body";
+    return validator(target, schema, (result, c) => {
+        if (!result.success) {
+            const issue = result.error[0];
+            const path = issue?.path
+                ?.map((p) =>
+                    typeof p === "object" ? String(p.key) : String(p),
+                )
+                .join(".");
+            return c.json(
+                {
+                    error: `${label}${path ? ` (${path})` : ""}: ${issue?.message ?? "validation failed"}`,
+                },
+                400,
+            );
+        }
+    });
+}
 
 const api = new Hono<{ Bindings: Env }>();
 
@@ -392,7 +528,7 @@ api.post(
         tags: ["media.pollinations.ai"],
         summary: "Upload media",
         description:
-            "Upload an image, audio, or video file via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its media MIME type and Content-Length headers. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads remain limited to 100 MiB because base64 decoding buffers in Worker memory. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Untagged files cannot be deleted. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable. **Alpha:** the publish tagging is new and may still change.",
+            "Upload a file of any type via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its MIME type and Content-Length headers. Files are served with `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy, so HTML, SVG and scripts never run on the media origin. A raw body with `Content-Type: application/json` is read as the base64 upload request, not as a file: upload a `.json` file as multipart field `file`. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Uploads made with a user-owned API key can be deleted with DELETE /media/{id}. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable.\n\n**Private list.** With a user-owned API key, every upload (tagged or not) is added to your private list (GET /media/mine). Anonymous or app-only keys are not tracked. **Alpha:** the publish tagging and private list are new and may still change.",
         parameters: [
             {
                 in: "query",
@@ -448,6 +584,15 @@ api.post(
             },
         },
         responses: {
+            202: {
+                description:
+                    "File stored. Publication to its requested galleries is pending and retries automatically.",
+                content: {
+                    "application/json": {
+                        schema: resolver(UploadResponseSchema),
+                    },
+                },
+            },
             200: {
                 description: "Upload successful",
                 headers: {
@@ -534,7 +679,7 @@ api.post(
         // account; wrangler.toml sets the limit.
         await limitRequests(
             c,
-            c.env.UPLOAD_RATE_LIMITER,
+            "UPLOAD_RATE_LIMITER",
             authResult.userId ?? authResult.keyId ?? "unattributed",
             60,
         );
@@ -653,14 +798,48 @@ api.post(
             }
 
             try {
-                const upload = await uploadUnlistedMedia(c.env, body, {
+                const storedAt = new Date().toISOString();
+                const fileName = rawUploadFileName(c.req.raw.headers);
+                const id = crypto.randomUUID();
+                const record = authResult.userId !== null && {
+                    id,
+                    ownerUserId: authResult.userId,
+                    appKeyId: authResult.byopClientKeyId,
                     contentType: requestContentType,
-                    fileName: rawUploadFileName(c.req.raw.headers),
+                    name: storedFileName(fileName),
                     size: bodySize,
-                    ...uploader,
-                });
+                    storedAt,
+                    tags: [],
+                };
+                // Written before the bytes, so the cron finds the file if
+                // this Worker stops before its library row.
+                const marker =
+                    record &&
+                    (await deferUploadRecord(c.env, {
+                        ...record,
+                        beforeStore: true,
+                    }));
+                const upload = await uploadUnlistedMedia(
+                    c.env,
+                    body,
+                    {
+                        contentType: requestContentType,
+                        fileName,
+                        size: bodySize,
+                        ...uploader,
+                        ...(authResult.userId !== null && {
+                            cacheControl: DELETABLE_CACHE_CONTROL,
+                        }),
+                    },
+                    storedAt,
+                    id,
+                );
                 logUpload(upload.id, upload.size, upload.contentType);
                 if (privacyApplied) c.header("X-Safety-Applied", "privacy");
+                if (record && marker) {
+                    await recordUpload(c.env, record);
+                    await dropUploadMarker(c.env, marker);
+                }
                 return c.json(upload);
             } catch (error) {
                 console.error("Upload error:", error);
@@ -686,15 +865,44 @@ api.post(
                 }
                 requestedId = parsedId.data;
                 fileSize = stagedUpload.size;
+                // A part sent without a Content-Type (Python requests does
+                // this) reaches us as busboy's RFC 7578 default, text/plain,
+                // so a known media extension decides, as before streaming.
                 contentType =
-                    stagedUpload.contentType ||
-                    detectContentType(stagedUpload.fileName);
+                    !stagedUpload.contentType ||
+                    stagedUpload.contentType === "text/plain"
+                        ? detectContentType(
+                              stagedUpload.fileName,
+                              stagedUpload.contentType,
+                          )
+                        : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
             } else if (requestContentType.includes("application/json")) {
+                // Counted while reading, as Content-Length can be absent.
+                // Each chunk is decoded as it arrives and then dropped.
+                const decoder = new TextDecoder();
+                const parts: string[] = [];
+                let received = 0;
+                try {
+                    const reader = c.req.raw.body?.getReader();
+                    while (reader) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        received += value.byteLength;
+                        if (received > bufferedWireLimit) {
+                            await reader.cancel();
+                            return c.json(fileTooLargeError(jsonMaxSize), 413);
+                        }
+                        parts.push(decoder.decode(value, { stream: true }));
+                    }
+                    parts.push(decoder.decode());
+                } catch {
+                    return c.json({ error: "Invalid JSON body" }, 400);
+                }
                 let rawBody: unknown;
                 try {
-                    rawBody = await c.req.json();
+                    rawBody = JSON.parse(parts.join(""));
                 } catch {
                     return c.json({ error: "Invalid JSON body" }, 400);
                 }
@@ -803,17 +1011,18 @@ api.post(
                 );
                 id = `u_${namespace}_${requestedId}`;
                 // An expired published file still has a gallery entry. Do not
-                // attach a new upload to that old entry, even without new tags.
-                if (
-                    (await catalogItemOwner(getDb(c.env.DB), id)) !== undefined
-                ) {
+                // attach a new upload to it. An expired unpublished upload's
+                // catalog row is replaced by the insert below.
+                if ((await tagsForItems(getDb(c.env.DB), [id])).has(id)) {
                     return c.json({ error: "Media ID already exists" }, 409);
                 }
             }
             const cacheControl =
                 tags.length > 0 || requestedId !== undefined
                     ? UNCACHED_CACHE_CONTROL
-                    : IMMUTABLE_CACHE_CONTROL;
+                    : authResult.userId !== null
+                      ? DELETABLE_CACHE_CONTROL
+                      : IMMUTABLE_CACHE_CONTROL;
 
             if (privacyRequested && isImage(contentType)) {
                 if (fileSize > MAX_PRIVACY_IMAGE_SIZE) {
@@ -852,6 +1061,7 @@ api.post(
                 privacyApplied = true;
             }
 
+            const storedAt = new Date().toISOString();
             const putOptions: R2PutOptions = {
                 ...(requestedId !== undefined && {
                     onlyIf: new Headers({ "If-None-Match": "*" }),
@@ -861,11 +1071,29 @@ api.post(
                     cacheControl,
                 },
                 customMetadata: {
-                    uploadedAt: new Date().toISOString(),
+                    uploadedAt: storedAt,
                     originalName: storedFileName(fileName),
                     ...uploader,
                 },
             };
+            const record = authResult.userId !== null && {
+                id,
+                ownerUserId: authResult.userId,
+                appKeyId: authResult.byopClientKeyId,
+                contentType,
+                name: storedFileName(fileName),
+                size: fileSize,
+                storedAt,
+                tags,
+            };
+            // Written before the bytes, so the cron finds the file if this
+            // Worker stops before its library row.
+            const marker =
+                record &&
+                (await deferUploadRecord(c.env, {
+                    ...record,
+                    beforeStore: true,
+                }));
             let stored: R2Object | null;
             if (stagedUpload) {
                 stored = await putStagedMultipartUpload(
@@ -884,37 +1112,29 @@ api.post(
                 throw new Error("Missing decoded upload body");
             }
             if (requestedId !== undefined && stored === null) {
+                if (marker) await dropUploadMarker(c.env, marker);
                 return c.json({ error: "Media ID already exists" }, 409);
             }
 
-            // Tags are the publish action: only tagged uploads get catalog
-            // rows (untagged uploads stay uncataloged blobs behind their
-            // unguessable id). The write is awaited inline (not waitUntil):
-            // a D1 failure must surface as a 500, not be silently swallowed.
-            // `tags` non-empty implies a user-attached key (rejected above
-            // otherwise), so ownerUserId is always real here.
-            if (tags.length > 0 && authResult.userId !== null) {
-                const db = getDb(c.env.DB);
-                await insertUploadCatalogItem(db, {
-                    id,
-                    ownerUserId: authResult.userId,
-                    appKeyId: authResult.byopClientKeyId,
-                    contentType,
-                    size: fileSize,
-                    tags,
-                });
+            let indexed = true;
+            if (record && marker) {
+                indexed = await recordUpload(c.env, record);
+                await dropUploadMarker(c.env, marker);
             }
 
             logUpload(id, fileSize, contentType);
 
             if (privacyApplied) c.header("X-Safety-Applied", "privacy");
-            return c.json({
-                id,
-                url: mediaUrl(id),
-                contentType,
-                size: fileSize,
-                ...(tags.length > 0 ? { tags } : {}),
-            });
+            return c.json(
+                {
+                    id,
+                    url: mediaUrl(id, c.env.MEDIA_ORIGIN),
+                    contentType,
+                    size: fileSize,
+                    ...(tags.length > 0 ? { tags } : {}),
+                },
+                !indexed && tags.length ? 202 : 200,
+            );
         } catch (error) {
             if (
                 error instanceof Error &&
@@ -964,24 +1184,7 @@ api.get(
         },
     }),
     keyCheckRateLimit,
-    validator("query", MediaListQuerySchema, (result, c) => {
-        // Emit validation failures in the same {error} shape as every other
-        // error response instead of the validator's default body.
-        if (!result.success) {
-            const issue = result.error[0];
-            const path = issue?.path
-                ?.map((p) =>
-                    typeof p === "object" ? String(p.key) : String(p),
-                )
-                .join(".");
-            return c.json(
-                {
-                    error: `Invalid query${path ? ` (${path})` : ""}: ${issue?.message ?? "validation failed"}`,
-                },
-                400,
-            );
-        }
-    }),
+    validateInput("query", MediaListQuerySchema),
     async (c) => {
         const query = c.req.valid("query");
         const limit = query.limit ?? DEFAULT_LIMIT;
@@ -1006,10 +1209,235 @@ api.get(
 
         // Anyone may list a gallery, so addresses cannot bound a flood:
         // cap all listings together before D1.
-        await limitRequests(c, c.env.LIST_RATE_LIMITER, "list", 60);
+        await limitRequests(c, "LIST_RATE_LIMITER", "list", 60);
         const db = getDb(c.env.DB);
         const page = await listMedia(db, { tag, limit, cursor });
-        return c.json(await toPageResponse(db, page));
+        return c.json(await toPageResponse(db, page, c.env.MEDIA_ORIGIN));
+    },
+);
+
+api.get(
+    "/media/mine",
+    describeRoute({
+        tags: ["media.pollinations.ai"],
+        summary: "List your media library",
+        description:
+            "List your uploads and stored image, video and audio generation results, including cached results, newest first. An app key obtained through sign-in lists only that app's results. Requires a user-owned secret API key. File URLs are public. `createdAt` is the upload time for an upload and the latest delivery time for a generation, so receiving a cached result again moves it to the top. Expired or replaced files are skipped, so a page may be short. Even an empty page can have a nextCursor. Follow nextCursor while hasMore is true. Listing, extending and removing files share a limit of 60 requests per minute per account.",
+        responses: {
+            200: {
+                description: "Page of your media items",
+                content: {
+                    "application/json": {
+                        schema: resolver(
+                            MediaPageResponseSchema.extend({
+                                items: z.array(
+                                    MediaItemResponseSchema.extend({
+                                        source: z.enum([
+                                            "uploaded",
+                                            "generated",
+                                        ]),
+                                        canDelete: z
+                                            .boolean()
+                                            .describe(
+                                                "true when DELETE /media/{id} with this key can delete the file as it exists now.",
+                                            ),
+                                        name: z
+                                            .string()
+                                            .nullable()
+                                            .describe(
+                                                "The uploaded file's name, or null for generated files and uploads sent without one.",
+                                            ),
+                                        model: z
+                                            .string()
+                                            .nullable()
+                                            .describe(
+                                                "The model that generated the file, or null for uploads.",
+                                            ),
+                                        storedAt: z
+                                            .string()
+                                            .describe(
+                                                "Identifies the stored version of the file. Send it back to extend the file, so a replacement at the same URL is never renewed by mistake.",
+                                            ),
+                                        expiresAt: z.string(),
+                                    }),
+                                ),
+                            }),
+                        ),
+                    },
+                },
+            },
+            400: {
+                description: "Invalid cursor or limit",
+                content: {
+                    "application/json": { schema: resolver(ErrorSchema) },
+                },
+            },
+            401: {
+                description: "Missing or invalid API key",
+                content: {
+                    "application/json": { schema: resolver(ErrorSchema) },
+                },
+            },
+            403: {
+                description:
+                    "Key is not a secret (`sk_`) key or is not attached to a user account",
+                content: {
+                    "application/json": { schema: resolver(ErrorSchema) },
+                },
+            },
+            429: RateLimitedResponse,
+            503: KeyCheckUnavailableResponse,
+        },
+    }),
+    keyCheckRateLimit,
+    validateInput("query", OwnerMediaQuerySchema),
+    async (c) => {
+        const auth = await verifyOwnerKey(c, "Listing your media");
+        if (auth instanceof Response) return auth;
+
+        const query = c.req.valid("query");
+        c.header("Cache-Control", "private, no-store");
+        try {
+            const page = await listLibrary(
+                c.env,
+                auth.userId,
+                auth.byopClientKeyId,
+                {
+                    limit: query.limit ?? DEFAULT_LIMIT,
+                    cursor: query.cursor,
+                    q: query.q,
+                    source: query.source,
+                    type: query.type,
+                },
+            );
+            return page === 429 ? mediaLibraryRateLimited(c) : c.json(page);
+        } catch (error) {
+            if (error instanceof InvalidCursorError)
+                return c.json({ error: "Invalid cursor" }, 400);
+            throw error;
+        }
+    },
+);
+
+api.post(
+    "/media/:id/extend",
+    describeRoute({
+        tags: ["media.pollinations.ai"],
+        summary: "Extend a file in your media library",
+        description:
+            "Renew a file with 15 days or less remaining. Send its original storedAt value from your private library. Repeating a successful renewal returns the current expiry. Listing, extending and removing files share a limit of 60 requests per minute per account.",
+        parameters: [
+            {
+                name: "id",
+                in: "path",
+                required: true,
+                schema: {
+                    type: "string",
+                    example: "a1b2c3d4-e5f6-47a8-b9c0-d1e2f3a4b5c6",
+                },
+                description: "The file ID from your library.",
+            },
+        ],
+        responses: {
+            200: {
+                description: "Confirmed expiry",
+                content: {
+                    "application/json": {
+                        schema: resolver(z.object({ expiresAt: z.string() })),
+                    },
+                },
+            },
+            400: {
+                description: "Invalid storedAt timestamp",
+                content: {
+                    "application/json": { schema: resolver(ErrorSchema) },
+                },
+            },
+            401: { description: "Missing or invalid key" },
+            403: { description: "A user-owned secret key is required" },
+            404: { description: "Entry missing, expired or replaced" },
+            429: RateLimitedResponse,
+            503: KeyCheckUnavailableResponse,
+        },
+    }),
+    keyCheckRateLimit,
+    validateInput("json", z.object({ storedAt: z.iso.datetime() })),
+    async (c) => {
+        const auth = await verifyOwnerKey(c, "Extending media");
+        if (auth instanceof Response) return auth;
+        const result = await extendLibrary(
+            c.env,
+            auth.userId,
+            auth.byopClientKeyId,
+            c.req.param("id"),
+            c.req.valid("json").storedAt,
+        );
+        c.header("Cache-Control", "private, no-store");
+        if (result === 429) return mediaLibraryRateLimited(c);
+        return result
+            ? c.json(result)
+            : c.json({ error: "Media item not found" }, 404);
+    },
+);
+
+api.delete(
+    "/media/mine/:id",
+    describeRoute({
+        tags: ["media.pollinations.ai"],
+        summary: "Remove a generated file from your media library",
+        description:
+            "Hide a generated file from GET /media/mine. Generated files are shared by everyone who sends the same request, so they can't be deleted: the file stays at its URL until it expires. Receiving it again puts it back in your library. A key an app received through sign-in removes the file only from that app's list. Delete your uploads with DELETE /media/{id} instead. Listing, extending and removing files share a limit of 60 requests per minute per account.",
+        parameters: [
+            {
+                name: "id",
+                in: "path",
+                required: true,
+                schema: {
+                    type: "string",
+                    example:
+                        "3f2a9c4e8b1d7f6a0e5c2b9d4a8f1e3c7b6d0a2f9e4c8b1d5a7f3e6c0b2d9a4f",
+                },
+                description: "The generated file's ID from your library.",
+            },
+        ],
+        responses: {
+            200: {
+                description: "File removed from your library",
+                content: {
+                    "application/json": {
+                        schema: resolver(
+                            z.object({
+                                removed: z.literal(true),
+                                id: z.string(),
+                            }),
+                        ),
+                    },
+                },
+            },
+            401: { description: "Missing or invalid key" },
+            403: { description: "A user-owned secret key is required" },
+            404: {
+                description: "No generated file with this ID in your library",
+            },
+            429: RateLimitedResponse,
+            503: KeyCheckUnavailableResponse,
+        },
+    }),
+    keyCheckRateLimit,
+    async (c) => {
+        const auth = await verifyOwnerKey(c, "Removing media");
+        if (auth instanceof Response) return auth;
+        const result = await removeFromLibrary(
+            c.env,
+            auth.userId,
+            auth.byopClientKeyId,
+            c.req.param("id"),
+        );
+        c.header("Cache-Control", "private, no-store");
+        if (result === 429) return mediaLibraryRateLimited(c);
+        return result
+            ? c.json(result)
+            : c.json({ error: "Media item not found" }, 404);
     },
 );
 
@@ -1019,14 +1447,14 @@ api.delete(
         tags: ["media.pollinations.ai"],
         summary: "Delete media",
         description:
-            "Delete a published media item you own: the file, its catalog entry, and all its tags are removed, so it disappears from galleries and its URL 404s. Requires your **secret (`sk_`)** API key. Untagged uploads were never published, have no catalog entry, and can't be deleted — they use the same 30-day lifecycle, refreshed by a GET once they are at least 15 days old. **Alpha:** this endpoint is new and its API may still change.",
+            "Delete a file you uploaded with a user-owned API key: the file, its catalog entry, and all its tags are removed, so it disappears from your list and any galleries, and its URL 404s at once. Browsers may keep a copy they already downloaded for up to a day. Requires your **secret (`sk_`)** API key. A key an app received through sign-in deletes only that app's uploads. Uploads made without a user-owned key have no catalog entry and can't be deleted; they use the 30-day lifecycle, refreshed by a GET once they are at least 15 days old. **Alpha:** this endpoint is new and its API may still change.",
         parameters: [
             {
                 name: "id",
                 in: "path",
                 required: true,
                 description:
-                    "Media id (from the upload response or GET /media).",
+                    "Media id (from the upload response, GET /media/mine, or GET /media).",
                 schema: { type: "string" },
             },
         ],
@@ -1047,13 +1475,13 @@ api.delete(
             },
             403: {
                 description:
-                    "Key is not a secret (`sk_`) key, is not attached to a user account, or the item belongs to someone else. Agent run tokens (`ag_`) can't delete media",
+                    "Key is not a secret (`sk_`) key, is not attached to a user account, or the item belongs to someone else or another app. Agent run tokens (`ag_`) can't delete media",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
             },
             404: {
-                description: "No published media item with this id",
+                description: "No cataloged media item with this id",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -1064,60 +1492,18 @@ api.delete(
     }),
     keyCheckRateLimit,
     async (c) => {
-        const apiKey = extractApiKey(c.req.raw);
-        if (!apiKey) {
-            return c.json(
-                {
-                    error: "API key required. Pass via Authorization: Bearer <key> or ?key=<key>",
-                },
-                401,
-            );
-        }
-        const auth = await checkCallerKey(c, apiKey);
-        if (!auth) {
-            return c.json({ error: "Invalid or expired API key" }, 401);
-        }
-        if (auth.userId === null) {
-            return c.json(
-                { error: "This API key is not attached to a user account" },
-                403,
-            );
-        }
-        // Publishable keys ship inside public clients — anyone holding one
-        // could delete the owner's published media, so deletion is
-        // secret-key only. Agent run tokens report their parent key's type,
-        // but they're handed to generated code, so they can't delete either.
-        if (
-            auth.type !== "secret" ||
-            apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)
-        ) {
-            return c.json(
-                { error: "Deleting media requires a secret (sk_) API key" },
-                403,
-            );
-        }
+        const auth = await verifyOwnerKey(c, "Deleting media");
+        if (auth instanceof Response) return auth;
 
         const id = c.req.param("id");
-        const db = getDb(c.env.DB);
-        // Only cataloged (published) items are deletable: an uncataloged id
-        // has no owner record to authorize against, so it answers 404 just
-        // like an unknown id.
-        const owner = await catalogItemOwner(db, id);
-        if (owner === undefined) {
-            return c.json({ error: "Media item not found" }, 404);
-        }
-        if (owner !== auth.userId) {
-            return c.json({ error: "You do not own this media item" }, 403);
-        }
-
-        // Blob first, then catalog rows: if either step fails the item is
-        // still cataloged (owner still resolvable), so the DELETE can simply
-        // be retried — R2 delete is idempotent. The reverse order would
-        // strand an undeletable public blob behind a 404ing retry. In the
-        // brief gap a gallery may list an item whose URL already 404s.
-        await c.env.MEDIA_BUCKET.delete(id);
-        await deleteCatalogItem(db, id);
-
+        const result = await deleteUpload(
+            c.env,
+            auth.userId,
+            auth.byopClientKeyId,
+            id,
+        );
+        if ("error" in result)
+            return c.json({ error: result.error }, result.status);
         console.log(
             JSON.stringify({
                 event: "delete",
@@ -1138,7 +1524,7 @@ api.on(
         tags: ["media.pollinations.ai"],
         summary: "Retrieve media",
         description:
-            "Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention.",
+            "Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention. Add `?download=1` to save the file as an attachment without refreshing retention, including on range requests.",
         security: [],
         responses: {
             200: {
@@ -1172,6 +1558,7 @@ api.on(
                 c.executionCtx,
                 c.req.method,
                 c.req.header("range"),
+                c.req.query("download") === "1",
             );
             if (!response) {
                 return c.json({ error: "Not found" }, 404);
@@ -1211,6 +1598,7 @@ api.get(
     }),
     async (c) => {
         const id = c.req.param("id");
+        if (id.includes("/")) return c.json({ error: "Not found" }, 404);
 
         try {
             const object = await c.env.MEDIA_BUCKET.head(id);
@@ -1219,10 +1607,7 @@ api.get(
                 return c.json({ error: "Not found" }, 404);
             }
 
-            c.header(
-                "Cache-Control",
-                object.httpMetadata?.cacheControl || IMMUTABLE_CACHE_CONTROL,
-            );
+            c.header("Cache-Control", servedCacheControl(object));
             return c.json({
                 id,
                 contentType: await storedMediaContentType(
@@ -1264,6 +1649,7 @@ app.use(
         ],
     }),
 );
+app.use("*", nameD1Caller);
 
 app.get("/", (c) => {
     return c.json({
@@ -1274,12 +1660,16 @@ app.get("/", (c) => {
             retrieve: "GET /:id",
             metadata: "GET /:id/metadata",
             listMedia: "GET /media?tag=<tag> (public tag gallery; no auth)",
+            listMyMedia:
+                "GET /media/mine (your uploads and generations; secret sk_ API key)",
             deleteMedia:
                 "DELETE /media/:id (owner's secret sk_ API key required)",
+            removeMyMedia:
+                "DELETE /media/mine/:id (hide a generated file from your list; secret sk_ API key)",
             docs: "GET /openapi.json",
         },
         limits: {
-            maxFileSize: "400 MiB (multipart or raw upload); 100 MiB (JSON)",
+            maxFileSize: "400 MiB (multipart or raw upload); 25 MiB (JSON)",
         },
     });
 });
@@ -1291,9 +1681,9 @@ app.get("/openapi.json", async (c, next) => {
                 title: "media.pollinations.ai",
                 version: "1.0.0",
                 description:
-                    "Media storage for Pollinations. Upload images, audio, and video and get back a unique id and URL. Uploads require a secret pollinations.ai API key (`sk_`). Retrieval is public. Tagging an upload publishes it to that tag's public gallery; the gallery features (tags, listing, delete) are **alpha** — their API may still change.",
+                    "Media storage for Pollinations. Upload images, audio, and video and get back a unique id and URL. Uploads require a secret pollinations.ai API key (`sk_`). Retrieval is public. User-owned uploads appear in the private list. Tagging an upload publishes it to that tag's public gallery; the gallery features (tags, listing, delete) are **alpha** — their API may still change.",
             },
-            servers: [{ url: `https://${DOMAIN}` }],
+            servers: [{ url: c.env.MEDIA_ORIGIN ?? `https://${DOMAIN}` }],
             components: {
                 securitySchemes: {
                     bearerAuth: {
@@ -1337,9 +1727,39 @@ const MIME_TYPES: Record<string, string> = {
     mkv: "video/x-matroska",
 };
 
-function detectContentType(filename: string): string {
+function detectContentType(filename: string, fallback?: string): string {
     const ext = filename.split(".").pop()?.toLowerCase() || "";
-    return MIME_TYPES[ext] || "application/octet-stream";
+    return MIME_TYPES[ext] || fallback || "application/octet-stream";
 }
 
-export default app;
+// Records D1 calls in Tinybird when D1_CALL_TELEMETRY is "on", so a D1 stall
+// can be traced to media queries as well as Gen's and Enter's.
+const appFetch = app.fetch;
+export default Object.assign(app, {
+    fetch: (request: Request, env: Env, ctx: ExecutionContext) =>
+        withD1Calls(
+            "media",
+            env,
+            ctx,
+            () => ({ route_path: "", method: request.method }),
+            () => appFetch(request, env, ctx),
+        ),
+    scheduled(
+        controller: ScheduledController,
+        env: Env,
+        ctx: ExecutionContext,
+    ) {
+        withD1Calls(
+            "media",
+            env,
+            ctx,
+            () => ({ route_path: controller.cron, method: "CRON" }),
+            () => {
+                ctx.waitUntil(retryUploadRecords(env));
+                ctx.waitUntil(pruneExpiredUploads(env));
+                ctx.waitUntil(purgeDeletedUploads(env));
+                ctx.waitUntil(backfillUploadNames(env));
+            },
+        );
+    },
+});

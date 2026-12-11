@@ -69,7 +69,10 @@ import {
 import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import { callVercelGeminiImageAPI } from "./models/vercelGeminiImageModel.ts";
-import { callVertexAIGeminiImageAPI } from "./models/vertexAIGeminiImageModel.ts";
+import {
+    callNanoBanana3ImageAPI,
+    callVertexAIGeminiImageAPI,
+} from "./models/vertexAIGeminiImageModel.ts";
 import { callWanImageAPI } from "./models/wanImageModel.ts";
 import { callXaiImageAPI } from "./models/xaiModel.ts";
 import { callZImageFalAPI } from "./models/zImageFalModel.ts";
@@ -208,7 +211,7 @@ async function resizeInputImageForGptImage(
 }
 
 /**
- * Calls self-hosted image generation servers (zimage or flux pool).
+ * Calls self-hosted image generation servers (zimage, flux, sana, or moss pool).
  * @param {string} prompt - The prompt for image generation.
  * @param {Object} safeParams - The parameters for image generation.
  * @param {ServerType} poolType - Which registered server pool to use.
@@ -988,6 +991,7 @@ const generateImage = async (
             }
         }
 
+        case "google/gemini-nano-banana-3":
         case "google/gemini-nano-banana-2.1":
         case "google/gemini-nano-banana-2.1:vercel":
         case "google/gemini-2.5-flash-image":
@@ -1002,6 +1006,10 @@ const generateImage = async (
             try {
                 if (safeParams.safe) {
                     await requireSafePrompt(prompt, safeParams, userInfo);
+                }
+
+                if (safeParams.model === "google/gemini-nano-banana-3") {
+                    return callNanoBanana3ImageAPI(prompt, safeParams);
                 }
 
                 return safeParams.model ===
@@ -1154,6 +1162,7 @@ const generateImage = async (
             return await callSeedream5API(prompt, safeParams);
 
         case "bytedance/seedream-5.0-lite:fal":
+        case "black-forest-labs/flux.2-klein-4b:fal":
             return await callFalFallbackImage(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":
@@ -1302,6 +1311,9 @@ const generateImage = async (
         case "black-forest-labs/flux.1-schnell":
             return await callSelfHostedServer(prompt, safeParams, "flux");
 
+        case "openmoss/moss-image":
+            return await callSelfHostedServer(prompt, safeParams, "moss");
+
         case "black-forest-labs/flux.1-schnell:deepinfra":
             return await callFluxSchnellDeepInfraAPI(prompt, safeParams);
 
@@ -1317,12 +1329,21 @@ const generateImage = async (
 
 // GPT Image logging functions have been moved to utils/gptImageLogger.js
 
-const prepareMetadata = (
+// Output images can end up public (shared links, app galleries), so their EXIF
+// leaves out the caller's input media URLs.
+export const prepareMetadata = (
     prompt: string,
     originalPrompt: string,
     safeParams: ImageParams,
-): ImageParams & { prompt: string; originalPrompt: string } => {
-    return { prompt, originalPrompt, ...safeParams };
+) => {
+    const {
+        image: _image,
+        reference_images: _referenceImages,
+        reference_videos: _referenceVideos,
+        reference_audios: _referenceAudios,
+        ...params
+    } = safeParams;
+    return { prompt, originalPrompt, ...params };
 };
 
 /**

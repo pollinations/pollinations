@@ -47,7 +47,7 @@ To run multiple services simultaneously during development:
 # Install dependencies for all services
 npm run install:all
 
-# Run all services (enter, gen) with auto-restart
+# Run all services (enter, gen, media) with auto-restart
 npm run dev
 
 # Run individual services

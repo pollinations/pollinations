@@ -45,7 +45,13 @@ function jobBody(c: Context<Env>, id: string, record: AsyncJobRecord) {
 
 async function ownedJob(c: Context<Env>, id: string): Promise<AsyncJobRecord> {
     const userId = c.var.auth.requireUser().id;
-    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(userId);
+    // Records written before GenerationCoordinatorV2 live in the old
+    // namespace until they expire, 24 hours after completion.
+    const job =
+        (await c.env.GENERATION_COORDINATOR.getByName(id).status(userId)) ??
+        (await c.env.GENERATION_COORDINATOR_LEGACY?.getByName(id).status(
+            userId,
+        ));
     if (!job) throw new HTTPException(404, { message: "Job not found" });
     return job;
 }

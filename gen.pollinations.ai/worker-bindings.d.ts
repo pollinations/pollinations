@@ -54,6 +54,9 @@ interface CloudflareBindings {
         import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
     >;
     GENERATION_COORDINATOR: DurableObjectNamespace<
+        import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinatorV2
+    >;
+    GENERATION_COORDINATOR_LEGACY?: DurableObjectNamespace<
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;
     DB: D1Database;

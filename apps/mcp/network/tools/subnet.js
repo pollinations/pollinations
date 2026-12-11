@@ -1,6 +1,6 @@
 import ipaddr from "ipaddr.js";
 import { z } from "zod";
-import { validAddress } from "./cidr.js";
+import { parseAddress, validAddress } from "./cidr.js";
 
 const MAX_SPLIT_BITS = 8;
 const MAX_SPLIT_SUBNETS = 1 << MAX_SPLIT_BITS;
@@ -44,7 +44,7 @@ function parseCidr(text) {
             `Invalid CIDR "${text}": use dotted-decimal IPv4 or zone-free IPv6 with a CIDR prefix`,
         );
     }
-    const ip = ipaddr.parse(addrText);
+    const ip = parseAddress(addrText);
     const version = ip.kind() === "ipv4" ? 4 : 6;
     const bits = version === 4 ? 32 : 128;
     const prefix = Number(prefixText);
@@ -82,7 +82,7 @@ function parseTargetIpOrCidr(text) {
             `Invalid IP address "${text}": use dotted-decimal IPv4 or zone-free IPv6`,
         );
     }
-    const ip = ipaddr.parse(trimmed);
+    const ip = parseAddress(trimmed);
     const version = ip.kind() === "ipv4" ? 4 : 6;
     const bits = version === 4 ? 32 : 128;
     const value = ipToBigInt(ip);

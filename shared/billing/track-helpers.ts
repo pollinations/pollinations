@@ -449,7 +449,7 @@ async function creditDev(
         );
     }
     log.debug(
-        "Credited {credit} pollen to dev {devUserId} {bucket} balance (markup={pct}%)",
+        "Credited {credit} USD to dev {devUserId} {bucket} balance (markup={pct}%)",
         {
             credit: creditAmount,
             devUserId: markup.devUserId,
@@ -482,7 +482,7 @@ async function creditCommunityOwner(
         );
     }
     log.debug(
-        "Credited {credit} pollen to community model owner {userId} {bucket} balance (reward={pct}%)",
+        "Credited {credit} USD to community model owner {userId} {bucket} balance (reward={pct}%)",
         {
             credit: reward.credit,
             userId: reward.userId,
@@ -599,7 +599,7 @@ async function deductUserBalance(
         };
 
         log.debug(
-            "Decremented {price} pollen from user {userId} (quest: -{fromTier}, pack: -{fromPack})",
+            "Debited {price} USD from user {userId} (quest credit: -{fromTier}, paid credit: -{fromPack})",
             {
                 price: amount,
                 userId,

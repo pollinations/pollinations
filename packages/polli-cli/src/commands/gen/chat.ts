@@ -6,7 +6,7 @@ import { paymentHint, requireKey } from "../../lib/api.js";
 import { POLLI_CLIENT } from "../../lib/client.js";
 import { BASE_URL } from "../../lib/config.js";
 import { numberOption } from "../../lib/number-option.js";
-import { getOutputMode, printError, printResult } from "../../lib/output.js";
+import { getOutputMode, printError } from "../../lib/output.js";
 import { streamSSE, throwIfFailed } from "../../lib/stream.js";
 
 interface Message {
@@ -119,12 +119,16 @@ export function createChatCommand() {
                             message?.content || message?.refusal || "";
                         messages.push({ role: "assistant", content });
                         if (data.usage) totalTokens += data.usage.total_tokens;
-                        printResult({
-                            role: "assistant",
-                            content,
-                            model: data.model,
-                            tokens: data.usage?.total_tokens,
-                        });
+                        // One compact object per turn: the REPL is a stream, so
+                        // pretty-printing would concatenate JSON documents.
+                        process.stdout.write(
+                            `${JSON.stringify({
+                                role: "assistant",
+                                content,
+                                model: data.model,
+                                tokens: data.usage?.total_tokens,
+                            })}\n`,
+                        );
                         return;
                     }
 

@@ -110,6 +110,48 @@ describe("polli gen chat session lifecycle", () => {
         );
     });
 
+    it("emits one compact JSON object per turn in JSON mode", async () => {
+        prepare(async () =>
+            Response.json({
+                choices: [
+                    {
+                        message: { role: "assistant", content: "hi" },
+                        finish_reason: "stop",
+                    },
+                ],
+                model: "test-model",
+                usage: { total_tokens: 7 },
+            }),
+        );
+        setOutputMode("json");
+
+        const line = await startSession();
+        await line("hello");
+        await line("again");
+        await line("/exit");
+
+        const output = vi
+            .mocked(process.stdout.write)
+            .mock.calls.map(([chunk]) => String(chunk))
+            .join("");
+        const lines = output.trim().split("\n");
+        expect(lines).toHaveLength(2);
+        expect(lines.map((value) => JSON.parse(value))).toEqual([
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+        ]);
+    });
+
     it.each(["human", "json"] as const)(
         "does not retain a failed HTTP 200 completion in %s chat history",
         async (mode) => {

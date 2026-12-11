@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Hidden Ink",
+    "url": "https://scalyxapp-jpg.github.io/hidden-ink",
+    "description": "Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/hidden-ink",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21022",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/2f4ac558-2cc7-4f20-a2c0-8df21263d145"
+  },
+  {
     "emoji": "📚",
     "name": "Singcheck",
     "url": "https://rekty.github.io/singcheck",

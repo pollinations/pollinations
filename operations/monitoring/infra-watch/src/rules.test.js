@@ -790,10 +790,14 @@ test("infrastructure cards turn green and show the confirmed recovery", () => {
 
 test("who an opening card pings", () => {
     const ping = (incident) => renderCard("k", incident, { now: 0 }).ping;
+    // 11 Dec 01:48: qwen3guard failed one account, outside its last 5-minute
+    // sample, which counted 0 failing callers. That card pinged.
     const one = opened({
-        info: { ...opened().info, callers: { callers: 6, failing_callers: 1 } },
+        affectedAccounts: 1,
+        info: { ...opened().info, callers: { callers: 1, failing_callers: 0 } },
     });
     assert.equal(ping(one), false);
+    assert.equal(ping(opened({ affectedAccounts: 2 })), true);
     assert.equal(ping(opened({ kind: "PRIMARY_WEAK" })), false);
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
     assert.equal(ping(host("PUBLIC_DOWN")), true);

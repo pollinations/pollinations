@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Say Again",
+    "url": "https://say-again-mrbrolz.glazeddog2.chatgpt.site",
+    "description": "Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/say-again",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21906",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/ad0fdb4c-6b8c-4d57-8d12-9018de6695b9"
+  },
+  {
     "emoji": "🖼️",
     "name": "Field Journal",
     "url": null,

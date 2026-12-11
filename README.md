@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Say Again](https://say-again-mrbrolz.glazeddog2.chatgpt.site) | Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Field Journal](https://github.com/MrBRolz/pollinations-field-journal) | An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance. | [@MrBRolz](https://github.com/MrBRolz) |
 | [💬 Dotti — DANCA Media Concierge](https://dancamedia.danca.world/dotti) | Dotti is DANCA Media's live AI concierge and customer service chat, powered by the Pollinations API (gen.pollinations.ai, model 'openai') from a server-side endpoint. | [@blackadidanca](https://github.com/blackadidanca) |
 | [💼 ProofPulse](https://proof-pulse-ashy.vercel.app) | Verify prediction market evidence with SHA-256 dossiers for Delphi and Polymarket. Uses Pollinations Pay (quest or paid credits) for web search, PDF reading, fact checks, and TTS. | [@hhio618](https://github.com/hhio618) |
@@ -30,7 +31,6 @@
 | [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Machine Mind](https://benjaminkincses.github.io/machine-mind) | A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎬 Voice Character Studio](https://rekty1988-voice-character-studio.static.hf.space) | Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go. | [@rekty](https://github.com/rekty) |
-| [💼 Pollen Towers](https://scalyxapp-jpg.github.io/pollen-towers) | A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -1584,6 +1584,14 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "accounts/fireworks/models/minimax-m3p1-flash",
             serviceTier: "default",
         }),
+    "minimax/minimax-m3.1-flash:vercel:inference-net": () =>
+        createVercelAIGatewayModelConfig({
+            model: "minimax/minimax-m3.1-flash",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["inference-net"] } },
+            },
+        }),
     "MiniMaxAI/MiniMax-M3": () =>
         createDeepInfraModelConfig({ model: "MiniMaxAI/MiniMax-M3" }),
     "azure/Nemotron-3.5-Lightning": () =>

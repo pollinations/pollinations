@@ -659,6 +659,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "minimax/minimax-m3.1-flash": {
+        "minimax/minimax-m3.1-flash:vercel:inference-net": {
+            provider: "vercel",
+            fallbackOnStatuses: [429],
+            contextLength: 1_000_000,
+            maxCompletionTokens: 524_288,
+            cost: {
+                promptTextTokens: perMillion(0.1),
+                promptCachedTokens: perMillion(0.005),
+                completionTextTokens: perMillion(0.5),
+            },
+        },
+    },
     "qwen/qwen3.7-plus": {
         "qwen/qwen3.7-plus:alibaba": {
             provider: "alibaba",

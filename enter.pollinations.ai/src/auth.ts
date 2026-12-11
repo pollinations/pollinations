@@ -33,7 +33,7 @@ import {
     getSessionFromCtx,
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
-import { and, DrizzleQueryError, eq } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
@@ -274,6 +274,12 @@ export function createAuth(
                 // GitHub stays connected once linked: quests and community
                 // models key on users.github_id.
                 if (authContext.path === "/unlink-account") {
+                    if (authContext.body?.providerId === "github")
+                        throw new APIError("BAD_REQUEST", {
+                            code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
+                            message:
+                                "GitHub can't be disconnected once connected.",
+                        });
                     const accountId = authContext.body?.accountId;
                     const session = await getSessionFromCtx(authContext);
                     if (session && typeof accountId === "string") {
@@ -282,7 +288,10 @@ export function createAuth(
                             .from(accountTable)
                             .where(
                                 and(
-                                    eq(accountTable.id, accountId),
+                                    or(
+                                        eq(accountTable.id, accountId),
+                                        eq(accountTable.accountId, accountId),
+                                    ),
                                     eq(accountTable.userId, session.user.id),
                                     eq(accountTable.providerId, "github"),
                                 ),

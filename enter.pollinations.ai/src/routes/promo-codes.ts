@@ -6,7 +6,7 @@ import {
 } from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { count, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -126,6 +126,21 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
 
         const db = drizzle(c.env.DB, { schema });
         const questId = `promo:${promo.eventId}`;
+        const [alreadyRedeemedByUser] = await db
+            .select({ id: schema.rewards.id })
+            .from(schema.rewards)
+            .where(
+                and(
+                    eq(schema.rewards.userId, user.id),
+                    eq(schema.rewards.questId, questId),
+                ),
+            )
+            .limit(1);
+        if (alreadyRedeemedByUser) {
+            throw new HTTPException(409, {
+                message: "You have already redeemed a code for this event",
+            });
+        }
         // ponytail: count-then-insert isn't atomic, so simultaneous redemptions
         // at the limit can overshoot it slightly; fine for event-sized limits.
         const [redeemed] = await db

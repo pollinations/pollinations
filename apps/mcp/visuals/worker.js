@@ -623,8 +623,7 @@ export function chartSizeError(spec) {
 // Old Polli sized the Mermaid viewport from the source: wider for more nodes,
 // taller for more lines, LR/RL flowcharts capped at 800.
 export function diagramViewport(source) {
-    const lines = source.split("
-").length;
+    const lines = source.split("\n").length;
     const nodes =
         Math.max(
             source.split("-->").length - 1,
@@ -633,7 +632,7 @@ export function diagramViewport(source) {
         ) + 1;
     const width = Math.min(1920, Math.max(1100, 900 + nodes * 35));
     let height = Math.min(1080, Math.max(800, 650 + lines * 12));
-    if (/^\s*(flowchart|graph)\s+(LR|RL)/m.test(source)) {
+    if (/^\s*(flowchart|graph)\s+(LR|RL)\b/m.test(source)) {
         height = Math.min(height, 800);
     }
     return { width, height, deviceScaleFactor: 2 };

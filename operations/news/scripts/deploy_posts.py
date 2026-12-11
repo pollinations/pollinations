@@ -347,9 +347,17 @@ def main() -> None:
     for number, targets in waiting.items():
         if targets:
             continue
-        pr = github(f"pulls/{number}")
-        folder = f"{PRS_DIR}/{pr['merged_at'][:7]}"
-        outcome = deliver(folder, f"pr-{number}", lambda pr=pr: prepare_post(pr, token, webhook))
+        try:
+            pr = github(f"pulls/{number}")
+            folder = f"{PRS_DIR}/{pr['merged_at'][:7]}"
+            outcome = deliver(folder, f"pr-{number}", lambda pr=pr: prepare_post(pr, token, webhook))
+        except Exception as error:  # noqa: BLE001 - one bad PR must not block the rest
+            # A GitHub read, Dev-project lookup, note, model call or picture can
+            # raise instead of returning a prepared send. Keep that PR held and
+            # try the others, then fail the run with every problem listed.
+            print(f"  #{number}: {type(error).__name__}: {error}")
+            problems.append(f"#{number} ({type(error).__name__})")
+            continue
         print(f"  #{number}: {outcome}")
         if outcome in ("done", "already done"):
             del state["held"][number]

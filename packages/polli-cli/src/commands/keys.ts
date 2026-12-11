@@ -8,6 +8,7 @@ import {
     printResult,
     printSuccess,
     printTable,
+    printWarn,
 } from "../lib/output.js";
 
 interface KeyInfo {
@@ -235,6 +236,14 @@ Examples:
                 process.stdout.write(`  ${created.key}\n\n`);
             }
 
+            // The server gives a key the expiry of the key that created it, so an
+            // app key made from a `polli auth login` session dies with that login.
+            if (created.expiresAt && opts.expiresIn === undefined) {
+                printWarn(
+                    `This key expires ${created.expiresAt.slice(0, 10)}, like the key that created it. For a long-lived app key, create it at https://enter.pollinations.ai/keys.`,
+                );
+            }
+
             printResult({
                 id: created.id,
                 key: created.key,
@@ -314,6 +323,7 @@ const revoke = new Command("revoke")
             });
 
             printSuccess(`Key ${id} revoked.`);
+            if (getOutputMode() === "json") printResult({ id });
         } catch (err) {
             fail("Failed to revoke key", err);
         }

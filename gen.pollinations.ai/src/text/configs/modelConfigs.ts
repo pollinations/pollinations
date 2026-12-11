@@ -289,6 +289,15 @@ export const portkeyConfig: PortkeyConfigMap = {
     }),
     "gpt-6-luna-decisions": () => ({
         provider: "openai",
+        directEndpoint:
+            "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+        directAuthHeader: "api-key",
+        authKey: textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
+        model: "gpt-6-luna",
+        decisionsProtocol: "openai",
+    }),
+    "openai/gpt-6-luna-decisions:openai": () => ({
+        provider: "openai",
         directEndpoint: "https://api.openai.com/v1/decisions",
         authKey: textEnvironmentValue("OPENAI_API_KEY"),
         model: "gpt-6-luna",
@@ -725,6 +734,17 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-air",
         }),
+    "inclusionai/lingsante-3.1-air-vl": () =>
+        createDeepInfraModelConfig({
+            model: "inclusionAI/LingSante-3.1-air-VL",
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+        }),
+    "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4":
+        createPinnedOpenRouterConfig(
+            "inclusionai/lingsante-3.1-air-vl",
+            "deepinfra/fp4",
+        ),
     "inclusionai/ling-3.1-flash": () =>
         createNovitaModelConfig({ model: "inclusionai/ling-3.1-flash" }),
     "inclusionai/ling-3.1-flash:vercel:novita": () =>
@@ -942,6 +962,23 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "reflection/beam-1.0": () =>
+        createVercelAIGatewayModelConfig({
+            model: "reflection/beam",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["reflection"] } },
+            },
+        }),
+    "reflection/beam-1.0:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "reflection/beam-1.0-501b-a23b",
+            defaultOptions: {
+                provider: {
+                    only: ["nebius/fp4", "coreweave/nvfp4"],
+                    allow_fallbacks: false,
+                },
+            },
+        }),
     "upstage/solar-mini-4-5": createPinnedOpenRouterConfig(
         "upstage/solar-mini-4-5",
         "upstage/zdr",
@@ -1055,17 +1092,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         createDeepInfraModelConfig({ model: "meta-models/Muse-Glimmer-30B" }),
     "qwen/qwen3.8-2.4t-a95b": () =>
         createAlibabaModelConfig({ model: "qwen3.8-2.4t-a95b" }),
-    "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": () =>
-        createOpenRouterModelConfig({
-            model: "qwen/qwen3.8-2.4t-a95b-20260812",
-            responsesEndpoint: undefined,
-            defaultOptions: {
-                provider: {
-                    only: ["siliconflow/fp8"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
     "moonshotai/Kimi-K2.6": () =>
         createDeepInfraModelConfig({ model: "moonshotai/Kimi-K2.6" }),
     "meta-llama/Llama-3.3-70B-Instruct-Turbo": () =>
@@ -1198,10 +1224,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         "gemini-3.1-pro-preview",
         "google-vertex/global",
     ),
-    "qwen-vision-pro-openrouter-novita": createPinnedOpenRouterConfig(
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
-    ),
     "z-ai/glm-5.4": () =>
         createVercelAIGatewayModelConfig({
             model: "zai/glm-5.4",
@@ -1242,14 +1264,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
-    "deepseek-v4-pro-openrouter-streamlake": createPinnedOpenRouterConfig(
-        "deepseek/deepseek-v4-pro-0813",
-        "streamlake",
-    ),
-    "qwen-coder-large-openrouter-streamlake": createPinnedOpenRouterConfig(
-        "qwen/qwen3-coder-next",
-        "streamlake",
-    ),
 
     // -- Inception Labs -----------------------------------------------------
     "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
@@ -1767,6 +1781,14 @@ export const portkeyConfig: PortkeyConfigMap = {
 
     // -- InferencePort (Lightning routers) ------------------------------------
     // "lightning" is the router id that `lightning-text-v2` aliases.
+    "inferenceport-ai/ipai-3-flash": () =>
+        createInferencePortModelConfig({ model: "ipai-3-flash" }),
+    "inferenceport-ai/ipai-3-pro": () =>
+        createInferencePortModelConfig({ model: "ipai-3-pro" }),
+    "inferenceport-ai/ipai-3-max": () =>
+        createInferencePortModelConfig({ model: "ipai-3-max" }),
+    "inferenceport-ai/ipai-3-ultra": () =>
+        createInferencePortModelConfig({ model: "ipai-3-ultra" }),
     "inferenceport-lightning-text-v2": () =>
         createInferencePortModelConfig({ model: "lightning" }),
     "inferenceport-lightning-text-v2.1": () =>

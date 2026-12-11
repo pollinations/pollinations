@@ -669,7 +669,7 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
-test("returns a successful answer and charges nothing when a receipt is malformed", async () => {
+test("fails with 502 and charges nothing when a receipt is malformed", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 1 },
     });
@@ -685,16 +685,13 @@ test("returns a successful answer and charges nothing when a receipt is malforme
         }),
     });
 
-    // The tool ran; only its receipt was bad. The answer must survive and
-    // nothing may be billed on a receipt Gen could not parse.
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        result: {
-            content: [{ type: "text", text: "exa proxied" }],
-        },
-    });
+    // A receipt Gen can't bill fails the call and names the server, so the
+    // server gets fixed instead of running unbilled.
+    expect(response.status).toBe(502);
+    const body = await response.json<{ error: { message: string } }>();
+    expect(body.error.message).toBe(
+        "Exa Search returned an invalid usage receipt, so this call was not charged.",
+    );
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
         tierBalance: 1,
         packBalance: 0,

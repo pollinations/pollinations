@@ -61,6 +61,7 @@ export type MockGithubState = {
         // An issue number in this repository, or an issue elsewhere.
         closingIssues?: (number | { number: number; repository: string })[];
         authorAssociation?: string;
+        body?: string;
         // Co-authored-by trailers on the squash commit.
         coAuthors?: { login: string; databaseId: number }[];
     }>;
@@ -233,6 +234,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                                     ...pullRequestNode(pr),
                                     authorAssociation:
                                         pr.authorAssociation ?? "CONTRIBUTOR",
+                                    body: pr.body ?? "",
                                     baseRefName: pr.base ?? "main",
                                 },
                             ],

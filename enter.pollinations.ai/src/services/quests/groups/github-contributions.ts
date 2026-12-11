@@ -235,13 +235,15 @@ type MergedPrNode = MergedPr & {
     };
 };
 
+type CoAuthoredPr = MergedPrNode & { body: string };
+
 type CoAuthoredCommitsData = {
     repository: Record<
         string,
         {
             authors: { nodes: { user: GitHubUser | null }[] };
             associatedPullRequests: {
-                nodes: (MergedPrNode & {
+                nodes: (CoAuthoredPr & {
                     authorAssociation: string;
                     baseRefName: string;
                 })[];
@@ -362,7 +364,7 @@ query($query:String!,$after:String){
 function coAuthoredCommitsQuery(shas: string[]): string {
     const commits = shas.map(
         (sha, index) =>
-            `c${index}:object(oid:"${sha}"){ ... on Commit{ authors(first:20){ nodes{ user{ databaseId } } } associatedPullRequests(first:1){ nodes{ authorAssociation baseRefName ${MERGED_PR_FIELDS} } } } }`,
+            `c${index}:object(oid:"${sha}"){ ... on Commit{ authors(first:20){ nodes{ user{ databaseId } } } associatedPullRequests(first:1){ nodes{ authorAssociation baseRefName body ${MERGED_PR_FIELDS} } } } }`,
     );
     return `query{ repository(owner:"${REPO_OWNER}",name:"${REPO_NAME}"){ ${commits.join(" ")} } }`;
 }
@@ -736,7 +738,7 @@ async function mergedPrsSinceStart(
 async function coAuthoredPrs(
     token: string,
     user: QuestUser,
-): Promise<MergedPrNode[]> {
+): Promise<CoAuthoredPr[]> {
     const githubId = user.githubId;
     if (!user.githubUsername || githubId === null) return [];
     const search = `repo:${REPO} co-author:${user.githubUsername}`;
@@ -953,6 +955,36 @@ export async function evaluateUser(
     const earnedUrls = new Set(
         rewardRows.map((row) => row.url?.split(/[?#]/, 1)[0]),
     );
+    // A maintainer PR that re-lands or follows up work the contributor was
+    // already paid for, by their own merged PR or a hand grant naming it, pays
+    // them nothing more. Grant ids and URLs carry the PR or issue number.
+    const coAuthoredNumbers = new Set(
+        coAuthored.map((pr) => String(pr.number)),
+    );
+    const paidWork = new Set(
+        rewardRows.flatMap(({ quest_id, url }) => {
+            const numbers = `${quest_id} ${url ?? ""}`.match(/\d{4,}/g) ?? [];
+            if (quest_id?.startsWith("grant:")) return numbers;
+            // Their own PRs only: co-authored ones may name each other.
+            return quest_id?.startsWith("github:merged_pr:")
+                ? numbers.filter((number) => !coAuthoredNumbers.has(number))
+                : [];
+        }),
+    );
+    const repaid = new Set(
+        coAuthored
+            .filter((pr) =>
+                [
+                    String(pr.number),
+                    ...[
+                        ...pr.body.matchAll(
+                            /(?:#|\/pull\/|\/issues\/)(\d{4,})/g,
+                        ),
+                    ].map((match) => match[1]),
+                ].some((number) => paidWork.has(number)),
+            )
+            .map((pr) => pr.number),
+    );
 
     // The old one-time reward covers the earliest post-cutoff merge when the
     // author had no pre-cutoff merge. Preserve that credit across the change.
@@ -968,6 +1000,7 @@ export async function evaluateUser(
         if (
             earned.has(prId) ||
             earnedUrls.has(pr.url) ||
+            repaid.has(pr.number) ||
             (pr.number === firstPr?.number && earned.has(mergedPrQuest.id))
         )
             return [];

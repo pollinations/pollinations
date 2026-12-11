@@ -55,8 +55,8 @@ async function videoToFile(part: VideoPart, budget: { bytes: number }) {
 /**
  * Bedrock Converse takes video as inline bytes, which Portkey builds from a
  * `file` part. Without this, `video_url` parts are dropped on the way and the
- * model answers as if no video was sent. Audio never gets here: the model
- * declares no audio input, so textCapabilityError refuses it first.
+ * model answers as if no video was sent. The gateway's Bedrock adapter has no
+ * audio mapping, so audio is refused instead of being dropped the same way.
  */
 export const mediaToBedrock: TransformFn = async (messages, options) => {
     const budget = { bytes: MAX_IMAGE_SIZE };
@@ -69,6 +69,11 @@ export const mediaToBedrock: TransformFn = async (messages, options) => {
         const content = [];
         for (const part of message.content) {
             const type = (part as { type?: string } | null)?.type;
+            if (type === "input_audio") {
+                badRequest(
+                    "This model does not support audio input. Use a model with audio in its input_modalities.",
+                );
+            }
             content.push(
                 type === "video_url"
                     ? await videoToFile(part as VideoPart, budget)

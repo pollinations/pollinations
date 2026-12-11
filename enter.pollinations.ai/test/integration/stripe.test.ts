@@ -745,7 +745,7 @@ test("GET /api/stripe/checkout marks new-card gate locked after four distinct fa
     );
 });
 
-test("GET /api/stripe/checkout/p2 uses the plain Pollen label", async ({
+test("GET /api/stripe/checkout/p2 uses the top-up label", async ({
     sessionToken,
     mocks,
 }) => {
@@ -977,7 +977,7 @@ test("POST /api/stripe/billing/portal opens adding a card and comes back to the 
     ).toBe(false);
 });
 
-test("POST /api/stripe/billing/portal returns to Pollen for any other return value", async ({
+test("POST /api/stripe/billing/portal returns to Credits for any other return value", async ({
     sessionToken,
     mocks,
 }) => {
@@ -1837,7 +1837,7 @@ test("POST /api/stripe/auto-top-up/trigger creates and pays auto top-up invoice"
     if (!user) throw new Error("Expected seeded test user");
     const pack = getPollenPackByAmount(10);
     expect(pack).toBeDefined();
-    if (!pack) throw new Error("Expected $10 pollen pack");
+    if (!pack) throw new Error("Expected $10 credit pack");
 
     const customer = mockCustomer("cus_auto_top_up");
     customer.invoice_settings.default_payment_method = "pm_card";
@@ -3843,7 +3843,7 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
 
     const pack = getPollenPackByAmount(10);
     expect(pack).toBeDefined();
-    if (!pack) throw new Error("Expected $10 pollen pack");
+    if (!pack) throw new Error("Expected $10 credit pack");
 
     await env.DB.prepare(
         "UPDATE user SET low_balance_notified_at = 1, quest_pollen_restricted = 1 WHERE id = ?",
@@ -4379,7 +4379,7 @@ test("GET /api/stripe/checkout/p5?return=top-up returns to the standalone page",
     expect(new URL(String(body?.cancel_url)).pathname).toBe("/top-up");
 });
 
-test("GET /api/stripe/checkout/p5 returns to Pollen for any other return value", async ({
+test("GET /api/stripe/checkout/p5 returns to Credits for any other return value", async ({
     sessionToken,
     mocks,
 }) => {
@@ -4534,7 +4534,7 @@ test("POST /api/stripe/checkout/:packKey/session requires a signed-in buyer who 
     expect(checkoutSessionRequests(mocks.stripe.state)).toHaveLength(0);
 });
 
-test("GET /api/stripe/checkout/sessions/:id reports credited Pollen from D1", async ({
+test("GET /api/stripe/checkout/sessions/:id reports credited amount from D1", async ({
     sessionToken,
     mocks,
 }) => {

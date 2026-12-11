@@ -296,6 +296,25 @@ describe("polli gen chat session lifecycle", () => {
         }
     });
 
+    it("stops queued turns when the output pipe closes after stdin ends", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const line = await startSession();
+        // Piped prompts: both lines and EOF arrive before the first reply.
+        const first = line("one");
+        const second = line("two");
+        h.fakeRl.close();
+        const epipe = Object.assign(new Error("write EPIPE"), {
+            code: "EPIPE",
+        });
+        process.stdout.emit("error", epipe);
+
+        await first;
+        await second;
+
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(process.exitCode).toBe(0);
+    });
+
     it("does not prompt a closed interface when stdin ends mid-turn", async () => {
         let release: (() => void) | undefined;
         const gate = new Promise<void>((resolve) => {

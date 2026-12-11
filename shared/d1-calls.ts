@@ -17,17 +17,23 @@ const FLUSH_MS = 10_000;
 // A long scope (the leaderboard cron) sends early instead of growing.
 const MAX_BUFFERED = 500;
 
-type D1Env = {
+export type D1Env = {
     DB: D1Database;
     ENVIRONMENT?: string;
     // "on" in the deployed production and staging Workers only. Local runs
     // and tests record nothing: tests assert on every outgoing request.
     D1_CALL_TELEMETRY?: string;
-    TINYBIRD_INGEST_URL: string;
-    TINYBIRD_INGEST_TOKEN: string;
+    // Unset in test envs that construct a Worker entrypoint by hand.
+    TINYBIRD_INGEST_URL?: string;
+    TINYBIRD_INGEST_TOKEN?: string;
 };
 
 export type D1Caller = { route_path: string; method: string };
+
+/** Names the D1 calls of a Worker RPC method, such as "MediaLibrary.list". */
+export const rpcCaller =
+    (name: string): (() => D1Caller) =>
+    () => ({ route_path: name, method: "RPC" });
 
 type D1CallMeta = {
     sql_duration_ms?: number;
@@ -85,7 +91,12 @@ export function withD1Calls<T>(
     caller: () => D1Caller,
     run: () => T,
 ): T {
-    if (env.D1_CALL_TELEMETRY !== "on") return run();
+    if (
+        env.D1_CALL_TELEMETRY !== "on" ||
+        !env.TINYBIRD_INGEST_URL ||
+        !env.TINYBIRD_INGEST_TOKEN
+    )
+        return run();
     timeDatabase(env.DB);
     const current: Scope = {
         service,
@@ -101,11 +112,16 @@ export function withD1Calls<T>(
 export const nameD1Caller = createMiddleware(async (c, next) => {
     const current = scope.getStore();
     if (current) {
-        current.caller = () => ({
-            // The request's endpoint, also for calls its middleware makes.
-            route_path: routePath(c, -1),
-            method: c.req.method,
-        });
+        current.caller = () => {
+            // The running handler's route. In "*" middleware, the last
+            // matching route: the endpoint, unless a later route such as
+            // "/:id" also matches the path.
+            const path = routePath(c);
+            return {
+                route_path: path.includes("*") ? routePath(c, -1) : path,
+                method: c.req.method,
+            };
+        };
     }
     await next();
 });
@@ -343,14 +359,16 @@ async function ingest(
     datasource: string,
     rows: object[],
 ): Promise<boolean> {
-    const { env } = current;
+    // Both are set: withD1Calls records nothing otherwise.
+    const { TINYBIRD_INGEST_URL: url = "", TINYBIRD_INGEST_TOKEN: token } =
+        current.env;
     try {
         const response = await fetch(
-            getTinybirdDatasourceIngestUrl(env.TINYBIRD_INGEST_URL, datasource),
+            getTinybirdDatasourceIngestUrl(url, datasource),
             {
                 method: "POST",
                 headers: {
-                    Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
+                    Authorization: `Bearer ${token}`,
                     "Content-Type": "application/x-ndjson",
                 },
                 body: rows.map((row) => JSON.stringify(row)).join("\n"),

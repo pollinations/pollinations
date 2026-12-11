@@ -284,6 +284,31 @@ describe("fetchFromWeightedServer", () => {
         ).rejects.toMatchObject({ status: 500 });
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+
+    it("retries another moss worker when the first returns 503", async () => {
+        await registerServer("https://moss1", "moss");
+        await registerServer("https://moss2", "moss");
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const calls: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            const url = input.toString();
+            calls.push(url);
+            return calls.length === 1
+                ? new Response("queue full", { status: 503 })
+                : new Response("image", { status: 200 });
+        });
+
+        const response = await fetchFromWeightedServer("moss", {
+            method: "POST",
+            body: "request-body",
+        });
+
+        expect(response.response.status).toBe(200);
+        expect(calls).toHaveLength(2);
+        expect(new Set(calls)).toEqual(
+            new Set(["https://moss1/generate", "https://moss2/generate"]),
+        );
+    });
 });
 
 describe("getRegisteredServers", () => {

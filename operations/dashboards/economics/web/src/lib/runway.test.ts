@@ -745,7 +745,7 @@ describe("buildRunway", () => {
         expect(result.currentCashUsd).toBe(1_080);
     });
 
-    it("nets Pollen and Ko-fi sales after fees on one line and refunds with reversals on another", () => {
+    it("nets API credits and Ko-fi sales after fees on one line and refunds with reversals on another", () => {
         const result = buildRunway(
             [
                 opening(1000),
@@ -782,7 +782,7 @@ describe("buildRunway", () => {
         );
         const value = (vendor: string, column = "2026-07:actual") =>
             result.rows.find((row) => row.vendor === vendor)?.values[column];
-        // Pollen and Ko-fi net of fees on one line; refunds and reversals on
+        // API credits and Ko-fi net of fees on one line; refunds and reversals on
         // the other. Both project at the last reviewed month.
         expect(value("stripe sales")).toBe(133);
         expect(value("stripe refunds")).toBe(-30);

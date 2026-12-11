@@ -316,6 +316,69 @@ test("feed_discover asks for HTML so a strict site answers instead of 406", asyn
     await c.close();
 });
 
+test("feed_discover resolves declared links against the document base", async (t) => {
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base href="/blog/"><link rel="alternate" type="application/rss+xml" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Base</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const data = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_discover",
+                arguments: { url: "https://example.com/post" },
+            })
+        ).content[0].text,
+    );
+    assert.deepEqual(data.feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Base",
+        },
+    ]);
+    // The declared link is read before the conventional paths, which still
+    // probe the site root.
+    assert.ok(
+        requests.indexOf("https://example.com/blog/feed.xml") <
+            requests.indexOf("https://example.com/feed.xml"),
+    );
+    await c.close();
+});
+
+test("feed_discover does not rescan a page of unclosed base markers", async (t) => {
+    // A marker with no closing > must not make every later marker scan to the
+    // end of the page, which is quadratic.
+    const page = "<base ".repeat(80_000);
+    t.mock.method(globalThis, "fetch", async (input) => {
+        if (String(input) === "https://base-flood.example/")
+            return new Response(page);
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const started = performance.now();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://base-flood.example/" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, []);
+    assert.ok(performance.now() - started < 1000);
+    await c.close();
+});
+
 test("feed_discover falls back to conventional paths and collapses one feed listed twice", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);

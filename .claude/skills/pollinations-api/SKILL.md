@@ -14,6 +14,8 @@ Use the `polli` CLI skill when the CLI is already installed. Use this skill
 when it is not (sandboxes, Codex cloud, Cursor chat, fresh containers)
 or when you only need one quick call.
 
+When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
+
 ## Auth
 
 - Keyless (no header): `GET /image/{prompt}`.

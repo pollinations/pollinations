@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "The Tower",
+    "url": "https://benjaminkincses.github.io/towers",
+    "description": "A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/towers",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-10-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/18430",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3f759113-5fce-4b22-831b-74497076abd1"
+  },
+  {
+    "emoji": "🎮",
     "name": "Rulebook Arcade",
     "url": "https://rulebook-arcade.jm716111.chatgpt.site",
     "description": "Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea.",

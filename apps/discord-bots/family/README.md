@@ -44,9 +44,10 @@ Before copying either bot's entry point, stage the shared
 [`interactions.ts`](azure/interactions.ts) at
 `/home/user/discord-bots/family/azure/interactions.ts`. Both bots import it
 at startup, including in Gateway mode. Both also import Polli's per-user
-hourly limit from `../polli/context.js`; `Deploy / Polli` keeps it at
-`/home/user/discord-bots/polli/context.js`. A bot directory elsewhere needs a
-copy of [`context.js`](../polli/context.js) at `../polli/context.js`.
+hourly limit from [`../polli/context.js`](../polli/context.js). `Deploy /
+Polli` installs it under `/home/user/discord-bots/polli/current/`; link it
+once so the bots follow Polli's live release:
+`ln -s current/context.js /home/user/discord-bots/polli/context.js`.
 
 Copy each app's `bot.ts`, `package.json`, and the shared
 [`run-bot.sh`](azure/run-bot.sh) into its sandbox directory from the table

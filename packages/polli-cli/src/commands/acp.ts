@@ -134,12 +134,10 @@ const hostedResult = (output: unknown) => {
 const outputText = (output: unknown): string => {
     if (typeof output === "string") return output;
     if (Array.isArray(output))
-        return output
-            .map((part) => (part?.text !== undefined ? String(part.text) : ""))
-            .join("");
-    if (output !== null && typeof output === "object")
-        return JSON.stringify(output);
-    return output === null || output === undefined ? "" : String(output);
+        return output.map((part) => String(part?.text ?? "")).join("");
+    return output === undefined || output === null
+        ? ""
+        : JSON.stringify(output);
 };
 
 const resultText = (result: Partial<CallToolResult>) => {
@@ -414,57 +412,11 @@ const resultIds = (items: Item[]) =>
             .map((item) => item.call_id),
     );
 
-/** Gen rejects replayed input that repeats a call_id ("Tool history must
- * contain unique completed function calls"), so keep the first item for
- * each call_id when building the history gen replays. */
-const firstPerCallId = (items: Item[]) => {
-    const calls = new Set<string>();
-    const outputs = new Set<string>();
-    return items.filter((item) => {
-        if (item.type === "function_call") {
-            const id = String(item.call_id);
-            if (calls.has(id)) return false;
-            calls.add(id);
-        } else if (item.type === "function_call_output") {
-            const id = String(item.call_id);
-            if (outputs.has(id)) return false;
-            outputs.add(id);
-        }
-        return true;
-    });
-};
-
-/** Normalizes a hostile agent's items into the shapes gen's replay schema
- * accepts: string or content-part outputs, and string arguments. */
-const replayItems = (items: Item[]) =>
-    items.map((item) => {
-        if (item.type === "function_call")
-            return typeof item.arguments === "string"
-                ? item
-                : { ...item, arguments: JSON.stringify(item.arguments) };
-        if (item.type !== "function_call_output") return item;
-        const { output } = item;
-        if (typeof output === "string") return item;
-        if (Array.isArray(output))
-            return {
-                ...item,
-                output: output.filter(
-                    (part) => part !== null && typeof part === "object",
-                ),
-            };
-        return { ...item, output: outputText(output) };
-    });
-
 /** Drops function calls without a result; gen rejects them in history. */
 const answered = (items: Item[]) => {
     const done = resultIds(items);
-    return replayItems(
-        firstPerCallId(
-            items.filter(
-                (item) =>
-                    item.type !== "function_call" || done.has(item.call_id),
-            ),
-        ),
+    return items.filter(
+        (item) => item.type !== "function_call" || done.has(item.call_id),
     );
 };
 
@@ -488,7 +440,7 @@ const prompt = async (
         for (let round = 0; round < MAX_ROUNDS; round++) {
             const { output, stop } = await respond(
                 session,
-                replayItems(firstPerCallId(input)),
+                input,
                 signal,
                 update,
             );
@@ -502,14 +454,10 @@ const prompt = async (
             // code agent's own tool shares an editor tool's name. Calls to
             // editor tools come back without one.
             const done = resultIds(output);
-            // A hostile agent can repeat an answered call_id to poison the
-            // replayed history, so never rerun one either.
-            const answeredIds = resultIds(input);
             const calls = output.filter(
                 (item): item is Item & FunctionCall =>
                     item.type === "function_call" &&
                     !done.has(item.call_id) &&
-                    !answeredIds.has(item.call_id) &&
                     session.tools.has(String(item.name)),
             );
             if (stop || !calls.length) {

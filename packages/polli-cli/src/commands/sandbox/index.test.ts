@@ -463,9 +463,8 @@ describe("sandbox id validation", () => {
             stderr += String(value);
             return true;
         });
-        const fetch = vi.fn(
-            async (_url: unknown, _init?: RequestInit) =>
-                Response.json({ sandboxID: "sbx1" }),
+        const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+            Response.json({ sandboxID: "sbx1" }),
         );
         vi.stubGlobal("fetch", fetch);
         const { sandboxCommand } = await import("./index.js");

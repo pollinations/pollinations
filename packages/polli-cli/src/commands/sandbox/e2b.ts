@@ -8,8 +8,7 @@ const E2B_PATH = "/alpha/e2b";
  * cannot carry path segments, queries, or fragments into the gen URLs
  * every sandbox subcommand calls with the account's key. */
 const sandboxId = (id: string) => {
-    if (!/^[a-z0-9-]+$/.test(id))
-        fail(`Expected a sandbox id, got "${id}"`);
+    if (!/^[a-z0-9-]+$/.test(id)) fail(`Expected a sandbox id, got "${id}"`);
     return id;
 };
 // Each create or connect keeps the sandbox paid for this long.
@@ -90,4 +89,6 @@ export const pauseSandbox = (id: string) =>
 
 // E2B's system log: sandbox start, and each process started through it.
 export const sandboxLogs = (id: string) =>
-    gen<{ logEntries: LogEntry[] }>(`${E2B_PATH}/sandboxes/${sandboxId(id)}/logs`);
+    gen<{ logEntries: LogEntry[] }>(
+        `${E2B_PATH}/sandboxes/${sandboxId(id)}/logs`,
+    );

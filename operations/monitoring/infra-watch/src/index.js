@@ -411,9 +411,11 @@ export class Watch extends DurableObject {
         const savedWeak = await this.ctx.storage.get("weak");
         const weak = weakDigest(savedWeak, weakKeys.map(modelOf), now);
         for (const key of weakKeys) delete found[key];
-        if (weak.post && !(await this.writes(() => post(this.env, weak.post))))
-            console.error("primary-weak digest: post failed");
-        if (weakKeys.length || weak.state.day !== savedWeak?.day)
+        // A failed digest keeps its day's counts, so the next check retries it.
+        const sent =
+            !weak.post || (await this.writes(() => post(this.env, weak.post)));
+        if (!sent) console.error("primary-weak digest: post failed");
+        else if (weakKeys.length || weak.state.day !== savedWeak?.day)
             await this.ctx.storage.put("weak", weak.state);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {

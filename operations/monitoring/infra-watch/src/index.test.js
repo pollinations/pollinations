@@ -321,6 +321,11 @@ it("counts a primary-weak model for the next day's digest instead of opening a c
     await runInDurableObject(stub, (_, state) =>
         state.storage.put("weak", { ...weak, day: "2026-12-10" }),
     );
+    // Discord refuses it first: the counts wait for the next check.
+    world.fails = () => true;
+    await stub.check();
+    expect((await stored(stub, "weak")).day).toBe("2026-12-10");
+    world.fails = () => false;
     await stub.check();
     const [digest] = posted();
     expect(posted()).toHaveLength(1);

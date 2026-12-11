@@ -1202,19 +1202,13 @@ const posts = (path) =>
 const MAINTAINERS = "<@304378879705874432> <@884468469452656732>";
 const OWNER_O = "<@123456789012345678>";
 // The agent tells every incident it gets, or only those `pick` keeps, one
-// line each.
+// line each, by id.
 const tells =
     (pick = () => true) =>
-    ({ incidents }) => {
-        const lines = (to) =>
-            incidents
-                .filter((i) => i.to === to && pick(i))
-                .map((i) => ({ incidents: [i.id], text: `${to}: ${i.id}` }));
-        return {
-            community: lines("community"),
-            maintainers: lines("maintainers"),
-        };
-    };
+    ({ incidents }) =>
+        Object.fromEntries(
+            incidents.filter(pick).map((i) => [i.id, `${i.to}: ${i.id}`]),
+        );
 const HOURS = (n) => n * 60 * 60_000;
 
 it("opens a sign-in card after three failing checks with a ping, keeps it while Tinybird can't say, and closes it once sessions come back", async () => {
@@ -1635,31 +1629,38 @@ it("starts quiet periods only for incidents in a delivered post; the rest stay p
     world.probe = answers(() => true);
     await cycled(stub);
     await later(stub, HOURS(8));
-    // Both broke twice; the agent tells only o/a.
+    // Both broke twice; an answer leaving p/b out posts nothing.
     world.agent = tells((i) => i.model === "community/o/a");
     await cycled(stub);
-    expect(world.agentFacts[0].incidents.map((i) => i.model)).toEqual([
-        "community/o/a",
-        "community/p/b",
-    ]);
-    // p/b is still pending; Discord refuses the post telling it.
+    expect(posts(COMMUNITY)).toHaveLength(0);
+    expect((await stored(stub, "community")).error).toBe(
+        "the agent gave no line for every incident",
+    );
+    // Both still pending; Discord refuses the post telling p/b.
     world.agent = tells();
-    world.fails = (w) => w.path === COMMUNITY;
+    world.fails = (w) => w.path === COMMUNITY && w.text.includes("p/b");
     await later(stub, 0);
     await cycled(stub);
     expect(world.agentFacts[1].incidents.map((i) => i.model)).toEqual([
+        "community/o/a",
+        "community/p/b",
+    ]);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    await later(stub, 0);
+    await cycled(stub);
+    expect(world.agentFacts[2].incidents.map((i) => i.model)).toEqual([
         "community/p/b",
     ]);
     // Still pending, and told once Discord takes it.
     world.fails = () => false;
     await later(stub, 0);
     await cycled(stub);
-    expect(world.agentFacts[2].incidents.map((i) => i.model)).toEqual([
+    expect(world.agentFacts[3].incidents.map((i) => i.model)).toEqual([
         "community/p/b",
     ]);
     await later(stub, 0);
     await cycled(stub);
-    expect(world.agentFacts).toHaveLength(3);
+    expect(world.agentFacts).toHaveLength(4);
 }, 15_000);
 
 it("posts each community incident as its own message, pinging only its owner", async () => {

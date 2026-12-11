@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readGpuServers } from "../../../../shared/gpu-registry.ts";
 import {
     AGENT_DAILY_LIMIT,
+    answerFormat,
     brief,
     COMMUNITY_PROMPT,
     decision,
@@ -870,12 +871,13 @@ export class Watch extends DurableObject {
                     specs: [],
                     answer: (text) => text,
                     maxTokens: AGENT_MAX_TOKENS,
+                    format: answerFormat(found),
                 },
             ),
             found,
             now,
         );
-        if (!plan) throw new Error("the agent gave no decision");
+        if (!plan) throw new Error("the agent gave no line for every incident");
         // A message Discord rejects stays pending and fails the cycle.
         const rejected = new Set();
         const linked = plan.community.length ? await this.linkedDiscord() : [];

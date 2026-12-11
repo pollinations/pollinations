@@ -373,3 +373,111 @@ test("retries a repeated stem-separation list and bills only the successful atte
     const [storedKey] = await db.select().from(apikey).where(eq(apikey.id, id));
     expect(storedKey.pollenBalance).toBeCloseTo(1 - 0.0025 * 0.25, 10);
 });
+
+function silentWav(seconds: number, sampleRate = 800): File {
+    const dataSize = seconds * sampleRate;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+    const write = (offset: number, value: string) => {
+        for (let i = 0; i < value.length; i++) {
+            view.setUint8(offset + i, value.charCodeAt(i));
+        }
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    write(8, "WAVE");
+    write(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true);
+    write(36, "data");
+    view.setUint32(40, dataSize, true);
+    return new File([buffer], "tone.wav", { type: "audio/wav" });
+}
+
+test("sizes stem-separation holds from input audio duration and variation before calling ElevenLabs", async () => {
+    let calls = 0;
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        elevenlabs: {
+            state: {},
+            reset() {},
+            handlerMap: {
+                "api.elevenlabs.io": async () => {
+                    calls++;
+                    return new Response(zip, {
+                        headers: { "content-type": "application/zip" },
+                    });
+                },
+            },
+        },
+    });
+    await mocks.enable("elevenlabs", "tinybird");
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        ELEVENLABS_API_KEY: "test",
+    });
+
+    const tinyBalance = await createTestApiKey({
+        user: { packBalance: 0.00124999 },
+        allowedModels: ["elevenlabs/stem-separation"],
+    });
+    const sixShort = new FormData();
+    sixShort.set("file", input());
+    const shortRefusal = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${tinyBalance.key}` },
+            body: sixShort,
+        }),
+        bindings,
+        createExecutionContext(),
+    );
+    expect(shortRefusal.status).toBe(402);
+    expect(calls).toBe(0);
+
+    const twoStemBalance = await createTestApiKey({
+        user: { packBalance: 0.15 },
+        allowedModels: ["elevenlabs/stem-separation"],
+    });
+    const wav = silentWav(60);
+    const sixLong = new FormData();
+    sixLong.set("file", wav);
+    const longRefusal = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${twoStemBalance.key}` },
+            body: sixLong,
+        }),
+        bindings,
+        createExecutionContext(),
+    );
+    expect(longRefusal.status).toBe(402);
+    expect(calls).toBe(0);
+
+    const twoLong = new FormData();
+    twoLong.set("file", silentWav(60));
+    twoLong.set("stem_variation_id", "two_stems_v1");
+    const ctx = createExecutionContext();
+    const allowed = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${twoStemBalance.key}` },
+            body: twoLong,
+        }),
+        bindings,
+        ctx,
+    );
+    expect(allowed.status).toBe(200);
+    await allowed.arrayBuffer();
+    await waitOnExecutionContext(ctx);
+    expect(calls).toBe(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), twoStemBalance.userId))
+            .packBalance,
+    ).toBe(0);
+});

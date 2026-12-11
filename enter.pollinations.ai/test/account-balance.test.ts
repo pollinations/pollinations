@@ -95,7 +95,7 @@ describe("GET /api/account/balance", () => {
         }
     });
 
-    test("an existing key immediately sees frozen Quest Pollen separately from spendable funds", async ({
+    test("an existing key immediately sees frozen quest credit separately from spendable funds", async ({
         sessionToken,
         accountToken,
     }) => {
@@ -188,7 +188,7 @@ describe("GET /api/account/balance", () => {
             pollenBudget: 7,
             accountPermissions: ["usage"],
         });
-        // After creation: the first key earns a Quest Pollen reward.
+        // After creation: the first key earns a quest credit reward.
         await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
@@ -211,7 +211,7 @@ describe("GET /api/account/balance", () => {
             name: "usage-only",
             accountPermissions: ["usage"],
         });
-        // After creation: the first key earns a Quest Pollen reward.
+        // After creation: the first key earns a quest credit reward.
         await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
@@ -268,7 +268,7 @@ describe("GET /api/account/balance", () => {
     });
 
     // A pack balance can go negative after a settlement overshoots. Spending
-    // still draws on Quest Pollen in that state, so the reported total must
+    // still draws on quest credit in that state, so the reported total must
     // not be reduced by the overdraft.
     test("an overdrawn pack balance does not eat the reported total", async ({
         sessionToken,

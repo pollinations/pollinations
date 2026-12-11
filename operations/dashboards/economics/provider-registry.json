@@ -1067,7 +1067,8 @@
     "claude-airforce",
     "qwen-character",
     "openai-seraphyn",
-    "microsoft/mai-image-2.5-flash"
+    "microsoft/mai-image-2.5-flash",
+    "google/gemini-omni-1.1-flash"
   ],
   "pollenVendorOverrides": [
     {
@@ -3405,6 +3406,9 @@
         "alibaba/wan-3.0/text-to-video": null,
         "blackforestlabs/flux-3-max/image-to-video": "black-forest-labs/flux-3-max",
         "blackforestlabs/flux-3-max/text-to-video": "black-forest-labs/flux-3-max",
+        "blackforestlabs/flux-3.1/image-to-video": "black-forest-labs/flux-3.1-video",
+        "blackforestlabs/flux-3.1/reference-to-video": "black-forest-labs/flux-3.1-video",
+        "blackforestlabs/flux-3.1/text-to-video": "black-forest-labs/flux-3.1-video",
         "fal-ai/flux-2/klein/4b": "black-forest-labs/flux.2-klein-4b",
         "fal-ai/flux-2/klein/4b/edit": "black-forest-labs/flux.2-klein-4b",
         "fal-ai/hunyuan-3d/v3.1/pro/text-to-3d": null,
@@ -5229,6 +5233,8 @@
       "aliases": [],
       "modelLabels": {
         "alibaba/happyhorse-1.1": "happyhorse-1.1",
+        "black-forest-labs/flux-3-1-video": "black-forest-labs/flux-3.1-video",
+        "black-forest-labs/flux-3-1-video-20261209": "black-forest-labs/flux-3.1-video",
         "bytedance-seed/seedream-4.5": "seedream-pro",
         "bytedance/seedance-2.0-fast": "seedance-2.0-fast",
         "bytedance/seedance-2.0-mini": "seedance-2.0-mini",

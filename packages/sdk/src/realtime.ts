@@ -128,12 +128,13 @@ export async function connectRealtime(
 
     socket.addEventListener("message", (message) => {
         if (typeof message.data !== "string") return; // JSON text frames only
-        let event: RealtimeEvent;
+        let event: RealtimeEvent | null;
         try {
-            event = JSON.parse(message.data) as RealtimeEvent;
+            event = JSON.parse(message.data);
         } catch {
             return;
         }
+        if (typeof event?.type !== "string") return; // not an event object
         emit(event.type, event);
         emit("*", event);
     });
@@ -161,13 +162,18 @@ export async function connectRealtime(
 
     return new Promise<RealtimeSession>((resolve, reject) => {
         socket.addEventListener("open", () => {
-            if (options.session) {
-                session.send({
-                    type: "session.update",
-                    session: options.session,
-                });
+            try {
+                if (options.session) {
+                    session.send({
+                        type: "session.update",
+                        session: options.session,
+                    });
+                }
+                resolve(session);
+            } catch (error) {
+                reject(error);
+                close();
             }
-            resolve(session);
         });
         void closed.then(({ code, reason }) => {
             if (options.signal?.aborted) {

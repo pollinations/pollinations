@@ -225,13 +225,14 @@ function parseJsonRpc(text: string): JsonRpcPayload {
 
 // Flat rate per tool call whose command started, whatever its exit code.
 // Discovery, notifications (the handler never runs), invalid arguments and
-// failures before the command starts are free. Gen refuses JSON-RPC batches.
+// failures before the command starts send no receipt, so Gen releases the
+// hold. Gen refuses JSON-RPC batches.
 function toolCallUsage(
     payload: JsonRpcPayload,
     response: Response,
     executed: number,
 ) {
-    if (payload.method !== "tools/call" || !response.ok) return undefined;
+    if (executed === 0) return undefined;
     return {
         cost: COMPUTER_TOOL_CALL_PRICE * executed,
         tool: payload.params?.name ?? "unknown",

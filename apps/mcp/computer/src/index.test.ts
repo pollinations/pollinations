@@ -176,9 +176,7 @@ describe("computer MCP worker", () => {
             arguments: {},
         });
         expect(result.isError).toBe(true);
-        const headers = lastResponse?.headers;
-        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0");
-        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        expect(lastResponse?.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);
         await client.close();
     });
 
@@ -202,11 +200,7 @@ describe("computer MCP worker", () => {
         // The MCP transport accepts a notification (202, no body) but does not
         // run the handler, so there is no executed call to charge for.
         expect(response.status).toBe(202);
-        const headers = response.headers;
-        expect(headers.get(MCP_USAGE_HEADERS.cost)).toBe("0");
-        expect(headers.get(MCP_USAGE_HEADERS.tool)).toBe("bash");
-        expect(headers.get(MCP_USAGE_HEADERS.status)).toBe("202");
-        expect(headers.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        expect(response.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);
         await response.arrayBuffer();
     });
 

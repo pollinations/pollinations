@@ -94,10 +94,11 @@ class ToolFailure extends Error {
     }
 }
 
-// Puppeteer's page.evaluate() takes no timeout: setDefaultTimeout covers
-// waits and navigations only, and the CDP protocol timeout defaults to
-// 180 s. Racing the drawing call against the render deadline keeps that
-// deadline real, so a spec that keeps the browser busy cannot pin a shared
+// Puppeteer's page.evaluate() and screenshot() take no timeout:
+// setDefaultTimeout covers waits and navigations only, and the CDP protocol
+// timeout defaults to 180 s (the Cloudflare launch() does not forward
+// protocolTimeout). Racing the drawing against the render deadline keeps that
+// deadline real, so input that keeps the browser busy cannot pin a shared
 // browser for minutes. The same race bounds browser.close().
 async function within(promise, ms, timedOut) {
     let timer;
@@ -158,7 +159,7 @@ function drawTable({ title, headers, rows }) {
 
 // Draws into #out on a page that can load nothing from the network and
 // returns a PNG of it.
-async function capture(browser, deps, scripts, draw, input, timeoutMs) {
+async function capture(browser, deps, scripts, draw, input) {
     const page = await browser.newPage();
     page.setDefaultTimeout(RENDER_TIMEOUT_MS);
     await page.setRequestInterception(true);
@@ -170,17 +171,8 @@ async function capture(browser, deps, scripts, draw, input, timeoutMs) {
     for (const name of scripts) {
         await page.addScriptTag({ content: deps.libraries[name] });
     }
-    // The library's own message names the bad field or line. A drawing that
-    // is still running at the deadline is the caller's input failing to draw
-    // in time: a 422, billed like any other drawing failure.
-    const inputError = await within(
-        page.evaluate(draw, input),
-        timeoutMs,
-        new ToolFailure(
-            422,
-            `Rendering took longer than ${timeoutMs / 1000} seconds. Simplify the spec (fewer rows, facets or marks) and try again.`,
-        ),
-    );
+    // The library's own message names the bad field or line.
+    const inputError = await page.evaluate(draw, input);
     if (inputError) throw new ToolFailure(422, inputError);
     // An element screenshot is not clipped to the viewport, so a wide facet
     // grid or a long table is measured before it is captured.
@@ -237,13 +229,15 @@ async function render(env, deps, reportUsage, tool, scripts, draw, input) {
         const openedAt = Date.now();
         let png;
         try {
-            png = await capture(
-                browser,
-                deps,
-                scripts,
-                draw,
-                input,
+            // A drawing still running at the deadline is the caller's input
+            // failing to draw in time: a 422, billed like any other.
+            png = await within(
+                capture(browser, deps, scripts, draw, input),
                 timeoutMs,
+                new ToolFailure(
+                    422,
+                    `Rendering took longer than ${timeoutMs / 1000} seconds. Simplify the input (fewer rows, facets, marks or nodes) and try again.`,
+                ),
             );
         } finally {
             await within(
@@ -298,7 +292,7 @@ function buildServer(env, deps, reportUsage) {
     server.registerTool(
         "renderChart",
         {
-            description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A declared width or height over ${MAX_IMAGE_SIDE} px is refused before rendering. A dark theme applies unless spec.config overrides it. ${BILLING}`,
+            description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
                 spec: z
                     .looseObject({
@@ -317,22 +311,8 @@ function buildServer(env, deps, reportUsage) {
                     ),
             }),
         },
-        async ({ spec }) => {
-            // A declared side past the cap could only be refused after the
-            // drawing, so refuse it before a browser starts. "container" and
-            // step-based sizes are left for the drawn size to judge.
-            const side = ["width", "height"].find(
-                (name) =>
-                    typeof spec[name] === "number" &&
-                    spec[name] > MAX_IMAGE_SIDE,
-            );
-            if (side) {
-                throw new ToolFailure(
-                    422,
-                    `The chart's ${side} is ${spec[side]} px, larger than the ${MAX_IMAGE_SIDE} px a side an image may be. Reduce ${side}, or split the chart.`,
-                );
-            }
-            return render(
+        ({ spec }) =>
+            render(
                 env,
                 deps,
                 reportUsage,
@@ -340,8 +320,7 @@ function buildServer(env, deps, reportUsage) {
                 ["vega", "vegaLite"],
                 drawChart,
                 { spec, config: VEGA_LITE_CONFIG },
-            );
-        },
+            ),
     );
     server.registerTool(
         "renderDiagram",

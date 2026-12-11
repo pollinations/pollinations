@@ -294,7 +294,9 @@ test("a browser lost while drawing is a renderer failure and costs nothing", asy
 // Puppeteer's page.evaluate() has no timeout of its own (setDefaultTimeout
 // covers waits and navigations only; the CDP protocol timeout defaults to
 // 180 s), so the Worker must enforce its render deadline itself.
-test("a drawing that exceeds the render deadline is cut off at the deadline and billed", { timeout: 3_000 }, async () => {
+test("a drawing that exceeds the render deadline is cut off at the deadline and billed", {
+    timeout: 3_000,
+}, async () => {
     const harness = createHarness({ evaluateHang: true, renderTimeoutMs: 40 });
     const client = await connect(harness);
     const result = await client.callTool({
@@ -310,23 +312,4 @@ test("a drawing that exceeds the render deadline is cut off at the deadline and 
     assert.ok(usage.cost > 0, "the timeout is billed, not free");
     assert.equal(harness.calls.uploads.length, 0);
     assert.equal(harness.calls.closed, 1);
-});
-
-test("a chart that declares a side past the image cap is refused before a browser starts", async () => {
-    const harness = createHarness();
-    const client = await connect(harness);
-    const result = await client.callTool({
-        name: "renderChart",
-        arguments: {
-            spec: {
-                width: 100_000,
-                data: { values: [{ a: 1 }] },
-                mark: "bar",
-            },
-        },
-    });
-
-    assert.equal(result.isError, true);
-    assert.match(result.content[0].text, /width.*100000.*2000/);
-    assert.equal(harness.calls.launches, 0);
 });

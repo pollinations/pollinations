@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import test from "node:test";
 import {
     Client,
@@ -12,13 +13,34 @@ import {
 } from "./worker.js";
 
 const TOKEN = "ro-token";
+const pem = (type) =>
+    generateKeyPairSync("rsa", {
+        modulusLength: 2048,
+        privateKeyEncoding: { type, format: "pem" },
+        publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+const KEY = pem("pkcs8");
+const APP_ENV = {
+    GITHUB_APP_ID: "123",
+    GITHUB_INSTALLATION_ID: "456",
+    GITHUB_PRIVATE_KEY: KEY.privateKey,
+};
 
 // `route` receives { url, method, headers, query, variables } and returns the
 // JSON body (or a Response) GitHub would send.
-async function connect(t, route, env = { GITHUB_READ_TOKEN: TOKEN }) {
+async function connect(t, route, env = APP_ENV, now = Date.now) {
     const calls = [];
+    const mints = [];
     const worker = createWorker({
+        now,
         fetchImpl: async (url, init) => {
+            if (String(url).includes("/access_tokens")) {
+                mints.push({ url: String(url), init });
+                return Response.json(
+                    { token: `${TOKEN}-${mints.length}` },
+                    { status: 201 },
+                );
+            }
             const body = init.body ? JSON.parse(init.body) : {};
             const call = {
                 url: String(url),
@@ -47,7 +69,7 @@ async function connect(t, route, env = { GITHUB_READ_TOKEN: TOKEN }) {
         const result = await client.callTool({ name, arguments: args });
         return { ...result, value: JSON.parse(result.content[0].text) };
     };
-    return { client, calls, call };
+    return { client, calls, mints, call };
 }
 
 const issueNode = (number, body = "", author = "octocat") => ({
@@ -146,7 +168,7 @@ test("get_issue queries the allowlisted repo with the read token and moves comme
     });
     assert.equal(calls[0].url, "https://api.github.com/graphql");
     assert.equal(calls[0].method, "POST");
-    assert.equal(calls[0].headers.Authorization, `Bearer ${TOKEN}`);
+    assert.equal(calls[0].headers.Authorization, `Bearer ${TOKEN}-1`);
     assert.equal(calls[0].headers["GraphQL-Features"], "sub_issues");
     assert.deepEqual(
         { ...calls[0].variables },
@@ -505,7 +527,7 @@ test("PR REST reads are GET-only against the repo, with diff media type", async 
                 "https://api.github.com/repos/pollinations/pollinations/pulls/9",
             ),
         );
-        assert.equal(c.headers.Authorization, `Bearer ${TOKEN}`);
+        assert.equal(c.headers.Authorization, `Bearer ${TOKEN}-1`);
     }
 });
 
@@ -844,7 +866,7 @@ test("github_request graphql runs with the read token and injected variables, pr
         repo: "pollinations",
         limit: 30,
     });
-    assert.equal(calls[0].headers.Authorization, `Bearer ${TOKEN}`);
+    assert.equal(calls[0].headers.Authorization, `Bearer ${TOKEN}-1`);
     assert.deepEqual(result.value.data, { repository: null });
     assert.equal(result.value.partial, true);
     assert.equal(result.isError, undefined);
@@ -1085,5 +1107,111 @@ test("projects: empty result explains the repository-scoped token", async (t) =>
         errors: [{ message: "nope" }],
     }));
     const { value } = await call("list_projects", {});
-    assert.match(value.message, /limited to this repository/);
+    assert.match(value.message, /GITHUB_PROJECT_PAT/);
+});
+
+test("mints one read-only, repo-scoped installation token with a valid RS256 JWT and caches it", async (t) => {
+    const { call, calls, mints } = await connect(t, () => ({
+        data: { repository: { issue: null } },
+    }));
+    await call("get_issue", { issue_number: 1 });
+    await call("get_issue", { issue_number: 2 });
+    assert.equal(mints.length, 1);
+    assert.equal(calls.length, 2);
+    assert.match(mints[0].url, /\/app\/installations\/456\/access_tokens$/);
+    assert.deepEqual(JSON.parse(mints[0].init.body), {
+        repositories: ["pollinations"],
+        permissions: {
+            contents: "read",
+            issues: "read",
+            pull_requests: "read",
+            metadata: "read",
+        },
+    });
+    const [h, c, sig] = mints[0].init.headers.Authorization.slice(7).split(".");
+    const dec = (x) => JSON.parse(Buffer.from(x, "base64url").toString());
+    assert.deepEqual(dec(h), { alg: "RS256", typ: "JWT" });
+    assert.equal(dec(c).iss, "123");
+    const { createVerify } = await import("node:crypto");
+    assert.ok(
+        createVerify("RSA-SHA256")
+            .update(`${h}.${c}`)
+            .verify(KEY.publicKey, Buffer.from(sig, "base64url")),
+    );
+});
+
+test("accepts a PKCS#1 App key (GitHub's download format)", async (t) => {
+    const { call, mints } = await connect(
+        t,
+        () => ({ data: { repository: { issue: null } } }),
+        { ...APP_ENV, GITHUB_PRIVATE_KEY: pem("pkcs1").privateKey },
+    );
+    await call("get_issue", { issue_number: 1 });
+    assert.equal(mints.length, 1);
+});
+
+test("renews the token five minutes before its hour is up", async (t) => {
+    let clock = 1_000_000;
+    const { call, calls, mints } = await connect(
+        t,
+        () => ({ data: { repository: { issue: null } } }),
+        APP_ENV,
+        () => clock,
+    );
+    await call("get_issue", { issue_number: 1 });
+    clock += 54 * 60_000;
+    await call("get_issue", { issue_number: 1 });
+    assert.equal(mints.length, 1);
+    clock += 2 * 60_000;
+    await call("get_issue", { issue_number: 1 });
+    assert.equal(mints.length, 2);
+    assert.equal(calls[2].headers.Authorization, `Bearer ${TOKEN}-2`);
+});
+
+test("never falls back to a PAT: missing or failing App auth is an error", async (t) => {
+    const { call, calls } = await connect(t, () => ({}), {
+        GITHUB_PROJECT_PAT: "pat",
+        GITHUB_READ_TOKEN: "old",
+    });
+    const res = await call("get_issue", { issue_number: 1 });
+    assert.ok(res.isError || res.value.error);
+    assert.equal(calls.length, 0);
+});
+
+test("projects use GITHUB_PROJECT_PAT when set, other reads keep the app token", async (t) => {
+    const { call, calls } = await connect(
+        t,
+        () => ({ data: { organization: null, repository: null } }),
+        { ...APP_ENV, GITHUB_PROJECT_PAT: "pat" },
+    );
+    await call("list_projects", {});
+    await call("get_issue", { issue_number: 1 });
+    const auths = calls.map((c) => c.headers.Authorization);
+    assert.equal(auths[0], "Bearer pat");
+    assert.equal(auths.at(-1), `Bearer ${TOKEN}-1`);
+});
+
+test("labels and milestones are cached for 300s", async (t) => {
+    let clock = 5_000_000;
+    const { call, calls } = await connect(
+        t,
+        () => ({
+            data: {
+                repository: {
+                    labels: { nodes: [], pageInfo: {} },
+                    milestones: { nodes: [], pageInfo: {} },
+                },
+            },
+        }),
+        APP_ENV,
+        () => clock,
+    );
+    await call("list_labels", {});
+    await call("list_labels", {});
+    await call("list_milestones", {});
+    await call("list_milestones", {});
+    assert.equal(calls.length, 2);
+    clock += 301_000;
+    await call("list_labels", {});
+    assert.equal(calls.length, 3);
 });

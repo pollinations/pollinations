@@ -1325,7 +1325,7 @@ for (const failAzure of [false, true]) {
             tokenCountPromptCached: 20,
             tokenCountPromptCacheWrite: 30,
             totalCost: 0.00000895,
-            totalPrice: 0.00000895,
+            totalPrice: 0.00000671,
             isBilledUsage: true,
         });
     });

@@ -2379,7 +2379,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "OpenAI",
         category: "decision",
         addedDate: new Date("2026-10-07").getTime(),
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         paidOnly: true,
         cost: {
             // Foundry Decisions: $0.10/M input through 272K tokens.

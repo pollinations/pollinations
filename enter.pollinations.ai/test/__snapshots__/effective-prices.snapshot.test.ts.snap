@@ -4313,9 +4313,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0,
-      "promptCacheWriteTokens": 0.000000125,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
+      "promptCacheWriteTokens": 0.00000009375,
+      "promptCachedTokens": 0.0000000075,
+      "promptTextTokens": 0.000000075,
     },
   },
   "openai/gpt-6-luna-decisions:openai": {
@@ -4335,9 +4335,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0,
-      "promptCacheWriteTokens": 0.000000125,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
+      "promptCacheWriteTokens": 0.00000009375,
+      "promptCachedTokens": 0.0000000075,
+      "promptTextTokens": 0.000000075,
     },
   },
   "openai/gpt-6-luna-decisions:openrouter": {
@@ -4351,7 +4351,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0,
       "promptCacheWriteTokens": 0,
       "promptCachedTokens": 0,
-      "promptTextTokens": 0.0000001055,
+      "promptTextTokens": 0.000000079125,
     },
   },
   "openai/gpt-6-luna:aws": {

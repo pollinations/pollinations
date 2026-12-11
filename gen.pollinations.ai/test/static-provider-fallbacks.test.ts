@@ -1268,9 +1268,10 @@ describe("static provider fallbacks", () => {
             1000, 272_000, 272_001, 900_000, 900_001,
         ]) {
             const usage = { promptTextTokens, completionTextTokens: 0 };
-            const quote =
+            const primaryCost =
                 (promptTextTokens * (promptTextTokens > 272_000 ? 0.2 : 0.1)) /
                 1_000_000;
+            const quote = primaryCost * 0.75;
             const direct = calculateUsageBilling({
                 model: "openai/gpt-6-luna-decisions",
                 usage,
@@ -1283,7 +1284,7 @@ describe("static provider fallbacks", () => {
                 servedBy: fallback,
                 quotedBy: primary,
             });
-            expect(direct.cost.totalCost).toBeCloseTo(quote, 12);
+            expect(direct.cost.totalCost).toBeCloseTo(primaryCost, 12);
             expect(direct.price.totalPrice).toBeCloseTo(quote, 8);
             const viaOpenAI = calculateUsageBilling({
                 model: "openai/gpt-6-luna-decisions",
@@ -1291,7 +1292,7 @@ describe("static provider fallbacks", () => {
                 servedBy: TEXT_SERVICES["openai/gpt-6-luna-decisions:openai"],
                 quotedBy: primary,
             });
-            expect(viaOpenAI.cost.totalCost).toBeCloseTo(quote, 12);
+            expect(viaOpenAI.cost.totalCost).toBeCloseTo(primaryCost, 12);
             expect(viaOpenAI.price.totalPrice).toBeCloseTo(quote, 8);
             expect(viaOpenRouter.cost.totalCost).toBeCloseTo(
                 (promptTextTokens * 0.1055) / 1_000_000,
@@ -2802,7 +2803,7 @@ it.each([272000, 272001])(
                 servedBy,
                 quotedBy: primary,
             });
-            expect(billed.price.totalPrice).toBeCloseTo(expected, 8);
+            expect(billed.price.totalPrice).toBeCloseTo(expected * 0.75, 8);
             if (servedBy === fallback)
                 expect(billed.cost.totalCost).toBeCloseTo(
                     ((total - 3000) * 0.1 * 1.055) / 1e6,

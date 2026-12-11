@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Voice Character Studio",
+    "url": "https://rekty1988-voice-character-studio.static.hf.space",
+    "description": "Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/voice-character-studio",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-10-16",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/17702",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/92dc2f9d-6f23-4973-8859-db327cbf70f0"
+  },
+  {
     "emoji": "💼",
     "name": "Pollen Towers",
     "url": "https://scalyxapp-jpg.github.io/pollen-towers",

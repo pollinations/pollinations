@@ -1,11 +1,7 @@
 import { homedir } from "node:os";
 import { Command } from "commander";
 import { HARNESSES } from "../harnesses/index.js";
-import {
-    DEFAULT_SESSION_TTL_SECONDS,
-    readHarnessSession,
-    revokeHarnessSession,
-} from "../harnesses/session.js";
+import { harnessKeyIds, revokeHarnessKeys } from "../harnesses/keys.js";
 import type {
     HarnessAdapter,
     HarnessContext,
@@ -13,41 +9,9 @@ import type {
 } from "../harnesses/types.js";
 import { gen } from "../lib/api.js";
 import { fail, printInfo, printResult, printSuccess } from "../lib/output.js";
-import { MODELS_HELP } from "./keys.js";
+import { addKeyLimitOptions } from "./keys.js";
 
 const context = (): HarnessContext => ({ home: homedir(), env: process.env });
-
-/**
- * Validate the session flags and turn commander's strings into the values the
- * key creation endpoint expects.
- */
-const sessionOptions = (options: HarnessOnOptions): HarnessOnOptions => {
-    const configured =
-        options.sessionTtl !== undefined ||
-        options.sessionBudget !== undefined ||
-        options.sessionModels !== undefined;
-    if (!options.session) {
-        if (configured) {
-            fail(
-                "--session-ttl, --session-budget and --session-models require --session",
-            );
-        }
-        return options;
-    }
-
-    const ttl = Number(options.sessionTtl ?? DEFAULT_SESSION_TTL_SECONDS);
-    if (!Number.isInteger(ttl) || ttl < 60) {
-        fail("--session-ttl must be a whole number of seconds, at least 60");
-    }
-    let budget: number | undefined;
-    if (options.sessionBudget !== undefined) {
-        budget = Number(options.sessionBudget);
-        if (!Number.isFinite(budget) || budget <= 0) {
-            fail("--session-budget must be a positive number of dollars");
-        }
-    }
-    return { ...options, sessionTtl: ttl, sessionBudget: budget };
-};
 
 const OFF_MESSAGES = {
     restored: "original config restored.",
@@ -56,8 +20,20 @@ const OFF_MESSAGES = {
 };
 
 const runOn = async (harness: HarnessAdapter, options: HarnessOnOptions) => {
+    const ctx = context();
+    const previous = harnessKeyIds(ctx, harness.id);
+    const minted = () =>
+        harnessKeyIds(ctx, harness.id).filter((id) => !previous.includes(id));
     try {
-        const result = await harness.on(context(), sessionOptions(options));
+        const result = await harness.on(ctx, options).catch(async (error) => {
+            // Setup failed, so the config keeps its old key: drop the new one.
+            await revokeHarnessKeys(ctx, harness.id, minted());
+            throw error;
+        });
+        // Setup works with a new key: the keys polli minted before are unused.
+        if (minted().length > 0) {
+            await revokeHarnessKeys(ctx, harness.id, previous);
+        }
         await gen("/account/polli/harness-on", {
             method: "POST",
             body: { harness: harness.id },
@@ -74,8 +50,8 @@ const runOn = async (harness: HarnessAdapter, options: HarnessOnOptions) => {
 const runOff = async (harness: HarnessAdapter) => {
     try {
         // Before off, so a config error can't leave the key live.
-        if (await revokeHarnessSession(context(), harness.id)) {
-            printInfo(`Revoked ${harness.label}'s session key.`);
+        if ((await revokeHarnessKeys(context(), harness.id)) > 0) {
+            printInfo(`Revoked ${harness.label}'s Pollinations key.`);
         }
         const result = await harness.off(context());
         const outcome = result.outcome ?? "unchanged";
@@ -89,36 +65,23 @@ const runOff = async (harness: HarnessAdapter) => {
 
 const runStatus = async (harness: HarnessAdapter) => {
     try {
-        printResult({
-            ...(await harness.status(context())),
-            session: readHarnessSession(context(), harness.id) ?? undefined,
-        });
+        printResult(await harness.status(context()));
     } catch (error) {
         fail(`Failed to inspect ${harness.label}`, error);
     }
 };
 
 const withOnOptions = (command: Command) =>
-    command
-        .option("--model <id>", "Default model for the harness")
-        .option("--no-mcp", "Skip MCP tool configuration")
-        .option(
-            "--no-browser",
-            "Print the login URL instead of opening a browser",
-        )
-        .option(
-            "--session",
-            "Mint a key that expires when the session does, instead of a permanent harness key",
-        )
-        .option(
-            "--session-ttl <seconds>",
-            `Session key lifetime in seconds (default ${DEFAULT_SESSION_TTL_SECONDS}, 12 hours)`,
-        )
-        .option(
-            "--session-budget <dollars>",
-            "Spending cap for the session key",
-        )
-        .option("--session-models <models...>", MODELS_HELP);
+    addKeyLimitOptions(
+        command
+            .option("--model <id>", "Default model for the harness")
+            .option("--no-mcp", "Skip MCP tool configuration")
+            .option(
+                "--no-browser",
+                "Print the login URL instead of opening a browser",
+            )
+            .optionsGroup("Key options (for the key polli creates):"),
+    );
 
 const harnessSubcommand = (harness: HarnessAdapter) => {
     const command = withOnOptions(

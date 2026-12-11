@@ -8,14 +8,10 @@ export interface HarnessOnOptions {
     model?: string;
     browser?: boolean;
     mcp?: boolean;
-    /** Mint a short-lived key for this harness run instead of a permanent one. */
-    session?: boolean;
-    /** Lifetime of the session key in seconds. */
-    sessionTtl?: number;
-    /** Spending cap for the session key, in US dollars. */
-    sessionBudget?: number;
-    /** Models or model categories the session key may use. */
-    sessionModels?: string[];
+    /** Limits for the key polli creates; see `polli keys create`. */
+    expiresIn?: string;
+    budget?: string;
+    models?: string[];
 }
 
 export interface HarnessModel {

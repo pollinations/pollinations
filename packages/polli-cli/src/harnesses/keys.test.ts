@@ -22,8 +22,8 @@ import type { HarnessContext } from "./types.js";
 
 let server: Server;
 let resolveHarnessKey: typeof import("./keys.js").resolveHarnessKey;
-let revokeHarnessSession: typeof import("./session.js").revokeHarnessSession;
-let readHarnessSession: typeof import("./session.js").readHarnessSession;
+let revokeHarnessKeys: typeof import("./keys.js").revokeHarnessKeys;
+let harnessKeyIds: typeof import("./keys.js").harnessKeyIds;
 let fetchHarnessModels: typeof import("./models.js").fetchHarnessModels;
 let setKeyOverride: typeof import("../lib/config.js").setKeyOverride;
 const requests: string[] = [];
@@ -87,7 +87,6 @@ beforeAll(async () => {
             "Bearer sk_mac_login": ["profile", "usage", "keys", "machines"],
             "Bearer sk_sandbox_login": ["profile", "usage", "machines"],
             "Bearer sk_budget_login": ["profile", "usage", "keys", "machines"],
-            "Bearer sk_expiring_login": ["keys"],
         }[request.headers.authorization ?? ""];
         if (request.url === "/account/key" && login) {
             response.writeHead(200, { "Content-Type": "application/json" });
@@ -99,11 +98,6 @@ beforeAll(async () => {
                         request.headers.authorization ===
                         "Bearer sk_budget_login"
                             ? 5
-                            : null,
-                    expiresIn:
-                        request.headers.authorization ===
-                        "Bearer sk_expiring_login"
-                            ? 3600
                             : null,
                 }),
             );
@@ -158,9 +152,8 @@ beforeAll(async () => {
     if (!address || typeof address === "string")
         throw new Error("No test port");
     process.env.POLLINATIONS_BASE_URL = `http://127.0.0.1:${address.port}`;
-    ({ resolveHarnessKey } = await import("./keys.js"));
-    ({ revokeHarnessSession, readHarnessSession } = await import(
-        "./session.js"
+    ({ resolveHarnessKey, revokeHarnessKeys, harnessKeyIds } = await import(
+        "./keys.js"
     ));
     ({ fetchHarnessModels } = await import("./models.js"));
     ({ setKeyOverride } = await import("../lib/config.js"));
@@ -232,53 +225,11 @@ afterAll(async () => {
 });
 
 describe("harness keys", () => {
-    it("does not mint a replacement when validation is unavailable", async () => {
-        await expect(
-            resolveHarnessKey(
-                { home: tmpdir(), env: {} },
-                {
-                    id: "dsh",
-                    label: "DeepSeek Harness",
-                    existingKey: "sk_existing",
-                },
-                {},
-            ),
-        ).rejects.toMatchObject({ status: 503 });
-        expect(requests).toEqual(["GET /account/key"]);
-    });
-
-    it.each([
-        [
-            "sk_mac_login",
-            "sk_harness",
-            ["GET /account/key", "POST /account/keys"],
-        ],
-        ["sk_sandbox_login", "sk_sandbox_login", ["GET /account/key"]],
-        ["sk_budget_login", "sk_budget_login", ["GET /account/key"]],
-    ])("with the login %s, the harness uses %s", async (login, key, calls) => {
-        requests.length = 0;
-        setKeyOverride(login);
-        try {
-            await expect(
-                resolveHarnessKey(
-                    { home: tmpdir(), env: {} },
-                    { id: "pi", label: "Pi", existingKey: null },
-                    {},
-                ),
-            ).resolves.toBe(key);
-        } finally {
-            setKeyOverride(undefined);
-        }
-        expect(requests).toEqual(calls);
-    });
-});
-
-describe("harness sessions", () => {
     let home: string;
     let ctx: HarnessContext;
 
     beforeEach(() => {
-        home = mkdtempSync(join(tmpdir(), "polli-session-"));
+        home = mkdtempSync(join(tmpdir(), "polli-harness-keys-"));
         ctx = { home, env: {} };
         requests.length = 0;
         createdNames.length = 0;
@@ -291,101 +242,87 @@ describe("harness sessions", () => {
         rmSync(home, { recursive: true, force: true });
     });
 
-    const session = (
-        harness: string,
+    const resolve = (
         options: Record<string, unknown>,
         existingKey: string | null = null,
     ) =>
-        resolveHarnessKey(
-            ctx,
-            { id: harness, label: harness, existingKey },
-            { session: true, ...options },
-        );
+        resolveHarnessKey(ctx, { id: "pi", label: "Pi", existingKey }, options);
 
-    it("mints a short-lived child key with its own budget and models", async () => {
+    it("does not mint a replacement when validation is unavailable", async () => {
+        await expect(resolve({}, "sk_existing")).rejects.toMatchObject({
+            status: 503,
+        });
+        expect(requests).toEqual(["GET /account/key"]);
+    });
+
+    it.each([
+        [
+            "sk_mac_login",
+            "sk_harness",
+            ["GET /account/key", "POST /account/keys"],
+        ],
+        ["sk_sandbox_login", "sk_sandbox_login", ["GET /account/key"]],
+        ["sk_budget_login", "sk_budget_login", ["GET /account/key"]],
+    ])("with the login %s, the harness uses %s", async (login, key, calls) => {
+        setKeyOverride(login);
+        await expect(resolve({})).resolves.toBe(key);
+        expect(requests).toEqual(calls);
+    });
+
+    it("mints a key with the requested limits instead of reusing the stored one", async () => {
         await expect(
-            session(
-                "vibe",
-                {
-                    sessionTtl: 3600,
-                    sessionBudget: 1.5,
-                    sessionModels: ["text"],
-                },
+            resolve(
+                { expiresIn: "3600", budget: "1.5", models: ["text"] },
                 "sk_still_valid",
             ),
         ).resolves.toBe("sk_harness");
 
         expect(createdBodies).toEqual([
             {
-                name: "polli-harness-vibe-session",
+                name: "polli-harness-pi",
                 type: "secret",
                 expiresIn: 3600,
                 pollenBudget: 1.5,
                 allowedModels: ["text"],
             },
         ]);
-        expect(readHarnessSession(ctx, "vibe")).toMatchObject({
-            keyId: "key-1",
-        });
-        // A session never reuses the key already in the harness config.
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-1"]);
         expect(requests).toEqual(["GET /account/key", "POST /account/keys"]);
     });
 
-    it("revokes the previous session key when a new session starts", async () => {
-        await session("pi", { sessionTtl: 600 });
-        await session("pi", { sessionTtl: 600 });
+    it("records each key it mints, and revokes the ones asked for", async () => {
+        await resolve({ expiresIn: "600" });
+        await resolve({ expiresIn: "600" });
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-1", "key-2"]);
 
+        await expect(revokeHarnessKeys(ctx, "pi", ["key-1"])).resolves.toBe(1);
         expect(revoked).toEqual(["key-1"]);
-        expect(createdBodies).toHaveLength(2);
-        expect(readHarnessSession(ctx, "pi")).toMatchObject({ keyId: "key-2" });
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-2"]);
+
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(1);
+        expect(harnessKeyIds(ctx, "pi")).toEqual([]);
     });
 
-    it("revokes the recorded key and forgets the session", async () => {
-        await session("pi", {});
+    it("splits a budgeted login when --budget is given", async () => {
+        setKeyOverride("sk_budget_login");
 
-        await expect(revokeHarnessSession(ctx, "pi")).resolves.toBe(true);
-        expect(revoked).toEqual(["key-1"]);
-        expect(readHarnessSession(ctx, "pi")).toBeNull();
-    });
-
-    it("ends within the login's lifetime", async () => {
-        setKeyOverride("sk_expiring_login");
-
-        await session("pi", {});
-
-        expect(createdBodies[0]).toMatchObject({ expiresIn: 3540 });
-    });
-
-    it("replaces the session key when the harness leaves session mode", async () => {
-        await session("pi", {});
-
-        await expect(
-            resolveHarnessKey(
-                ctx,
-                { id: "pi", label: "Pi", existingKey: null },
-                {},
-            ),
-        ).resolves.toBe("sk_harness");
-
-        expect(revoked).toEqual(["key-1"]);
-        expect(createdNames).toEqual([
-            "polli-harness-pi-session",
-            "polli-harness-pi",
-        ]);
-        expect(readHarnessSession(ctx, "pi")).toBeNull();
+        await expect(resolve({ budget: "1" })).resolves.toBe("sk_harness");
+        expect(createdBodies).toMatchObject([{ pollenBudget: 1 }]);
     });
 
     it.each([
-        ["sk_sandbox_login", {}, "can create keys"],
-        ["sk_budget_login", {}, "--session-budget"],
+        ["sk_sandbox_login", "can create keys"],
+        ["sk_budget_login", "--budget"],
     ])(
-        "refuses to hand the login %s to the agent",
-        async (login, options, message) => {
+        "refuses to hand the login %s to the harness when limits are set",
+        async (login, message) => {
             setKeyOverride(login);
 
-            await expect(session("pi", options)).rejects.toThrow(message);
+            await expect(resolve({ expiresIn: "600" })).rejects.toThrow(
+                message,
+            );
             expect(createdBodies).toEqual([]);
-            expect(readHarnessSession(ctx, "pi")).toBeNull();
+            expect(harnessKeyIds(ctx, "pi")).toEqual([]);
         },
     );
 });

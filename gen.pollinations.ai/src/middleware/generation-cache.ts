@@ -155,8 +155,14 @@ export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
         }
 
         if (c.var.generationRequestBody !== undefined) {
+            // A route that already declared its cache identity keeps it: the
+            // replayable body carries fields, such as the response format,
+            // that do not change the generated file. Deriving one it would
+            // discard copies a body that may hold megabytes of inline images.
+            if (c.var.generationCacheBody !== undefined) return next();
             const body = c.var.generationRequestBody;
-            const identity =
+            c.set(
+                "generationCacheBody",
                 typeof body === "string"
                     ? normalizedJsonBody(body)
                     : bytesToHex(
@@ -164,13 +170,8 @@ export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
                               "SHA-256",
                               body.slice().buffer,
                           ),
-                      );
-            // A route that already declared its cache identity keeps it: the
-            // replayable body carries fields, such as the response format,
-            // that do not change the generated file.
-            if (c.var.generationCacheBody === undefined) {
-                c.set("generationCacheBody", identity);
-            }
+                      ),
+            );
             return next();
         }
 

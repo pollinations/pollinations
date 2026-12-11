@@ -699,6 +699,13 @@ test("returns a successful answer and charges nothing when a receipt is malforme
         tierBalance: 1,
         packBalance: 0,
     });
+    // The hold reserved before the call is released, not left for an hour.
+    const holds = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .first<{ n: number }>();
+    expect(holds?.n).toBe(0);
 });
 
 test("routes Composio with the authenticated user", async () => {

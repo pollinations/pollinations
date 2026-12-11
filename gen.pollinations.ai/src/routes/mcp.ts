@@ -368,30 +368,16 @@ export const mcpRoutes = new Hono<Env>()
                 throw error;
             });
         if (server.billing === "usage_receipt") {
-            // A malformed receipt is a server fault, not the caller's: log it,
-            // still hand back the successful response, and never bill on it.
-            // Parsing outside the guard would turn a receipt anomaly into a
-            // 500 after the tool already ran, discarding its answer.
-            let usage: McpUsageReceipt | undefined;
+            // A malformed receipt is a server fault, not the caller's: the
+            // tool already ran, so log it, return its answer and bill nothing.
             try {
-                usage = parseMcpUsageHeaders(response.headers);
+                const usage = parseMcpUsageHeaders(response.headers);
+                if (usage) await settleUsage(c, server, usage, startedAt, hold);
             } catch (error) {
-                c.var.log.error("MCP receipt was invalid: {error}", {
+                c.var.log.error("MCP billing failed: {error}", {
                     error:
                         error instanceof Error ? error.message : String(error),
                 });
-            }
-            if (usage) {
-                try {
-                    await settleUsage(c, server, usage, startedAt, hold);
-                } catch (error) {
-                    c.var.log.error("MCP billing failed: {error}", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    });
-                }
             }
         }
         // Whatever the receipt didn't charge goes back.

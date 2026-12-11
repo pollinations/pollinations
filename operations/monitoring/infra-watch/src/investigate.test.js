@@ -37,10 +37,13 @@ const degraded = {
 };
 
 test("model cards and sign-up bursts use deterministic updates", () => {
-    for (const kind of ["PLATFORM_DROP", "GEN_DOWN", "EARLY_ERRORS"])
-        assert.equal(investigates(kind), true);
-    for (const kind of ["DEGRADED", "SIGNUP_BURST"])
-        assert.equal(investigates(kind), false);
+    assert.equal(investigates("platform", "PLATFORM_DROP"), true);
+    assert.equal(investigates("gen", "GEN_DOWN"), true);
+    assert.equal(investigates("early", "EARLY_ERRORS"), true);
+    assert.equal(investigates("model:a/model", "DEGRADED"), false);
+    // A model card saved under a retired kind still gets no AI lines.
+    assert.equal(investigates("model:a/model", "PRIMARY_WEAK"), false);
+    assert.equal(investigates("signup:farm.com", "SIGNUP_BURST"), false);
 });
 
 test("a platform alert's evidence is the alert, without Stripe ids", () => {

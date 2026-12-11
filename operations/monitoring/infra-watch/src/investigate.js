@@ -4,6 +4,7 @@
 // returns allowlisted fields only.
 
 import { withTimeout } from "./delivery.js";
+import { modelOf } from "./rules.js";
 
 const GEN = "https://gen.pollinations.ai/v1/chat/completions";
 export const MODEL = "openai/gpt-6.1-sol";
@@ -155,8 +156,8 @@ const TOOL_SPECS = [
 ];
 
 // Model cards use measured timeline entries. Sign-up bursts use account facts.
-export const investigates = (kind) =>
-    !["DEGRADED", "SIGNUP_BURST"].includes(kind);
+export const investigates = (key, kind) =>
+    !modelOf(key) && kind !== "SIGNUP_BURST";
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));

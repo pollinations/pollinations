@@ -514,7 +514,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigates(incident.kind) && reserve();
+                const closing = investigates(key, incident.kind) && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -539,7 +539,7 @@ export class Watch extends DurableObject {
 
             if (action.type === "open") {
                 incident.pinged = pings(incident, next.state.open);
-                const checking = investigates(incident.kind) && reserve();
+                const checking = investigates(key, incident.kind) && reserve();
                 const card = renderCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
@@ -598,7 +598,10 @@ export class Watch extends DurableObject {
                 now - incident.notedAt >= NOTE_EVERY_MS &&
                 record.lines.length < MAX_LINES - 1;
             const due =
-                wanted && !pending && investigates(incident.kind) && reserve();
+                wanted &&
+                !pending &&
+                investigates(key, incident.kind) &&
+                reserve();
             if (due) {
                 Object.assign(incident, { noted: current, notedAt: now });
                 await this.ctx.storage.put(`lines:${id}`, {

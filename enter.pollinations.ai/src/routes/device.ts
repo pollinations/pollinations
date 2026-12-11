@@ -197,7 +197,10 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
 }
 
 const MAX_DEVICE_MODELS = 50;
-const DEVICE_MODEL_PATTERN = /^[^\s,]{1,200}$/;
+// A model category or ID: registry IDs, aliases and community names all use
+// letters, digits, dots, underscores, colons, hyphens and slashes. The JSON
+// text of an object or array (see parseFormOrJsonBody) does not.
+const DEVICE_MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,200}$/;
 
 type DeviceKeyDefaults = {
     models: string | null;

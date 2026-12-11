@@ -489,6 +489,11 @@ describe("Device Authorization Flow", () => {
             ["expiry", 1e308],
             ["models", "text image"],
             ["models", Array(51).fill("text").join(",")],
+            // Other JSON types arrive as their JSON text, which names no model.
+            ["models", { model: "text" }],
+            ["models", [["text"]]],
+            ["models", ["text", 42]],
+            ["models", []],
         ] as const) {
             const res = await SELF.fetch(`${BASE}/api/device/code`, {
                 method: "POST",

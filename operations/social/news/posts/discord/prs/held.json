@@ -1,5 +1,36 @@
 {
-  "held": {},
-  "production": "7224e4073df166ac324e24f3d99b407bac74ea64",
+  "held": {
+    "21978": {
+      "merge_sha": "bfa7d0ee6b8bbdead60777ab76ce0a38d06b102d",
+      "merged_at": "2026-12-11T16:18:24Z",
+      "required": []
+    },
+    "21979": {
+      "merge_sha": "68f04b7475f8680a0d9370af9012ced63691cd50",
+      "merged_at": "2026-12-11T16:45:52Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "21980": {
+      "merge_sha": "a583f8c703bb76d8ff8e70e87aea91fb1694437d",
+      "merged_at": "2026-12-11T16:26:44Z",
+      "required": []
+    },
+    "21981": {
+      "merge_sha": "b0a6628583dbe8a4a53bfb8ccca015058020ea58",
+      "merged_at": "2026-12-11T16:35:40Z",
+      "required": []
+    },
+    "21982": {
+      "merge_sha": "a74ea6e172f573be43ecae771fcb7c18ee863070",
+      "merged_at": "2026-12-11T16:45:52Z",
+      "required": []
+    }
+  },
+  "production": "f8c97dde0b06b9e64dbeee4755865e58f20a72d7",
   "master": "2ce02ec283747057a48b3689d7fb4e1a475c050a"
 }

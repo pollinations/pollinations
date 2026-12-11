@@ -49,7 +49,7 @@ export function ProductMixCard({
                                     Product
                                 </th>
                                 <th className="text-right font-normal">
-                                    <HeaderHint hint="Paid Pollen consumed minus app and model creator shares, before provider costs. Requests with app creator earnings count under BYOP, including those using community models.">
+                                    <HeaderHint hint="Paid credit consumed minus app and model creator shares, before provider costs. Requests with app creator earnings count under BYOP, including those using community models.">
                                         Retained
                                     </HeaderHint>
                                 </th>
@@ -108,7 +108,7 @@ export function ProductMixCard({
                 rows={rows}
                 activeMonth={active?.month ?? null}
                 onInspect={onInspect}
-                label="Product mix. Retained Pollen by month; independent product scales; select a month to inspect values."
+                label="Product mix. Retained credits by month; independent product scales; select a month to inspect values."
             >
                 {PRODUCT_STREAMS.map((stream, index) => {
                     const values = rows.map(

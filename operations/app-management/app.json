@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Pollinations Postcard",
+    "url": null,
+    "description": "An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard.",
+    "language": "en",
+    "category": "image",
+    "platform": "library",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/pollinations-postcard",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20060",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/fba6b959-0a8a-4f41-9b75-9f637868d890"
+  },
+  {
     "emoji": "💼",
     "name": "HiveRise",
     "url": "https://pollen-hiverise-tower.jm716111.chatgpt.site",

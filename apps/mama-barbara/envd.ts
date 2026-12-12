@@ -77,7 +77,11 @@ export async function runInBox(
                 }),
             },
             body: frame,
-            redirect: "error",
+            // Workers fetch supports only "follow"/"manual"; "error" throws
+            // TypeError at request time and would fail every call. "manual"
+            // surfaces a 3xx as a non-ok response, handled by the error
+            // branch below.
+            redirect: "manual",
             signal: AbortSignal.timeout(ENVD_TIMEOUT_MS),
         },
     );

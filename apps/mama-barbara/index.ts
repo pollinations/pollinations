@@ -2,7 +2,7 @@
 // user and does the work: a request returns at once, and setup and sign-in
 // keep running in the object for up to 15 minutes.
 import { DurableObject } from "cloudflare:workers";
-import { secretEqual } from "../../shared/secret-equal.ts";
+import { webhookAuthorized } from "./webhook-guard.ts";
 import {
     checkSignIns,
     load,
@@ -64,12 +64,10 @@ export class Mama extends DurableObject<Env> {
 
 export default {
     async fetch(request: Request, env: Env) {
-        const provided = request.headers.get("x-telegram-bot-api-secret-token");
         const expected = await webhookSecret();
         if (
             request.method !== "POST" ||
-            !provided ||
-            !secretEqual(provided, expected)
+            !(await webhookAuthorized(request, expected))
         ) {
             return new Response("Not found", { status: 404 });
         }

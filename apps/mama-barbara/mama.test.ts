@@ -338,7 +338,7 @@ test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds 
             new RegExp(`exceeded ${MAX_ENVD_RESPONSE_BYTES} bytes`),
         );
         assert.equal(cancelled, true);
-        assert.equal(lastInit?.redirect, "error");
+        assert.equal(lastInit?.redirect, "manual");
         assert.ok(lastInit?.signal instanceof AbortSignal);
 
         // Truncated Connect-RPC frame fails closed
@@ -354,4 +354,37 @@ test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds 
     } finally {
         globalThis.fetch = origFetch;
     }
+});
+
+test("webhook auth: only the exact secret token authorizes, and the comparison is awaited", async () => {
+    const { webhookAuthorized } = await import("./webhook-guard.ts");
+    const { secretEquals } = await import("../../shared/secret-equal.ts");
+    const { webhookSecret } = await import("./mama.ts");
+    const expected = await webhookSecret();
+
+    const withSecret = (token: string | null) =>
+        new Request("https://mama-barbara.myceli.ai/", {
+            method: "POST",
+            headers: token ? { "x-telegram-bot-api-secret-token": token } : {},
+            body: JSON.stringify({ update_id: 1 }),
+        });
+
+    // The exact expected token authorizes.
+    assert.equal(await webhookAuthorized(withSecret(expected), expected), true);
+    // A wrong token does not — and neither does a missing one.
+    assert.equal(
+        await webhookAuthorized(withSecret("wrong-token"), expected),
+        false,
+    );
+    assert.equal(await webhookAuthorized(withSecret(null), expected), false);
+
+    // The hazard this guards against: the comparison is async, so an
+    // unawaited call is a truthy Promise — a name-only fix that drops the
+    // await would silently authorize every secret token.
+    const unawaited = secretEquals(
+        "wrong-token",
+        expected,
+    ) as unknown as boolean;
+    assert.ok(unawaited); // truthy despite the mismatch
+    assert.equal(await (unawaited as unknown as Promise<boolean>), false);
 });

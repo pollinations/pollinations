@@ -831,10 +831,18 @@ export class Pollinations {
             signal,
             async (response) => {
                 if (response.status === 202) {
-                    const job = (await response.json()) as Record<
-                        string,
-                        unknown
-                    >;
+                    // An empty or non-JSON body is the same malformed
+                    // envelope as a null one: let the typed check below
+                    // reject it instead of leaking a SyntaxError.
+                    let job: Record<string, unknown> | null = null;
+                    try {
+                        job = (await response.json()) as Record<
+                            string,
+                            unknown
+                        >;
+                    } catch {
+                        job = null;
+                    }
                     if (
                         typeof job?.id !== "string" ||
                         !/^[0-9a-f]{64}$/.test(job.id) ||

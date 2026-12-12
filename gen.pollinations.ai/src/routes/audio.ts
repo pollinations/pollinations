@@ -250,6 +250,7 @@ type GenerateMusicOptions = {
 
 const MAX_REFERENCE_AUDIO_SIZE = 20 * 1024 * 1024;
 const REFERENCE_AUDIO_FETCH_TIMEOUT_MS = 30_000;
+const MAX_REFERENCE_AUDIO_REDIRECTS = 3;
 
 const AUDIO_EXTENSION_BY_TYPE: Record<string, string> = {
     "audio/aac": "aac",
@@ -261,7 +262,9 @@ const AUDIO_EXTENSION_BY_TYPE: Record<string, string> = {
     "audio/x-wav": "wav",
 };
 
-async function fetchReferenceAudio(referenceAudioUrl: string): Promise<File> {
+export async function fetchReferenceAudio(
+    referenceAudioUrl: string,
+): Promise<File> {
     const validation = validateUserMediaUrl(referenceAudioUrl);
     if (!validation.ok) {
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -269,23 +272,66 @@ async function fetchReferenceAudio(referenceAudioUrl: string): Promise<File> {
                 "reference_audio must be a public HTTP(S) URL without credentials",
         });
     }
-    const { url } = validation;
+    let url = validation.url;
 
     let response: Response;
-    try {
-        response = await fetch(url, {
-            headers: { "User-Agent": "Pollinations/1.0" },
-            signal: AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
-        });
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new UpstreamError(400 as ContentfulStatusCode, {
-            message: `Failed to fetch reference_audio from ${url.hostname}: ${message}`,
-            requestUrl: url,
-        });
+    for (let hop = 0; ; hop += 1) {
+        try {
+            response = await fetch(url, {
+                headers: { "User-Agent": "Pollinations/1.0" },
+                redirect: "manual",
+                signal: AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
+            });
+        } catch (error) {
+            const message =
+                error instanceof Error ? error.message : String(error);
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message: `Failed to fetch reference_audio from ${url.hostname}: ${message}`,
+                requestUrl: url,
+            });
+        }
+
+        if (response.status >= 300 && response.status < 400) {
+            await response.body?.cancel().catch(() => {});
+            if (hop >= MAX_REFERENCE_AUDIO_REDIRECTS) {
+                throw new UpstreamError(400 as ContentfulStatusCode, {
+                    message: "reference_audio exceeded maximum redirects",
+                    requestUrl: url,
+                });
+            }
+            const location = response.headers.get("location");
+            if (!location) {
+                throw new UpstreamError(400 as ContentfulStatusCode, {
+                    message: `Failed to fetch reference_audio: ${url.hostname} returned ${response.status} without Location`,
+                    requestUrl: url,
+                    upstreamStatus: response.status,
+                });
+            }
+            let resolved: URL;
+            try {
+                resolved = new URL(location, url);
+            } catch {
+                throw new UpstreamError(400 as ContentfulStatusCode, {
+                    message: "reference_audio redirect target is invalid",
+                    requestUrl: url,
+                });
+            }
+            const nextValidation = validateUserMediaUrl(resolved.toString());
+            if (!nextValidation.ok) {
+                throw new UpstreamError(400 as ContentfulStatusCode, {
+                    message:
+                        "reference_audio redirect target must be a public HTTP(S) URL without credentials",
+                    requestUrl: url,
+                });
+            }
+            url = nextValidation.url;
+            continue;
+        }
+        break;
     }
 
     if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
         throw new UpstreamError(400 as ContentfulStatusCode, {
             message: `Failed to fetch reference_audio: ${url.hostname} returned ${response.status}`,
             requestUrl: url,

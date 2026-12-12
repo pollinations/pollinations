@@ -21,13 +21,13 @@ const bindings = {
     CODE_AGENT_DISPATCH_NAMESPACE: "test-code-agents",
 };
 
-const sync = (id: string, key?: string) =>
+const sync = (id: string, key?: string, workerEnv = bindings) =>
     worker.fetch(
         new Request(`http://localhost:3000/api/account/agents/${id}/sync`, {
             method: "POST",
             headers: key ? { Authorization: `Bearer ${key}` } : {},
         }),
-        bindings,
+        workerEnv,
         createExecutionContext(),
     );
 
@@ -190,6 +190,21 @@ describe("code agent sync access", () => {
         expect((await sync(id)).status).toBe(401);
         expect((await sync(id, other.key)).status).toBe(404);
         expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("counts only signed-in syncs toward the total for all agents", async () => {
+        const { key } = await createTestApiKey();
+        const limit = vi.fn(async ({ key }: { key: string }) => ({
+            success: key !== "agent-sync:all",
+        }));
+        const flooded = { ...bindings, ACTION_RATE_LIMITER: { limit } };
+        const id = crypto.randomUUID();
+
+        expect((await sync(id, undefined, flooded)).status).toBe(401);
+        expect(limit).not.toHaveBeenCalledWith({ key: "agent-sync:all" });
+        const response = await sync(id, key, flooded);
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
     });
 });
 

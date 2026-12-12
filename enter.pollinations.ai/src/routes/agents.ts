@@ -14,7 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
+import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -735,6 +735,9 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
         // repository, so a generation-only key kept in CI is enough.
         async (c) => {
             const user = c.var.auth.requireUser();
+            // Every sync spends the shared GitHub installation's quota, so
+            // all accounts together get one total, before D1.
+            await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
             return c.json(await syncCodeAgent(c, c.req.param("id"), user.id));
         },
     );

@@ -6024,6 +6024,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.0844,
     },
   },
+  "recursive/flint-v1.1": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0,
+    },
+  },
   "reflection/beam-1.0": {
     "cost": {
       "completionTextTokens": 0.0000004,

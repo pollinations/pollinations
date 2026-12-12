@@ -1479,6 +1479,10 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
+        name: "recursive/flint-v1.1",
+        config: portkeyConfig["recursive/flint-v1.1"],
+    },
+    {
         name: "poolside/laguna-s-2.1",
         config: portkeyConfig["poolside/laguna-s-2.1"],
         transform: createReasoningEffortTransform("toggle"),

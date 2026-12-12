@@ -1,14 +1,14 @@
 # Security policy
 
-## Report in public
+## Report privately
 
-Open a [security report issue](https://github.com/pollinations/pollinations/issues/new?template=security.yml) for security problems, as for any other bug. Include:
+Report security problems through [GitHub private vulnerability reporting](https://github.com/pollinations/pollinations/security/advisories/new), not in public issues. Include:
 
 - The affected URL, component and version, where applicable.
 - A description, reproduction steps or a minimal proof of concept.
 - The potential impact and any suggested fix.
 
-One exception: if the hole lets anyone drain money or take the service down right now, report it through [GitHub private vulnerability reporting](https://github.com/pollinations/pollinations/security/advisories/new) or [hello@pollinations.ai](mailto:hello@pollinations.ai), and include your GitHub username so we can credit you. We make such reports public within 7 days, fixed or not. Never post other people's private data or credentials anywhere.
+We publish each confirmed report as a security advisory once its fix is deployed, and within 7 days at the latest, fixed or not. Duplicates and reports that are not vulnerabilities are closed without publishing. Never post other people's private data or credentials anywhere.
 
 Thomas ([@voodoohop](https://github.com/voodoohop)) triages security reports.
 
@@ -43,6 +43,6 @@ In our logs, abuse and research look the same. Findings made by breaking these r
 
 We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a response or fix timeline.
 
-Pollinations offers no cash bounties. Security reports earn our usual [GitHub contribution rewards](https://enter.pollinations.ai/quests) in quest credit: $2 when a merged pull request closes your issue, even if you fix it yourself, and $5 for each merged fix you write. A maintainer may set a fix's reward with a reward label, up to $25 for a critical hole. A private report has no public issue, so the maintainer who fixes it credits you as co-author of the fix and you earn its reward. [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
+Pollinations offers no cash bounties. When we publish your advisory, you earn quest credit for its severity: $10 for low or medium, $25 for high or critical. We set the severity when we publish. Each person credited as finder or reporter earns it once. A merged pull request that fixes it earns its author the usual $5 [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
 
 _Last updated: 2026-12-12_

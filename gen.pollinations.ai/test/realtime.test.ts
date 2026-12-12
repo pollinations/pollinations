@@ -2037,3 +2037,47 @@ test("Tinybird event total equals actual wallet debit with BYOP markup and ledge
     expect(telemetry.markupRate).toBeGreaterThan(0);
     expect(telemetry.totalPrice).toBe(roundPollenLedgerAmount(actualDebit));
 });
+
+test("ends a realtime session when usage exceeds the API key budget even if pack balance is high", async () => {
+    const { key, id: apiKeyId, userId } = await createTestApiKey({
+        name: "realtime-key-budget-cap",
+        pollenBalance: 0.5,
+        user: { tierBalance: 0, packBalance: 10 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await openRealtimeSocket(key);
+    expect(response.status).toBe(101);
+    const client = response.webSocket!;
+    client.accept();
+    upstream.server.accept();
+
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                output_tokens: 10_000,
+                output_token_details: { audio_tokens: 10_000 },
+            },
+        },
+    });
+
+    upstream.server.send(usageEvent);
+    expect(await waitForWalletHolds(userId, [0.73])).toEqual([0.73]);
+
+    const messages: { type?: string; error?: { code?: string } }[] = [];
+    client.addEventListener("message", ({ data }) => {
+        if (typeof data === "string") messages.push(JSON.parse(data));
+    });
+    const closed = nextClose(client);
+
+    upstream.server.send(usageEvent);
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(messages.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "insufficient_balance" },
+    });
+    await waitOnExecutionContext(ctx);
+
+    expect(await getApiKeyBalance(apiKeyId)).toBeLessThanOrEqual(0);
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
+});

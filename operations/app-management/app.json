@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "pollinations-comic",
+    "url": null,
+    "description": "One sentence in, a finished 4-panel comic strip out. A text model writes the script and an image model draws the panels via the polli CLI. About $0.01 per strip.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "kycodeclaude",
+    "githubUserId": "334017306",
+    "repositoryUrl": "https://github.com/yoshikuro0625-ship-it/pollinations-comic-skill",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20450",
+    "approvedDate": "2026-12-12",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/182e28ce-945a-4ce8-be80-750aa89c1f74"
+  },
+  {
     "emoji": "🎮",
     "name": "Hide in Plain Sight",
     "url": "https://benjaminkincses.github.io/hide-in-plain-sight",

@@ -53,7 +53,9 @@ describe("detectVideoMimeType", () => {
         ).toBeNull();
         for (const size of [0n, 1n, 23n, 1000n, 2n ** 64n - 1n]) {
             expect(
-                detectVideoMimeType(new Uint8Array([...extendedFtyp(size), ...mdat])),
+                detectVideoMimeType(
+                    new Uint8Array([...extendedFtyp(size), ...mdat]),
+                ),
             ).toBeNull();
         }
     });

@@ -126,6 +126,12 @@ export function createAuth(
         return Boolean(account);
     };
 
+    const discordConnectOnly = () =>
+        new APIError("BAD_REQUEST", {
+            message:
+                "Discord can only be connected to an existing Pollinations account.",
+        });
+
     const accountAlreadyConnected = (providerId: string) =>
         new APIError("BAD_REQUEST", {
             code: `${providerId.toUpperCase()}_ACCOUNT_ALREADY_CONNECTED`,
@@ -213,10 +219,7 @@ export function createAuth(
             before: createAuthMiddleware(async (authContext) => {
                 if (authContext.path === "/sign-in/social") {
                     if (authContext.body.provider === "discord")
-                        throw new APIError("BAD_REQUEST", {
-                            message:
-                                "Discord can only be connected to an existing Pollinations account.",
-                        });
+                        throw discordConnectOnly();
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_started", "", {
                             ...referringSource(
@@ -227,56 +230,6 @@ export function createAuth(
                             provider: authContext.body.provider,
                         }),
                     );
-                }
-                // Discord is connect-only (guard above), so a Discord
-                // callback is legitimate only when it completes an
-                // authenticated /link-social flow, whose OAuth state
-                // records the linking user. Better Auth's state is not
-                // bound to the provider that minted it, so a sign-in
-                // state from any provider can be replayed on the
-                // Discord callback — and with Discord trusted for
-                // unverified emails, that implicitly links the
-                // attacker's Discord account to whichever local user
-                // owns the email on the Discord profile and mints a
-                // session for them.
-                if (
-                    authContext.path === "/callback/:id" &&
-                    authContext.params?.id === "discord" &&
-                    authContext.query?.code
-                ) {
-                    const stateId = authContext.query?.state;
-                    let linksAccount = false;
-                    if (stateId) {
-                        const [stateRecord] = await db
-                            .select({
-                                value: betterAuthSchema.verification.value,
-                            })
-                            .from(betterAuthSchema.verification)
-                            .where(
-                                eq(
-                                    betterAuthSchema.verification.identifier,
-                                    stateId,
-                                ),
-                            )
-                            .limit(1);
-                        try {
-                            linksAccount = Boolean(
-                                stateRecord &&
-                                    (
-                                        JSON.parse(stateRecord.value) as {
-                                            link?: unknown;
-                                        }
-                                    ).link,
-                            );
-                        } catch {
-                            linksAccount = false;
-                        }
-                    }
-                    if (!linksAccount)
-                        throw new APIError("BAD_REQUEST", {
-                            message:
-                                "Discord can only be connected to an existing Pollinations account.",
-                        });
                 }
                 // The path is the route pattern, not the resolved URL, so the
                 // provider comes from params. Only with a code: a denial at
@@ -525,9 +478,9 @@ export function createAuth(
         account: {
             accountLinking: {
                 allowDifferentEmails: true,
-                // Better Auth 1.4 requires this for Discord accounts without a
-                // verified email. The sign-in hook above still limits Discord
-                // to explicit, authenticated linkSocial flows.
+                // Better Auth requires this to link Discord accounts without a
+                // verified email. The Discord profile mapper limits it to
+                // linkSocial callbacks.
                 trustedProviders: discordConfig ? ["discord"] : [],
             },
         },
@@ -561,11 +514,22 @@ export function createAuth(
                     clientId: discordConfig.clientId,
                     clientSecret: discordConfig.clientSecret,
                     disableSignUp: true,
-                    mapProfileToUser: (profile) => ({
-                        // Better Auth requires an email even when explicitly
-                        // linking a phone-only Discord account.
-                        email: profile.email ?? `${profile.id}@discord.invalid`,
-                    }),
+                    mapProfileToUser: async (profile) => {
+                        // OAuth state names no provider, so a GitHub or
+                        // Google sign-in state can complete a Discord
+                        // callback, where trusted Discord would sign in by its
+                        // unverified email. Only allow links. Account info
+                        // calls this without state.
+                        const state = await getOAuthState();
+                        if (state && !state.link) throw discordConnectOnly();
+                        return {
+                            // Better Auth requires an email even when
+                            // explicitly linking a phone-only Discord account.
+                            email:
+                                profile.email ??
+                                `${profile.id}@discord.invalid`,
+                        };
+                    },
                 },
             }),
         },

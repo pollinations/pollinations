@@ -90,6 +90,14 @@ its permissions are `0600`. The user can revoke the issued key on the
 options and the browser consent details, see
 [Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
 
+### Recover from a rejected saved key
+
+If a request with the saved key returns `401`, get a fresh key:
+
+1. Move `~/.config/pollinations/agent-key` aside (for example to `agent-key.old`).
+2. Unset `POLLINATIONS_API_KEY` in the current shell.
+3. Rerun the device-authorization block above.
+
 ## No one to approve: buy a prepaid key with x402
 
 An agent with USDC on Base can buy a key without a Pollinations account. Spend

@@ -17,10 +17,11 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
+import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
-import { getPublicOrigin } from "@shared/public-origin.ts";
+import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -36,6 +37,7 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
+import AUTH_MD from "../AUTH.md?raw";
 import { communityCatalog } from "./community-models.ts";
 import {
     ingestMediaReceipts,
@@ -188,6 +190,7 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Account
 
+- [auth.md](/auth.md): How an agent gets its own key — the RFC 8628 device flow, key scopes, and revocation.
 - [Create a secret key](https://enter.pollinations.ai/keys): Sign in and manage keys.
 - [Buy a prepaid key with USDC (x402)](${origin}/docs/llm.txt?section=x402): No account or sign-in; pay from $0.01 on Base.
 - [Balance](https://enter.pollinations.ai/pollen): Check your available balance.
@@ -199,6 +202,24 @@ function llmsTxt(c: Context<Env>): Response {
             },
         },
     );
+}
+
+// auth.md (open protocol, workos/auth.md): a single recipe an agent follows
+// to get a key without hunting the AS metadata. The device flow it points at
+// is RFC 8628 and already live on enter; this only documents it. Origins are
+// substituted so staging points at staging enter, like llms.txt.
+function authMd(c: Context<Env>): Response {
+    const origin = getPublicOrigin(c);
+    const enter = siblingOrigin(origin, "enter");
+    const body = AUTH_MD.replaceAll("{{ORIGIN}}", origin)
+        .replaceAll("{{ENTER}}", enter)
+        .replaceAll("{{SCOPES}}", OAUTH_SCOPES.join(", "));
+    return new Response(body, {
+        headers: {
+            "Content-Type": "text/markdown; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+        },
+    });
 }
 
 async function fetchEnter(c: Context<Env>, url: URL): Promise<Response> {
@@ -247,6 +268,8 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .get("/robots.txt", (c) => robotsTxt(c))
     .get("/sitemap.xml", (c) => sitemapXml(c))
     .get("/llms.txt", (c) => llmsTxt(c))
+    .get("/auth.md", (c) => authMd(c))
+    .get("/.well-known/auth.md", (c) => authMd(c))
     .get("/llms-full.txt", (c) =>
         c.text(LLMS_FULL_TEXT, 200, {
             "Cache-Control": "public, max-age=3600",

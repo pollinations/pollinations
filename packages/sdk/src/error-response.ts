@@ -16,9 +16,30 @@ function parseRetryAfter(response: Response): number | undefined {
         /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/;
     if (!httpDate.test(retryAfter)) return undefined;
     // asctime dates carry no zone, but HTTP dates are always GMT.
-    const date = Date.parse(
-        retryAfter.endsWith("GMT") ? retryAfter : `${retryAfter} GMT`,
-    );
+    let dateText = retryAfter.endsWith("GMT")
+        ? retryAfter
+        : `${retryAfter} GMT`;
+    const shortYear = /-(\d{2}) (?=\d{2}:)/.exec(dateText);
+    if (shortYear) {
+        // RFC 9110: obsolete HTTP dates use a rolling 50-year future limit.
+        const cutoff = new Date(Date.now());
+        cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50);
+        const suffix = Number(shortYear[1]);
+        const year =
+            Math.floor((cutoff.getUTCFullYear() - suffix) / 100) * 100 +
+            suffix;
+        const withYear = (value: number) =>
+            dateText.replace(
+                shortYear[0],
+                `-${String(value).padStart(4, "0")} `,
+            );
+        const expanded = withYear(year);
+        dateText =
+            Date.parse(expanded) > cutoff.getTime()
+                ? withYear(year - 100)
+                : expanded;
+    }
+    const date = Date.parse(dateText);
     if (!Number.isNaN(date)) {
         const delayMs = date - Date.now();
         return delayMs > 0 ? Math.ceil(delayMs / 1000) : undefined;

@@ -2,6 +2,14 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.51] - 2026-12-12
+
+### Fixed
+
+- An asynchronous media submission whose 202 response body is empty or not
+  JSON gets the typed invalid-response error instead of a raw `SyntaxError`
+  (#22084 by @kreggscode).
+
 ## [5.1.0-alpha.50] - 2026-12-12
 
 ### Fixed

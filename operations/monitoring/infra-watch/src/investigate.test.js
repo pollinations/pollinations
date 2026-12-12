@@ -39,7 +39,13 @@ const degraded = {
 test("model cards and sign-up bursts use deterministic updates", () => {
     for (const kind of ["PLATFORM_DROP", "GEN_DOWN", "EARLY_ERRORS"])
         assert.equal(investigates(kind), true);
-    for (const kind of ["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"])
+    for (const kind of [
+        "DEGRADED",
+        "PRIMARY_WEAK",
+        "SIGNUP_BURST",
+        "MEMORY_EXCEEDED",
+        "LOCKOUT",
+    ])
         assert.equal(investigates(kind), false);
 });
 

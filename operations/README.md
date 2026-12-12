@@ -33,6 +33,15 @@ degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
 can share an address, so that count also includes other callers. The probe
 status and refusal counts together help interpret the alert.
 
+Memory kills of the Gen and Enter production Workers come from Cloudflare's
+Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
+Read). The first kill in 30 minutes opens an orange alert, red at three
+within 10 minutes. An account refused at the paid request limit while five
+of its wallet holds are over 15 minutes old opens a lockout alert, red at
+three accounts. Add the secret and release the `infra_watch_request_limit`
+endpoint before the monitoring Worker; until then those two reads fail and
+alert nothing.
+
 ### Rate-limit refusals
 
 In Cloudflare Workers Analytics Engine, run this query to see which route and

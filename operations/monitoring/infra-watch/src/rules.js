@@ -293,6 +293,62 @@ export function d1Health(minutes) {
     return minutes.length === 3 ? {} : null;
 }
 
+// Workers watched for memory kills, by Cloudflare script name.
+export const MEMORY_WORKERS = {
+    "pollinations-gen-production": "gen Worker",
+    "pollinations-enter-production": "Enter Worker",
+};
+// A Worker killed at its 128 MB isolate limit never sends its Tinybird event,
+// so kills are read from Cloudflare's invocation analytics: `rows` are
+// { at, worker, version, kills } per minute over the last 30 minutes. The
+// first kill opens the Worker's card; it is red once MEMORY_SEVERE_KILLS fall
+// within MEMORY_SEVERE_MS.
+const MEMORY_SEVERE_KILLS = 3;
+const MEMORY_SEVERE_MS = 10 * 60 * 1000;
+export function memoryKills(rows) {
+    const found = {};
+    for (const worker of new Set(rows.map((r) => r.worker))) {
+        const own = rows.filter((r) => r.worker === worker);
+        const from = (start) =>
+            own.filter((r) => r.at >= start && r.at - start < MEMORY_SEVERE_MS);
+        found[`memory:${worker}`] = {
+            kind: "MEMORY_EXCEEDED",
+            worker,
+            kills: total(own, "kills"),
+            severe: own.some(
+                (r) => total(from(r.at), "kills") >= MEMORY_SEVERE_KILLS,
+            ),
+            versions: [...new Set(own.map((r) => r.version).filter(Boolean))],
+            lastAt: Math.max(...own.map((r) => r.at)),
+        };
+    }
+    return found;
+}
+
+// An account that never bought a pack runs HOLD_LIMIT paid requests at once,
+// each holding a wallet_hold row until it ends
+// (shared/billing/wallet-holds.ts). A killed Worker leaves its rows behind,
+// and they count for an hour: the account is refused every paid request.
+// `rows` are the accounts refused at that limit in the last 30 minutes, each
+// with its `holds` older than STRANDED_HOLD_SECONDS. Of 6.3 million billed
+// requests in the week to 11 Dec 2026, 35 ran longer than 15 minutes, so
+// HOLD_LIMIT holds that old are not requests still running. Red at
+// LOCKOUT_SEVERE_ACCOUNTS accounts at once: the platform, not one account.
+export const HOLD_LIMIT = 5;
+export const STRANDED_HOLD_SECONDS = 15 * 60;
+const LOCKOUT_SEVERE_ACCOUNTS = 3;
+export function lockedOut(rows) {
+    const accounts = rows.filter((r) => r.holds >= HOLD_LIMIT);
+    if (!accounts.length) return {};
+    return {
+        lockout: {
+            kind: "LOCKOUT",
+            accounts,
+            severe: accounts.length >= LOCKOUT_SEVERE_ACCOUNTS,
+        },
+    };
+}
+
 // Background jobs and analytics feeds, each stale while its newest data is
 // older than `maxSeconds`. A row per job: `name` titles its card, `ping`
 // says whether its opening card pings, `effect` what goes wrong meanwhile.
@@ -589,6 +645,8 @@ const LABEL = {
     JOB_STALE: "STALE",
     GPU_MISSING: "CAPACITY REDUCED",
     EARLY_ERRORS: "ERROR BURST",
+    MEMORY_EXCEEDED: "OUT OF MEMORY",
+    LOCKOUT: "POSSIBLE LOCKOUT",
 };
 const SUBJECT = {
     gen: "gen Worker",
@@ -602,6 +660,7 @@ const SUBJECT = {
     community: "community monitor",
     payments: "payments",
     signin: "sign-in (GitHub, Google)",
+    lockout: "paid request limit",
 };
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
@@ -616,7 +675,9 @@ const subjectOf = (key) =>
               ? STALE_JOBS[key.slice(6)].name
               : key.startsWith("gpu:")
                 ? `${GPU_POOLS[key.slice(4)].name} GPU pool`
-                : SUBJECT[key];
+                : key.startsWith("memory:")
+                  ? (MEMORY_WORKERS[key.slice(7)] ?? key.slice(7))
+                  : SUBJECT[key];
 function titleOf(key, info) {
     if (key !== "early") return subjectOf(key);
     if (info.d1 * 2 >= info.failures) return "Enter database (D1)";
@@ -649,14 +710,18 @@ export const COLOR = {
     JOB_STALE: RED,
     GPU_MISSING: RED,
     EARLY_ERRORS: RED,
+    MEMORY_EXCEEDED: RED,
+    LOCKOUT: RED,
 };
 const GREEN = 0x639922;
 const NEUTRAL = 0x95a5a6;
 // Early errors that are neither sustained nor a large share of requests.
 const calm = (incident) =>
     incident.kind === "EARLY_ERRORS" && incident.info.severe === false;
+// Orange until `severe`: a lone error burst or memory kill, one account's
+// lockout.
 const statusColor = (incident) =>
-    calm(incident) ? COLOR.DEGRADED : COLOR[incident.kind];
+    incident.info?.severe === false ? COLOR.DEGRADED : COLOR[incident.kind];
 
 // An AI line's colour: its card's status while open, green for the closing
 // line, so the last circle marks the end.
@@ -706,6 +771,7 @@ export function pings(incident, open = {}) {
 
 // Server errors first, then each payment with its Stripe ids, oldest first.
 const MAX_PAYMENTS = 3;
+const MAX_LOCKOUTS = 3;
 const minute = (at) => `${at.slice(5, 16)} UTC`;
 function paymentRows(rows) {
     const errors = rows.filter((r) => r.kind === "server_error");
@@ -866,6 +932,34 @@ function openRows(incident) {
             ["LAST", utc(info.lastAt)],
             ["ROUTE", info.route],
         ];
+    if (kind === "MEMORY_EXCEEDED")
+        return [
+            ["WORKER", info.worker],
+            ...info.versions.map((v, i) => [i ? "" : "VERSION", v]),
+            ["KILLED", `${info.kills} invocations in 30 min`],
+            ...(info.severe ? [["", "3 or more within 10 minutes"]] : []),
+            ["LAST", utc(info.lastAt)],
+            ["", "128 MB isolate limit (error 1102)"],
+            ["", "killed requests leave wallet holds"],
+        ];
+    if (kind === "LOCKOUT") {
+        const shown = info.accounts.slice(0, MAX_LOCKOUTS);
+        return [
+            ["ACCOUNTS", `${info.accounts.length} refused every paid request`],
+            ...shown.flatMap((a) => [
+                ["USER", a.user_id],
+                [
+                    "",
+                    `${a.holds} holds since ${utc(a.oldest * 1000).slice(11)}`,
+                ],
+                ["", `${a.refusals} refusals in 30 min`],
+            ]),
+            ...(info.accounts.length > shown.length
+                ? [["", `+${info.accounts.length - shown.length} more`]]
+                : []),
+            ["", "holds 15+ min old, count for 1 h"],
+        ];
+    }
     if (kind === "ANALYTICS_DOWN")
         return [
             ["WHY", `unreachable ${CONFIRM_CHECKS}x, gen is up`],
@@ -1104,6 +1198,8 @@ function closedStatus(incident) {
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
         SIGN_IN_FAILING: "sign-ins create sessions again",
+        MEMORY_EXCEEDED: "no memory kill in the last 30 minutes",
+        LOCKOUT: "no refused account has old holds",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

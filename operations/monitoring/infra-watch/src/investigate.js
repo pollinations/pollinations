@@ -156,8 +156,15 @@ const TOOL_SPECS = [
 ];
 
 // Model cards use measured timeline entries. Sign-up bursts use account facts.
+// Memory kills and lockouts come from Cloudflare and D1, which no tool reads.
 export const investigates = (kind) =>
-    !["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"].includes(kind);
+    ![
+        "DEGRADED",
+        "PRIMARY_WEAK",
+        "SIGNUP_BURST",
+        "MEMORY_EXCEEDED",
+        "LOCKOUT",
+    ].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));

@@ -2590,7 +2590,7 @@ test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or be
 });
 
 // The user's PR and quest bounty rewards after a quest check.
-async function checkPrRewards(userId: string) {
+async function checkPrRewards(userId: string, prefix?: string) {
     await checkQuestsForUser(env, userId);
     const rewards = await drizzle(env.DB, { schema })
         .select({
@@ -2600,10 +2600,11 @@ async function checkPrRewards(userId: string) {
         .from(schema.rewards)
         .where(eq(schema.rewards.userId, userId));
     return rewards
-        .filter(
-            (reward) =>
-                reward.questId.includes("merged_pr") ||
-                reward.questId.startsWith("github:issue:"),
+        .filter((reward) =>
+            prefix
+                ? reward.questId.startsWith(prefix)
+                : reward.questId.includes("merged_pr") ||
+                  reward.questId.startsWith("github:issue:"),
         )
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
@@ -2750,6 +2751,76 @@ test("a maintainer's merged PR pays the contributors it credits as co-authors", 
     ];
     expect(await checkPrRewards(user.id)).toEqual(paid);
     expect(await checkPrRewards(user.id)).toEqual(paid);
+});
+
+test("a published security advisory pays each credited finder by its severity, once", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    const githubId = user.githubId;
+    if (githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const advisory = (
+        ghsa_id: string,
+        severity: string | null,
+        rest: object = {},
+    ) => ({
+        ghsa_id,
+        state: "published" as const,
+        severity,
+        credits: [{ id: githubId, type: "finder", state: "accepted" }],
+        ...rest,
+    });
+    mocks.github.state.advisories.push(
+        advisory("GHSA-aaaa-aaaa-aaaa", "medium"),
+        advisory("GHSA-dddd-dddd-dddd", "low"),
+        advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
+            credits: [{ id: githubId, type: "reporter", state: "accepted" }],
+        }),
+        // Unpublished, unrated, someone else's, a pending credit,
+        // or a credit for fixing it: nothing.
+        advisory("GHSA-cccc-cccc-cccc", "high", { state: "triage" }),
+        advisory("GHSA-ffff-ffff-ffff", null),
+        advisory("GHSA-gggg-gggg-gggg", "high", {
+            credits: [{ id: 888, type: "finder", state: "accepted" }],
+        }),
+        advisory("GHSA-hhhh-hhhh-hhhh", "high", {
+            credits: [{ id: githubId, type: "finder", state: "pending" }],
+        }),
+        advisory("GHSA-iiii-iiii-iiii", "high", {
+            credits: [
+                {
+                    id: githubId,
+                    type: "remediation_developer",
+                    state: "accepted",
+                },
+            ],
+        }),
+    );
+
+    const advisoryRewards = () => checkPrRewards(user.id, "github:advisory:");
+    const paid = [
+        { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 10 },
+        { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 25 },
+        { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
+    ];
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A severity changed after payout pays nothing more.
+    const first = mocks.github.state.advisories[0];
+    if (first) first.severity = "critical";
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A credit accepted after publication pays on the next check.
+    const pending = mocks.github.state.advisories.find(
+        (advisory) => advisory.ghsa_id === "GHSA-hhhh-hhhh-hhhh",
+    );
+    if (pending) pending.credits[0].state = "accepted";
+    expect(await advisoryRewards()).toEqual([
+        ...paid,
+        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 25 },
+    ]);
 });
 
 test("a merged PR pays once, whatever changes after it paid", async ({

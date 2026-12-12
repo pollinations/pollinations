@@ -27,7 +27,7 @@ export function detectVideoMimeType(bytes: Uint8Array): VideoMimeType | null {
     let hasMediaBox = false;
     while (offset < bytes.length) {
         if (offset + 8 > bytes.length) return null;
-        const size =
+        let size =
             bytes[offset] * 0x1000000 +
             bytes[offset + 1] * 0x10000 +
             bytes[offset + 2] * 0x100 +
@@ -47,9 +47,21 @@ export function detectVideoMimeType(bytes: Uint8Array): VideoMimeType | null {
             }
             break;
         }
-        if (size < 8 || offset + size > bytes.length) return null;
+        let headerSize = 8;
+        if (size === 1) {
+            headerSize = 16;
+            if (offset + headerSize > bytes.length) return null;
+            const extendedSize = new DataView(
+                bytes.buffer,
+                bytes.byteOffset + offset + 8,
+                8,
+            ).getBigUint64(0);
+            if (extendedSize > BigInt(bytes.length - offset)) return null;
+            size = Number(extendedSize);
+        }
+        if (size < headerSize || offset + size > bytes.length) return null;
         if (
-            size > 8 &&
+            size > headerSize &&
             (type === "moov" || type === "mdat" || type === "moof")
         ) {
             hasMediaBox = true;

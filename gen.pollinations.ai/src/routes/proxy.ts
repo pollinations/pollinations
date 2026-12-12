@@ -103,6 +103,7 @@ import {
     apiKeyBudgetReservation,
     generationAccess,
 } from "@/utils/generation-access.ts";
+import { largeUploadGate } from "../middleware/upload-gate.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
@@ -490,6 +491,8 @@ async function resolveVisibleModelEntry(
     }
     return entry;
 }
+
+const imageUploadGate = largeUploadGate();
 
 export const proxyRoutes = new Hono<Env>()
     // Edge rate limiter: first line of defense (10 req/s per IP)
@@ -1329,15 +1332,15 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
+        every(textBodyLimit, imageUploadGate),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
         every(prepareOpenAIImageGeneration, formatOpenAIImageResponse),
-        prepareGenerationRequest,
-        imageCache,
+        every(prepareGenerationRequest, imageCache),
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
         every(apiKeyBudgetReservation, handleImageGeneration),
@@ -1385,9 +1388,11 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
+        // Before the model lookup: it parses a multipart body to find the model.
+        every(textBodyLimit, imageUploadGate),
         // Editing defaults to a cheap model that reads the source image; the
         // generation default (schnell) is text-only and would drop it.
         resolveModel("generate.image", {
@@ -1395,8 +1400,7 @@ export const proxyRoutes = new Hono<Env>()
         }),
         track("generate.image"),
         every(prepareOpenAIImageEdit, formatOpenAIImageResponse),
-        prepareGenerationRequest,
-        imageCache,
+        every(prepareGenerationRequest, imageCache),
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,

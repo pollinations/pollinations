@@ -42,6 +42,7 @@ import {
     handleStemSeparation,
     stemRequestCost,
 } from "../audio/stem-separation.ts";
+import { largeUploadGate } from "../middleware/upload-gate.ts";
 import {
     handleSimpleAudio,
     handleSpeech,
@@ -99,6 +100,8 @@ const decisionHandlers = factory.createHandlers(
     apiKeyBudgetReservation,
     generateDecision,
 );
+
+const imageUploadGate = largeUploadGate();
 
 export const generationExecutorRoutes = new Hono<Env>();
 
@@ -240,6 +243,7 @@ generationExecutorRoutes.post(
     validator("json", CreateImageRequestSchema),
     resolveModel("generate.image"),
     track("generate.image"),
+    imageUploadGate,
     prepareOpenAIImageGeneration,
     prepareGenerationRequest,
     imageExecutionCache,
@@ -252,6 +256,7 @@ generationExecutorRoutes.post(
     "/v1/images/edits",
     resolveModel("generate.image", { defaultModel: "openai/gpt-image-1-mini" }),
     track("generate.image"),
+    imageUploadGate,
     prepareOpenAIImageEditReplay,
     prepareGenerationRequest,
     imageExecutionCache,

@@ -14,7 +14,7 @@ import {
     isRetryableFallbackError,
     withModelFallback,
 } from "../fallback.ts";
-import { UserImageError } from "../userImage.ts";
+import { UserImageError, withRequestMediaAllowance } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
     getRegisteredServers,
@@ -449,10 +449,18 @@ export async function resolveEditDimensionsForImage(
         return safeParams;
     }
 }
-export async function generateImageOrVideoResponse(
+export function generateImageOrVideoResponse(
     c: ImageContext,
     prompt: string,
     body: Record<string, unknown> = {},
+): Promise<Response> {
+    return withRequestMediaAllowance(() => generateMedia(c, prompt, body));
+}
+
+async function generateMedia(
+    c: ImageContext,
+    prompt: string,
+    body: Record<string, unknown>,
 ): Promise<Response> {
     syncImageEnvironment(c.env);
     const originalPrompt = prompt || "random_prompt";

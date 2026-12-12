@@ -4,6 +4,7 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
+import { handleError } from "@shared/error.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import {
@@ -20,8 +21,10 @@ import {
     prepareGenerationRequest,
 } from "@/middleware/generation-cache.ts";
 import { imageCache } from "@/middleware/media-cache.ts";
+import { MAX_REQUEST_MEDIA_BYTES } from "@/userImage.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
+import { largeUploadGate } from "../src/middleware/upload-gate.ts";
 import {
     formatOpenAIImageResponse,
     prepareOpenAIImageEdit,
@@ -334,6 +337,95 @@ describe("OpenAI image cache", () => {
             expect(response.status).toBe(200);
             const result = await response.json<{ input: { seed?: number } }>();
             expect(result.input.seed).toBe(123);
+        },
+    );
+    it("refuses a large upload while the isolate is busy with others", async () => {
+        const mib = 1024 * 1024;
+        let finishFirst = () => {};
+        const first = new Promise<void>((resolve) => {
+            finishFirst = resolve;
+        });
+        let running = 0;
+        const app = new Hono<Env>()
+            .post("/upload", largeUploadGate(), async (c) => {
+                if (++running === 1) await first;
+                return c.text("done");
+            })
+            .onError(handleError);
+        const upload = (bytes: number) =>
+            app.request(
+                "/upload",
+                {
+                    method: "POST",
+                    headers: { "Content-Length": String(bytes) },
+                },
+                env,
+                createExecutionContext(),
+            );
+
+        const held = upload(10 * mib);
+        const small = await upload(1024);
+        const fits = await upload(6 * mib);
+        const refused = await upload(7 * mib);
+        finishFirst();
+        await held;
+        const afterwards = await upload(12 * mib);
+
+        expect(small.status).toBe(200);
+        expect(fits.status).toBe(200);
+        expect(refused.status).toBe(503);
+        expect(refused.headers.get("Retry-After")).toBe("5");
+        expect(afterwards.status).toBe(200);
+    });
+    it.each(["multipart", "json"])(
+        "refuses %s uploads over the request media allowance before generation",
+        async (encoding) => {
+            let generated = false;
+            const app = new Hono<Env>()
+                .use("*", async (c, next) => {
+                    c.set("model", {
+                        requested: "flux",
+                        resolved: "flux",
+                        definition:
+                            {} as Env["Variables"]["model"]["definition"],
+                    });
+                    await next();
+                })
+                .post("/v1/images/edits", prepareOpenAIImageEdit, () => {
+                    generated = true;
+                    return new Response("generated");
+                });
+            // Each fits the per-image limit; together they exceed the request's.
+            const image = new Uint8Array(MAX_REQUEST_MEDIA_BYTES / 2 + 1);
+            const form = new FormData();
+            form.set("prompt", "make it blue");
+            for (const name of ["one.png", "two.png"])
+                form.append(
+                    "image",
+                    new Blob([image], { type: "image/png" }),
+                    name,
+                );
+            const dataUri = `data:image/png;base64,${Buffer.from(image).toString("base64")}`;
+            const response = await app.fetch(
+                new Request("https://gen.pollinations.ai/v1/images/edits", {
+                    method: "POST",
+                    ...(encoding === "json"
+                        ? {
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                  prompt: "make it blue",
+                                  image: [
+                                      { image_url: dataUri },
+                                      { image_url: dataUri },
+                                  ],
+                              }),
+                          }
+                        : { body: form }),
+                }),
+                {} as CloudflareBindings,
+            );
+            expect(response.status).toBe(413);
+            expect(generated).toBe(false);
         },
     );
     it.each(["0", "2", "1.5", "many"])(

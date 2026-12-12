@@ -6,7 +6,11 @@ import {
     readImageDimensions,
     toDataUri,
 } from "../../src/image/utils/imageDownload.ts";
-import { MAX_IMAGE_SIZE } from "../../src/userImage.ts";
+import {
+    MAX_IMAGE_SIZE,
+    MAX_REQUEST_MEDIA_BYTES,
+    withRequestMediaAllowance,
+} from "../../src/userImage.ts";
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -193,6 +197,78 @@ describe("downloadUserImage", () => {
             status: 400,
             errorCode: "unsupported_image_media_type",
         });
+    });
+});
+
+describe("request media allowance", () => {
+    const half = MAX_REQUEST_MEDIA_BYTES / 2;
+    const png = (size: number) => {
+        const bytes = new Uint8Array(size);
+        bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        return bytes;
+    };
+    const servePng = (size: number) =>
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async () =>
+                new Response(png(size), {
+                    headers: { "content-type": "image/png" },
+                }),
+        );
+    const tooLarge = {
+        status: "rejected",
+        reason: { status: 400, errorCode: "image_too_large" },
+    };
+
+    it("shares one allowance between linked images downloaded in parallel", async () => {
+        servePng(half + 1);
+
+        const [first, second, again] = await withRequestMediaAllowance(() =>
+            Promise.allSettled([
+                downloadUserImage("https://example.com/a.png"),
+                downloadUserImage("https://example.com/b.png"),
+                // A fallback model reads the same image again: counted once.
+                downloadUserImage("https://example.com/a.png"),
+            ]),
+        );
+
+        expect(first.status).toBe("fulfilled");
+        expect(second).toMatchObject(tooLarge);
+        expect(again.status).toBe("fulfilled");
+    });
+
+    it("counts uploads and linked images together", async () => {
+        servePng(half);
+        const upload = `data:image/png;base64,${Buffer.from(png(half + 3)).toString("base64")}`;
+
+        const [uploaded, linked] = await withRequestMediaAllowance(() =>
+            Promise.allSettled([
+                toDataUri(upload),
+                downloadUserImage("https://example.com/a.png"),
+            ]),
+        );
+
+        expect(uploaded.status).toBe("fulfilled");
+        expect(linked).toMatchObject(tooLarge);
+    });
+
+    it("stops fetching once the allowance is spent", async () => {
+        const fetchSpy = servePng(half);
+
+        const results = await withRequestMediaAllowance(() =>
+            Promise.allSettled(
+                ["a", "b", "c"].map((name) =>
+                    downloadUserImage(`https://example.com/${name}.png`),
+                ),
+            ),
+        );
+
+        expect(results.map((result) => result.status)).toEqual([
+            "fulfilled",
+            "fulfilled",
+            "rejected",
+        ]);
+        expect(results[2]).toMatchObject(tooLarge);
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 });
 

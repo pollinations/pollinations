@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ImageInputErrorCode } from "@shared/error.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
@@ -31,6 +32,50 @@ export class UserImageError extends UpstreamError {
 
 /** Max bytes we will read for a single user-supplied image: 20MB. */
 export const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
+
+/**
+ * Max media bytes one image or video generation reads in total, uploads and
+ * links together. A Worker isolate has 128 MB for every request it is serving
+ * and each input byte is held about seven times on its way to the provider:
+ * on staging one edit worked with 17 MiB of uploads and failed with 19 MiB.
+ */
+export const MAX_REQUEST_MEDIA_BYTES = 12 * 1024 * 1024;
+
+// What the running generation has read, per media URL. A URL read again (the
+// edit-size probe, a fallback model) counts once. Reads take turns, so parallel
+// downloads cannot each spend the same allowance.
+const generationMedia = new AsyncLocalStorage<{
+    read: Map<string, number>;
+    turn: Promise<unknown>;
+}>();
+
+/** Runs one generation under the request-wide media allowance. */
+export const withRequestMediaAllowance = <T>(run: () => T): T =>
+    generationMedia.run({ read: new Map(), turn: Promise.resolve() }, run);
+
+function mediaLeft(read: Map<string, number>, url: string): number {
+    if (read.has(url)) return MAX_IMAGE_SIZE;
+    let used = 0;
+    for (const bytes of read.values()) used += bytes;
+    return MAX_REQUEST_MEDIA_BYTES - used;
+}
+
+const overRequestAllowance = () =>
+    new UserImageError(
+        `Input media exceed ${MAX_REQUEST_MEDIA_BYTES} bytes in total for one request. Use smaller or fewer files.`,
+        "image_too_large",
+    );
+
+/**
+ * Counts an upload whose size is known without reading it. Outside a
+ * generation there is no request-wide allowance.
+ */
+export function claimRequestMedia(url: string, bytes: number): void {
+    const generation = generationMedia.getStore();
+    if (!generation) return;
+    if (bytes > mediaLeft(generation.read, url)) throw overRequestAllowance();
+    generation.read.set(url, bytes);
+}
 
 /** Maps the shared user-media URL policy to the image API's error contract. */
 function assertAllowedImageUrl(value: string): URL {
@@ -169,6 +214,26 @@ function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
 export async function fetchUserImage(
     imageUrl: string,
     options: FetchUserImageOptions = {},
+): Promise<{ bytes: Uint8Array; mimeType: string }> {
+    const generation = generationMedia.getStore();
+    if (!generation) return readUserImage(imageUrl, options);
+    const mine = generation.turn.then(async () => {
+        const left = mediaLeft(generation.read, imageUrl);
+        if (left <= 0) throw overRequestAllowance();
+        const media = await readUserImage(imageUrl, {
+            ...options,
+            maxBytes: Math.min(options.maxBytes ?? MAX_IMAGE_SIZE, left),
+        });
+        generation.read.set(imageUrl, media.bytes.length);
+        return media;
+    });
+    generation.turn = mine.catch(() => {});
+    return mine;
+}
+
+async function readUserImage(
+    imageUrl: string,
+    options: FetchUserImageOptions,
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {
     const { maxBytes = MAX_IMAGE_SIZE, redirect, signal } = options;
 

@@ -1760,7 +1760,7 @@ export class Pollinations {
     }
 
     // ============================================================================
-    // BYOP (Bring Your Own Pollen)
+    // BYOP (Pollinations Pay)
     // ============================================================================
 
     /**
@@ -2277,6 +2277,9 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
+                // The delete response has a JSON body we ignore; release it so
+                // the connection can be reused instead of staying pinned.
+                await response.body?.cancel().catch(() => undefined);
             },
         );
     }
@@ -2308,6 +2311,9 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
+                // The revoke response has a JSON body we ignore; release it so
+                // the connection can be reused instead of staying pinned.
+                await response.body?.cancel().catch(() => undefined);
             },
         );
     }

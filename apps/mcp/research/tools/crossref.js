@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { decodeEntities } from "./europe-pmc.js";
+import { stripMarkupTags } from "./markup.js";
 
 const API_ROOT = "https://api.crossref.org/works";
 const MAILTO = "mailto=hello@pollinations.ai";
@@ -7,9 +8,7 @@ const ABSTRACT_LIMIT = 8_000;
 
 function cleanString(val) {
     if (!val) return "";
-    return decodeEntities(String(val).replace(/<[^>]+>/g, " "))
-        .replace(/\s+/g, " ")
-        .trim();
+    return decodeEntities(stripMarkupTags(val)).replace(/\s+/g, " ").trim();
 }
 
 function formatAuthors(authors) {

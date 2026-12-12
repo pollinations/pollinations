@@ -36,6 +36,16 @@ describe("hostname redirects", () => {
         ],
         [
             "GET",
+            "https://pollinations.myceli.ai/apps?category=image",
+            "https://pollinations.ai/apps?category=image",
+        ],
+        [
+            "GET",
+            "https://pollinations.myceli.ai/legal/PRIVACY_POLICY.md",
+            "https://pollinations.ai/legal/PRIVACY_POLICY.md",
+        ],
+        [
+            "GET",
             "https://www.pollinations.ai/apps?category=image",
             "https://pollinations.ai/apps?category=image",
         ],
@@ -50,6 +60,17 @@ describe("hostname redirects", () => {
         expect(await response.text()).toBe("");
         expect(fetchAsset).not.toHaveBeenCalled();
     });
+});
+
+test("legal files on the canonical host pass through unchanged", async () => {
+    const file = new Response("# Privacy", {
+        headers: { "Content-Type": "text/markdown; charset=utf-8" },
+    });
+    const response = await worker.fetch(
+        new Request("https://pollinations.ai/legal/PRIVACY_POLICY.md"),
+        { ASSETS: { fetch: async () => file } },
+    );
+    expect(response).toBe(file);
 });
 
 describe("legacy image links", () => {

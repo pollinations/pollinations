@@ -29,6 +29,18 @@ test("generateText accepts assistant tool calls with null content for tool-use c
     assert.deepEqual(result.data.messages, messages);
 });
 
+test("generateText accepts the API's seed -1 and max reasoning effort", () => {
+    const shape = textTools.find(([name]) => name === "generateText")[2];
+    const parsed = z.object(shape).parse({
+        model: "test-model",
+        messages: [{ role: "user", content: "Hi" }],
+        seed: -1,
+        reasoning_effort: "max",
+    });
+    assert.equal(parsed.seed, -1);
+    assert.equal(parsed.reasoning_effort, "max");
+});
+
 test("generateText returns requested token log probabilities", async (t) => {
     const original = globalThis.fetch;
     t.after(() => {
@@ -202,3 +214,68 @@ test("generateText forwards legacy function-call history after schema parsing", 
     await generateText(params, { http: { authInfo: { token: "sk_test" } } });
     assert.deepEqual(sent.messages, messages);
 });
+
+for (const [name, assistant] of [
+    [
+        "refusal",
+        {
+            role: "assistant",
+            content: null,
+            refusal: "Cannot answer this request.",
+        },
+    ],
+    [
+        "reasoning context accompanying a tool call",
+        {
+            role: "assistant",
+            content: null,
+            reasoning_content: "Provider context",
+            tool_calls: [
+                {
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "weather", arguments: "{}" },
+                },
+            ],
+        },
+    ],
+    [
+        "nullable provider fields",
+        {
+            role: "assistant",
+            content: "Hello",
+            refusal: null,
+            reasoning_content: null,
+        },
+    ],
+]) {
+    test(`generateText preserves assistant ${name} in conversation history`, async (t) => {
+        const original = globalThis.fetch;
+        t.after(() => {
+            globalThis.fetch = original;
+        });
+        let sent;
+        globalThis.fetch = async (input, init) => {
+            if (String(input).endsWith("/text/models"))
+                return Response.json([{ name: "test-model" }]);
+            sent = JSON.parse(init.body);
+            return Response.json({ choices: [{ message: { content: "OK" } }] });
+        };
+        const [, , shape, generateText] = textTools.find(
+            ([name]) => name === "generateText",
+        );
+        const messages = [{ role: "user", content: "Hello" }, assistant];
+        if (assistant.tool_calls)
+            messages.push({
+                role: "tool",
+                tool_call_id: "call_1",
+                content: "Sunny",
+            });
+        else messages.push({ role: "user", content: "Continue" });
+        const params = z.object(shape).parse({ model: "test-model", messages });
+        await generateText(params, {
+            http: { authInfo: { token: "sk_test" } },
+        });
+        assert.deepEqual(sent.messages, messages);
+    });
+}

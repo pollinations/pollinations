@@ -14,11 +14,23 @@ export function detectVideoMimeType(bytes: Uint8Array): VideoMimeType | null {
         return null;
     }
 
-    const boxSize =
+    let boxHeaderSize = 8;
+    let boxSize =
         bytes[0] * 0x1000000 + bytes[1] * 0x10000 + bytes[2] * 0x100 + bytes[3];
+    if (boxSize === 1) {
+        boxHeaderSize = 16;
+        if (bytes.length < boxHeaderSize + 8) return null;
+        const extendedSize = new DataView(
+            bytes.buffer,
+            bytes.byteOffset + 8,
+            8,
+        ).getBigUint64(0);
+        if (extendedSize > BigInt(bytes.length)) return null;
+        boxSize = Number(extendedSize);
+    }
     // An ftyp box contains its header, major brand, and minor version. A
     // truncated or oversized first box is not a valid MP4 payload.
-    if (boxSize < 16 || boxSize > bytes.length) return null;
+    if (boxSize < boxHeaderSize + 8 || boxSize > bytes.length) return null;
 
     // A brand header alone is not media. Walk the remaining ISO-BMFF boxes
     // and require a complete media-bearing `moov` or `mdat` box. This catches

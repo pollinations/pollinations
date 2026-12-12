@@ -77,6 +77,14 @@ async function generateText(params, context) {
     try {
         const result = await postChatCompletion(requestBody, context);
 
+        if (result.error != null) {
+            throw new Error(
+                typeof result.error === "string"
+                    ? result.error
+                    : (result.error.message ?? "Chat completion failed"),
+            );
+        }
+
         const choice = result.choices?.[0];
         const assistantMessage = choice?.message;
 

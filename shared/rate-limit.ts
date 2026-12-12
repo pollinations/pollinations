@@ -107,7 +107,17 @@ export async function limit<E extends { Bindings: object }>(
     route?: string,
 ) {
     const limiter = c.env[binding] as RateLimit | undefined;
-    if (limiter && !(await limiter.limit({ key })).success) {
+
+    if (!limiter) {
+        console.error(
+            `Rate limiter binding ${String(binding)} is undefined. This is a configuration error that leaves the endpoint unprotected.`,
+        );
+        throw new HTTPException(503, {
+            message: "Rate limiting service unavailable",
+        });
+    }
+
+    if (!(await limiter.limit({ key })).success) {
         recordRateLimitRefusal(c, binding, route);
         c.header("Retry-After", String(retryAfter));
         throw new HTTPException(429, {

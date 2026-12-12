@@ -1,4 +1,5 @@
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
+import { atomicReserveApiKeyBalance } from "@shared/billing/deduction.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
@@ -972,27 +973,77 @@ async function fundSession(
     if (!hold || tracking.funding) return;
     tracking.funding = true;
     try {
+        const db = drizzle(c.env.DB);
+        const apiKeyId = tracking.identity.apiKeyId;
+        const hasKeyBudget =
+            Boolean(apiKeyId) &&
+            typeof tracking.apiKeyPollenBalance === "number";
         while (!tracking.deductionAttempted) {
             const spent = withByopMarkup(
                 sessionBilling(tracking, positiveEntries(tracking.usage)).price
                     .totalPrice,
                 Boolean(c.var.auth.apiKey?.byopMarkupApplies),
             );
+            const keyReserved = tracking.apiKeyReservedAmount ?? 0;
+            const needsKeyRaise = hasKeyBudget && spent > keyReserved;
             const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
-            if (spent <= hold.amount && !renew) return;
-            const amount = Math.max(
-                hold.amount,
-                roundPollenLedgerAmount(spent + UNSIZED_HOLD),
-            );
-            const raised = await raiseWalletHold(drizzle(c.env.DB), {
-                ...hold,
-                userId: tracking.identity.userId,
-                amount,
-            });
-            // Settlement may have taken the hold while this raise ran.
-            if (!raised) return stopSession(tracking);
-            hold.amount = amount;
-            hold.renewedAt = Date.now();
+            const needsWalletRaise = spent > hold.amount || renew;
+            if (!needsKeyRaise && !needsWalletRaise) return;
+
+            if (needsKeyRaise && apiKeyId) {
+                const preferredTarget = Math.max(
+                    keyReserved,
+                    roundPollenLedgerAmount(spent + UNSIZED_HOLD),
+                );
+                const preferredDelta = roundPollenLedgerAmount(
+                    preferredTarget - keyReserved,
+                );
+                let reserved = await atomicReserveApiKeyBalance(
+                    db,
+                    apiKeyId,
+                    preferredDelta,
+                );
+                if (!reserved.ok) {
+                    // Fall back to covering exact spend so a key with less than
+                    // UNSIZED_HOLD left is not stopped before its budget runs out.
+                    const exactDelta = roundPollenLedgerAmount(
+                        spent - keyReserved,
+                    );
+                    reserved =
+                        exactDelta > 0
+                            ? await atomicReserveApiKeyBalance(
+                                  db,
+                                  apiKeyId,
+                                  exactDelta,
+                              )
+                            : { ok: false, reserved: 0 };
+                }
+                if (!reserved.ok) return stopSession(tracking);
+                const nextReserved = roundPollenLedgerAmount(
+                    keyReserved + reserved.reserved,
+                );
+                tracking.apiKeyReservedAmount = nextReserved;
+                c.var.balance.apiKeyReservation = {
+                    apiKeyId,
+                    amount: nextReserved,
+                };
+            }
+
+            if (needsWalletRaise) {
+                const amount = Math.max(
+                    hold.amount,
+                    roundPollenLedgerAmount(spent + UNSIZED_HOLD),
+                );
+                const raised = await raiseWalletHold(db, {
+                    ...hold,
+                    userId: tracking.identity.userId,
+                    amount,
+                });
+                // Settlement may have taken the hold while this raise ran.
+                if (!raised) return stopSession(tracking);
+                hold.amount = amount;
+                hold.renewedAt = Date.now();
+            }
         }
     } catch (error) {
         c.get("log")

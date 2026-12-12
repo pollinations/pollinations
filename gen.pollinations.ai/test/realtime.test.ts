@@ -346,6 +346,34 @@ async function openPaidScribeSession({
     return { client, ctx, upstream, userId, initialClientMessage };
 }
 
+/** An app key whose developer earns BYOP markup on its users' usage. */
+async function createMarkupApp(suffix: string) {
+    const devId = `dev-${suffix}`;
+    const pkId = `pk_markup_${suffix}`;
+    const db = drizzle(env.DB);
+    await db.insert(userTable).values({
+        id: devId,
+        email: `${devId}@test.local`,
+        name: devId,
+        tierBalance: 0,
+        packBalance: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+    });
+    await db.insert(apiKeyTable).values({
+        id: pkId,
+        referenceId: devId,
+        name: "markup-app",
+        prefix: "pk",
+        key: `hashed-${pkId}`,
+        enabled: true,
+        metadata: JSON.stringify({ earningsEnabled: true }),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+    });
+    return pkId;
+}
+
 type PaidRealtimeSession = Awaited<ReturnType<typeof openPaidRealtimeSession>>;
 type RealtimeSession = Pick<PaidRealtimeSession, "client" | "ctx" | "upstream">;
 
@@ -558,25 +586,32 @@ test("bills a response the client leaves before it finishes", async () => {
     expect(user?.packBalance).toBeCloseTo(1 - 0.048, 8);
 });
 
-test("charges the hold for a left response whose usage never arrives", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "azure-realtime-unreported-close-key",
-    });
-    const forwarded = nextMessage(session.client);
-    session.upstream.server.send(responseCreated);
-    await forwarded;
-    const cancel = nextJsonMessage(session.upstream.server);
+test.each([false, true])(
+    "charges exactly the hold for a left response whose usage never arrives (BYOP markup: %s)",
+    async (byop) => {
+        const suffix = `unreported-${byop}-${Date.now()}`;
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-unreported-close-key-${suffix}`,
+            byopClientKeyId: byop ? await createMarkupApp(suffix) : undefined,
+        });
+        const [held] = await walletHoldAmounts(session.userId);
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        const cancel = nextJsonMessage(session.upstream.server);
 
-    session.client.close(1000, "done");
+        session.client.close(1000, "done");
 
-    await cancel;
-    session.upstream.server.close(1000);
-    await waitOnExecutionContext(session.ctx);
+        await cancel;
+        session.upstream.server.close(1000);
+        await waitOnExecutionContext(session.ctx);
 
-    const user = await waitForPackBalanceBelow(session.userId, 1);
-    expect(user?.packBalance).toBeCloseTo(1 - 0.25, 8);
-    expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
-});
+        const user = await waitForPackBalanceBelow(session.userId, 1);
+        expect(held).toBeGreaterThanOrEqual(0.25);
+        expect(user?.packBalance).toBeCloseTo(1 - held, 8);
+        expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+    },
+);
 
 test("does not reply to an abnormal Azure close", async () => {
     const session = await openPaidRealtimeSession({
@@ -2029,34 +2064,9 @@ test("rejects realtime access for empty model permissions", async () => {
 
 test("Tinybird event total equals actual wallet debit with BYOP markup and ledger rounding", async () => {
     const suffix = `rounding-test-${Date.now()}`;
-    const devId = `dev-${suffix}`;
-    const pkId = `pk_rounding_${suffix}`;
-
-    const db = drizzle(env.DB);
-    await db.insert(userTable).values({
-        id: devId,
-        email: `${devId}@test.local`,
-        name: devId,
-        tierBalance: 0,
-        packBalance: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-    });
-    await db.insert(apiKeyTable).values({
-        id: pkId,
-        referenceId: devId,
-        name: "markup-app",
-        prefix: "pk",
-        key: `hashed-${pkId}`,
-        enabled: true,
-        metadata: JSON.stringify({ earningsEnabled: true }),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-    });
-
     const session = await openPaidRealtimeSession({
         name: `byop-rounding-realtime-key-${suffix}`,
-        byopClientKeyId: pkId,
+        byopClientKeyId: await createMarkupApp(suffix),
     });
 
     const usageEvent = JSON.stringify({

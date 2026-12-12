@@ -893,7 +893,8 @@ async function settleRealtimeSession(
     const billing = sessionBilling(tracking, usage);
     const { cost, adjustments } = billing;
     // An unreported response costs the whole hold: the reported usage plus
-    // the reserve set aside for usage not yet reported.
+    // the reserve set aside for usage not yet reported. The hold already
+    // includes any BYOP markup, so that charge adds none.
     const price = unreported
         ? {
               ...billing.price,
@@ -940,7 +941,7 @@ async function settleRealtimeSession(
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
-            byopClientKeyId: tracking.byopClientKeyId,
+            byopClientKeyId: unreported ? null : tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
             ),

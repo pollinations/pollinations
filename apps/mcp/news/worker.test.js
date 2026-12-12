@@ -94,7 +94,10 @@ test("earthquakes use inclusive UTC dates, GeoJSON coordinates, fixed USGS egres
         assert.ok(init.signal instanceof AbortSignal);
         if (url.searchParams.has("eventid")) return Response.json(feature);
         assert.equal(url.searchParams.get("starttime"), "2026-01-01");
-        assert.equal(url.searchParams.get("endtime"), "2026-01-03");
+        assert.equal(
+            url.searchParams.get("endtime"),
+            "2026-01-02T23:59:59.999Z",
+        );
         assert.equal(url.searchParams.get("latitude"), "35.6");
         assert.equal(url.searchParams.get("maxradiuskm"), "100");
         return Response.json({ features: [feature] });

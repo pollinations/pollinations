@@ -1950,7 +1950,8 @@ test("a cached share whose payer is gone leaves a newer share in place", async (
     // paid for the cached share is deleted.
     await db.update(sandboxPort).set({ apiKeyId: null });
     await db.delete(apikey).where(eq(apikey.id, owner.id));
-    await visit(host);
+    expect((await visit(host)).status).toBe(404);
+    expect(await (await visit(host)).text()).toBe("port 4000 says hi");
     expect(
         await db.select({ apiKeyId: sandboxPort.apiKeyId }).from(sandboxPort),
     ).toEqual([{ apiKeyId: null }]);

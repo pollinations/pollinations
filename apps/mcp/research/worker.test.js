@@ -1689,3 +1689,55 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
     assert.ok(crossMs < 2000, `crossref strip took ${crossMs} ms`);
     assert.ok(dataMs < 2000, `datacite strip took ${dataMs} ms`);
 });
+
+test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json([
+            {},
+            [
+                {
+                    countryiso3code: "",
+                    country: { id: "JP", value: "Japan" },
+                    date: "2021",
+                    value: 1,
+                },
+                {
+                    countryiso3code: "",
+                    country: { id: "US", value: "United States" },
+                    date: "2021",
+                    value: 2,
+                },
+                {
+                    countryiso3code: "BRA",
+                    country: { id: "BR", value: "Brazil" },
+                    date: "2021",
+                    value: 3,
+                },
+            ],
+        ]),
+    );
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["JP", "US", "BR"],
+        start_year: 2021,
+        end_year: 2021,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).countries, [
+        {
+            country: "Japan",
+            country_code: "JP",
+            observations: [{ year: "2021", value: 1 }],
+        },
+        {
+            country: "United States",
+            country_code: "US",
+            observations: [{ year: "2021", value: 2 }],
+        },
+        {
+            country: "Brazil",
+            country_code: "BRA",
+            observations: [{ year: "2021", value: 3 }],
+        },
+    ]);
+});

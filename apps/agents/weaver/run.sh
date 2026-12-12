@@ -9,12 +9,15 @@ organize() {
   case "$1" in
     ''|*[!0-9]*) echo "Invalid number: $1"; return 1 ;;
   esac
+  local event_file
+  event_file=$(mktemp)
+  trap 'rm -f "$event_file"' RETURN
   if [ "$(gh api "repos/$GITHUB_REPOSITORY/issues/$1" --jq 'has("pull_request")')" = true ]; then
-    event=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$1" --jq '{pull_request: .}')
+    gh api "repos/$GITHUB_REPOSITORY/pulls/$1" --jq '{pull_request: .}' > "$event_file"
   else
-    event=$(gh api "repos/$GITHUB_REPOSITORY/issues/$1" --jq '{issue: .}')
+    gh api "repos/$GITHUB_REPOSITORY/issues/$1" --jq '{issue: .}' > "$event_file"
   fi
-  GITHUB_EVENT="$event" python "$weaver_dir/organizer.py"
+  WEAVER_EVENT_PATH="$event_file" python "$weaver_dir/organizer.py"
 }
 
 case "$GITHUB_EVENT_NAME" in

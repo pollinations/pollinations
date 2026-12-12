@@ -3,6 +3,7 @@ import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import { handleRegisterServer } from "@/image/handler.ts";
+import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import { auth } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
@@ -28,6 +29,7 @@ import {
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
+import { modelListMarkdown } from "./model-list-markdown.ts";
 
 // Wrapper for resolver that enables schema deduplication via $ref
 // Schemas with .meta({ $id: "Name" }) will be extracted to components/schemas
@@ -36,6 +38,7 @@ const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
 
 import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { getPublicOrigin } from "@shared/public-origin.ts";
 import { AUDIO_VOICES } from "@shared/registry/audio.ts";
 import {
     DEFAULT_IMAGE_MODEL,
@@ -347,7 +350,22 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            return c.json(catalog.map((entry) => entry.info));
+            const models = catalog.map((entry) => entry.info);
+            // An agent picking a model pays for every byte it reads, and the
+            // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
+            // gets one line per model instead; anything else keeps the JSON.
+            if (acceptsMarkdown(c.req.header("accept") ?? "")) {
+                c.header("Vary", "Accept", { append: true });
+                // Cloudflare ignores Vary on cached responses, so the markdown
+                // body stays out of the shared cache, like the docs page.
+                c.header("Cache-Control", "private, max-age=300");
+                return c.body(
+                    modelListMarkdown(models, getPublicOrigin(c)),
+                    200,
+                    { "Content-Type": "text/markdown; charset=utf-8" },
+                );
+            }
+            return c.json(models);
         },
     ] as const;
 

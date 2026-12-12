@@ -521,7 +521,11 @@ async function createEnterFrontendApi(): Promise<Hono<Env>> {
 const enterTestEnv = {
     ...env,
     // Enter’s test Worker has no action limiter. Gen's binding is for sandbox creation. Provide a dummy limiter for tests.
-    ACTION_RATE_LIMITER: { async limit() { return { success: true }; } },
+    ACTION_RATE_LIMITER: {
+        async limit() {
+            return { success: true };
+        },
+    },
     GEN_BASE_URL: "https://gen.pollinations.ai",
 };
 

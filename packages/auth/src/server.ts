@@ -224,6 +224,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
     async function currentUser(accessToken: string): Promise<Userinfo | null> {
         try {
             const response = await requestFetch(userinfoUrl, {
+                redirect: "manual",
                 headers: { Authorization: `Bearer ${accessToken}` },
                 signal: AbortSignal.timeout(10_000),
             });
@@ -345,6 +346,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         const redirectUri = `${requestUrl.origin}${CALLBACK_PATH}`;
         const tokenResponse = await requestFetch(tokenUrl, {
             method: "POST",
+            redirect: "manual",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
                 grant_type: "authorization_code",
@@ -353,6 +355,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                 redirect_uri: redirectUri,
                 code_verifier: flow.verifier,
             }),
+            signal: AbortSignal.timeout(10_000),
         });
         const token = (await tokenResponse.json().catch(() => null)) as {
             access_token?: string;

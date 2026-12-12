@@ -40,9 +40,14 @@ export async function fetchGen(
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${await generationKey()}`);
     headers.set("X-Polli-Client", POLLI_CLIENT);
+    const defaultTimeout = AbortSignal.timeout(120_000);
+    const effectiveSignal = init.signal
+        ? AbortSignal.any([init.signal, defaultTimeout])
+        : defaultTimeout;
     const response = await fetch(`${BASE_URL}${path}`, {
         ...init,
         headers,
+        signal: effectiveSignal,
     });
     if (response.ok) {
         // Cached results are usually free, so they leave no usage row (#20612).

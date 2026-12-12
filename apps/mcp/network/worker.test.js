@@ -1108,8 +1108,10 @@ test("subnet_ops works over MCP and rejects invalid/missing parameters cleanly",
 test("DNS lookup accepts the root name without accepting empty labels", async (t) => {
     const answer = {
         Status: 0,
-        Question: [{ name: ".", type: 2 }],
-        Answer: [{ name: ".", type: 2, TTL: 3600, data: "a.root-servers.net." }],
+        Question: [{ name: "", type: 2 }],
+        Answer: [
+            { name: "", type: 2, TTL: 3600, data: "a.root-servers.net." },
+        ],
     };
     const stub = t.mock.method(globalThis, "fetch", async (input, init) => {
         const url = new URL(input);

@@ -295,7 +295,7 @@ class DiscussionTest(unittest.TestCase):
         node = {"labels": {"nodes": [{"name": "QUEST"}]}, "reactions": {"totalCount": 4},
                 "comments": {"nodes": [
                     {"author": {"login": "reporter", "__typename": "User"}, "body": "Still broken, no workaround." + "x" * 700},
-                    {"author": {"login": "pollinations-ai", "__typename": "Bot"}, "body": "Earns 2 Pollen"},
+                    {"author": {"login": "pollinations-ai", "__typename": "Bot"}, "body": "Earns 2 credits"},
                     {"author": {"login": "ci[bot]", "__typename": "User"}, "body": "Checks passed"},
                     {"author": None, "body": "deleted account"}]},
                 "closedByPullRequestsReferences": {"nodes": [{"number": 9, "title": "fix: it", "state": "MERGED"}]}}

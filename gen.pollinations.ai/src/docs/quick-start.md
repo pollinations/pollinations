@@ -9,11 +9,15 @@ response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=
 print(response.choices[0].message.content)
 ```
 
-### Image (URL — no code needed)
+### Image (URL)
 
 ```plaintext
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
 ```
+
+Without a key, this URL returns an image only when that exact URL is cached.
+Generating a new image needs an API key: add
+`-H "Authorization: Bearer YOUR_API_KEY"`.
 
 ### Audio (cURL)
 
@@ -24,8 +28,10 @@ curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
 
 ### 3D (cURL)
 
+This example requires paid balance. A key that can spend only Quest balance cannot run this request.
+
 ```bash
-curl "https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?image=https://inferenceport.ai/img/trellis.jpg&model=microsoft%2Ftrellis-2&resolution=low" \
+curl --fail "https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?image=https://inferenceport.ai/img/trellis.jpg&model=microsoft%2Ftrellis-2&resolution=low" \
   -H "Authorization: Bearer YOUR_API_KEY" -o model.glb
 ```
 

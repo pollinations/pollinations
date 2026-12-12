@@ -400,7 +400,7 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                 }
-                const responseTracking = await trackResponse(
+                const tracked = await trackResponse(
                     eventType,
                     requestTracking,
                     response,
@@ -408,6 +408,18 @@ export const track = (eventType: EventType) =>
                     pricingInput,
                     c.get("error"),
                 );
+                // No provider was called: one of our own steps (balance check,
+                // wallet hold, generation coordination) failed first. Record
+                // it as ours, not as a failure of the model's primary provider.
+                // Every tracked route records its provider calls in `attempts`.
+                const responseTracking =
+                    attempts.length === 0 && !response.ok
+                        ? {
+                              ...tracked,
+                              modelUsed: undefined,
+                              modelProviderUsed: "pollinations",
+                          }
+                        : tracked;
                 if (responseTracking.cacheHit) {
                     await releaseApiKeyBudgetReservation(c.var, c.env);
                     return;
@@ -818,8 +830,8 @@ export async function trackResponse(
     if (!response.ok) {
         // A failure is billed only when the provider charged for it, which the
         // handler reports on the error (an xAI video rejected after generation).
-        const usage =
-            error instanceof UpstreamError ? error.billedUsage : undefined;
+        const billed = error instanceof UpstreamError ? error : undefined;
+        const usage = billed?.billedUsage;
         if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
             return notBilled({
                 modelUsed,
@@ -843,7 +855,7 @@ export async function trackResponse(
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
-                input: pricingInput,
+                input: { ...pricingInput, ...billed?.billedPricingInput },
             }),
             modelUsed,
             modelProviderUsed,

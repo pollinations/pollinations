@@ -462,8 +462,11 @@ export const communityEndpoint = sqliteTable("community_endpoint", {
     enum: ["private", "public"],
   }),
   pendingAt: integer("pending_at", { mode: "timestamp" }),
-  // Historical manual/monitor hide metadata; discovery now uses visibility
-  // and recent reliability. Kept for D1/Tinybird history, never updated.
+  // Discovery uses visibility and recent reliability, not these. Rows with
+  // hidden_by 'health' and hidden_reason 'no_success' carry Enter's
+  // no-success warning (services/community-model-health.ts): hidden_at is
+  // when it started, and it stays as the record once the model is made
+  // private. Other values are historical manual/monitor hides.
   hiddenAt: integer("hidden_at", { mode: "timestamp" }),
   hiddenReason: text("hidden_reason"),
   hiddenBy: text("hidden_by"),
@@ -562,6 +565,11 @@ export const deviceCode = sqliteTable("device_code", {
   status: text("status").notNull(),
   clientId: text("client_id"),
   scope: text("scope"),
+  // Key defaults requested by the client: comma-separated models, budget in
+  // dollars and lifetime in days. The consent page pre-fills them.
+  models: text("models"),
+  budget: real("budget"),
+  expiryDays: real("expiry_days"),
 }, (table) => [
   index("idx_device_code_device_code").on(table.deviceCode),
   index("idx_device_code_user_code").on(table.userCode),
@@ -608,7 +616,7 @@ export const polarCheckoutCredits = sqliteTable("polar_checkout_credits", {
 
 // Reward ledger: one row == one earned reward. `claimedAt` is null until the
 // user claims it, and only claiming credits the user's balance. Everything that
-// can earn pollen is modelled as a reward, so there is no reward-kind
+// can earn credit is modelled as a reward, so there is no reward-kind
 // discriminator — `questId` already names what was earned. The old
 // GitHub-shaped quest_payout_credits table is backfilled into here and dropped
 // by the rewards migration.

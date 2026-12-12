@@ -61,6 +61,27 @@ test("only the session cookie can mint a session token", async ({ apiKey }) => {
     expect(response.status).toBe(401);
 });
 
+test("another page cannot use the session cookie to change anything", async ({
+    sessionToken,
+}) => {
+    const mint = (headers: Record<string, string>) =>
+        SELF.fetch(`${BASE}/api/session-token`, {
+            method: "POST",
+            headers: {
+                Cookie: `better-auth.session_token=${sessionToken}`,
+                ...headers,
+            },
+        });
+    // memory.pollinations.ai is the same site as Enter, so the cookie came along.
+    expect((await mint({ "Sec-Fetch-Site": "same-site" })).status).toBe(401);
+    expect((await mint({ "Sec-Fetch-Site": "cross-site" })).status).toBe(401);
+    expect(
+        (await mint({ Origin: "https://memory.pollinations.ai" })).status,
+    ).toBe(401);
+    expect((await mint({ "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
+    expect((await mint({ Origin: BASE })).status).toBe(200);
+});
+
 test("session tokens are refused in the query string, expired, forged or for a banned user", {
     timeout: 30000,
 }, async ({ sessionToken }) => {

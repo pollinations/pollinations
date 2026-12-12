@@ -43,6 +43,26 @@ describe("partitionFiles", () => {
         expect(r.rejected[0]?.reason).toBe("count");
     });
 
+    it("accepts any file for the match-all wildcard", () => {
+        for (const accept of ["*/*", "*"]) {
+            const r = partitionFiles(
+                [
+                    file("a.png", "image/png", 10),
+                    file("b.bin", "application/octet-stream", 10),
+                    file("c", "", 10),
+                ],
+                [],
+                { maxFiles: 9, maxSizeBytes: 100, accept },
+            );
+            expect(r.accepted.map((f) => f.name)).toEqual([
+                "a.png",
+                "b.bin",
+                "c",
+            ]);
+            expect(r.rejected).toHaveLength(0);
+        }
+    });
+
     it("matches extension and exact-mime accept tokens", () => {
         const r = partitionFiles(
             [

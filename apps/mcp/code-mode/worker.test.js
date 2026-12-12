@@ -49,6 +49,8 @@ before(async () => {
                 assert.equal(url.origin, gen);
                 if (url.pathname === "/image/models")
                     return Response.json([{ name: "test-image" }]);
+                if (url.pathname === "/models")
+                    return Response.json([{ name: "test-model" }]);
                 if (url.pathname === "/v1/images/generations") {
                     const { prompt } = await req.json();
                     if (prompt === "denied")
@@ -236,5 +238,29 @@ test("isolates keys across concurrent external clients", async (t) => {
             { query: "first", auth: `Bearer ${token}` },
             { query: "second", auth: "Bearer second-test-client" },
         ],
+    );
+});
+
+test("allows omitted optional tool inputs", async () => {
+    const result = await run(
+        "async () => (await pollinations.listModels()).map((model) => model.name)",
+    );
+    assert.deepEqual(value(result), ["test-model"]);
+});
+
+test("keeps truncated error text on a character boundary", async () => {
+    // The 32,768th UTF-16 unit lands inside an astral character here, so a
+    // plain code-unit slice leaves half of that character at the end of the
+    // error text the client receives.
+    const result = await run(
+        "async () => { throw new Error('a' + '\u{1F600}'.repeat(20_000)); }",
+    );
+    assert.equal(result.isError, true);
+    const text = result.content[0].text;
+    assert.ok(text.length <= 32_768, `length ${text.length}`);
+    assert.equal(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(text),
+        false,
+        "truncated error text contains a lone high surrogate",
     );
 });

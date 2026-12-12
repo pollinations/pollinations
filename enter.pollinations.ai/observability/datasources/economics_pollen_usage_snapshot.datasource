@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Versioned, finalized production Pollen economics copied into staging for
+    Versioned, finalized production credit usage copied into staging for
     the Economics dashboard. Each stable entry_id is replaced logically by its
     latest recorded_at value; zero-valued updates remove obsolete rows from the
     snapshot endpoint without deleting stored evidence.

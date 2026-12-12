@@ -167,7 +167,8 @@ jobs:
           # Compare operation identities against the latest published reference,
           # so title/section changes do not require manual review.
           REMOVED=$(node .github/scripts/docs-removed-operations.mjs <(git show HEAD:APIDOCS.md) APIDOCS.md)
-          PR=$(gh pr list --head "$BRANCH" --base main --state open --json id,number,autoMergeRequest --jq '.[0] // {}')
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json id,number,autoMergeRequest,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // {}')
           EXISTING=$(jq -r '.number // empty' <<< "$PR")
           BODY="Auto-generated from OpenAPI spec changes after a successful production deploy."
           if [ -n "$REMOVED" ]; then
@@ -202,7 +203,7 @@ jobs:
               --body-file "$RUNNER_TEMP/apidocs-pr-body.md" \
               --base main \
               --head "$BRANCH"
-            EXISTING=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+            EXISTING=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number')
           else
             gh pr edit "$EXISTING" --body-file "$RUNNER_TEMP/apidocs-pr-body.md"
             echo "PR #$EXISTING already open — updated in place."

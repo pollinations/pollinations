@@ -2638,6 +2638,30 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
             "2011-12-31T19:00:00Z",
         ],
     );
+    // The same skip deep in the COUNT budget must not consume a COUNT slot:
+    // Apia's 3650-run series ends on local 2021-12-17, one day later than an
+    // identical series without the skip, so both the 3649th and the 3650th
+    // occurrence are still after 2021-12-15T00:00:00Z.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-15T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-15T17:00:00Z", "2021-12-16T17:00:00Z"],
+    );
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-16T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-16T17:00:00Z"],
+    );
 });
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {

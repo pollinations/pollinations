@@ -1400,6 +1400,141 @@ describe("Account Key Management API", () => {
             });
             expect(image.status).toBe(403);
         });
+
+        test("another user's private or banned community model looks missing in key model permissions", async ({
+            accountToken,
+        }) => {
+            const db = drizzle(env.DB);
+            await db.insert(schema.user).values([
+                {
+                    id: "other-owner",
+                    name: "Other",
+                    email: "other@example.test",
+                    githubUsername: "model-owner",
+                },
+                {
+                    id: "banned-owner",
+                    name: "Banned",
+                    email: "banned@example.test",
+                    githubUsername: "banned-owner",
+                    banned: true,
+                },
+            ]);
+            const base = {
+                title: "Community model",
+                baseUrl: "https://owner.example.com/v1",
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext: "encrypted-token",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+            };
+            await db.insert(schema.communityEndpoint).values([
+                {
+                    id: "other-secret",
+                    ownerUserId: "other-owner",
+                    name: "secret-model",
+                    upstreamModel: "secret-model",
+                    visibility: "private",
+                    ...base,
+                },
+                {
+                    id: "other-public",
+                    ownerUserId: "other-owner",
+                    name: "public-model",
+                    upstreamModel: "public-model",
+                    visibility: "public",
+                    ...base,
+                },
+                {
+                    id: "other-pending",
+                    ownerUserId: "other-owner",
+                    name: "pending-model",
+                    upstreamModel: "pending-model",
+                    visibility: "private",
+                    pendingVisibility: "public",
+                    pendingAt: new Date(Date.now() - 4 * 60 * 60 * 1000),
+                    ...base,
+                },
+                {
+                    id: "banned-public",
+                    ownerUserId: "banned-owner",
+                    name: "banned-model",
+                    upstreamModel: "banned-model",
+                    visibility: "public",
+                    ...base,
+                },
+            ]);
+
+            const secret = communityModelId("model-owner", "secret-model");
+            const create = (token: string, allowedModels: string[]) =>
+                call(token, "/keys", "POST", {
+                    name: "scoped",
+                    allowedModels,
+                });
+
+            // A private model of another user is indistinguishable from a
+            // model that does not exist: same rejection on create and edit,
+            // and a delegated key cannot grant it either.
+            for (const model of [
+                secret,
+                communityModelId("model-owner", "missing-model"),
+                communityModelId("banned-owner", "banned-model"),
+            ]) {
+                const created = await create(accountToken, [model]);
+                expect(created.status).toBe(400);
+                expect(await created.text()).toContain(
+                    "is not a model category",
+                );
+            }
+            const target = await createApiKeyViaApi(accountToken, {
+                name: "patch-target",
+            });
+            const patched = await call(
+                accountToken,
+                `/keys/${target.id}`,
+                "PATCH",
+                {
+                    allowedModels: [secret],
+                },
+            );
+            expect(patched.status).toBe(400);
+
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "delegated-text",
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+            });
+            const delegated = await create(caller.key, [secret]);
+            expect(delegated.status).toBe(400);
+
+            // Public models (including one whose pending visibility has
+            // taken effect) and the owner's own private model still work.
+            for (const model of [
+                communityModelId("model-owner", "public-model"),
+                communityModelId("model-owner", "pending-model"),
+            ]) {
+                const created = await create(accountToken, [model]);
+                expect(created.status).toBe(200);
+                expect((await created.json()).permissions.models).toEqual([
+                    model,
+                ]);
+            }
+            const ownerToken = await signSessionToken({
+                secret: env.BETTER_AUTH_SECRET,
+                userId: "other-owner",
+            });
+            const own = await create(ownerToken, [secret]);
+            expect(own.status).toBe(200);
+            expect((await own.json()).permissions.models).toEqual([secret]);
+        });
     });
 
     describe("GET /api/account/keys (list)", () => {

@@ -246,7 +246,11 @@ function codeAgentListingFields(repository: {
     };
 }
 
-async function syncCodeAgent(c: Context<Env>, id: string, ownerUserId: string) {
+async function syncCodeAgent(
+    c: Context<Env & AuthEnv>,
+    id: string,
+    ownerUserId: string,
+) {
     const db = drizzle(c.env.DB, { schema });
     const row = await db.query.communityEndpoint.findFirst({
         where: and(

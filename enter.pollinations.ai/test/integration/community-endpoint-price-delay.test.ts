@@ -217,7 +217,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
     });
 
-    test("a model saved above a cap can only be lowered", async ({
+    test("a model saved above a cap can only be lowered or made private", async ({
         accountToken,
     }) => {
         await approveCommunityModels();
@@ -255,6 +255,11 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
         expect(lowered).toMatchObject({ promptTextPrice: 0.000005 });
         expect(lowered.pending).toMatchObject({ promptTextPrice: 0.000004 });
+
+        const hidden = await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+        expect(hidden).toMatchObject({ visibility: "private" });
     });
 
     test("paidOnly change on a public model is queued", async ({

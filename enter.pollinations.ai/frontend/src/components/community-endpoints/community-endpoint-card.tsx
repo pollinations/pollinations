@@ -19,6 +19,7 @@ import {
     XIcon,
 } from "@pollinations/ui";
 import {
+    type CommunityEndpointPrices,
     communityEndpointPriceFieldsForModality,
     communityEndpointPrices,
     communityPriceAboveLimit,
@@ -61,14 +62,6 @@ export function CommunityEndpointCard({
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
     const filteredByReliability = isPublic && health?.listed === false;
-    // Gen serves a public model priced above a cap only to its owner.
-    const aboveLimit =
-        endpoint.type === "proxy" && isPublic
-            ? communityPriceAboveLimit({
-                  ...endpoint,
-                  prices: communityEndpointPrices(endpoint),
-              })
-            : undefined;
     const hasUpstreamEndpoint =
         endpoint.type === "proxy" || endpoint.type === "endpoint_agent";
     const priceGroups =
@@ -167,17 +160,8 @@ export function CommunityEndpointCard({
                 </Alert>
             )}
 
-            {aboveLimit && (
-                <Alert
-                    intent="danger"
-                    className="mt-3"
-                    title="Only you can call this model"
-                >
-                    {aboveLimit.label} costs more than the{" "}
-                    {communityPriceLimitLabel(aboveLimit)} limit for community
-                    models. Lower it to offer the model to others again; your
-                    other settings are kept.
-                </Alert>
+            {endpoint.type === "proxy" && isPublic && (
+                <PriceLimitNotice endpoint={endpoint} />
             )}
 
             {endpoint.type === "proxy" && !isPublic && (
@@ -281,6 +265,46 @@ export function CommunityEndpointCard({
                 listing={isPublic ? health : undefined}
             />
         </Surface>
+    );
+}
+
+function priceAboveLimit(
+    listing: Pick<ProxyCommunityEndpoint, "modality" | "imagePricing"> &
+        Partial<CommunityEndpointPrices>,
+) {
+    return communityPriceAboveLimit({
+        ...listing,
+        prices: communityEndpointPrices(listing),
+    });
+}
+
+// Gen serves a public model priced above a cap only to its owner, until a
+// price within the caps takes effect.
+function PriceLimitNotice({ endpoint }: { endpoint: ProxyCommunityEndpoint }) {
+    const pending = endpoint.pending;
+    const current = priceAboveLimit(endpoint);
+    const upcoming = pending
+        ? priceAboveLimit({
+              ...endpoint,
+              ...pending,
+              imagePricing: pending.imagePricing ?? endpoint.imagePricing,
+          })
+        : current;
+    if (!current && !upcoming) return null;
+    return (
+        <Alert
+            intent="danger"
+            className="mt-3"
+            title={
+                current
+                    ? "Only you can call this model"
+                    : "Only you will be able to call this model"
+            }
+        >
+            {upcoming
+                ? `${upcoming.label} costs more than the ${communityPriceLimitLabel(upcoming)} limit for community models. Lower it to offer the model to others; your other settings are kept.`
+                : `Your lower price opens it to others again on ${new Date(pending?.effectiveAt ?? "").toLocaleString()}.`}
+        </Alert>
     );
 }
 

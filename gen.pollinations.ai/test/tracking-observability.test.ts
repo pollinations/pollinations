@@ -4367,47 +4367,47 @@ describe("trackResponse community proxy usage", () => {
         ...communityEndpointPrices({ completionTextPrice: 0.0002 }),
     });
 
+    // A long call is still paid for, but never more than the ceiling.
     it.each([
-        ["just under a dollar", "4999", true],
-        ["just over a dollar", "5001", false],
+        ["under a dollar", "4000", 0.8],
+        ["over a dollar", "10000", 1],
     ])(
-        "bills a proxy's answer only up to the price ceiling: %s",
-        async (_name, completionTokens, isBilledUsage) => {
+        "bills a proxy's answer up to the price ceiling: %s",
+        async (_name, completionTokens, totalPrice) => {
             const tracking = await trackResponse(
                 "generate.text",
                 requestFor(pricey),
                 json({ "x-usage-completion-text-tokens": completionTokens }),
                 served(pricey),
             );
-            expect(tracking).toMatchObject({
-                responseStatus: isBilledUsage ? 200 : 502,
-                isBilledUsage,
-            });
+            expect(tracking.isBilledUsage).toBe(true);
+            expect(tracking.price?.totalPrice).toBeCloseTo(totalPrice);
+            expect(tracking.price?.completionTextTokens).toBeCloseTo(
+                totalPrice,
+            );
         },
     );
 
     // A fallback serves at the listing's prices, so the ceiling holds too.
-    it("bills a fallback's answer only up to the listing's price ceiling", async () => {
+    it("bills a fallback's answer up to the listing's price ceiling", async () => {
         const tracking = await trackResponse(
             "generate.text",
             requestFor(pricey),
-            json({ "x-usage-completion-text-tokens": "5001" }),
+            json({ "x-usage-completion-text-tokens": "10000" }),
             candidateFixture(),
         );
-        expect(tracking).toMatchObject({
-            responseStatus: 502,
-            isBilledUsage: false,
-        });
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.price?.totalPrice).toBe(1);
     });
 
     // Media usage has no token ceiling: the price ceiling covers it.
     it.each([
-        [12, true],
-        [13, false],
-        [-1, false],
+        [12, 0.96],
+        [100, 1],
+        [-1, undefined],
     ])(
-        "bills a failed image call only up to the price ceiling: %i images",
-        async (images, isBilledUsage) => {
+        "bills a failed image call up to the price ceiling: %i images",
+        async (images, totalPrice) => {
             const image = createCommunityEndpoint("proxy-usage-owner", {
                 modality: "image",
                 ...communityEndpointPrices({ completionImagePrice: 0.08 }),
@@ -4423,7 +4423,9 @@ describe("trackResponse community proxy usage", () => {
                     billedUsage: { completionImageTokens: images },
                 }),
             );
-            expect(tracking.isBilledUsage).toBe(isBilledUsage);
+            expect(tracking.isBilledUsage).toBe(totalPrice !== undefined);
+            if (totalPrice !== undefined)
+                expect(tracking.price?.totalPrice).toBeCloseTo(totalPrice);
         },
     );
 });

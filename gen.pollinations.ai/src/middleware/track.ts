@@ -845,11 +845,8 @@ export async function trackResponse(
                       input: { ...pricingInput, ...billed?.billedPricingInput },
                   })
                 : undefined;
-        if (
-            !usage ||
-            !billing ||
-            isCommunityPriceOutOfBounds(quotedBy, billing.price.totalPrice)
-        ) {
+        const price = billing && capCommunityPrice(quotedBy, billing.price);
+        if (!usage || !billing || !price) {
             return notBilled({
                 modelUsed,
                 ...trackJsonErrorUsage(
@@ -867,6 +864,7 @@ export async function trackResponse(
             isBilledUsage: true,
             fallbackUsed,
             ...billing,
+            price,
             modelUsed,
             modelProviderUsed,
             usage,
@@ -1016,7 +1014,7 @@ export async function trackResponse(
     // Provider cost follows the serving route; price follows its caller choice.
     const {
         cost,
-        price,
+        price: uncappedPrice,
         adjustments,
         servedPrice,
         priceDefinition,
@@ -1029,7 +1027,8 @@ export async function trackResponse(
         output: modelUsage.output,
         input: billingInput,
     });
-    if (isCommunityPriceOutOfBounds(quotedBy, price.totalPrice)) {
+    const price = capCommunityPrice(quotedBy, uncappedPrice);
+    if (!price) {
         return invalidUsage();
     }
     return {
@@ -1092,17 +1091,29 @@ function isImplausibleProxyUsage(
     );
 }
 
-// No call priced at a community listing, whether the listing or one of its
-// fallbacks served it, is charged more than MAX_COMMUNITY_CALL_PRICE or less
-// than nothing. Written so that a price that is not a number fails as well.
-function isCommunityPriceOutOfBounds(
+// A call priced at a community listing, whether the listing or one of its
+// fallbacks served it, is charged at most MAX_COMMUNITY_CALL_PRICE: inflated
+// usage costs the caller no more, and a long honest call is still paid for.
+// Every part is scaled alike so the parts still add up. A price that is not
+// a finite number of at least zero is not charged at all.
+function capCommunityPrice(
     quotedBy: ModelDefinition,
-    totalPrice: number,
-): boolean {
-    return (
-        quotedBy.provider === "community" &&
-        !(totalPrice >= 0 && totalPrice <= MAX_COMMUNITY_CALL_PRICE)
-    );
+    price: UsagePrice,
+): UsagePrice | undefined {
+    if (quotedBy.provider !== "community") return price;
+    const total = price.totalPrice;
+    if (!Number.isFinite(total) || total < 0) return undefined;
+    if (total <= MAX_COMMUNITY_CALL_PRICE) return price;
+    const scale = MAX_COMMUNITY_CALL_PRICE / total;
+    return {
+        ...Object.fromEntries(
+            Object.entries(price).map(([type, amount]) => [
+                type,
+                amount * scale,
+            ]),
+        ),
+        totalPrice: MAX_COMMUNITY_CALL_PRICE,
+    };
 }
 
 // A text answer reporting no tokens is billed at zero. Say why on its row,

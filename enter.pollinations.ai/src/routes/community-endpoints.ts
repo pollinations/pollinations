@@ -1229,11 +1229,16 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     });
                 }
                 const targetVisibility = pendingVisibility ?? nextVisibility;
-                // Only the prices the owner asks for meet the caps: current
-                // prices above one stay saved until this change replaces them.
-                const targetPolicy = assertPriceLimits(
-                    deriveUpdatedProxyPolicy(targetBase, input),
+                const targetPolicy = deriveUpdatedProxyPolicy(
+                    targetBase,
+                    input,
                 );
+                // Only the prices the owner asks for, for a listing that will
+                // be public, meet the caps: current prices above one stay
+                // saved until this change replaces them, and going private
+                // is always allowed.
+                if (targetVisibility === "public")
+                    assertPriceLimits(targetPolicy);
                 const delayPricing =
                     targetVisibility === "public" &&
                     (currentVisibility === "public" ||

@@ -471,7 +471,7 @@ function formPricesToPayload(
                           ? "second"
                           : "1M units";
                 throw new Error(
-                    `Prices must be within the allowed range per ${unit}, using a dot decimal`,
+                    `Prices must be valid numbers per ${unit}, using a dot decimal`,
                 );
             }
             return [

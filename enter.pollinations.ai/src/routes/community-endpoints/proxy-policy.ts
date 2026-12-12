@@ -93,23 +93,24 @@ export function deriveCreateProxyPolicy(input: ProxyCreateInput): ProxyPolicy {
         input.inputModalities ??
         normalizeCommunityEndpointInputModalities(undefined, modality);
 
-    const policy = validatePolicy(
-        {
-            modality,
-            imagePricing,
-            inputModalities,
-            advertised: normalizeAdvertised(input.advertised),
-            perUserRpm: input.perUserRpm ?? null,
-            paidOnly: input.paidOnly,
-            prices: communityEndpointPricesForModality(
-                input,
+    return assertPriceLimits(
+        validatePolicy(
+            {
                 modality,
                 imagePricing,
-            ),
-        },
-        input.advertised,
+                inputModalities,
+                advertised: normalizeAdvertised(input.advertised),
+                perUserRpm: input.perUserRpm ?? null,
+                paidOnly: input.paidOnly,
+                prices: communityEndpointPricesForModality(
+                    input,
+                    modality,
+                    imagePricing,
+                ),
+            },
+            input.advertised,
+        ),
     );
-    return assertPriceLimits(policy);
 }
 
 function updatePriceSource(

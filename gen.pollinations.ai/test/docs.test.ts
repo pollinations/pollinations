@@ -1295,6 +1295,8 @@ describe("docs routes", () => {
         expect(mcpBody).toContain("### Exa Search MCP");
         expect(mcpBody).toContain("### Connectors MCP");
         expect(mcpBody).toContain("### Computer MCP");
+        expect(mcpBody).toContain("and two tools");
+        expect(mcpBody).toContain("`javascript`");
         expect(mcpBody).toContain("https://enter.pollinations.ai/my-models");
         expect(mcpBody).not.toContain("## Other built-in MCPs");
         expect(mcpBody).toContain("`generateImage`");

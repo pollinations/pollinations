@@ -19,7 +19,7 @@ then choose a server:
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
 | Connectors | `https://gen.pollinations.ai/mcp/composio` | Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/composio) |
-| Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
+| Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash or JavaScript in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
 | Machines | `https://gen.pollinations.ai/mcp/machines` | Start, pause, resume, and run commands and file operations in Linux sandboxes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/machines) |
 | Calculators | `https://gen.pollinations.ai/mcp/calculators` | Time, cron previews, Unicode, contrast checks, SVG QR codes, SHA text hashes, and ECB currency rates | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/calculators) |
 | Network | `https://gen.pollinations.ai/mcp/network` | Look up DNS records and RDAP registrations, inspect HTTP responses and redirects, and calculate IPv4/IPv6 subnets | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/network) |
@@ -235,15 +235,21 @@ Sign-in links expire after 10 minutes; select Connect again for a fresh link.
 ### Computer MCP
 
 The Computer server gives each account a private filesystem under `/workspace`
-and a bash shell. Files persist between requests and agent runs; nothing runs
-while idle. There is one tool, `bash`, with `command`, optional `stdin` (for
-example file content for `cat > path`) and optional `cwd`, which defaults to `/workspace` and is created if
-missing. The shell cannot run Node or Python; curl, coreutils,
-`grep`, `sed`, `awk`, `jq`, `xan`, `html-to-markdown`, `file`, `tar`, and `git` are available. A `/workspace/README.md` is created on first use and
-describes a simple memory layout (`memory/facts.md` plus a dated
-`memory/log/`). Keep one folder per project. Nothing is shared between accounts. Files come in with `curl` or `git clone` and go out with `assets publish <path>`, which copies a file to
-[media.pollinations.ai](https://media.pollinations.ai) and prints an unlisted URL that
-expires after 30 days. Every call costs the same flat rate; see the catalog.
+and two tools. Files persist between requests and agent runs; nothing runs
+while idle. `bash` takes `command`, optional `stdin` (for example file content
+for `cat > path`) and optional `cwd`, which defaults to `/workspace` and is
+created if missing. `javascript` runs an ES module whose default-exported
+function is called in a fresh isolate, with `node:fs/promises` for the same
+files and public `fetch`; npm packages are not installed. The bash shell cannot
+run Node or Python; curl, coreutils, `grep`, `sed`, `awk`, `jq`, `xan`,
+`html-to-markdown`, `file`, `tar`, and `git` are available. A
+`/workspace/README.md` is created on first use and describes a simple memory
+layout (`memory/facts.md` plus a dated `memory/log/`). Keep one folder per
+project. Nothing is shared between accounts. Files come in with `curl` or
+`git clone` and go out with `assets publish <path>`, which copies a file to
+[media.pollinations.ai](https://media.pollinations.ai) and prints an unlisted
+URL that expires after 30 days. Every call costs the same flat rate; see the
+catalog.
 
 #### Collective memory
 

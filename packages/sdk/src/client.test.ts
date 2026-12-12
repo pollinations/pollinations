@@ -1859,6 +1859,28 @@ describe("Pollinations.imageEdit — response resolution (characterization)", ()
             status: 500,
         });
     });
+
+    it("throws NO_IMAGE / status 500 for imageGenerate when the response body is null", async () => {
+        const client = newClient();
+
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(client.imageGenerate("a cat")).rejects.toMatchObject({
+            code: "NO_IMAGE",
+            status: 500,
+        });
+    });
+
+    it("throws NO_IMAGE / status 500 for imageEdit when the response body is null", async () => {
+        const client = newClient();
+
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(client.imageEdit("make it blue")).rejects.toMatchObject({
+            code: "NO_IMAGE",
+            status: 500,
+        });
+    });
 });
 
 describe("Pollinations model discovery", () => {

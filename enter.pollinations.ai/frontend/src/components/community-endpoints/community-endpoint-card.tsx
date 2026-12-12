@@ -18,7 +18,12 @@ import {
     TokensIcon,
     XIcon,
 } from "@pollinations/ui";
-import { communityEndpointPriceFieldsForModality } from "@shared/community-endpoints.ts";
+import {
+    communityEndpointPriceFieldsForModality,
+    communityEndpointPrices,
+    communityPriceAboveLimit,
+    communityPriceLimitLabel,
+} from "@shared/community-endpoints.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -56,6 +61,14 @@ export function CommunityEndpointCard({
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
     const filteredByReliability = isPublic && health?.listed === false;
+    // Gen serves a public model priced above a cap only to its owner.
+    const aboveLimit =
+        endpoint.type === "proxy" && isPublic
+            ? communityPriceAboveLimit({
+                  ...endpoint,
+                  prices: communityEndpointPrices(endpoint),
+              })
+            : undefined;
     const hasUpstreamEndpoint =
         endpoint.type === "proxy" || endpoint.type === "endpoint_agent";
     const priceGroups =
@@ -151,6 +164,19 @@ export function CommunityEndpointCard({
                     {isPublic
                         ? "No call to this model has succeeded for a week. One successful call keeps it public; calls refused for the caller's balance don't count."
                         : "No call to this model succeeded for two weeks. Fix your endpoint, then publish the model again."}
+                </Alert>
+            )}
+
+            {aboveLimit && (
+                <Alert
+                    intent="danger"
+                    className="mt-3"
+                    title="Only you can call this model"
+                >
+                    {aboveLimit.label} costs more than the{" "}
+                    {communityPriceLimitLabel(aboveLimit)} limit for community
+                    models. Lower it to offer the model to others again; your
+                    other settings are kept.
                 </Alert>
             )}
 

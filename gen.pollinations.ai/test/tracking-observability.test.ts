@@ -3019,6 +3019,11 @@ describe("tracking observability", () => {
                         "test-upstream-key",
                         env.BETTER_AUTH_SECRET,
                     ),
+                    // Within the caps, so other callers can reach it.
+                    ...communityEndpointPrices({
+                        promptTextPrice: 1 / 1_000_000,
+                        completionTextPrice: 2 / 1_000_000,
+                    }),
                 },
             );
             await db.insert(communityEndpointTable).values({
@@ -4110,7 +4115,14 @@ describe("trackResponse missing usage", () => {
 });
 
 describe("trackResponse community proxy usage", () => {
-    const proxy = createCommunityEndpoint("proxy-usage-owner");
+    // Cheap enough ($0.10 and $0.20 per 1M) that the token ceilings, not the
+    // $1 price ceiling, decide the cases below.
+    const proxy = createCommunityEndpoint("proxy-usage-owner", {
+        ...communityEndpointPrices({
+            promptTextPrice: 0.1 / 1_000_000,
+            completionTextPrice: 0.2 / 1_000_000,
+        }),
+    });
     const agent: CommunityEndpointRuntime = {
         ...proxy,
         type: "endpoint_agent",
@@ -4343,6 +4355,63 @@ describe("trackResponse community proxy usage", () => {
             isBilledUsage: true,
         });
     });
+    // The caller pays the requested model's price.
+    const requestFor = (endpoint: CommunityEndpointRuntime) => ({
+        ...requestTrackingFixture(),
+        modelRequested: endpoint.modelId,
+        resolvedModelRequested: endpoint.modelId,
+        modelDefinition: communityModelDefinition(endpoint),
+    });
+    // $200 per 1M completion tokens: 5,000 tokens cost exactly $1.
+    const pricey = createCommunityEndpoint("proxy-usage-owner", {
+        ...communityEndpointPrices({ completionTextPrice: 0.0002 }),
+    });
+
+    it.each([
+        ["just under a dollar", "4999", true],
+        ["just over a dollar", "5001", false],
+    ])(
+        "bills a proxy's answer only up to the price ceiling: %s",
+        async (_name, completionTokens, isBilledUsage) => {
+            const tracking = await trackResponse(
+                "generate.text",
+                requestFor(pricey),
+                json({ "x-usage-completion-text-tokens": completionTokens }),
+                served(pricey),
+            );
+            expect(tracking).toMatchObject({
+                responseStatus: isBilledUsage ? 200 : 502,
+                isBilledUsage,
+            });
+        },
+    );
+
+    // Media usage has no token ceiling: the price ceiling covers it.
+    it.each([
+        [12, true],
+        [13, false],
+        [-1, false],
+    ])(
+        "bills a failed image call only up to the price ceiling: %i images",
+        async (images, isBilledUsage) => {
+            const image = createCommunityEndpoint("proxy-usage-owner", {
+                modality: "image",
+                ...communityEndpointPrices({ completionImagePrice: 0.08 }),
+            });
+            const tracking = await trackResponse(
+                "generate.image",
+                requestFor(image),
+                new Response(null, { status: 502 }),
+                served(image),
+                undefined,
+                new UpstreamError(502, {
+                    message: "Rejected after generation",
+                    billedUsage: { completionImageTokens: images },
+                }),
+            );
+            expect(tracking.isBilledUsage).toBe(isBilledUsage);
+        },
+    );
 });
 
 function makeAdjustment(

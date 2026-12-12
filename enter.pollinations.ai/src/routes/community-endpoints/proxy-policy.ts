@@ -5,14 +5,10 @@ import {
     type CommunityEndpointImagePricing,
     type CommunityEndpointModality,
     type CommunityEndpointPriceKey,
-    type CommunityEndpointPrices,
     communityEndpointPriceFieldsForModality,
     communityEndpointPricesForModality,
-    MAX_COMMUNITY_PRICE_PER_IMAGE,
-    MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
-    MAX_COMMUNITY_PRICE_PER_SECOND,
-    MAX_COMMUNITY_PRICE_PER_TOKEN,
-    MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND,
+    communityPriceAboveLimit,
+    communityPriceLimitLabel,
     normalizeCommunityEndpointInputModalities,
     type ProxyListingPayload,
 } from "@shared/community-endpoints.ts";
@@ -30,44 +26,14 @@ export type ProxyPolicy = Pick<
     | "prices"
 >;
 
-const PRICE_LIMIT_BY_UNIT = {
-    image: {
-        maximum: MAX_COMMUNITY_PRICE_PER_IMAGE,
-        label: `$${MAX_COMMUNITY_PRICE_PER_IMAGE} per image`,
-    },
-    second: {
-        maximum: MAX_COMMUNITY_PRICE_PER_SECOND,
-        label: `$${MAX_COMMUNITY_PRICE_PER_SECOND} per second`,
-    },
-    video_second: {
-        maximum: MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND,
-        label: `$${MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND} per second`,
-    },
-    token: {
-        maximum: MAX_COMMUNITY_PRICE_PER_TOKEN,
-        label: `$${MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS} per 1M tokens`,
-    },
-    million: {
-        maximum: MAX_COMMUNITY_PRICE_PER_TOKEN,
-        label: `$${MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS} per 1M tokens`,
-    },
-} as const;
-
-function assertPriceLimits(
-    prices: CommunityEndpointPrices,
-    modality: CommunityEndpointModality,
-    imagePricing: CommunityEndpointImagePricing,
-): void {
-    for (const field of communityEndpointPriceFieldsForModality(
-        modality,
-        imagePricing,
-    )) {
-        const limit = PRICE_LIMIT_BY_UNIT[field.priceUnit];
-        if (prices[field.key] <= limit.maximum) continue;
-        throw new HTTPException(400, {
-            message: `${field.label} price must not exceed ${limit.label}`,
-        });
-    }
+// An existing listing above a cap must be lowered before any other edit, so
+// the message names the cap and where to change it.
+function assertPriceLimits(policy: ProxyPolicy): void {
+    const field = communityPriceAboveLimit(policy);
+    if (!field) return;
+    throw new HTTPException(400, {
+        message: `${field.label} price must not exceed ${communityPriceLimitLabel(field)}. Community models stay at or below our own prices; change it at https://enter.pollinations.ai/my-models`,
+    });
 }
 
 function assertInputModalities(
@@ -116,7 +82,7 @@ function validatePolicy(
     assertInputModalities(policy.modality, policy.inputModalities);
     // An omitted update preserves stored metadata without revalidating it.
     assertAdvertised(policy.modality, requestedAdvertised);
-    assertPriceLimits(policy.prices, policy.modality, policy.imagePricing);
+    assertPriceLimits(policy);
     return policy;
 }
 

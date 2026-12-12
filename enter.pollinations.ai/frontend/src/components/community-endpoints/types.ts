@@ -10,10 +10,6 @@ import {
     type CommunityEndpointPrices,
     type CommunityEndpointVisibility,
     communityEndpointPriceFieldsForModality,
-    MAX_COMMUNITY_PRICE_PER_IMAGE,
-    MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
-    MAX_COMMUNITY_PRICE_PER_SECOND,
-    MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND,
     MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     normalizeCommunityEndpointAdvertised,
     normalizeCommunityEndpointInputModalities,
@@ -354,22 +350,16 @@ export function formPriceToStoredPrice(
         : Number(trimmed);
 }
 
+/** Checks the format, and the field's cap when one is given. */
 export function isValidPriceInput(
     value: string,
     priceUnit: CommunityEndpointPriceField["priceUnit"] = "million",
+    maximum = Number.POSITIVE_INFINITY,
 ): boolean {
     const trimmed = value.trim();
     if (!trimmed) return true;
     if (trimmed.includes(",")) return false;
     const parsed = Number(trimmed);
-    const maximum =
-        priceUnit === "image"
-            ? MAX_COMMUNITY_PRICE_PER_IMAGE
-            : priceUnit === "video_second"
-              ? MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND
-              : priceUnit === "second"
-                ? MAX_COMMUNITY_PRICE_PER_SECOND
-                : MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS;
     return (
         Number.isFinite(parsed) &&
         parsed >= 0 &&

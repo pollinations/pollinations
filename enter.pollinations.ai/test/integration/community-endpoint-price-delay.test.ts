@@ -453,7 +453,7 @@ describe("community endpoint 3-hour price-change delay", () => {
 
         // Queue a price change.
         await postModel(accountToken, `/${created.id as string}/update`, {
-            promptTextPrice: 0.000005,
+            promptTextPrice: 0.000004,
         });
 
         // Going private adopts the queued price and clears the delay.
@@ -466,7 +466,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         expect(privateModel).toMatchObject({
             visibility: "private",
             pending: null,
-            promptTextPrice: 0.000005,
+            promptTextPrice: 0.000004,
             paidOnly: true,
             fallbacks: [target.modelId],
         });
@@ -528,7 +528,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         const priceUpdated = await postModel(
             accountToken,
             `/${created.id as string}/update`,
-            { promptTextPrice: 0.000005 },
+            { promptTextPrice: 0.000004 },
         );
 
         // Private model displays 0 prices.
@@ -542,7 +542,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         ).toBe("public");
         expect(
             (priceUpdated.pending as Record<string, unknown>).promptTextPrice,
-        ).toBe(0.000005);
+        ).toBe(0.000004);
         expect(
             Date.parse(
                 (priceUpdated.pending as Record<string, string>).effectiveAt,
@@ -691,7 +691,7 @@ describe("community endpoint 3-hour price-change delay", () => {
                 // A queued price change, then a new credential: going private
                 // applies the price and keeps the new credential.
                 await postModel(accountToken, `/${id}/update`, {
-                    promptTextPrice: 0.000005,
+                    promptTextPrice: 0.000004,
                 });
                 await postModel(accountToken, `/${id}/update`, {
                     bearerToken: "tok-2",
@@ -725,7 +725,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         expect(await read()).toMatchObject({
             visibility: "private",
             pending: null,
-            promptTextPrice: 0.000005,
+            promptTextPrice: 0.000004,
             noSuccess: { since: expect.any(String) },
         });
         expect(ciphertext((await stored())?.payload)).toBe(

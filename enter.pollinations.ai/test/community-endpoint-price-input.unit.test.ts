@@ -1,8 +1,5 @@
 import {
-    MAX_COMMUNITY_PRICE_PER_IMAGE,
-    MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
-    MAX_COMMUNITY_PRICE_PER_SECOND,
-    MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND,
+    communityEndpointPriceFieldsForModality,
     MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     MIN_COMMUNITY_PRICE_PER_TOKEN,
 } from "@shared/community-endpoints.ts";
@@ -93,57 +90,33 @@ describe("community endpoint price input", () => {
         expect(isValidPriceInput("0.000000001", "image")).toBe(true);
     });
 
-    it("rejects prices above the configured ceilings", () => {
-        expect(
-            isValidPriceInput(String(MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS)),
-        ).toBe(true);
-        expect(
-            isValidPriceInput(
-                String(MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS + 1),
-            ),
-        ).toBe(false);
-        expect(
-            isValidPriceInput(String(MAX_COMMUNITY_PRICE_PER_IMAGE), "image"),
-        ).toBe(true);
-        expect(
-            isValidPriceInput(
-                String(MAX_COMMUNITY_PRICE_PER_IMAGE + 0.01),
-                "image",
-            ),
-        ).toBe(false);
+    it("rejects prices above each field's cap", () => {
+        for (const field of [
+            ...communityEndpointPriceFieldsForModality("text"),
+            ...communityEndpointPriceFieldsForModality("image"),
+            ...communityEndpointPriceFieldsForModality("image", "tokens"),
+            ...communityEndpointPriceFieldsForModality("transcription"),
+            ...communityEndpointPriceFieldsForModality("video"),
+            ...communityEndpointPriceFieldsForModality("speech"),
+            ...communityEndpointPriceFieldsForModality("embedding"),
+        ]) {
+            const valid = (value: number) =>
+                isValidPriceInput(String(value), field.priceUnit, field.max);
+            expect(valid(field.max)).toBe(true);
+            expect(valid(field.max * 1.01)).toBe(false);
+        }
     });
 
-    it("keeps per-second audio prices unscaled with a per-second ceiling", () => {
+    it("keeps per-second audio prices unscaled", () => {
         expect(formPriceToStoredPrice("0.0000445", "second")).toBe(0.0000445);
         expect(storedPriceToFormValue(0.0000445, "second")).toBe("0.0000445");
         expect(isValidPriceInput("0.0000445", "second")).toBe(true);
-        expect(
-            isValidPriceInput(String(MAX_COMMUNITY_PRICE_PER_SECOND), "second"),
-        ).toBe(true);
-        expect(
-            isValidPriceInput(
-                String(MAX_COMMUNITY_PRICE_PER_SECOND + 0.001),
-                "second",
-            ),
-        ).toBe(false);
         // Per-second rates are tiny; the per-million floor must not apply.
         expect(isValidPriceInput("0.0000000000001", "second")).toBe(true);
     });
 
-    it("keeps video-second prices unscaled with the video ceiling", () => {
+    it("keeps video-second prices unscaled", () => {
         expect(formPriceToStoredPrice("0.08", "video_second")).toBe(0.08);
         expect(storedPriceToFormValue(0.08, "video_second")).toBe("0.08");
-        expect(
-            isValidPriceInput(
-                String(MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND),
-                "video_second",
-            ),
-        ).toBe(true);
-        expect(
-            isValidPriceInput(
-                String(MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND + 0.01),
-                "video_second",
-            ),
-        ).toBe(false);
     });
 });

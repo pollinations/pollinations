@@ -18,6 +18,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
+import { MAX_COMMUNITY_CALL_PRICE } from "@shared/community-endpoints.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import type { ErrorVariables } from "@shared/error.ts";
 import {
@@ -832,7 +833,23 @@ export async function trackResponse(
         // handler reports on the error (an xAI video rejected after generation).
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
+        const billing =
+            usage && !isImplausibleProxyUsage(eventType, candidate, usage)
+                ? calculateUsageBilling({
+                      model: resolvedModelRequested,
+                      usage,
+                      servedBy:
+                          candidate.definition ??
+                          requestTracking.modelDefinition,
+                      quotedBy,
+                      input: { ...pricingInput, ...billed?.billedPricingInput },
+                  })
+                : undefined;
+        if (
+            !usage ||
+            !billing ||
+            isProxyPriceOutOfBounds(candidate, billing.price.totalPrice)
+        ) {
             return notBilled({
                 modelUsed,
                 ...trackJsonErrorUsage(
@@ -849,14 +866,7 @@ export async function trackResponse(
             cacheHit,
             isBilledUsage: true,
             fallbackUsed,
-            ...calculateUsageBilling({
-                model: resolvedModelRequested,
-                usage,
-                servedBy:
-                    candidate.definition ?? requestTracking.modelDefinition,
-                quotedBy,
-                input: { ...pricingInput, ...billed?.billedPricingInput },
-            }),
+            ...billing,
             modelUsed,
             modelProviderUsed,
             usage,
@@ -988,8 +998,8 @@ export async function trackResponse(
             modelUsed,
         });
     }
-    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
-        return notBilled({
+    const invalidUsage = () =>
+        notBilled({
             responseStatus: 502,
             modelUsed,
             usage: {},
@@ -1000,6 +1010,8 @@ export async function trackResponse(
             },
             errorOutput: { usage: modelUsage.usage },
         });
+    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
+        return invalidUsage();
     }
     // Provider cost follows the serving route; price follows its caller choice.
     const {
@@ -1017,6 +1029,9 @@ export async function trackResponse(
         output: modelUsage.output,
         input: billingInput,
     });
+    if (isProxyPriceOutOfBounds(candidate, price.totalPrice)) {
+        return invalidUsage();
+    }
     return {
         responseStatus: response.status,
         cacheHit,
@@ -1074,6 +1089,19 @@ function isImplausibleProxyUsage(
     return (
         prompt > MAX_PROXY_PROMPT_TOKENS ||
         completion > MAX_PROXY_COMPLETION_TOKENS
+    );
+}
+
+// Whatever usage a community proxy reports, no call of any kind is charged
+// more than MAX_COMMUNITY_CALL_PRICE or less than nothing. Written so that a
+// price that is not a number fails as well.
+function isProxyPriceOutOfBounds(
+    candidate: FallbackCandidate,
+    totalPrice: number,
+): boolean {
+    return (
+        candidate.communityEndpoint?.type === "proxy" &&
+        !(totalPrice >= 0 && totalPrice <= MAX_COMMUNITY_CALL_PRICE)
     );
 }
 

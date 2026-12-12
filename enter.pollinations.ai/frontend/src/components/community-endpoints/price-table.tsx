@@ -13,10 +13,6 @@ import {
     type CommunityEndpointImagePricing,
     type CommunityEndpointModality,
     communityEndpointPriceFieldsForModality,
-    MAX_COMMUNITY_PRICE_PER_IMAGE,
-    MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
-    MAX_COMMUNITY_PRICE_PER_SECOND,
-    MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND,
 } from "@shared/community-endpoints.ts";
 import { PRICE_ICON } from "../models/model-icons.tsx";
 import type { PriceKind } from "../models/types.ts";
@@ -189,14 +185,7 @@ function PriceInputCell({
             : field.priceUnit === "second" || field.priceUnit === "video_second"
               ? "/sec"
               : "/1M";
-    const maximum =
-        field.priceUnit === "image"
-            ? MAX_COMMUNITY_PRICE_PER_IMAGE
-            : field.priceUnit === "video_second"
-              ? MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND
-              : field.priceUnit === "second"
-                ? MAX_COMMUNITY_PRICE_PER_SECOND
-                : MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS;
+    const maximum = field.max;
 
     return (
         <TableCell align="right" className="w-40 align-top">
@@ -249,7 +238,11 @@ function priceCellState(
         null;
     return {
         observed,
-        invalid: !isValidPriceInput(form[field.key], field.priceUnit),
+        invalid: !isValidPriceInput(
+            form[field.key],
+            field.priceUnit,
+            field.max,
+        ),
     };
 }
 
@@ -426,7 +419,11 @@ export function hasValidVisibleFormPrices(
         const modalityField = fields.get(field.key);
         return Boolean(
             modalityField &&
-                isValidPriceInput(form[field.key], modalityField.priceUnit),
+                isValidPriceInput(
+                    form[field.key],
+                    modalityField.priceUnit,
+                    modalityField.max,
+                ),
         );
     });
 }

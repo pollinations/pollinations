@@ -3,6 +3,8 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
 import { every } from "hono/combine";
 import { describeRoute } from "hono-openapi";
 import {
@@ -82,6 +84,14 @@ export const stemSeparationRoutes = new Hono<Env>()
                     500,
                     502,
                 ),
+            },
+        }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Stem separation audio must be 50 MB or smaller.",
+                });
             },
         }),
         resolveModel("generate.audio", {

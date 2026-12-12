@@ -1,0 +1,308 @@
+{
+  "date": "2026-12-11",
+  "period_start": "2026-12-11",
+  "period_end": "2026-12-11",
+  "title": "GPT-6.3 Astra joins the model catalog",
+  "summary": "A new paid model, tighter control over harness keys, and seventeen community apps shared the day with a large batch of API and MCP repairs.\n\nPaid-credit users can use `openai/gpt-6.3-astra` for text, tool calls, reasoning, and up to 10 reference images. It has a 1,050,000-token context window. Requests above 272,000 input tokens use long-context rates for the full request. Image work also corrected oversized `gpt-image-2` requests near the 3:1 aspect-ratio cap and reduced memory use in EXIF processing and Gemini edits.\n\n`polli harness <id> on` gained expiry, budget, and model-access limits for keys it creates. Polli also tracks and revokes those harness keys. Other CLI work made JSON output more useful to scripts, handled varied agent tool results, and streamed large JSON uploads from disk. The dashboard now shows claimable Quest rewards and the Quest balance in its navigation.\n\nNew entries range from singing and language practice to generated games, image projects, and agent-run workplaces. They include FieldLens, Pocket Arcade, Workfloor, and ProofPulse. Catalog cleanup removed duplicate submissions and corrected Workfloor’s link; the CatGPT and Opposite-Prompt Discord bots also gained per-user answer limits.",
+  "pr_count": 69,
+  "prs": [
+    {
+      "number": 20763,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21327,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21448,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21556,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21625,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21628,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21629,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21631,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21635,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21640,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21643,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21655,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21657,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21666,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21668,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21671,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21673,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21674,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21675,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21677,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21681,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21683,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21685,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21723,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21742,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21744,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21745,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21753,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21780,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21819,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21821,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21822,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21826,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21832,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21840,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21841,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21858,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21860,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21870,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21879,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21883,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21885,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21888,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21890,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21893,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21949,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21950,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21951,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21952,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21956,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21959,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21961,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21970,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21977,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21978,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21980,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21981,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21982,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21985,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21986,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21988,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21990,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21995,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21997,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21998,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 21999,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 22001,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 22004,
+      "date": "2026-12-11"
+    },
+    {
+      "number": 22006,
+      "date": "2026-12-11"
+    }
+  ],
+  "generated_at": "2026-12-12T06:09:51.252971+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "GPT-6.3 Astra added",
+      "text": "Use `openai/gpt-6.3-astra` with text, up to 10 reference images, tool calls, and reasoning. It has a 1,050,000-token context window and requires paid credit; Quest-only wallets cannot use it. [View the model](https://enter.pollinations.ai/models?q=openai/gpt-6.3-astra).",
+      "prs": [
+        21999
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Set limits on harness keys",
+      "text": "Use `polli harness <id> on` with `--expires-in`, `--budget`, or `--models` to create a key with those limits for a coding harness. Polli tracks keys it creates so `off` can revoke them. [See the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21556
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

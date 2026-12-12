@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-11",
+  "period_start": "2026-12-11",
+  "period_end": "2026-12-11",
+  "generated_at": "2026-12-12T06:09:51.252971+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/a93aa416a5fa68fd7a3cfd68e859f87402e937b56b3408bb9dd6943bdb59ace4"
+    }
+  ],
+  "text": "polli harness <id> on now lets you set expiry, budget, and model limits on the keys it creates. Polli tracks and revokes them too. CLI uploads now stream large JSON from disk instead of loading it all into memory. The file can keep its ambitions."
+}

@@ -1689,3 +1689,41 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
     assert.ok(crossMs < 2000, `crossref strip took ${crossMs} ms`);
     assert.ok(dataMs < 2000, `datacite strip took ${dataMs} ms`);
 });
+
+test("CrossRef does not mistake DOI registration for publication", async (t) => {
+    const items = [
+        {
+            DOI: "10.1000/unknown",
+            created: { "date-parts": [[2026, 12, 1]] },
+        },
+        {
+            DOI: "10.1000/issued",
+            issued: { "date-parts": [[1984]] },
+            created: { "date-parts": [[2026]] },
+        },
+        {
+            DOI: "10.1000/published",
+            published: { "date-parts": [[2020, 1, 2]] },
+            created: { "date-parts": [[2026]] },
+        },
+    ];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/works") {
+            return Response.json({ message: { items } });
+        }
+        return Response.json({ message: items[0] });
+    });
+    const c = await client(t);
+    const search = await call(c, "crossref_search", { query: "dates" });
+    assert.notEqual(search.isError, true, JSON.stringify(search));
+    assert.deepEqual(
+        value(search).works.map((work) => work.published),
+        [null, "1984", "2020-01-02"],
+    );
+    const detail = await call(c, "crossref_work", {
+        doi: "10.1000/unknown",
+    });
+    assert.notEqual(detail.isError, true, JSON.stringify(detail));
+    assert.equal(value(detail).work.published, null);
+});

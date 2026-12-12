@@ -42,6 +42,16 @@ function send(
 }
 
 describe("edge rate limit", () => {
+    it("throws 503 when rate limiter binding is undefined", async () => {
+        const emptyEnv = {}; // No rate limiter bindings
+        const response = await send(emptyEnv, { key: "sk_test" });
+        expect(response.status).toBe(503);
+        const body = await response.json();
+        expect(body).toMatchObject({
+            message: "Rate limiting service unavailable",
+        });
+    });
+
     it("limits sandbox port hosts before any D1 or provider lookup", async () => {
         const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
             throw new Error("Sandbox lookup ran before the edge limit");
@@ -172,6 +182,20 @@ const enterApp = new Hono()
     .get("/", (c) => c.text("ok"));
 
 describe("enter rate limit", () => {
+    it("throws 503 when rate limiter binding is undefined", async () => {
+        const emptyEnv = {}; // No rate limiter bindings
+        const response = await enterApp.request(
+            "/",
+            { headers: { "CF-Connecting-IP": "203.0.113.7" } },
+            emptyEnv,
+        );
+        expect(response.status).toBe(503);
+        const body = await response.json();
+        expect(body).toMatchObject({
+            message: "Rate limiting service unavailable",
+        });
+    });
+
     it("caps requests without a key per client IP", async () => {
         const env = bindings();
         const statuses = [];

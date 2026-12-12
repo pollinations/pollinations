@@ -1271,6 +1271,37 @@ test("integer_math uses the whole digit budget for a power", async (t) => {
     assert.match(overCap.content[0].text, /100001 digits/);
 });
 
+for (const [label, a, b] of [
+    ["positive", "9".repeat(100), "1000"],
+    ["negative", "-" + "9".repeat(800), "125"],
+]) {
+    test(`integer_math checks exact digit cap for ${label} powers`, async (t) => {
+        const client = await clientFor(t);
+        const exact = (BigInt(a) ** BigInt(b)).toString();
+        assert.equal(exact.replace(/^-/, "").length, 100000);
+        const result = await call(client, "integer_math", {
+            a,
+            operator: "power",
+            b,
+        });
+        assert.equal(result.result, exact);
+    });
+}
+
+test("integer_math still rejects exact powers over the digit cap", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "integer_math",
+        arguments: {
+            a: "1" + "0".repeat(99) + "1",
+            operator: "power",
+            b: "1000",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /100001 digits/);
+});
+
 test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "summarize_numbers", {

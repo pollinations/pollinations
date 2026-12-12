@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Hide in Plain Sight](https://benjaminkincses.github.io/hide-in-plain-sight) | Hide a secret word in an ordinary picture, then read it back with a fresh model call. Type a word, a Pollinations model draws a scene spelling it, and Reveal asks a new model what it finds. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Pocket Arcade](https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site) | Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game. | [@MrBRolz](https://github.com/MrBRolz) |
 | [📚 Say Again](https://say-again-mrbrolz.glazeddog2.chatgpt.site) | Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Field Journal](https://github.com/MrBRolz/pollinations-field-journal) | An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance. | [@MrBRolz](https://github.com/MrBRolz) |
@@ -30,7 +31,6 @@
 | [🖼️ Hidden Ink](https://scalyxapp-jpg.github.io/hidden-ink) | Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Singcheck](https://rekty.github.io/singcheck) | Sing a note and watch your pitch in cents, or read a line aloud and let Pollinations transcription and a text model show which words slipped. Each take bills the visitor's own Pollinations balance. | [@rekty](https://github.com/rekty) |
 | [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |
-| [🎮 Machine Mind](https://benjaminkincses.github.io/machine-mind) | A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside. | [@benjaminkincses](https://github.com/benjaminkincses) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

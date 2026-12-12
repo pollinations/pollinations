@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Hide in Plain Sight",
+    "url": "https://benjaminkincses.github.io/hide-in-plain-sight",
+    "description": "Hide a secret word in an ordinary picture, then read it back with a fresh model call. Type a word, a Pollinations model draws a scene spelling it, and Reveal asks a new model what it finds.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/hide-in-plain-sight",
+    "repositoryStars": null,
+    "discordUsername": "benjaminkincses",
+    "other": null,
+    "submittedDate": "2026-11-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19567",
+    "approvedDate": "2026-12-12",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/799eb50d-6762-4886-a6e2-76330b097eb2"
+  },
+  {
+    "emoji": "🎮",
     "name": "Pocket Arcade",
     "url": "https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site",
     "description": "Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game.",

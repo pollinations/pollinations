@@ -5,7 +5,17 @@ import { getText } from "../fetch.js";
 
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
-const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+const text = (value) => {
+    if (typeof value === "string") return value;
+    // removeNSPrefix collapses elements that differ only by namespace
+    // prefix (<title> and <itunes:title>, <description> and
+    // <media:description>) into one key, in document order. Prefer
+    // the first occurrence: the unprefixed primary value, so a podcast
+    // or media-rich feed keeps its real title and summary instead of
+    // losing them to the prefixed variant (pollinations#22044).
+    if (Array.isArray(value)) return text(value[0]);
+    return value?.["#text"];
+};
 // Keep inline Atom XHTML in document order: escape its child markup so the
 // parser returns it as one text value instead of a key-ordered object.
 // Atom allows it in content, summary and title, optionally prefixed

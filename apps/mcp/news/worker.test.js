@@ -728,6 +728,27 @@ test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
     assert.equal(parsed.entries[0].summary.isWellFormed(), true);
 });
 
+test("feed XML keeps primary titles and summaries when iTunes or Media RSS variants are present", () => {
+    // Real podcast and media feeds list the unprefixed <title>/<description>
+    // before the namespaced variant (<itunes:title>, <media:description>); with
+    // removeNSPrefix those collapse into one key, and the first occurrence — the
+    // unprefixed primary value — must win (pollinations#22044).
+    const podcast = parseFeed(
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Ch</title><item><title>Episode</title><itunes:title>Short</itunes:title><description>Story</description><media:description>Photo</media:description></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(podcast.entries[0].title, "Episode");
+    assert.equal(podcast.entries[0].summary, "Story");
+    const mediaOnly = parseFeed(
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Ch</title><item><title>RealTitle</title><media:title>MediaCap</media:title><description>Body</description><media:description>Photo</media:description></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(mediaOnly.entries[0].title, "RealTitle");
+    assert.equal(mediaOnly.entries[0].summary, "Body");
+});
+
 test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     for (const xml of [
         '<!DOCTYPE rss [<!ENTITY x "abc">]><rss/>',

@@ -523,6 +523,61 @@ test("completes both sides of the Azure close handshake", async () => {
     expect(session.upstream.tinybirdRequests).toHaveLength(0);
 });
 
+const responseCreated = JSON.stringify({ type: "response.created" });
+
+test("bills a response the client leaves before it finishes", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "azure-realtime-early-close-key",
+    });
+    const forwarded = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await forwarded;
+    const cancel = nextJsonMessage(session.upstream.server);
+
+    session.client.close(1000, "done");
+
+    await expect(cancel).resolves.toEqual({ type: "response.cancel" });
+    const upstreamClose = nextClose(session.upstream.server);
+    // 1,000 output audio tokens: $0.048 price.
+    session.upstream.server.send(
+        JSON.stringify({
+            type: "response.done",
+            response: {
+                status: "cancelled",
+                usage: {
+                    output_tokens: 1_000,
+                    output_token_details: { audio_tokens: 1_000 },
+                },
+            },
+        }),
+    );
+    await upstreamClose;
+    await waitOnExecutionContext(session.ctx);
+
+    const user = await waitForPackBalanceBelow(session.userId, 1);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.048, 8);
+});
+
+test("charges the hold for a left response whose usage never arrives", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "azure-realtime-unreported-close-key",
+    });
+    const forwarded = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await forwarded;
+    const cancel = nextJsonMessage(session.upstream.server);
+
+    session.client.close(1000, "done");
+
+    await cancel;
+    session.upstream.server.close(1000);
+    await waitOnExecutionContext(session.ctx);
+
+    const user = await waitForPackBalanceBelow(session.userId, 1);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.25, 8);
+    expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+});
+
 test("does not reply to an abnormal Azure close", async () => {
     const session = await openPaidRealtimeSession({
         name: "azure-realtime-abnormal-close-key",

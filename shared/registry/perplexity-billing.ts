@@ -5,6 +5,7 @@ import type { BillingRules } from "./registry";
 const WEB_SEARCH_COST_PER_THOUSAND = 2.5;
 
 type SearchUsage = {
+    cost?: unknown;
     tool_calls_details?: { search_web?: { invocation?: unknown } };
     server_tool_use_details?: { web_search_requests?: unknown };
 };
@@ -19,13 +20,18 @@ type UsageEvent = {
  * `response.completed` event) carries `tool_calls_details`; the Chat adapter
  * passes the same count on as `server_tool_use_details`.
  */
-function countWebSearches(output: unknown): number {
+function receipts(output: unknown) {
     const o = output as { streamEvents?: unknown } | undefined;
     const events = (
         Array.isArray(o?.streamEvents) ? o.streamEvents : [output]
     ) as UsageEvent[];
-    for (const event of [...events].reverse()) {
-        const usage = event?.usage ?? event?.response?.usage;
+    return events
+        .map((event) => event?.usage ?? event?.response?.usage)
+        .reverse();
+}
+
+function countWebSearches(output: unknown): number {
+    for (const usage of receipts(output)) {
         const count =
             usage?.tool_calls_details?.search_web?.invocation ??
             usage?.server_tool_use_details?.web_search_requests;
@@ -52,3 +58,17 @@ export const PERPLEXITY_WEB_SEARCH_BILLING: BillingRules = {
         },
     ],
 };
+
+// JSON and terminal SSE use the gateway's actual charge, including searches.
+export function vercelSonarCost(output: unknown): number | undefined {
+    for (const usage of receipts(output)) {
+        const cost = usage?.cost;
+        const total =
+            cost && typeof cost === "object" && "total_cost" in cost
+                ? cost.total_cost
+                : cost;
+        if (typeof total === "number" && Number.isFinite(total) && total >= 0)
+            return total;
+    }
+    return undefined;
+}

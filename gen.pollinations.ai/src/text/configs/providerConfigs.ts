@@ -237,15 +237,24 @@ export function createVercelAIGatewayModelConfig(
  * of the returned search results.
  */
 export function createPerplexityAgentConfig(
-    model: string,
+    route: "perplexity" | "vercel",
     webSearch: unknown = {},
 ): ProviderConfig {
+    const viaVercel = route === "vercel";
     return createOpenAICompatibleConfig(
-        "https://api.perplexity.ai",
-        textEnvironmentValue("PERPLEXITY_API_KEY"),
+        viaVercel
+            ? "https://ai-gateway.vercel.sh"
+            : "https://api.perplexity.ai",
+        textEnvironmentValue(
+            viaVercel ? "AI_GATEWAY_API_KEY" : "PERPLEXITY_API_KEY",
+        ),
         {
-            model,
-            responsesEndpoint: "https://api.perplexity.ai/v1/agent",
+            model: "perplexity/sonar",
+            responsesEndpoint: viaVercel
+                ? "https://ai-gateway.vercel.sh/v4/ai/language-model"
+                : "https://api.perplexity.ai/v1/agent",
+            vercelSonar: viaVercel,
+            responsesStreamUpstream: viaVercel,
             responsesDefaults: {
                 instructions:
                     "Cite sources inline with bracketed numbers that match the search result IDs, like [1][2].",

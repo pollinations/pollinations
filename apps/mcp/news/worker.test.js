@@ -717,6 +717,17 @@ test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate l
     );
 });
 
+test("feed XML keeps titles and summaries beside iTunes and Media RSS elements", () => {
+    const xml =
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>T</title><item><title>Episode</title><itunes:title>Short</itunes:title><description>Story</description><media:description>Photo</media:description></item><item><title>E2</title><description/><content:encoded><![CDATA[Full text]]></content:encoded></item><item><media:title>Only media</media:title><media:description>Caption only</media:description></item></channel></rss>';
+    const { entries } = parseFeed(xml, "https://example.com/", 10);
+    assert.equal(entries[0].title, "Episode");
+    assert.equal(entries[0].summary, "Story");
+    assert.equal(entries[1].summary, "Full text");
+    assert.equal(entries[2].title, "Only media");
+    assert.equal(entries[2].summary, "Caption only");
+});
+
 test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
     const summary = `${"a".repeat(1999)}😀`;
     const parsed = parseFeed(

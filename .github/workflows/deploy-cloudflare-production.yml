@@ -137,7 +137,11 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           CURRENT_SHA: ${{ github.sha }}
         run: |
-          git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+          # A rename is a delete plus an add: the old path still needs its
+          # application redeployed without the file, and the news deploy posts
+          # hold the PR for both. Match dorny/paths-filter and the deploy-post
+          # target scan.
+          git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps --changed=changed.txt)
           MCP_APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => name.endsWith("-mcp"))))' "$APPS")
           echo "MCP applications: $MCP_APPS"

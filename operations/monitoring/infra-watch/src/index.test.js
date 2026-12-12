@@ -300,6 +300,39 @@ it("shows configured fallback routes even when they receive no eligible attempts
     );
 });
 
+it("counts a primary-weak model for the next day's digest instead of opening a card", async () => {
+    const stub = watch();
+    const route = (provider, ok, total, fallback_used) => ({
+        ...row(ok, total),
+        is_rollup: 0,
+        provider,
+        fallback_used,
+    });
+    world.rows = [
+        row(64, 64),
+        route("openrouter", 26, 102, false),
+        route("deepinfra", 38, 38, true),
+    ];
+    await checks(stub, 3);
+    expect(posted()).toHaveLength(0);
+    const weak = await stored(stub, "weak");
+    expect(weak.counts).toEqual({ "a/model": 3 });
+    // The first check of the next UTC day posts the day before.
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("weak", { ...weak, day: "2026-12-10" }),
+    );
+    // Discord refuses it first: the counts wait for the next check.
+    world.fails = () => true;
+    await stub.check();
+    expect((await stored(stub, "weak")).day).toBe("2026-12-10");
+    world.fails = () => false;
+    await stub.check();
+    const [digest] = posted();
+    expect(posted()).toHaveLength(1);
+    expect(digest.text).toContain("Primary weak · 2026-12-10 UTC");
+    expect(digest.text).toContain(`• a/model · 3 min`);
+});
+
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;

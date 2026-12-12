@@ -461,6 +461,72 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         );
     }, 30000);
 
+    test("keyless client rejects a plaintext remote redirect", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "github");
+        const res = await SELF.fetch(`${BASE}/api/oauth/code`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+            body: JSON.stringify({
+                apiKey: "sk_minted_by_consent",
+                redirectUri: "http://app.example/cb",
+                codeChallenge: await s256(VERIFIER),
+                codeChallengeMethod: "S256",
+            }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({
+            error: { message: expect.stringContaining("https://") },
+        });
+    }, 30000);
+
+    test("keyless client rejects a browser-run redirect scheme", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "github");
+        const res = await SELF.fetch(`${BASE}/api/oauth/code`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+            body: JSON.stringify({
+                apiKey: "sk_minted_by_consent",
+                redirectUri: "javascript:alert(1)",
+                codeChallenge: await s256(VERIFIER),
+                codeChallengeMethod: "S256",
+            }),
+        });
+        expect(res.status).toBe(400);
+    }, 30000);
+
+    test("keyless client still accepts a loopback http redirect", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "github");
+        const res = await SELF.fetch(`${BASE}/api/oauth/code`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+            body: JSON.stringify({
+                apiKey: "sk_minted_by_consent",
+                redirectUri: "http://127.0.0.1:53682/cb",
+                codeChallenge: await s256(VERIFIER),
+                codeChallengeMethod: "S256",
+            }),
+        });
+        expect(res.status).toBe(200);
+    }, 30000);
+
     test("rejects an unregistered redirect_uri", async ({
         sessionToken,
         mocks,

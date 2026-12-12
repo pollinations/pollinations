@@ -321,6 +321,10 @@ describe("parseAuthorizeRedirectUrl", () => {
         "data:text/html,hello",
         "file:///C:/app/index.html",
         "not a url",
+        // The minted key travels in this redirect. Plain HTTP is only safe
+        // to loopback; a remote website must use TLS.
+        "http://app.example/cb",
+        "http://192.168.1.10:3000/cb",
     ])("rejects %j", (url) => {
         expect(parseAuthorizeRedirectUrl(url)).toBeNull();
     });

@@ -22,6 +22,18 @@ const LEGACY_KEY_MODELS: Record<string, string> = {
     "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps": "openai/gpt-6-luna:classic",
 };
 
+/** A request through one of the legacy APIs, which serve anonymous callers. */
+export function isLegacyApiKey(
+    userId: string | undefined,
+    apiKeyId: string | undefined,
+): apiKeyId is string {
+    return (
+        userId === INTERNAL_AUTOMATION_USER_ID &&
+        apiKeyId !== undefined &&
+        Object.hasOwn(LEGACY_KEY_MODELS, apiKeyId)
+    );
+}
+
 /**
  * A wallet shortfall never refuses a legacy API request: it is held and
  * debited as usual, and the balance may go negative until the refill.
@@ -32,9 +44,7 @@ export function mayOverdraw(
     model: string,
 ): boolean {
     return (
-        userId === INTERNAL_AUTOMATION_USER_ID &&
-        apiKeyId !== undefined &&
-        Object.hasOwn(LEGACY_KEY_MODELS, apiKeyId) &&
+        isLegacyApiKey(userId, apiKeyId) &&
         LEGACY_KEY_MODELS[apiKeyId] === model
     );
 }

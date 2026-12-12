@@ -669,6 +669,42 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
+test("fails with 502 and charges nothing when a receipt is malformed", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const response = await SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            ...MCP_REQUEST,
+            params: { name: "broken", arguments: {} },
+        }),
+    });
+
+    // A receipt Gen can't bill fails the call and names the server, so the
+    // server gets fixed instead of running unbilled.
+    expect(response.status).toBe(502);
+    const body = await response.json<{ error: { message: string } }>();
+    expect(body.error.message).toBe(
+        "Exa Search returned an invalid usage receipt, so this call was not charged.",
+    );
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 0,
+    });
+    // The hold reserved before the call is released, not left for an hour.
+    const holds = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .first<{ n: number }>();
+    expect(holds?.n).toBe(0);
+});
+
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1 },
@@ -1068,7 +1104,7 @@ test("refuses receipt-billed tool calls from a key with no budget left", async (
     });
 });
 
-test("refuses tool calls from a Quest Pollen only key without Quest Pollen", async () => {
+test("refuses tool calls from a quest-only key without quest credit", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 0, packBalance: 10 },
         questPollenOnly: true,
@@ -1165,7 +1201,7 @@ test.each([
     { count: 51, balance: 0, status: 400 },
     { count: 51, balance: 1, status: 400 },
 ])(
-    "Composio multi-execute with $count tools and $balance Pollen returns $status",
+    "Composio multi-execute with $count tools and $balance credits returns $status",
     async ({ count, balance, status }) => {
         const { key, userId } = await createTestApiKey({
             user: { tierBalance: balance },
@@ -1195,6 +1231,52 @@ test.each([
         expect(response.status).toBe(status);
         if (status === 400) {
             expect(await response.text()).toContain("at most 50 tools");
+        }
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);
+
+test.each([
+    { urls: 0, balance: 0.007, status: 200 },
+    { urls: 0, balance: 0.00699999, status: 402 },
+    { urls: 9, balance: 0.009, status: 200 },
+    { urls: 9, balance: 0.00899999, status: 402 },
+    { urls: 20, balance: 0.02, status: 200 },
+    { urls: 21, balance: 1, status: 400 },
+])(
+    "Exa with $urls fetched URLs (0 = search) and $balance credits returns $status",
+    async ({ urls, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const params = urls
+            ? {
+                  name: "web_fetch_exa",
+                  arguments: {
+                      urls: Array.from(
+                          { length: urls },
+                          (_, i) => `https://example.com/${i}`,
+                      ),
+                  },
+              }
+            : { name: "web_search_exa", arguments: { query: "pollinations" } };
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/exa",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ ...MCP_REQUEST, params }),
+            },
+        );
+        expect(response.status).toBe(status);
+        if (status === 400) {
+            expect(await response.text()).toContain("at most 20 urls");
         }
         expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
             tierBalance: status === 200 ? 0 : balance,

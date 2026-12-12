@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { isD1Overloaded } from "./d1-calls.ts";
 import {
     getTinybirdDatasourceIngestUrl,
     sendErrorEventToTinybird,
@@ -18,6 +19,7 @@ import {
     type RequestInputs,
     stringifyRequestInputs,
 } from "./observability/request-inputs.ts";
+import type { PricingInput } from "./registry/cost-variants.ts";
 import type { Usage } from "./registry/registry.ts";
 import { getRoutePath } from "./util.ts";
 
@@ -56,6 +58,8 @@ type UpstreamErrorOptions = {
      * xAI video rejected after generation. Tracking charges it.
      */
     billedUsage?: Usage;
+    /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
+    billedPricingInput?: PricingInput;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
@@ -68,6 +72,7 @@ export class UpstreamError extends HTTPException {
     public readonly upstreamHeaders?: UpstreamHeaders;
     public readonly errorCode?: OverrideErrorCode;
     public readonly billedUsage?: Usage;
+    public readonly billedPricingInput?: PricingInput;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -78,6 +83,7 @@ export class UpstreamError extends HTTPException {
         this.upstreamHeaders = options?.upstreamHeaders;
         this.errorCode = options?.errorCode;
         this.billedUsage = options?.billedUsage;
+        this.billedPricingInput = options?.billedPricingInput;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */
@@ -321,6 +327,15 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
 
     // Set the error on the context for it to be tracked
     c.set("error", err);
+
+    // D1 runs one query at a time and refuses work while its queue is full,
+    // usually for a few seconds. Ask clients to back off instead of retrying,
+    // whichever error wraps the overload.
+    if (isD1Overloaded(err)) {
+        await emitServerError(c, err, 503, timestamp, log);
+        c.header("Retry-After", "5");
+        return c.json(createInternalErrorResponse(err, 503, timestamp), 503);
+    }
 
     if (err instanceof UpstreamError) {
         const status = err.status;

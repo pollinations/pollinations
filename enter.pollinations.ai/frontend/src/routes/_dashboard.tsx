@@ -223,29 +223,34 @@ function DashboardLayout() {
                                   <Await promise={data.balance}>
                                       {(balance) =>
                                           balance ? (
-                                              <SidebarBalance
-                                                  kind="paid"
-                                                  balance={balance.packBalance}
-                                              />
+                                              // Both balances fit the row
+                                              // with one gap between them
+                                              // instead of each chip's padding.
+                                              <span className="flex flex-wrap items-center justify-end gap-x-2 pr-2 [&>*]:px-0!">
+                                                  <SidebarBalance
+                                                      kind="paid"
+                                                      balance={
+                                                          balance.packBalance
+                                                      }
+                                                  />
+                                                  {/* Quests' row shows what
+                                                      you can claim; what you
+                                                      claimed sits here. */}
+                                                  {(balance.tierBalance > 0 ||
+                                                      balance.questPollenRestricted) && (
+                                                      <SidebarBalance
+                                                          kind="tier"
+                                                          balance={
+                                                              balance.tierBalance
+                                                          }
+                                                          restricted={
+                                                              balance.questPollenRestricted
+                                                          }
+                                                      />
+                                                  )}
+                                              </span>
                                           ) : (
                                               <BalanceOutage />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
-                          ),
-                          quests: (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.balance}>
-                                      {(balance) =>
-                                          balance && (
-                                              <SidebarBalance
-                                                  kind="tier"
-                                                  balance={balance.tierBalance}
-                                                  restricted={
-                                                      balance.questPollenRestricted
-                                                  }
-                                              />
                                           )
                                       }
                                   </Await>

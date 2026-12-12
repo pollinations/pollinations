@@ -429,7 +429,7 @@ describe("error observability", () => {
                 throwError(
                     new PaymentRequiredError(
                         "QUEST_POLLEN_ONLY",
-                        "Allow paid Pollen for the selected alternative.",
+                        "Allow paid credit for the selected alternative.",
                         "https://enter.test/edit-key?id=caller",
                         true,
                     ),
@@ -449,7 +449,7 @@ describe("error observability", () => {
             expect(await response.json()).toMatchObject({
                 error: {
                     code: "QUEST_POLLEN_ONLY",
-                    message: "Allow paid Pollen for the selected alternative.",
+                    message: "Allow paid credit for the selected alternative.",
                     fixUrl: "https://enter.test/edit-key?id=caller",
                 },
             });
@@ -926,6 +926,66 @@ describe("error observability", () => {
             const payload = (await request.json()) as Record<string, unknown>;
             expect(payload.message).toBe(leaked);
         }
+    });
+
+    it("asks clients to retry later when D1 is overloaded", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+        const overloaded = new Error(
+            "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+        );
+        const drizzle = new Error("Failed query: select 1", {
+            cause: overloaded,
+        });
+        const app = new Hono<Env>();
+        // Drizzle wraps the D1 error; other paths wrap that in 500s or a 503.
+        app.get("/key", () => {
+            throw new Error("Failed query: select 1", { cause: overloaded });
+        });
+        app.get("/balance", () => {
+            throw new HTTPException(503, {
+                message: "Unable to verify balance. Please try again shortly.",
+                cause: overloaded,
+            });
+        });
+        app.get("/upstream", () => {
+            throw new UpstreamError(500, {
+                message: "Image generation failed",
+                cause: drizzle,
+            });
+        });
+        app.get("/wrapped", () => {
+            throw new HTTPException(500, { cause: drizzle });
+        });
+        app.get("/other", () => {
+            throw new Error("Failed query: select 1");
+        });
+        app.onError(handleError);
+
+        const fetchPath = async (path: string) => {
+            const ctx = createExecutionContext();
+            const response = await app.fetch(
+                new Request(`https://gen.pollinations.ai${path}`),
+                {
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            return response;
+        };
+        for (const path of ["/key", "/balance", "/upstream", "/wrapped"]) {
+            const response = await fetchPath(path);
+            expect(response.status).toBe(503);
+            expect(response.headers.get("Retry-After")).toBe("5");
+        }
+        const other = await fetchPath("/other");
+        expect(other.status).toBe(500);
+        expect(other.headers.get("Retry-After")).toBeNull();
     });
 
     it.each([

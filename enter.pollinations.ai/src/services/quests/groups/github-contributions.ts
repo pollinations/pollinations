@@ -141,7 +141,7 @@ const reportedIssueQuest: QuestDefinition = {
 const securityReportQuest: QuestDefinition = {
     id: "security_report",
     title: "Report a security vulnerability",
-    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Each accepted finder or reporter credit on a published advisory earns $${ADVISORY_REWARDS.medium} for low or medium severity, or $${ADVISORY_REWARDS.critical} for high or critical.`,
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Each finder or reporter who accepts GitHub's credit earns, once per published advisory, $${ADVISORY_REWARDS.medium} for low or medium severity or $${ADVISORY_REWARDS.critical} for high or critical.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).
@@ -746,9 +746,11 @@ type PublishedAdvisory = {
         | null;
 };
 
-// Published advisories are public, so the app token reads them without an
-// advisory permission. Rejected, duplicate and withdrawn ones are not listed.
-// ponytail: one page of 100; page when the repository has more.
+// Published advisories are public: the app token reads them with metadata
+// access only, which GitHub does not document, so a failed read skips only
+// these until the next check. Rejected, duplicate and withdrawn ones are not
+// listed.
+// ponytail: newest 100; page when the repository has more.
 async function advisoryProposals(token: string, user: QuestUser) {
     if (user.githubId === null) return [];
     const advisories = await rest<PublishedAdvisory[]>(

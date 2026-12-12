@@ -2758,7 +2758,8 @@ test("a published security advisory pays each credited finder by its severity, o
     sessionToken: _sessionToken,
 }) => {
     const user = await getOnlyUser();
-    if (user.githubId === null) throw new Error("Expected fixture GitHub id");
+    const githubId = user.githubId;
+    if (githubId === null) throw new Error("Expected fixture GitHub id");
     await mocks.enable("github", "tinybird");
     const advisory = (
         ghsa_id: string,
@@ -2768,17 +2769,13 @@ test("a published security advisory pays each credited finder by its severity, o
         ghsa_id,
         state: "published" as const,
         severity,
-        credits: [
-            { id: user.githubId ?? 0, type: "finder", state: "accepted" },
-        ],
+        credits: [{ id: githubId, type: "finder", state: "accepted" }],
         ...rest,
     });
     mocks.github.state.advisories.push(
         advisory("GHSA-aaaa-aaaa-aaaa", "medium"),
         advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
-            credits: [
-                { id: user.githubId, type: "reporter", state: "accepted" },
-            ],
+            credits: [{ id: githubId, type: "reporter", state: "accepted" }],
         }),
         // Unpublished, unrated, someone else's, a pending credit,
         // or a credit for fixing it: nothing.
@@ -2788,12 +2785,12 @@ test("a published security advisory pays each credited finder by its severity, o
             credits: [{ id: 888, type: "finder", state: "accepted" }],
         }),
         advisory("GHSA-hhhh-hhhh-hhhh", "high", {
-            credits: [{ id: user.githubId, type: "finder", state: "pending" }],
+            credits: [{ id: githubId, type: "finder", state: "pending" }],
         }),
         advisory("GHSA-iiii-iiii-iiii", "high", {
             credits: [
                 {
-                    id: user.githubId,
+                    id: githubId,
                     type: "remediation_developer",
                     state: "accepted",
                 },
@@ -2812,6 +2809,16 @@ test("a published security advisory pays each credited finder by its severity, o
     const first = mocks.github.state.advisories[0];
     if (first) first.severity = "critical";
     expect(await advisoryRewards()).toEqual(paid);
+
+    // A credit accepted after publication pays on the next check.
+    const pending = mocks.github.state.advisories.find(
+        (advisory) => advisory.ghsa_id === "GHSA-hhhh-hhhh-hhhh",
+    );
+    if (pending) pending.credits[0].state = "accepted";
+    expect(await advisoryRewards()).toEqual([
+        ...paid,
+        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 25 },
+    ]);
 });
 
 test("a merged PR pays once, whatever changes after it paid", async ({

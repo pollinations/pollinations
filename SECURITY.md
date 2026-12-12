@@ -8,7 +8,7 @@ Report security problems through [GitHub private vulnerability reporting](https:
 - A description, reproduction steps or a minimal proof of concept.
 - The potential impact and any suggested fix.
 
-We publish each confirmed report as a security advisory once its fix is deployed, and within 7 days at the latest, fixed or not. Duplicates and reports that are not vulnerabilities are closed without publishing. Never post other people's private data or credentials anywhere.
+We publish each confirmed report as a security advisory when its fix is deployed, or 7 days after we confirm it, whichever comes first. Duplicates and reports that are not vulnerabilities are closed without publishing. Never post other people's private data or credentials anywhere.
 
 Thomas ([@voodoohop](https://github.com/voodoohop)) triages security reports.
 
@@ -43,6 +43,6 @@ In our logs, abuse and research look the same. Findings made by breaking these r
 
 We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a response or fix timeline.
 
-Pollinations offers no cash bounties. When we publish your advisory, you earn quest credit for its severity: $10 for low or medium, $25 for high or critical. We set the severity when we publish. Each finder or reporter who accepts GitHub's credit earns it once per advisory. A merged pull request in this repository that fixes it earns its author $5 by default [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
+Pollinations offers no cash bounties. When we publish your advisory, you earn quest credit for its severity: $10 for low or medium, $25 for high or critical. We set the severity when we publish. Each finder or reporter who accepts GitHub's credit earns it once per advisory. A merged pull request in this repository that fixes it earns its author the usual $5 [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
 
 _Last updated: 2026-12-12_

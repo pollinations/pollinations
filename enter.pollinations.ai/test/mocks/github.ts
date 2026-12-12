@@ -75,7 +75,7 @@ export type MockGithubState = {
     // Repository security advisories, published or not.
     advisories: Array<{
         ghsa_id: string;
-        state: "published" | "triage" | "closed";
+        state: "published" | "triage";
         severity: string | null;
         credits: { id: number; type: string; state: string }[];
     }>;

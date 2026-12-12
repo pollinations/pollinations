@@ -26,12 +26,12 @@ export type ProxyPolicy = Pick<
     | "prices"
 >;
 
-// Checks the prices an owner asks for. A listing saved above a cap must be
-// lowered before any other edit, so the message names the cap and where to
-// change it.
-export function assertPriceLimits(policy: ProxyPolicy): ProxyPolicy {
+// Checks the prices an owner asks for on a listing that will be public. A
+// listing saved above a cap must be lowered before any other edit, so the
+// message names the cap and where to change it.
+export function assertPriceLimits(policy: ProxyPolicy): void {
     const field = communityPriceAboveLimit(policy);
-    if (!field) return policy;
+    if (!field) return;
     throw new HTTPException(400, {
         message: `${field.label} price must not exceed ${communityPriceLimitLabel(field)}. Community models stay at or below our own prices; change it at https://enter.pollinations.ai/my-models`,
     });
@@ -93,23 +93,21 @@ export function deriveCreateProxyPolicy(input: ProxyCreateInput): ProxyPolicy {
         input.inputModalities ??
         normalizeCommunityEndpointInputModalities(undefined, modality);
 
-    return assertPriceLimits(
-        validatePolicy(
-            {
+    return validatePolicy(
+        {
+            modality,
+            imagePricing,
+            inputModalities,
+            advertised: normalizeAdvertised(input.advertised),
+            perUserRpm: input.perUserRpm ?? null,
+            paidOnly: input.paidOnly,
+            prices: communityEndpointPricesForModality(
+                input,
                 modality,
                 imagePricing,
-                inputModalities,
-                advertised: normalizeAdvertised(input.advertised),
-                perUserRpm: input.perUserRpm ?? null,
-                paidOnly: input.paidOnly,
-                prices: communityEndpointPricesForModality(
-                    input,
-                    modality,
-                    imagePricing,
-                ),
-            },
-            input.advertised,
-        ),
+            ),
+        },
+        input.advertised,
     );
 }
 

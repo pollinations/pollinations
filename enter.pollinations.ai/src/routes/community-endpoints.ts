@@ -733,6 +733,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             );
             const targetPolicy = deriveCreateProxyPolicy(input);
             const queuesPublication = input.visibility === "public";
+            if (queuesPublication) assertPriceLimits(targetPolicy);
             const modelId = communityModelId(ownerGithubUsername, input.name);
             const bearerTokenCiphertext = await encryptSecret(
                 normalizeInputBearerToken(input.bearerToken),

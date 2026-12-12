@@ -262,6 +262,33 @@ describe("community endpoint 3-hour price-change delay", () => {
         expect(hidden).toMatchObject({ visibility: "private" });
     });
 
+    test("a private model may be priced above a cap until it is published", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "private-over-cap",
+            title: "Private over cap",
+            visibility: "private",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000005,
+        });
+        const published = await SELF.fetch(
+            `${endpointUrl}/${created.id as string}/update`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify({ visibility: "public" }),
+            },
+        );
+        expect(published.status).toBe(400);
+    });
+
     test("paidOnly change on a public model is queued", async ({
         accountToken,
     }) => {

@@ -65,8 +65,13 @@ export async function* sseEvents(
         while (true) {
             const { done, value } = await reader.read();
             if (done) {
-                // Retain compatibility with a terminal marker followed by a
-                // line ending and EOF, but never dispatch unfinished JSON.
+                // The last line may end at EOF without a line ending.
+                if (buffer.startsWith("data:")) {
+                    dataLines.push(buffer.slice(5).replace(/^ /, ""));
+                    buffer = "";
+                }
+                // Accept a terminal [DONE] marker at EOF, but never dispatch
+                // unfinished JSON.
                 if (
                     buffer === "" &&
                     dataLines.length === 1 &&

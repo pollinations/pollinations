@@ -127,6 +127,22 @@ it("accepts a line-terminated DONE marker at EOF", async () => {
     expect(chunks).toEqual(["ok"]);
 });
 
+it("accepts a DONE marker that ends without a line ending", async () => {
+    const response = new Response(
+        'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]',
+    );
+    const chunks: string[] = [];
+    for await (const chunk of streamSSE(response)) chunks.push(chunk);
+    expect(chunks).toEqual(["ok"]);
+});
+
+it("does not dispatch an unterminated final JSON event", async () => {
+    const response = new Response('data: {"choices":[]}');
+    await expect(streamSSE(response).next()).rejects.toThrow(
+        "Stream interrupted before [DONE]",
+    );
+});
+
 it("does not use DONE to hide an unfinished preceding data field", async () => {
     const response = new Response('data: {"choices":[]}\ndata: [DONE]\n');
     await expect(streamSSE(response).next()).rejects.toThrow(

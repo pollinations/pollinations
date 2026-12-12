@@ -1110,6 +1110,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     target: [sandboxPort.sandboxId, sandboxPort.port],
                     set: share,
                 });
+            portShares.delete(`${port}-${sandboxID}`);
             return c.json({
                 url: `https://${port}-${publicSandboxId(c.env, sandboxID)}.${domain}`,
             });
@@ -1292,12 +1293,35 @@ export type SharedPort = typeof sandboxPort.$inferSelect;
 type WokenPort = { origin: string; token?: string; until: number };
 
 // ponytail: a per-isolate cache of paid leases, so requests inside one make no
-// enter or E2B call; the share itself is read from D1 on every request. A
-// wake costs nothing more while the lease runs, but simultaneous first
-// requests to a paused sandbox each prepay a lease (a webhook sender with one
-// connection sends none). Move it to a Durable Object per sandbox if that
-// matters.
+// enter or E2B call. A wake costs nothing more while the lease runs, but
+// simultaneous first requests to a paused sandbox each prepay a lease (a
+// webhook sender with one connection sends none). Move it to a Durable Object
+// per sandbox if that matters.
 const wokenPorts = new Map<string, WokenPort>();
+
+// A port page reads its share from D1 at most once per SHARE_CACHE_MS in each
+// isolate. Sharing or unsharing updates the isolate that handles it at once;
+// other isolates keep the old share, its secret and payer, for up to
+// SHARE_CACHE_MS.
+const SHARE_CACHE_MS = 30_000;
+const portShares = new Map<
+    string,
+    { share: SharedPort | undefined; until: number }
+>();
+
+async function cachedSharedPort(
+    env: CloudflareBindings,
+    sandboxID: string,
+    port: number,
+) {
+    const key = `${port}-${sandboxID}`;
+    const known = portShares.get(key);
+    if (known && known.until > Date.now()) return known.share;
+    const share = await findSharedPort(env, sandboxID, port);
+    if (portShares.size > 10_000) portShares.clear();
+    portShares.set(key, { share, until: Date.now() + SHARE_CACHE_MS });
+    return share;
+}
 
 export function findSharedPort(
     env: CloudflareBindings,
@@ -1330,6 +1354,7 @@ async function unsharePort(
                 eq(sandboxPort.port, port),
             ),
         );
+    portShares.delete(`${port}-${sandboxID}`);
 }
 
 const portRefusal = (status: number, message: string) =>
@@ -1613,7 +1638,7 @@ async function forwardPort(
         }
         return response;
     }
-    const shared = await findSharedPort(env, sandboxID, port);
+    const shared = await cachedSharedPort(env, sandboxID, port);
     if (!shared && !(await madeByGen(env, sandboxID))) {
         await gate.unknown();
         return notGens();

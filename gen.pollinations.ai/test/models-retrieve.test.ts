@@ -617,7 +617,7 @@ test("free=true lists only models that cannot cost credits", async () => {
         .insert(communityEndpoint)
         .values([
             proxy("zero", {}),
-            proxy("priced", { promptTextPrice: 0.2 }),
+            proxy("priced", { promptTextPrice: 0.2 / 1_000_000 }),
             {
                 id: agentId,
                 ownerUserId,

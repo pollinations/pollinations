@@ -59,6 +59,7 @@ import {
 } from "./community-endpoints/fallbacks.ts";
 import { toCommunityEndpointResponse } from "./community-endpoints/presenter.ts";
 import {
+    assertPriceLimits,
     changesProxyPayload,
     deriveCreateProxyPolicy,
     deriveUpdatedProxyPolicy,
@@ -732,6 +733,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             );
             const targetPolicy = deriveCreateProxyPolicy(input);
             const queuesPublication = input.visibility === "public";
+            if (queuesPublication) assertPriceLimits(targetPolicy);
             const modelId = communityModelId(ownerGithubUsername, input.name);
             const bearerTokenCiphertext = await encryptSecret(
                 normalizeInputBearerToken(input.bearerToken),
@@ -1232,6 +1234,12 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     targetBase,
                     input,
                 );
+                // Only the prices the owner asks for, for a listing that will
+                // be public, meet the caps: current prices above one stay
+                // saved until this change replaces them, and going private
+                // is always allowed.
+                if (targetVisibility === "public")
+                    assertPriceLimits(targetPolicy);
                 const delayPricing =
                     targetVisibility === "public" &&
                     (currentVisibility === "public" ||

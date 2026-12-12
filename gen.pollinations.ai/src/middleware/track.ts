@@ -18,6 +18,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
+import { MAX_COMMUNITY_CALL_PRICE } from "@shared/community-endpoints.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import type { ErrorVariables } from "@shared/error.ts";
 import {
@@ -832,7 +833,20 @@ export async function trackResponse(
         // handler reports on the error (an xAI video rejected after generation).
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
+        const billing =
+            usage && !isImplausibleProxyUsage(eventType, candidate, usage)
+                ? calculateUsageBilling({
+                      model: resolvedModelRequested,
+                      usage,
+                      servedBy:
+                          candidate.definition ??
+                          requestTracking.modelDefinition,
+                      quotedBy,
+                      input: { ...pricingInput, ...billed?.billedPricingInput },
+                  })
+                : undefined;
+        const price = billing && capCommunityPrice(quotedBy, billing.price);
+        if (!usage || !billing || !price) {
             return notBilled({
                 modelUsed,
                 ...trackJsonErrorUsage(
@@ -849,14 +863,8 @@ export async function trackResponse(
             cacheHit,
             isBilledUsage: true,
             fallbackUsed,
-            ...calculateUsageBilling({
-                model: resolvedModelRequested,
-                usage,
-                servedBy:
-                    candidate.definition ?? requestTracking.modelDefinition,
-                quotedBy,
-                input: { ...pricingInput, ...billed?.billedPricingInput },
-            }),
+            ...billing,
+            price,
             modelUsed,
             modelProviderUsed,
             usage,
@@ -988,8 +996,8 @@ export async function trackResponse(
             modelUsed,
         });
     }
-    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
-        return notBilled({
+    const invalidUsage = () =>
+        notBilled({
             responseStatus: 502,
             modelUsed,
             usage: {},
@@ -1000,11 +1008,13 @@ export async function trackResponse(
             },
             errorOutput: { usage: modelUsage.usage },
         });
+    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
+        return invalidUsage();
     }
     // Provider cost follows the serving route; price follows its caller choice.
     const {
         cost,
-        price,
+        price: uncappedPrice,
         adjustments,
         servedPrice,
         priceDefinition,
@@ -1017,6 +1027,10 @@ export async function trackResponse(
         output: modelUsage.output,
         input: billingInput,
     });
+    const price = capCommunityPrice(quotedBy, uncappedPrice);
+    if (!price) {
+        return invalidUsage();
+    }
     return {
         responseStatus: response.status,
         cacheHit,
@@ -1075,6 +1089,31 @@ function isImplausibleProxyUsage(
         prompt > MAX_PROXY_PROMPT_TOKENS ||
         completion > MAX_PROXY_COMPLETION_TOKENS
     );
+}
+
+// A call priced at a community listing, whether the listing or one of its
+// fallbacks served it, is charged at most MAX_COMMUNITY_CALL_PRICE: inflated
+// usage costs the caller no more, and a long honest call is still paid for.
+// Every part is scaled alike so the parts still add up. A price that is not
+// a finite number of at least zero is not charged at all.
+function capCommunityPrice(
+    quotedBy: ModelDefinition,
+    price: UsagePrice,
+): UsagePrice | undefined {
+    if (quotedBy.provider !== "community") return price;
+    const total = price.totalPrice;
+    if (!Number.isFinite(total) || total < 0) return undefined;
+    if (total <= MAX_COMMUNITY_CALL_PRICE) return price;
+    const scale = MAX_COMMUNITY_CALL_PRICE / total;
+    return {
+        ...Object.fromEntries(
+            Object.entries(price).map(([type, amount]) => [
+                type,
+                amount * scale,
+            ]),
+        ),
+        totalPrice: MAX_COMMUNITY_CALL_PRICE,
+    };
 }
 
 // A text answer reporting no tokens is billed at zero. Say why on its row,

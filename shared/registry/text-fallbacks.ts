@@ -254,6 +254,7 @@ export const TEXT_FALLBACKS = {
             addedDate: new Date("2026-12-06").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.03) * 1.055,
+                promptCachedTokens: perMillion(0.02) * 1.055,
                 completionTextTokens: perMillion(0.15) * 1.055,
             },
         },

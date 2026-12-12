@@ -216,7 +216,9 @@ export function priceToEventParams(
         tokenPricePromptText: 
             priceDefinition?.promptTextTokens || 0,
         tokenPricePromptCached: 
-            priceDefinition?.promptCachedTokens || 0,
+            priceDefinition?.promptCachedTokens ??
+            priceDefinition?.promptTextTokens ??
+            0,
         tokenPricePromptCacheWrite:
             priceDefinition?.promptCacheWriteTokens || 0,
         tokenPricePromptAudio: 

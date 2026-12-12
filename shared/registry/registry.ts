@@ -306,7 +306,14 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
-    const rates = withImageInputRate(rateDefinition);
+    // Cached tokens bill as input when the sheet has no cached rate, like image
+    // tokens below. A sheet whose provider discounts them must say so.
+    const rates = withImageInputRate({
+        ...rateDefinition,
+        promptCachedTokens:
+            rateDefinition.promptCachedTokens ??
+            rateDefinition.promptTextTokens,
+    });
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];

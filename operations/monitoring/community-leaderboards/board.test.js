@@ -116,3 +116,24 @@ test("the image board still posts when no ranked model has a recorded speed", ()
         /⚡ fastest: `a\/flux` — \*\*9\.4 sec\/image\*\*/,
     );
 });
+
+test("escapes HTML/CSS injection in model names/dates and sanitizes Discord inline code", () => {
+    const xssModel = 'evil/<img src="http://169.254.169.254/latest" onerror="alert(1)">`\n@everyone';
+    const xssFast = 'fast/<svg onload=alert(1)>';
+    const b = textBoard(
+        [
+            text(xssModel, 100, 5_000, 10, 100),
+            text(xssFast, 80, 1_000, 99, 100),
+        ],
+        '2026-10-31<script>x</script>',
+        new Set([xssModel, xssFast]),
+    );
+    assert.ok(b);
+    assert.doesNotMatch(b.html, /<img\b|<svg\b|<script>x<\/script>/i);
+    assert.match(b.html, /&lt;img src=&quot;http:\/\/169\.254\.169\.254\/latest&quot;/);
+    assert.match(b.html, /2026-10-31&lt;script&gt;x&lt;\/script&gt;/);
+
+    const mdLines = b.markdown.split("\n");
+    assert.ok(!mdLines[4].includes("\n@everyone"));
+    assert.equal(mdLines[4].match(/`/g)?.length, 2);
+});

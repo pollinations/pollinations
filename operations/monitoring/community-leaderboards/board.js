@@ -43,6 +43,23 @@ const IMAGE = {
     lowerIsFaster: true,
 };
 
+export function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+export function sanitizeInlineCode(value) {
+    return String(value ?? "").replace(/[`\r\n\x00-\x1f\x7f]/g, " ");
+}
+
+function clampPct(value) {
+    return Number.isFinite(value) ? Math.min(Math.max(value, 0), 100) : 0;
+}
+
 function hpBadge(success) {
     if (success >= 100) return '<span class="perfect">PERFECT</span>';
     const [n, cls] =
@@ -78,13 +95,13 @@ function buildHtml(kind, { rows, speedChampions, totals, date }) {
             const isFirst = i === 0;
             const [owner, ...rest] = r.model.split("/");
             const model = rest.join("/");
-            const pct = (r[kind.count] / top) * 100;
+            const pct = clampPct(top > 0 ? (r[kind.count] / top) * 100 : 0);
             const crown = isFirst ? '<span class="crown"></span>' : "";
             return `  <div class="row${isFirst ? " first" : ""}">
     <div class="bar" style="width:${pct}%"></div>
     <span class="score">${formatCount(r[kind.count])}</span>
-    <span class="name">${crown}<b>${owner}</b>/${model}</span>
-    <span class="speed">${r[kind.speed]}</span>
+    <span class="name">${crown}<b>${escapeHtml(owner)}</b>/${escapeHtml(model)}</span>
+    <span class="speed">${escapeHtml(r[kind.speed])}</span>
     <span class="hp">${hpBadge(r.success)}</span>
   </div>`;
         })
@@ -96,17 +113,21 @@ function buildHtml(kind, { rows, speedChampions, totals, date }) {
         .map((c, i) => {
             const [owner, ...rest] = c.model.split("/");
             const model = rest.join("/");
-            const pct =
-                (kind.lowerIsFaster
-                    ? best / c[kind.speed]
-                    : c[kind.speed] / best) * 100;
+            const rawPct = kind.lowerIsFaster
+                ? c[kind.speed] > 0
+                    ? (best / c[kind.speed]) * 100
+                    : 0
+                : best > 0
+                  ? (c[kind.speed] / best) * 100
+                  : 0;
+            const pct = clampPct(rawPct);
             const gold = i === 0 ? " gold" : "";
             const medal = i === 0 ? '<span class="medal">FASTEST</span>' : "";
             return `    <div class="card${gold}">
       ${medal}
-      <div class="big">${c[kind.speed]} <span class="unit">${kind.speedUnit}</span></div>
+      <div class="big">${escapeHtml(c[kind.speed])} <span class="unit">${kind.speedUnit}</span></div>
       <div class="sbar"><div class="fill" style="width:${pct}%"></div></div>
-      <div class="who"><b>${owner}</b>/${model}</div>
+      <div class="who"><b>${escapeHtml(owner)}</b>/${escapeHtml(model)}</div>
     </div>`;
         })
         .join("\n");
@@ -214,7 +235,7 @@ ${cards}
 <body>
 <div class="hud">
   <span class="px lime-tag">COMMUNITY MODELS</span>
-  <span class="px">${date}</span>
+  <span class="px">${escapeHtml(date)}</span>
 </div>
 <div class="titlebar">
   <div class="star"></div>
@@ -260,21 +281,21 @@ function buildDiscordMarkdown(kind, { date, totals, rows, speedChampions }) {
     const mrModel = mrRest.join("/");
 
     const lines = [
-        `# ${kind.emoji} COMMUNITY ${kind.name.toUpperCase()} MODEL LEADERBOARD — ${date}`,
+        `# ${kind.emoji} COMMUNITY ${kind.name.toUpperCase()} MODEL LEADERBOARD — ${sanitizeInlineCode(date)}`,
         "",
         `**${totals[kind.count].toLocaleString("en-US")} ${kind.noun}** ${kind.verb} in 24 hours across ${totals.models} models (${totals.requests.toLocaleString("en-US")} requests).`,
         "",
-        `👑 \`${topOwner}/${topModel}\` — ${top[kind.count].toLocaleString("en-US")} ${kind.noun} · ${top.success}% success`,
+        `👑 \`${sanitizeInlineCode(topOwner)}/${sanitizeInlineCode(topModel)}\` — ${top[kind.count].toLocaleString("en-US")} ${kind.noun} · ${top.success}% success`,
     ];
     if (fastest) {
         const [fastOwner, ...fastRest] = fastest.model.split("/");
         lines.push(
-            `⚡ fastest: \`${fastOwner}/${fastRest.join("/")}\` — **${fastest[kind.speed]} ${kind.speedPost}** median`,
+            `⚡ fastest: \`${sanitizeInlineCode(fastOwner)}/${sanitizeInlineCode(fastRest.join("/"))}\` — **${fastest[kind.speed]} ${kind.speedPost}** median`,
         );
     }
     if (mostRequests.model !== top.model) {
         lines.push(
-            `🐝 workhorse: \`${mrOwner}/${mrModel}\` — ${mostRequests.requests.toLocaleString("en-US")} requests`,
+            `🐝 workhorse: \`${sanitizeInlineCode(mrOwner)}/${sanitizeInlineCode(mrModel)}\` — ${mostRequests.requests.toLocaleString("en-US")} requests`,
         );
     }
     if (perfectCount > 0) {

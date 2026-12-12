@@ -12,6 +12,7 @@ import {
     type MarkupResolution,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
+import { settleWalletHold } from "@shared/billing/wallet-holds.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -113,7 +114,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseRequestHold } from "../utils/wallet-hold.ts";
+import { releaseRequestHold, type WalletHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -627,7 +628,69 @@ export const track = (eventType: EventType) =>
                 })
                 .finally(() => releaseRequestHold(c)),
         );
+
+        // Cloudflare stops the billing above about 30 s after the caller
+        // disconnects, before a long stream's usage arrives, and its hold would
+        // only expire. So a caller who leaves pays the hold, unless the usage
+        // settles it first.
+        const hold = c.var.walletHold;
+        const userId = c.var.auth?.user?.id;
+        if (hold && userId && c.var.track.streamRequested && c.res.body) {
+            c.res = new Response(
+                onCancel(c.res.body, () =>
+                    c.executionCtx.waitUntil(
+                        chargeHoldAfter(
+                            c.env,
+                            userId,
+                            hold,
+                            CALLER_GONE_GRACE_MS,
+                        ),
+                    ),
+                ),
+                c.res,
+            );
+        }
     });
+
+/** Time a caller's stream has after a disconnect to settle from its usage. */
+export const CALLER_GONE_GRACE_MS = 20_000;
+
+/** Passes a body through and calls `cancelled` when the caller stops reading. */
+function onCancel(body: ReadableStream<Uint8Array>, cancelled: () => void) {
+    const reader = body.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            const { done, value } = await reader.read();
+            if (done) controller.close();
+            else controller.enqueue(value);
+        },
+        cancel(reason) {
+            cancelled();
+            return reader.cancel(reason);
+        },
+    });
+}
+
+/** Charges a hold its request has not settled or released by then. */
+async function chargeHoldAfter(
+    env: CloudflareBindings,
+    userId: string,
+    hold: WalletHold,
+    ms: number,
+) {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    const charged = await settleWalletHold(
+        drizzle(env.DB),
+        userId,
+        hold.id,
+        hold.amount,
+    );
+    if (charged)
+        getLogger(["hono", "track"]).warn(
+            "Charged wallet hold {holdId} of {amount}: the caller left before the stream's usage arrived",
+            { holdId: hold.id, amount: hold.amount },
+        );
+}
 
 async function isAutoTopUpConfigured(
     db: DrizzleD1Database,

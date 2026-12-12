@@ -30,6 +30,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import { CALLER_GONE_GRACE_MS } from "../src/middleware/track.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -1169,6 +1170,112 @@ describe("text requests through the gateway", () => {
         const { tierBalance } = await getUserBalance(db, userId);
         expect(tierBalance).toBeLessThan(tier);
         expect(tierBalance).toBeGreaterThan(0);
+    });
+
+    describe("when the caller leaves a stream", () => {
+        const encoder = new TextEncoder();
+        const chunk = (data: Record<string, unknown>) =>
+            encoder.encode(
+                `data: ${JSON.stringify({
+                    id: "held",
+                    object: "chat.completion.chunk",
+                    model: TEXT_MODEL,
+                    ...data,
+                })}\n\n`,
+            );
+
+        /** Starts a stream whose usage arrives when `finish` is called, and leaves it. */
+        async function leaveStream() {
+            const body = request({ stream: true });
+            const tier = holdFor(body) * 1.5;
+            const { key, userId } = await account({ tier });
+            let finish!: () => void;
+            const finished = new Promise<void>((resolve) => {
+                finish = resolve;
+            });
+            mockProvider(
+                async () =>
+                    new Response(
+                        new ReadableStream({
+                            async start(controller) {
+                                controller.enqueue(
+                                    chunk({
+                                        choices: [
+                                            {
+                                                index: 0,
+                                                delta: { content: "ok" },
+                                                finish_reason: null,
+                                            },
+                                        ],
+                                    }),
+                                );
+                                await finished;
+                                controller.enqueue(
+                                    chunk({ choices: [], usage: usage(100) }),
+                                );
+                                controller.close();
+                            },
+                        }),
+                        { headers: { "content-type": "text/event-stream" } },
+                    ),
+            );
+            const response = await worker.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify(body),
+                }),
+                holdEnv(),
+                createExecutionContext(),
+            );
+            if (!response.body) throw new Error("The stream has no body");
+            const reader = response.body.getReader();
+            await reader.read();
+            vi.useFakeTimers({ toFake: ["setTimeout"] });
+            await reader.cancel();
+            const paid = async () =>
+                tier - (await getUserBalance(db, userId)).tierBalance;
+            // The execution context never drains after a cancel in this
+            // pool, so wait for the request's usage event instead.
+            const tracked = () =>
+                vi.waitFor(() =>
+                    expect(
+                        vi
+                            .mocked(globalThis.fetch)
+                            .mock.calls.some(
+                                ([input]) =>
+                                    String(input) === env.TINYBIRD_INGEST_URL,
+                            ),
+                    ).toBe(true),
+                );
+            return { finish, hold: holdFor(body), userId, paid, tracked };
+        }
+
+        it("pays the hold when the usage does not arrive in time, and only once", async () => {
+            const { finish, hold, userId, paid, tracked } = await leaveStream();
+            await vi.advanceTimersByTimeAsync(CALLER_GONE_GRACE_MS);
+            vi.useRealTimers();
+            await vi.waitFor(async () =>
+                expect(await heldTotal(userId)).toBe(0),
+            );
+            expect(await paid()).toBeCloseTo(hold, 5);
+            // The usage arrives after all: the settled hold is not charged again.
+            finish();
+            await tracked();
+            expect(await paid()).toBeCloseTo(hold, 5);
+        });
+
+        it("pays its usage, not the hold, when the usage arrives in time", async () => {
+            const { finish, hold, paid, tracked } = await leaveStream();
+            vi.useRealTimers();
+            finish();
+            await tracked();
+            expect(await paid()).toBeGreaterThan(0);
+            expect(await paid()).toBeLessThan(hold);
+        });
     });
 
     it("lets the Quest balance pay for a question about an image", async () => {

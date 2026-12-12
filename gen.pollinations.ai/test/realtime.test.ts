@@ -561,9 +561,12 @@ test("bills a response the client leaves before it finishes", async () => {
     session.upstream.server.send(responseCreated);
     await forwarded;
     const cancel = nextJsonMessage(session.upstream.server);
+    const clientClose = nextClose(session.client);
 
     session.client.close(1000, "done");
 
+    // The client's close completes at once; only the provider waits.
+    await expect(clientClose).resolves.toMatchObject({ code: 1000 });
     await expect(cancel).resolves.toEqual({ type: "response.cancel" });
     const upstreamClose = nextClose(session.upstream.server);
     // 1,000 output audio tokens: $0.048 price.
@@ -620,6 +623,20 @@ test.each([
     const session = await openPaidRealtimeSession({
         name: `azure-realtime-drain-${done ? "missing" : "timeout"}-key`,
     });
+    // A finished response of 10,000 output audio tokens ($0.48) grows the
+    // hold to $0.73 before the next one starts.
+    session.upstream.server.send(
+        JSON.stringify({
+            type: "response.done",
+            response: {
+                usage: {
+                    output_tokens: 10_000,
+                    output_token_details: { audio_tokens: 10_000 },
+                },
+            },
+        }),
+    );
+    expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([0.73]);
     const forwarded = nextMessage(session.client);
     session.upstream.server.send(responseCreated);
     await forwarded;
@@ -641,8 +658,8 @@ test.each([
     await upstreamClose;
     await waitOnExecutionContext(session.ctx);
 
-    const user = await waitForPackBalanceBelow(session.userId, 1);
-    expect(user?.packBalance).toBeCloseTo(1 - 0.25, 8);
+    const user = await waitForPackBalanceBelow(session.userId, 0.5);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.73, 8);
 });
 
 test("charges nothing for a left response that reports zero usage", async () => {

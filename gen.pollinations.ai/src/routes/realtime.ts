@@ -1221,7 +1221,10 @@ function closeAfterOpenResponses(
     }
     c.executionCtx.waitUntil(
         new Promise<void>((resolve) => {
+            let ended = false;
             const end = () => {
+                if (ended) return;
+                ended = true;
                 clearTimeout(timer);
                 close();
                 resolve();

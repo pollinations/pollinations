@@ -582,7 +582,10 @@ test("bills a response the client leaves before it finishes", async () => {
             },
         }),
     );
-    await upstreamClose;
+    await expect(upstreamClose).resolves.toMatchObject({
+        code: 1000,
+        reason: "done",
+    });
     await waitOnExecutionContext(session.ctx);
 
     const user = await waitForPackBalanceBelow(session.userId, 1);
@@ -693,10 +696,10 @@ test.each([false, true])(
         const session = await openPaidRealtimeSession({
             name: `azure-realtime-abnormal-close-${clientLeft}-key`,
         });
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
         if (clientLeft) {
-            const forwarded = nextMessage(session.client);
-            session.upstream.server.send(responseCreated);
-            await forwarded;
             const cancel = nextJsonMessage(session.upstream.server);
             session.client.close(1000, "done");
             await cancel;
@@ -709,6 +712,13 @@ test.each([false, true])(
 
         await waitOnExecutionContext(session.ctx);
         expect(closeSpy).not.toHaveBeenCalled();
+        // A response the provider drops while the client stays costs nothing.
+        if (!clientLeft) {
+            expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+            expect((await getUserBalances(session.userId))?.packBalance).toBe(
+                1,
+            );
+        }
     },
 );
 

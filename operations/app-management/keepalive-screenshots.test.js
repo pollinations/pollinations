@@ -51,3 +51,55 @@ test("reports every unavailable screenshot", async () => {
         /Failed to refresh 2 of 2 screenshot\(s\)/,
     );
 });
+
+test("passes an AbortSignal timeout and cancels oversized or error streams", async () => {
+    let seenSignal;
+    let hugeChunks = 0;
+    let hugeCancelled = false;
+    let errCancelled = false;
+
+    await assert.rejects(
+        keepalive(
+            [
+                { screenshotUrl: "https://media.pollinations.ai/huge" },
+                { screenshotUrl: "https://media.pollinations.ai/err" },
+            ],
+            async (url, options) => {
+                seenSignal = options.signal;
+                if (url.pathname === "/huge") {
+                    const stream = new ReadableStream({
+                        pull(controller) {
+                            if (hugeChunks >= 20) {
+                                controller.close();
+                                return;
+                            }
+                            hugeChunks++;
+                            controller.enqueue(new Uint8Array(1024));
+                        },
+                        cancel() {
+                            hugeCancelled = true;
+                        },
+                    });
+                    return new Response(stream, { status: 200 });
+                }
+                const errStream = new ReadableStream({
+                    pull(controller) {
+                        controller.enqueue(new Uint8Array(256));
+                    },
+                    cancel() {
+                        errCancelled = true;
+                    },
+                });
+                return new Response(errStream, { status: 502 });
+            },
+            "test-run",
+            { maxBytes: 4096 },
+        ),
+        /Response exceeded 4096 bytes/,
+    );
+
+    assert.ok(seenSignal instanceof AbortSignal);
+    assert.equal(hugeCancelled, true);
+    assert.ok(hugeChunks <= 6);
+    assert.equal(errCancelled, true);
+});

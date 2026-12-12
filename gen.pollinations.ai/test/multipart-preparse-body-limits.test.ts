@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+function assertBodyLimitPrecedesResolveModel(
+    relPath: string,
+    marker: string,
+) {
+    const src = readFileSync(resolve(import.meta.dirname, "..", relPath), "utf8");
+    const markerIdx = src.indexOf(marker);
+    expect(markerIdx).toBeGreaterThan(-1);
+    const windowBefore = src.slice(Math.max(0, markerIdx - 450), markerIdx);
+    expect(windowBefore).toContain("bodyLimit({");
+    expect(windowBefore).toContain("51 * 1024 * 1024");
+}
+
+describe("pre-parse bodyLimit precedes resolveModel on multipart routes", () => {
+    it("protects /v1/audio/voice-changer", () => {
+        assertBodyLimitPrecedesResolveModel(
+            "src/routes/audio.ts",
+            'supportedEndpoint: "/v1/audio/voice-changer"',
+        );
+    });
+
+    it("protects /v1/audio/voice-isolator", () => {
+        assertBodyLimitPrecedesResolveModel(
+            "src/routes/audio.ts",
+            'supportedEndpoint: "/v1/audio/voice-isolator"',
+        );
+    });
+
+    it("protects /alpha/audio/stem-separation", () => {
+        assertBodyLimitPrecedesResolveModel(
+            "src/routes/stem-separation.ts",
+            'supportedEndpoint: "/alpha/audio/stem-separation"',
+        );
+    });
+
+    it("protects /v1/images/edits", () => {
+        assertBodyLimitPrecedesResolveModel(
+            "src/routes/proxy.ts",
+            'defaultModel: "openai/gpt-image-1-mini"',
+        );
+    });
+});

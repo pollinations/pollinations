@@ -1390,6 +1390,14 @@ export const proxyRoutes = new Hono<Env>()
         }),
         // Editing defaults to a cheap model that reads the source image; the
         // generation default (schnell) is text-only and would drop it.
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Image edit payload must be 50 MB or smaller.",
+                });
+            },
+        }),
         resolveModel("generate.image", {
             defaultModel: "openai/gpt-image-1-mini",
         }),

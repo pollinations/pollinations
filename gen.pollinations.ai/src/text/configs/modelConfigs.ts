@@ -801,9 +801,12 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // On these Alibaba models max_tokens caps only the answer; the caller's
+    // limit includes reasoning, which Alibaba calls max_completion_tokens.
     "qwen3.7-plus-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.7-plus",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -859,6 +862,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen4-max",
+            supportsMaxCompletionTokens: true,
             defaultOptions: { max_tokens: 64000 },
         }),
     "qwen4-max-vercel": () =>
@@ -868,6 +872,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.8-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-max",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -877,6 +882,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.8-max-0902": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-max-0902",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -900,6 +906,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.7-flash-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.7-flash",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -920,6 +927,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.8-flash-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-flash",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",

@@ -1691,7 +1691,8 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
 });
 
 test("get_article accepts legacy publisher DOIs with SICI punctuation", async (t) => {
-    const doi = "10.1002/(sici)1522-2683(20000301)21:5<889::aid-elps889>3.0.co;2-u";
+    const doi =
+        "10.1002/(sici)1522-2683(20000301)21:5<889::aid-elps889>3.0.co;2-u";
     const request = mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(String(input));
         assert.equal(url.hostname, "www.ebi.ac.uk");

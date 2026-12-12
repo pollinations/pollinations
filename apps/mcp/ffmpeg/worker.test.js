@@ -87,6 +87,7 @@ function createHarness(options = {}) {
     const worker = createWorker({
         getContainerImpl: () => container,
         createFixedLengthStreamImpl: () => new TransformStream(),
+        sourceTimeoutMs: options.sourceTimeoutMs,
         fetchImpl: async (url, init) => {
             calls.sourceFetches.push(url.toString());
             assert.equal(init.redirect, "manual");
@@ -594,4 +595,76 @@ test("reports usage for executed failures", async () => {
         assert.equal(calls.destroy, 1);
         await client.close();
     }
+});
+
+test("a stalled source body times out, releases the container, and bills the run", async () => {
+    const { calls, env, worker } = createHarness({
+        sourceTimeoutMs: 50,
+        fetchImpl: (_url, init) => {
+            assert.equal(init.redirect, "manual");
+            assert.ok(init.signal instanceof AbortSignal);
+            // Server answers with valid headers and a plausible size, then
+            // never delivers body bytes until the fetch deadline aborts.
+            return new Response(
+                new ReadableStream({
+                    start(controller) {
+                        init.signal.addEventListener("abort", () =>
+                            controller.error(new Error("source timed out")),
+                        );
+                    },
+                }),
+                { headers: { "Content-Length": "100000000" } },
+            );
+        },
+    });
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "runFfmpeg",
+        arguments: {
+            sources: [SOURCE],
+            args: ["-i", "input0"],
+            outputExtension: "mp4",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.equal(calls.run.length, 0);
+    assert.equal(calls.destroy, 1);
+    const response = calls.responses.at(-1);
+    assert.equal(response.headers.get(MCP_USAGE_HEADERS.status), "502");
+    assert.ok(response.headers.has(MCP_USAGE_HEADERS.cost));
+    await client.close();
+});
+
+test("a source that never answers headers times out before any container starts", async () => {
+    const { calls, env, worker } = createHarness({
+        sourceTimeoutMs: 50,
+        fetchImpl: (_url, init) => {
+            assert.ok(init.signal instanceof AbortSignal);
+            return new Promise((_resolve, reject) => {
+                init.signal.addEventListener("abort", () =>
+                    reject(new Error("source timed out")),
+                );
+            });
+        },
+    });
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "runFfmpeg",
+        arguments: {
+            sources: [SOURCE],
+            args: ["-i", "input0"],
+            outputExtension: "mp4",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Source fetch timed out/);
+    assert.equal(calls.run.length, 0);
+    assert.equal(calls.destroy, 0);
+    assert.equal(
+        calls.responses.some((response) =>
+            response.headers.has(MCP_USAGE_HEADERS.cost),
+        ),
+        false,
+    );
+    await client.close();
 });

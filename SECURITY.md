@@ -41,7 +41,7 @@ In our logs, abuse and research look the same. Findings made by breaking these r
 
 ## Responses and rewards
 
-We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a response or fix timeline.
+We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a fix timeline.
 
 Pollinations offers no cash bounties. When we publish your advisory, you earn quest credit for its severity: $2 for low, $10 for medium, $25 for high or critical. We set the severity when we publish. Each finder or reporter who accepts GitHub's credit earns it once per advisory. A merged pull request in this repository that fixes it earns its author the usual $5 [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
 

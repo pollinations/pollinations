@@ -48,8 +48,14 @@ export const revokeHarnessKeys = async (
     if (ids.length === 0) return 0;
     const failed: string[] = [];
     for (const id of ids) {
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+            failed.push(id);
+            continue;
+        }
         try {
-            await gen(`/account/keys/${id}`, { method: "DELETE" });
+            await gen(`/account/keys/${encodeURIComponent(id)}`, {
+                method: "DELETE",
+            });
         } catch (error) {
             // 404: already expired or revoked.
             if ((error as { status?: number }).status !== 404) failed.push(id);

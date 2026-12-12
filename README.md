@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Pollen Mixtape](https://github.com/rekty/pollen-mixtape) | Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model. | [@rekty](https://github.com/rekty) |
 | [🎮 Doodle Dungeon](https://polli-doodle-dungeon.surge.sh) | Draw a level on screen, or photograph one on paper, and play it. A pixel reader builds the level and a solver checks it can be won. Optional AI names it and paints a backdrop using your balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🖼️ epoch-lens](https://github.com/nicohoshi/epoch-lens) | An Agent Skills skill that locks one camera on a scene and chains image edits across eras (1920 to 2126), vector-verifies the framing, and builds an offline curtain-slider comparison page. | [@nicohoshi](https://github.com/nicohoshi) |
 | [🖼️ pollinations-comic](https://github.com/yoshikuro0625-ship-it/pollinations-comic-skill) | One sentence in, a finished 4-panel comic strip out. A text model writes the script and an image model draws the panels via the polli CLI. About $0.01 per strip. | [@kycodeclaude](https://github.com/kycodeclaude) |
@@ -30,7 +31,6 @@
 | [🖼️ Field Journal](https://github.com/MrBRolz/pollinations-field-journal) | An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance. | [@MrBRolz](https://github.com/MrBRolz) |
 | [💬 Dotti — DANCA Media Concierge](https://dancamedia.danca.world/dotti) | Dotti is DANCA Media's live AI concierge and customer service chat, powered by the Pollinations API (gen.pollinations.ai, model 'openai') from a server-side endpoint. | [@blackadidanca](https://github.com/blackadidanca) |
 | [💼 ProofPulse](https://proof-pulse-ashy.vercel.app) | Verify prediction market evidence with SHA-256 dossiers for Delphi and Polymarket. Uses Pollinations Pay (quest or paid credits) for web search, PDF reading, fact checks, and TTS. | [@hhio618](https://github.com/hhio618) |
-| [💼 Workfloor](https://workfloor-production.up.railway.app/) | A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts. | [@MrBRolz](https://github.com/MrBRolz) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

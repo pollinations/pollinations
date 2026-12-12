@@ -1935,6 +1935,27 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
     expect(await db.select().from(sandboxPort)).toEqual([]);
 });
 
+test("a cached share whose payer is gone leaves a newer share in place", async () => {
+    stubE2b();
+    const db = drizzle(env.DB);
+    const owner = await sandboxKey();
+    const created = await createSandbox(owner.key);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const host = `4000-${sandboxID}.pollinations.app`;
+    await sharePort(owner.key, sandboxID, 4000);
+    const noSecret = { headers: { "x-pollinations-secret": "" } };
+    expect((await visit(host, "/", noSecret)).status).toBe(403);
+
+    // Another isolate reshares the port from the dashboard, then the key that
+    // paid for the cached share is deleted.
+    await db.update(sandboxPort).set({ apiKeyId: null });
+    await db.delete(apikey).where(eq(apikey.id, owner.id));
+    await visit(host);
+    expect(
+        await db.select({ apiKeyId: sandboxPort.apiKeyId }).from(sandboxPort),
+    ).toEqual([{ apiKeyId: null }]);
+});
+
 test.each(
     [
         {

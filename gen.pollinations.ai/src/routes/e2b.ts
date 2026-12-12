@@ -42,7 +42,7 @@ import {
     priceToEventParams,
     usageToEventParams,
 } from "@shared/schemas/generation-event.ts";
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -1319,9 +1319,10 @@ async function cachedSharedPort(
     const key = `${port}-${sandboxID}`;
     const known = portShares.get(key);
     if (known && known.until > Date.now()) return known.share;
+    const until = Date.now() + SHARE_CACHE_MS;
     const share = await findSharedPort(env, sandboxID, port);
     if (portShares.size > 10_000) portShares.clear();
-    portShares.set(key, { share, until: Date.now() + SHARE_CACHE_MS });
+    portShares.set(key, { share, until });
     return share;
 }
 
@@ -1346,6 +1347,8 @@ async function unsharePort(
     env: CloudflareBindings,
     sandboxID: string,
     port: number,
+    // Only the share this payer made; any share when left out.
+    apiKeyId?: string | null,
 ) {
     const key = `${port}-${sandboxID}`;
     wokenPorts.delete(key);
@@ -1355,6 +1358,11 @@ async function unsharePort(
             and(
                 eq(sandboxPort.sandboxId, sandboxID),
                 eq(sandboxPort.port, port),
+                apiKeyId === undefined
+                    ? undefined
+                    : apiKeyId === null
+                      ? isNull(sandboxPort.apiKeyId)
+                      : eq(sandboxPort.apiKeyId, apiKeyId),
             ),
         );
     portShares.delete(key);
@@ -1483,7 +1491,8 @@ export async function wakePort(
         !payer ||
         (azure && !hasAccountPermission(payer.apiKey, "machines"))
     ) {
-        await unsharePort(env, sandboxID, port);
+        // A cached share may be older than D1's: a reshare by another payer stays.
+        await unsharePort(env, sandboxID, port, apiKeyId);
         return notShared();
     }
     if (azure && paidUntil - now >= WAKE_MARGIN_MS) {

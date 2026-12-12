@@ -92,7 +92,11 @@ async function runCode(loader, code, context) {
                 );
             const tool = tools.get(name);
             if (!tool) throw new Error(`Unknown Pollinations tool: ${name}`);
-            const result = await tool.handle(tool.schema.parse(input), context);
+            // Connector methods can be called with every optional argument omitted.
+            const result = await tool.handle(
+                tool.schema.parse(input ?? {}),
+                context,
+            );
             return JSON.parse(
                 result.content.find((block) => block.type === "text").text,
             );

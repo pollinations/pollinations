@@ -49,6 +49,8 @@ before(async () => {
                 assert.equal(url.origin, gen);
                 if (url.pathname === "/image/models")
                     return Response.json([{ name: "test-image" }]);
+                if (url.pathname === "/models")
+                    return Response.json([{ name: "test-model" }]);
                 if (url.pathname === "/v1/images/generations") {
                     const { prompt } = await req.json();
                     if (prompt === "denied")
@@ -237,6 +239,13 @@ test("isolates keys across concurrent external clients", async (t) => {
             { query: "second", auth: "Bearer second-test-client" },
         ],
     );
+});
+
+test("allows omitted optional tool inputs", async () => {
+    const result = await run(
+        "async () => (await pollinations.listModels()).map((model) => model.name)",
+    );
+    assert.deepEqual(value(result), ["test-model"]);
 });
 
 test("keeps truncated error text on a character boundary", async () => {

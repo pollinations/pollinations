@@ -1302,6 +1302,43 @@ describe("static provider fallbacks", () => {
         }
     });
 
+    it("keeps the Fireworks quote when Vercel serves MiniMax M3.1 Flash", () => {
+        const model = "minimax/minimax-m3.1-flash";
+        const fallbackId = `${model}:vercel:inference-net` as const;
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[fallbackId];
+
+        expect(primary).toMatchObject({
+            provider: "fireworks",
+            paidOnly: true,
+            fallbacks: [fallbackId],
+        });
+        expect(fallback).toMatchObject({
+            provider: "vercel",
+            fallbackOnly: true,
+            fallbackOnStatuses: [429],
+        });
+        expect(findModelByName(fallbackId)?.config()).toMatchObject({
+            model,
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["inference-net"] } },
+            },
+        });
+
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.000151, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.000213, 12);
+    });
+
     it("keeps the Azure GPT-5 Nano quote when OpenAI serves it", () => {
         const model = "openai/gpt-5-nano";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([`${model}:openai`]);

@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-09**
+**Last updated: 2026-12-11**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -25,6 +25,8 @@ The model you choose, or its fallback, decides which of these receives your requ
 Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
 
 Subquadratic hosts SubQ Snap requests routed by Vercel AI Gateway.
+
+Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
 
 Baseten hosts GLM-5.3, GLM-5.3-Flash, and Kimi K3 requests routed by Microsoft Azure, under Baseten's own data processing terms.
 

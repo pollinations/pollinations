@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-12-04**
+**Last updated: 2026-12-07**
 
 ## 1) Scope & Roles
 
@@ -90,9 +90,9 @@ Community providers may process data in other countries. Before sending personal
 * **Website and dashboard usage measurement (§7):** 24 months.
 * **Quest and reward records:** reward ledger records follow the retention periods for account balances and accounting records where needed for balance, audit, fraud, and dispute purposes. Synced public GitHub quest issue records are retained while needed to display, process, and audit quest rewards.
 * **Generated response caches (text, image, audio, video):** typically up to 30 days, plus any downstream public/browser caches.
-* **Personal media library:** Recent generation records have a 30-day retention period. Extending an eligible file renews its storage for 30 days and keeps it available in your list. Opening the dashboard table does not renew files. Qualifying reads of a public file can also refresh its storage. On account deletion, access to the private list ends, upload and extension associations are removed, and recent generation records expire on their normal schedule. Shared files and downstream caches may remain available through existing links.
+* **Personal media library:** Recent generation records have a 30-day retention period. Extending an eligible file renews its storage for 30 days and keeps it available in your list. Opening the dashboard table does not renew files. Qualifying reads of a public file can also refresh its storage. Removing a generated file from your list creates a removal record (account, app and file IDs) with a 90-day retention period, so the file stays hidden for as long as its earlier extension can last. On account deletion, access to the private list ends, upload and extension associations are removed, and recent generation and removal records expire on their normal schedule. Shared files and downstream caches may remain available through existing links.
 * **Community providers:** each provider sets its own retention policy. Review it before sending sensitive content.
-* **Uploaded media files (media.pollinations.ai):** a 30-day lifecycle applies from upload or the latest refresh. Retrieving the file body refreshes the lifecycle only when the file is at least 15 days old, so actively accessed uploads can remain longer.
+* **Uploaded media files (media.pollinations.ai):** a 30-day lifecycle applies from upload or the latest refresh. Retrieving the file body refreshes the lifecycle only when the file is at least 15 days old, so actively accessed uploads can remain longer. Uploads made with your account are listed in your Media library with their file names, so you can search and delete them. Deleting your account deletes them. Removing a generated file from your library hides it from your list; the shared file stays until it expires.
 * **App authorization records:** while active. Related usage, billing, security, and dispute records may be retained under the retention periods above.
 * **Support conversations:** we don't run a proprietary ticket system. Support happens on third-party channels (GitHub Issues, Discord) and email. GitHub Issues are public and retained by GitHub; Discord and email retention follows those platforms' own policies. Don't share sensitive data in public channels.
 * **Backups:** encrypted, rolling 30-90 days. Data deleted from active systems may remain in restricted backup copies until those copies expire through the normal backup rotation.

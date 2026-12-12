@@ -196,6 +196,25 @@ describe("keys create --expires-in validation", () => {
     );
 });
 
+describe("keys revoke", () => {
+    it("emits the revoked key id as JSON", async () => {
+        const { fetch, stdout } = prepare(null);
+        fetch.mockResolvedValue(Response.json({ success: true }));
+        setOutputMode("json");
+
+        await keysCommand.parseAsync(["revoke", "key-1"], { from: "user" });
+
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toMatch(/\/account\/keys\/key-1$/);
+        expect(init.method).toBe("DELETE");
+        expect(
+            JSON.parse(
+                stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+            ),
+        ).toEqual({ id: "key-1" });
+    });
+});
+
 describe("keys update", () => {
     it("sends only the model list", async () => {
         const { fetch, stdout } = prepare({ models: ["text", "flux"] });

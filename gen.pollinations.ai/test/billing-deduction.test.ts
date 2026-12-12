@@ -60,7 +60,7 @@ async function getApiKeyBalance(apiKeyId: string) {
 }
 
 describe("billing deduction", () => {
-    it("freezes previously earned Quest Pollen at preflight and settlement, preserving paid usage and manual clears", async () => {
+    it("freezes previously earned quest credit at preflight and settlement, preserving paid usage and manual clears", async () => {
         const userId = await createUser({ tierBalance: 35.5, packBalance: 2 });
         // The flag is applied after the wallet was funded, as in the backfill.
         await db
@@ -135,7 +135,7 @@ describe("billing deduction", () => {
         });
     });
 
-    it("explains an unknown price when a paid-only request has only Quest Pollen", async () => {
+    it("explains an unknown price when a paid-only request has only quest credit", async () => {
         const userId = await createUser({ tierBalance: 1, packBalance: 0 });
         await expect(
             requireFunds(
@@ -478,7 +478,7 @@ describe("billing deduction", () => {
         });
     });
 
-    it("deducts Quest Pollen only key charges from Quest Pollen, never paid balance", async () => {
+    it("deducts quest-only key charges from quest credit, never paid balance", async () => {
         const userId = await createUser({ tierBalance: 1, packBalance: 10 });
 
         await handleBalanceDeduction({
@@ -525,7 +525,7 @@ describe("billing deduction", () => {
     });
 
     it("deducts an Azure paid-only model only from pack balance", async () => {
-        const modelResolved = "meta/llama-4-maverick";
+        const modelResolved = "black-forest-labs/flux.2-pro";
         const model = getRegistryModelDefinition(modelResolved);
         expect(model.provider).toBe("azure");
         expect(model.paidOnly).toBe(true);

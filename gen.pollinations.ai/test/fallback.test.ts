@@ -258,7 +258,7 @@ describe("registry fallback linking", () => {
         ).toEqual(["public", "owner/private", "owner/disabled"]);
     });
 
-    it("keeps a paid-only target off a primary that takes Quest Pollen", () => {
+    it("keeps a paid-only target off a primary that takes quest credit", () => {
         const anyPollen = communityEntry("owner/any", "owner", "public", null, [
             "other/paid",
             "other/free",
@@ -431,7 +431,7 @@ describe("registry fallback linking", () => {
             expect(primary.fallbackEntries).toBeUndefined();
         });
 
-        it("rejects a paid-only static target for a primary that takes Quest Pollen", () => {
+        it("rejects a paid-only static target for a primary that takes quest credit", () => {
             const anyPollen = communityEntry(
                 "owner/any",
                 "owner",

@@ -10,8 +10,9 @@ not_found_handling = "404-page"
 # Run HTML routes through the SEO worker while serving asset directories
 # directly from Cloudflare's static asset layer with native 404s for misses.
 # Cloudflare serves the nearest 404.html: the branded page at the root and
-# an empty file in each asset directory.
-run_worker_first = ["/*", "!/assets/*", "!/art/*", "!/supporters/*", "!/data/*", "!/legal/*"]
+# an empty file in each asset directory. /legal/* goes through the worker so
+# the Myceli mirror redirects it too; the worker passes the file through.
+run_worker_first = ["/*", "!/assets/*", "!/art/*", "!/supporters/*", "!/data/*"]
 
 [env.website-v2]
 name = "pollinations-ai-website-v2"

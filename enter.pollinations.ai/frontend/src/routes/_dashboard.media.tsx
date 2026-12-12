@@ -1,22 +1,29 @@
 import {
     AudioIcon,
     Button,
+    CheckIcon,
     Chip,
     ClockIcon,
-    CloudUploadIcon,
     ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
     DownloadIcon,
+    Dropdown,
+    DropdownItem,
+    EditableCombobox,
+    EditableComboboxToken,
     ExternalLinkIcon,
     EyeIcon,
+    EyeOffIcon,
+    FileIcon,
     IconButton,
     ImageIcon,
     InlineLink,
     LinkIcon,
+    SearchIcon,
     Section,
-    SparklesIcon,
     Surface,
+    TabButton,
     Table,
     TableBody,
     TableCell,
@@ -40,7 +47,6 @@ import {
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { apiClient } from "../api.ts";
-import { CatalogSearchInput } from "../components/catalog-search-input.tsx";
 import { CopyDocs } from "../components/copy-docs.tsx";
 import {
     CardLoading,
@@ -91,9 +97,21 @@ function MediaLibrary() {
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
                     />
                     <span>
-                        Files are stored for 30 days. Cached files may have less
-                        time left. Extend appears when 15 days or less remain
-                        and resets expiry to 30 days from then.
+                        Files are kept for 30 days. A file that matches an
+                        earlier identical request keeps that request’s date, so
+                        it can have less time left. When 15 days or less remain,
+                        Extend gives it 30 more days from the moment you click.
+                    </span>
+                </p>
+                <p className="flex items-start gap-1.5">
+                    <TrashIcon
+                        aria-hidden="true"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>
+                        Delete removes your upload everywhere. Remove takes a
+                        generated file off your list only: others who made the
+                        same request keep it, and it expires on its own.
                     </span>
                 </p>
                 <p className="flex items-start gap-1.5">
@@ -102,8 +120,9 @@ function MediaLibrary() {
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
                     />
                     <span>
-                        Your list is private. Anyone with a file’s link can view
-                        it. Tags publish uploads to public galleries.
+                        Only you can see this list. Anyone with a file’s link
+                        can open that file. Adding tags to an upload shows it in
+                        public galleries.
                     </span>
                 </p>
             </Footnotes>
@@ -111,19 +130,31 @@ function MediaLibrary() {
     );
 }
 
-const columns = {
-    createdAt: "Date",
-    format: "Format",
-    tags: "Tags",
-    size: "Size",
-    expiresAt: "Expires",
-} as const;
-type SortKey = keyof typeof columns;
-const mediaTypes = {
-    image: { label: "Image", icon: ImageIcon },
-    audio: { label: "Audio", icon: AudioIcon },
-    video: { label: "Video", icon: VideoIcon },
-};
+// The list is always newest first: other orders would need every page.
+// Only generated files have a model.
+const columnsFor = (source: Source) =>
+    source === "generated"
+        ? ["Date", "File", "Model", "Size", "Actions", "Expires"]
+        : ["Date", "File", "Tags", "Size", "Actions", "Expires"];
+// Uploads and generated files follow different rules (Delete vs. expiry,
+// searchable names vs. none), so the page never mixes them.
+type Source = "generated" | "uploaded";
+const sources = [
+    { value: "generated", label: "Generated" },
+    { value: "uploaded", label: "Uploaded" },
+] as const;
+// Automatic requests per "Show more"; each reads up to one page of files.
+const autoPages = 4;
+const typeFilters = [
+    { value: "", label: "All" },
+    { value: "image", label: "Image" },
+    { value: "video", label: "Video" },
+    { value: "audio", label: "Audio" },
+    // Generated files are always image, video or audio.
+    { value: "other", label: "Other" },
+] as const;
+type TypeFilter = (typeof typeFilters)[number]["value"];
+const typeIcons = { image: ImageIcon, audio: AudioIcon, video: VideoIcon };
 const formatNames: Record<string, string> = {
     "audio/mpeg": "MP3",
     "audio/x-wav": "WAV",
@@ -132,6 +163,7 @@ const formatNames: Record<string, string> = {
     "video/quicktime": "QuickTime",
     "video/webm": "WebM",
     "audio/webm": "WebM",
+    "application/octet-stream": "File",
 };
 
 const kilobyte = 1_000;
@@ -151,77 +183,147 @@ function formatSize(bytes: number | null) {
 function describeFile(item: MediaLibraryItem) {
     const mime = item.contentType.split(";")[0].trim().toLowerCase();
     const [type, subtype] = mime.split("/");
-    const mediaType =
-        type === "image" || type === "video" || type === "audio"
-            ? mediaTypes[type]
-            : undefined;
-    const source = item.source === "uploaded" ? "Uploaded" : "Generated";
     return {
         item,
-        source,
-        type: mediaType?.label ?? "File",
-        icon: mediaType?.icon,
+        icon:
+            type === "image" || type === "video" || type === "audio"
+                ? typeIcons[type]
+                : FileIcon,
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
-        createdAt: item.createdAt,
-        expiresAt: item.expiresAt,
         tags: item.tags.join(", "),
     };
 }
 
 function MediaResults() {
-    const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
+    const [source, setSource] = useState<Source>("generated");
+    const [type, setType] = useState<TypeFilter>("");
     const [search, setSearch] = useState("");
-    const [sort, setSort] = useState<{
-        key: SortKey;
-        direction: "asc" | "desc";
-    }>({ key: "createdAt", direction: "desc" });
+    const [query, setQuery] = useState("");
+    const searchLabel =
+        source === "generated" ? "Search by model" : "Search by name or tag";
+    const typeLabel =
+        typeFilters.find(({ value }) => value === type)?.label ?? "All";
+    useEffect(() => {
+        const timer = setTimeout(() => setQuery(search.trim()), 300);
+        return () => clearTimeout(timer);
+    }, [search]);
+    return (
+        <>
+            {/* Same tab buttons and search placement as Models. */}
+            <div className="flex flex-col items-start gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                    {sources.map(({ value, label }) => (
+                        <TabButton
+                            key={value}
+                            active={source === value}
+                            onClick={() => {
+                                setSource(value);
+                                setSearch("");
+                                setQuery("");
+                                if (type === "other") setType("");
+                            }}
+                            ariaLabel={label}
+                        >
+                            {label}
+                        </TabButton>
+                    ))}
+                </div>
+                {/* Type sits in the search box, like Status on Models. */}
+                <div className="catalog-search w-full">
+                    <EditableCombobox
+                        value={search}
+                        options={[]}
+                        onChange={setSearch}
+                        onBlur={() => setSearch(search.trim())}
+                        placeholder={`${searchLabel}…`}
+                        maxLength={100}
+                        aria-label={searchLabel}
+                        autoComplete="off"
+                        startContent={
+                            <>
+                                <SearchIcon
+                                    aria-hidden="true"
+                                    className="pointer-events-none ml-1 mr-0.5 h-4 w-4 shrink-0 text-theme-text-muted"
+                                />
+                                <Dropdown
+                                    className="catalog-filter-menu min-w-32 p-1"
+                                    trigger={() => (
+                                        <EditableComboboxToken
+                                            label="Type"
+                                            value={typeLabel}
+                                            className="catalog-filter-trigger"
+                                            aria-label={`Change Type filter: ${typeLabel}`}
+                                        />
+                                    )}
+                                >
+                                    {(close) =>
+                                        typeFilters
+                                            .filter(
+                                                ({ value }) =>
+                                                    source === "uploaded" ||
+                                                    value !== "other",
+                                            )
+                                            .map(({ value, label }) => (
+                                                <DropdownItem
+                                                    key={value || "all"}
+                                                    type="button"
+                                                    aria-pressed={
+                                                        type === value
+                                                    }
+                                                    onClick={() => {
+                                                        setType(value);
+                                                        close();
+                                                    }}
+                                                    className="catalog-filter-option"
+                                                >
+                                                    {label}
+                                                    <CheckIcon
+                                                        aria-hidden="true"
+                                                        className={`ml-auto h-3.5 w-3.5 shrink-0 ${type === value ? "" : "invisible"}`}
+                                                    />
+                                                </DropdownItem>
+                                            ))
+                                    }
+                                </Dropdown>
+                            </>
+                        }
+                    />
+                </div>
+            </div>
+            {/* A new filter starts again from the first page. */}
+            <MediaList
+                key={`${source}/${type}/${query}`}
+                source={source}
+                type={type}
+                query={query}
+            />
+        </>
+    );
+}
+
+function MediaList({
+    source,
+    type,
+    query,
+}: {
+    source: Source;
+    type: TypeFilter;
+    query: string;
+}) {
+    const columns = columnsFor(source);
+    const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
     const [visibleCount, setVisibleCount] = useState(pageSize);
-    const naturalOrder = sort.key === "createdAt" && sort.direction === "desc";
-    const terms = search.trim().toLowerCase();
-    const rows = useMemo(() => {
-        // A partially loaded library cannot give a reliable first page in a new order.
-        if (!naturalOrder && catalog?.hasMore) return [];
-        let files = (catalog?.items ?? []).map(describeFile);
-        if (terms) {
-            const words = terms.split(/\s+/);
-            files = files.filter(
-                ({ item, source, type, format, createdAt, expiresAt }) => {
-                    const text = [
-                        source,
-                        type,
-                        format,
-                        item.contentType,
-                        item.id,
-                        ...item.tags,
-                        formatAddedDate(new Date(createdAt)),
-                        dateFormat.format(new Date(createdAt)),
-                        dateFormat.format(new Date(expiresAt)),
-                    ]
-                        .join(" ")
-                        .toLowerCase();
-                    return words.every((word) => text.includes(word));
-                },
-            );
-        }
-        // The API already delivers newest first. Other orders need every page.
-        if (!naturalOrder) {
-            const { key, direction } = sort;
-            const order = direction === "asc" ? 1 : -1;
-            files.sort((a, b) => {
-                if (key !== "size") return a[key].localeCompare(b[key]) * order;
-                const left = a.item.size;
-                const right = b.item.size;
-                if (left === null) return right === null ? 0 : 1;
-                if (right === null) return -1;
-                return (left - right) * order;
-            });
-        }
-        return files;
-    }, [catalog, terms, naturalOrder, sort]);
+    const rows = useMemo(
+        () => (catalog?.items ?? []).map(describeFile),
+        [catalog],
+    );
     const cursor = catalog?.nextCursor ?? undefined;
-    const needPage =
-        !catalog ||
-        (catalog.hasMore && (!naturalOrder || rows.length < visibleCount));
+    // Filters can leave pages short, so automatic loading stops after a few
+    // requests and the person chooses to search further.
+    const [fetched, setFetched] = useState(0);
+    const wantMore = !!catalog && catalog.hasMore && rows.length < visibleCount;
+    const needPage = !catalog || (wantMore && fetched < autoPages);
+    const paused = wantMore && !needPage;
     const [failure, setFailure] = useState<
         "signed-out" | "load" | "limited" | null
     >(null);
@@ -234,7 +336,15 @@ function MediaResults() {
         const controller = new AbortController();
         async function load() {
             const response = await apiClient.account.media.$get(
-                { query: { cursor, limit: String(pageSize) } },
+                {
+                    query: {
+                        cursor,
+                        limit: String(pageSize),
+                        source,
+                        ...(type && { type }),
+                        ...(query && { q: query }),
+                    },
+                },
                 { init: { signal: controller.signal } },
             );
             if (controller.signal.aborted) return;
@@ -249,6 +359,7 @@ function MediaResults() {
             if (!response.ok) throw new Error();
             const data = await response.json();
             if (controller.signal.aborted) return;
+            setFetched((n) => n + 1);
             setCatalog((previous) => {
                 const items = new Map(
                     previous?.items.map((item) => [item.id, item]),
@@ -262,7 +373,7 @@ function MediaResults() {
             if (!controller.signal.aborted) setFailure("load");
         });
         return () => controller.abort();
-    }, [cursor, needPage, attempt]);
+    }, [cursor, needPage, attempt, query, source, type]);
 
     const [deleteTarget, setDeleteTarget] = useState<MediaLibraryItem | null>(
         null,
@@ -270,17 +381,27 @@ function MediaResults() {
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState("");
 
+    // Uploads are deleted; generated files are shared, so they are only
+    // removed from this list.
+    const removing = deleteTarget?.source === "generated";
     async function confirmDelete() {
         if (!deleteTarget || deleting) return;
         setDeleting(true);
         setDeleteError("");
         try {
-            const response = await apiClient.account.media[":id"].$delete({
-                param: { id: deleteTarget.id },
-                json: { storedAt: deleteTarget.storedAt },
-            });
+            const param = { id: deleteTarget.id };
+            const response = removing
+                ? await apiClient.account.media[":id"].remove.$post({ param })
+                : await apiClient.account.media[":id"].$delete({
+                      param,
+                      json: { storedAt: deleteTarget.storedAt },
+                  });
             if (response.status === 401) {
                 setFailure("signed-out");
+                return;
+            }
+            if (response.status === 429) {
+                setDeleteError(MEDIA_LIBRARY_RATE_LIMIT_MESSAGE);
                 return;
             }
             if (!response.ok && response.status !== 404) throw new Error();
@@ -295,12 +416,18 @@ function MediaResults() {
             );
             setDeleteTarget(null);
             setMessage(
-                response.ok
-                    ? "Upload deleted."
-                    : "This upload is no longer available.",
+                !response.ok
+                    ? "This file is no longer available."
+                    : removing
+                      ? "Removed from your library."
+                      : "Upload deleted.",
             );
         } catch {
-            setDeleteError("Couldn’t delete this upload. Please try again.");
+            setDeleteError(
+                removing
+                    ? "Couldn’t remove this file. Please try again."
+                    : "Couldn’t delete this upload. Please try again.",
+            );
         } finally {
             setDeleting(false);
         }
@@ -374,51 +501,27 @@ function MediaResults() {
               : null;
     const showMore =
         !!catalog && (catalog.hasMore || rows.length > visibleCount);
-    function changeSort(key: SortKey) {
-        setSort({
-            key,
-            direction:
-                sort.key === key && sort.direction === "asc" ? "desc" : "asc",
-        });
-        setVisibleCount(pageSize);
-    }
     return (
         <>
-            <CatalogSearchInput
-                label="Search media"
-                value={search}
-                onChange={(value) => {
-                    setSearch(value);
-                    setVisibleCount(pageSize);
-                }}
-            />
             <Surface className="max-w-full overflow-x-auto">
                 <Table aria-label="Your media">
                     <TableHead>
                         <TableRow className="hover:bg-transparent">
-                            {(Object.keys(columns) as SortKey[]).map((key) => (
+                            {columns.map((label) => (
                                 <TableHeaderCell
-                                    key={key}
+                                    key={label}
                                     className="whitespace-nowrap"
                                     scope="col"
-                                    active={sort.key === key}
-                                    sortDirection={sort.direction}
-                                    onSort={() => changeSort(key)}
                                 >
-                                    {columns[key]}
+                                    {label}
                                 </TableHeaderCell>
                             ))}
-                            <TableHeaderCell scope="col">
-                                Actions
-                            </TableHeaderCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
                         {!rows.length ? (
                             <TableRow className="hover:bg-transparent">
-                                <TableCell
-                                    colSpan={Object.keys(columns).length + 1}
-                                >
+                                <TableCell colSpan={columns.length}>
                                     {loadError ? (
                                         <LoadError
                                             paths={mediaPaths}
@@ -430,10 +533,14 @@ function MediaResults() {
                                         </LoadError>
                                     ) : needPage ? (
                                         <CardLoading />
-                                    ) : terms ? (
-                                        "No matching files."
+                                    ) : paused ? (
+                                        "No matches in the files searched so far."
+                                    ) : query || type ? (
+                                        "No files match your filters."
+                                    ) : source === "uploaded" ? (
+                                        "No uploads yet."
                                     ) : (
-                                        "No media yet."
+                                        "No generated files yet."
                                     )}
                                 </TableCell>
                             </TableRow>
@@ -442,6 +549,7 @@ function MediaResults() {
                                 <MediaRow
                                     key={file.item.id}
                                     file={file}
+                                    source={source}
                                     extending={extending}
                                     extend={extend}
                                     onDelete={(item) => {
@@ -457,9 +565,21 @@ function MediaResults() {
             {deleteTarget && (
                 <ConfirmationDialog
                     open
-                    title="Delete upload?"
-                    description="Its link will stop working and it will be removed from all public galleries. Copies already downloaded by browsers or saved by other apps can't be removed."
-                    confirmLabel={deleting ? "Deleting…" : "Delete upload"}
+                    {...(removing
+                        ? {
+                              title: "Remove this file from your library?",
+                              description:
+                                  "Its link keeps working until the file expires.",
+                              confirmLabel: deleting ? "Removing…" : "Remove",
+                          }
+                        : {
+                              title: "Delete upload?",
+                              description:
+                                  "Its link will stop working and it will be removed from all public galleries. Copies already downloaded by browsers or saved by other apps can't be removed.",
+                              confirmLabel: deleting
+                                  ? "Deleting…"
+                                  : "Delete upload",
+                          })}
                     confirmDisabled={deleting}
                     cancelDisabled={deleting}
                     onCancel={() => setDeleteTarget(null)}
@@ -477,15 +597,16 @@ function MediaResults() {
                     {loadError}
                 </LoadError>
             )}
-            {rows.length > 0 && showMore && !failure && (
+            {(rows.length > 0 || paused) && showMore && !failure && (
                 <div data-theme="neutral" className="flex justify-center">
                     <Button
-                        size="sm"
                         disabled={needPage}
                         loading={needPage}
-                        onClick={() =>
-                            setVisibleCount((count) => count + pageSize)
-                        }
+                        onClick={() => {
+                            setFetched(0);
+                            if (!paused)
+                                setVisibleCount((count) => count + pageSize);
+                        }}
                     >
                         {needPage ? "Loading…" : "Show more"}
                     </Button>
@@ -497,19 +618,19 @@ function MediaResults() {
 
 function MediaRow({
     file,
+    source,
     extending,
     extend,
     onDelete,
 }: {
     file: ReturnType<typeof describeFile>;
+    source: Source;
     extending: string | null;
     onDelete: (item: MediaLibraryItem) => void;
     extend: (item: MediaLibraryItem) => void;
 }) {
     const { item, icon: TypeIcon } = file;
     const addedDate = new Date(item.createdAt);
-    const SourceIcon =
-        item.source === "uploaded" ? CloudUploadIcon : SparklesIcon;
     const remaining = Date.parse(item.expiresAt) - Date.now();
     const days = Math.ceil(remaining / DAY_MS);
     const wait = Math.ceil(
@@ -529,86 +650,89 @@ function MediaRow({
         <TableRow className="hover:bg-transparent">
             <TableCell>
                 <Tooltip
-                    content={`${file.source} · ${dateFormat.format(addedDate)}`}
-                    ariaLabel={`${file.source} ${formatAddedDate(addedDate)}`}
+                    content={dateFormat.format(addedDate)}
+                    ariaLabel={formatAddedDate(addedDate)}
                     tapEnabled
                     className="whitespace-nowrap"
                 >
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <SourceIcon
-                            aria-hidden="true"
-                            className={
-                                item.source === "uploaded"
-                                    ? "h-4 w-4 shrink-0 text-intent-info-text"
-                                    : "h-4 w-4 shrink-0 text-intent-warning-text"
-                            }
-                        />
-                        <time dateTime={item.createdAt}>
-                            {formatAddedDate(addedDate)}
-                        </time>
-                    </span>
-                </Tooltip>
-            </TableCell>
-            <TableCell>
-                <Tooltip
-                    content={file.type}
-                    ariaLabel={`${file.type}, ${file.format}`}
-                    tapEnabled
-                >
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        {TypeIcon && (
-                            <TypeIcon
-                                aria-hidden="true"
-                                className="h-4 w-4 shrink-0"
-                            />
-                        )}
-                        {file.format}
-                    </span>
-                </Tooltip>
-            </TableCell>
-            <TableCell>
-                {item.tags.length > 1 ? (
-                    <Tooltip
-                        content={file.tags}
-                        tapEnabled
-                        ariaLabel={file.tags}
-                    >
-                        <Chip
-                            size="sm"
-                            intent="neutral"
-                            className="whitespace-nowrap"
-                        >
-                            {item.tags[0]} +{item.tags.length - 1}
-                        </Chip>
-                    </Tooltip>
-                ) : item.tags.length ? (
-                    <Chip
-                        size="sm"
-                        intent="neutral"
+                    <time
+                        dateTime={item.createdAt}
                         className="whitespace-nowrap"
                     >
-                        {item.tags[0]}
-                    </Chip>
-                ) : (
-                    "—"
-                )}
-            </TableCell>
-            <TableCell className="whitespace-nowrap tabular-nums">
-                {formatSize(item.size)}
-            </TableCell>
-            <TableCell>
-                <Tooltip
-                    tapEnabled
-                    content={`Expires ${dateFormat.format(new Date(item.expiresAt))}. ${eligibility}`}
-                >
-                    <time dateTime={item.expiresAt}>
-                        {days <= 0
-                            ? "Expired"
-                            : days === 1
-                              ? "1 day"
-                              : `${days} days`}
+                        {formatAddedDate(addedDate)}
                     </time>
                 </Tooltip>
+            </TableCell>
+            <TableCell>
+                <div className="flex max-w-40">
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                        <TypeIcon
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0"
+                        />
+                        {/* Generated files and unnamed uploads show their format;
+                            a cut-off name shows in full on hover. */}
+                        {item.name ? (
+                            <Tooltip
+                                content={item.name}
+                                tapEnabled
+                                displayContents
+                                className="min-w-0 max-w-full"
+                            >
+                                <span className="min-w-0 truncate">
+                                    {item.name}
+                                </span>
+                            </Tooltip>
+                        ) : (
+                            <span className="text-theme-text-muted">
+                                {file.format}
+                            </span>
+                        )}
+                    </span>
+                </div>
+            </TableCell>
+            {source === "uploaded" && (
+                <TableCell>
+                    {item.tags.length ? (
+                        // A long tag is cut off; the tooltip lists every tag.
+                        <Tooltip
+                            content={file.tags}
+                            tapEnabled
+                            ariaLabel={file.tags}
+                        >
+                            <Chip
+                                size="sm"
+                                intent="neutral"
+                                className="max-w-32 whitespace-nowrap"
+                            >
+                                <span className="min-w-0 truncate">
+                                    {item.tags[0]}
+                                </span>
+                                {item.tags.length > 1 &&
+                                    `+${item.tags.length - 1}`}
+                            </Chip>
+                        </Tooltip>
+                    ) : (
+                        <span className="text-theme-text-muted">—</span>
+                    )}
+                </TableCell>
+            )}
+            {source === "generated" && (
+                <TableCell>
+                    {item.model ? (
+                        // Drop the publisher prefix; the tooltip keeps the full id.
+                        <Tooltip content={item.model} tapEnabled>
+                            <span className="block max-w-40 truncate">
+                                {item.model.split("/").at(-1)}
+                            </span>
+                        </Tooltip>
+                    ) : (
+                        <span className="text-theme-text-muted">—</span>
+                    )}
+                </TableCell>
+            )}
+            <TableCell className="whitespace-nowrap tabular-nums">
+                {formatSize(item.size)}
             </TableCell>
             <TableCell>
                 <div className="flex items-center gap-3">
@@ -692,6 +816,47 @@ function MediaRow({
                             </Button>
                         </Tooltip>
                     </span>
+                    {item.canDelete ? (
+                        <IconButton
+                            title="Delete upload"
+                            variant="ghost"
+                            onClick={() => onDelete(item)}
+                        >
+                            <TrashIcon aria-hidden="true" className="h-4 w-4" />
+                        </IconButton>
+                    ) : (
+                        item.source === "generated" && (
+                            <IconButton
+                                title="Remove from library"
+                                variant="ghost"
+                                onClick={() => onDelete(item)}
+                            >
+                                <EyeOffIcon
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            </IconButton>
+                        )
+                    )}
+                </div>
+            </TableCell>
+            <TableCell className="whitespace-nowrap">
+                <div className="flex items-center gap-3">
+                    <Tooltip
+                        tapEnabled
+                        content={`Expires ${dateFormat.format(new Date(item.expiresAt))}. ${eligibility}`}
+                    >
+                        <time
+                            dateTime={item.expiresAt}
+                            className="inline-block w-14 tabular-nums"
+                        >
+                            {days <= 0
+                                ? "Expired"
+                                : days === 1
+                                  ? "1 day"
+                                  : `${days} days`}
+                        </time>
+                    </Tooltip>
                     {canExtend && (
                         <Button
                             size="sm"
@@ -703,15 +868,6 @@ function MediaRow({
                         >
                             {extending === item.id ? "Extending…" : "Extend"}
                         </Button>
-                    )}
-                    {item.canDelete && (
-                        <IconButton
-                            title="Delete upload"
-                            variant="ghost"
-                            onClick={() => onDelete(item)}
-                        >
-                            <TrashIcon aria-hidden="true" className="h-4 w-4" />
-                        </IconButton>
                     )}
                 </div>
             </TableCell>

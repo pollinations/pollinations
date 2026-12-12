@@ -132,12 +132,13 @@ export const claudeCode: HarnessAdapter = {
             options.model ?? DEFAULT_MODEL,
         );
         const apiKey = await resolveHarnessKey(
+            ctx,
             {
                 id: ID,
                 label: LABEL,
                 existingKey: readEnv(ctx).ANTHROPIC_AUTH_TOKEN || null,
             },
-            { browser: options.browser },
+            options,
         );
         return configure(ctx, apiKey, model);
     },

@@ -478,3 +478,31 @@ jobs:
         run: |
           echo "A job did not succeed: ${{ toJSON(needs) }}"
           exit 1
+
+  # The only job that runs on Windows. Every other job is Ubuntu, so the
+  # POSIX assumptions in polli-cli (temp dirs, /dev/null, chmod, symlinks) have
+  # no CI signal today. Not in the gate job's `needs`: it reports the result
+  # without blocking merges on checks that never ran on Windows before.
+  windows:
+    name: Test polli-cli on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: packages/polli-cli/package-lock.json
+
+      - name: Install polli-cli dependencies
+        working-directory: packages/polli-cli
+        run: npm ci
+
+      - name: Run polli-cli tests
+        working-directory: packages/polli-cli
+        run: npm test

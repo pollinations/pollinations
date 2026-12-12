@@ -22,6 +22,7 @@ from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
+import requests
 import yaml
 
 from common import (
@@ -86,27 +87,45 @@ query($owner: String!, $name: String!, $number: Int!) {
 
 
 # GitHub's API answers a transient 502 often enough that one request cost a
-# whole deploy-post run (and kept issue #18538 open). All calls here are GETs,
-# so retrying is safe. Honor Retry-After when it is a number; otherwise back off.
+# whole deploy-post run (and kept issue #18538 open). Reads and the held-state
+# PUT are safe to repeat: a repeated PUT with the same sha either finishes the
+# write or conflicts instead of overwriting another writer. Honor Retry-After
+# when it is a number; otherwise back off.
 GITHUB_RETRY_ATTEMPTS = 5
 GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def retry_transient(request):
+    """Run a GitHub request until it stops failing transiently."""
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        try:
+            response = request()
+        except requests.RequestException:
+            # A reset or dropped connection says nothing about the write, and
+            # the same retry rules apply as for a transient status.
+            if attempt == GITHUB_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 30))
+            continue
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            return response
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def github(path: str, **params):
     repository = get_env("GITHUB_REPOSITORY")
     headers = _github_headers(get_env("GITHUB_TOKEN"))
     url = f"{GITHUB_API_BASE}/repos/{repository}/{path}"
-    for attempt in range(GITHUB_RETRY_ATTEMPTS):
-        response = github_api_request("GET", url, headers=headers, params=params)
-        if (
-            response.status_code not in GITHUB_RETRY_STATUSES
-            or attempt == GITHUB_RETRY_ATTEMPTS - 1
-        ):
-            response.raise_for_status()
-            return response.json()
-        retry_after = response.headers.get("retry-after", "")
-        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
-        time.sleep(min(delay, 30))
+    response = retry_transient(
+        lambda: github_api_request("GET", url, headers=headers, params=params)
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def pages(path: str, key: str, **params):
@@ -243,11 +262,13 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
 
 def save_state(state: dict, sha: str | None) -> str:
     """One queued workflow owns this file; a conflicting writer must not be overwritten."""
-    response = write_news("PUT", HELD_PATH, json={
+    payload = {
         "message": "news: update held deployment posts",
         "content": base64.b64encode(json.dumps(state, indent=2).encode()).decode(),
-        "branch": NEWS_BRANCH, **({"sha": sha} if sha else {}),
-    })
+        "branch": NEWS_BRANCH,
+        **({"sha": sha} if sha else {}),
+    }
+    response = retry_transient(lambda: write_news("PUT", HELD_PATH, json=payload))
     response.raise_for_status()
     return response.json()["content"]["sha"]
 

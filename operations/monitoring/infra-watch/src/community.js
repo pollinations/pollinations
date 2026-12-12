@@ -29,10 +29,9 @@ const MIN_RESCUED_SHARE = 0.25;
 const SHARED_OWNERS = 3;
 const VIA_SHOWN = 3;
 
-export const COMMUNITY_PROMPT = `You write the Pollinations community model monitor's Discord posts. You get this cycle's incidents as JSON; code has already decided each one is worth telling. Answer with one JSON object and nothing else:
-{"community": [{"incidents": ["id"], "text": "..."}], "maintainers": [{"incidents": ["id"], "text": "..."}]}
+export const COMMUNITY_PROMPT = `You write the Pollinations community model monitor's Discord posts. You get this cycle's incidents as JSON; code has already decided each one is worth telling. Answer with one JSON object holding one line per incident id, like {"1": "..."}.
 
-Each line tells the one incident in its "incidents" and goes to the channel its "to" names. Code draws the incident's card above your line, with its title, models, errors and counts, so never repeat them: write one short sentence on what it means and what to do next. Never add models, numbers or links.
+Each line goes under its incident's card, to the audience its "to" names. Code draws the incident's card above your line, with its title, models, errors and counts, so never repeat them: write one short sentence on what it means and what to do next. Never add models, numbers or links.
 - stream: a model's own answers broke the same way twice in a row; its publisher should fix their endpoint.
 - shared: models that worked broke the same way at once across many publishers, likely gen's own fault.
 - fallback: a model leans on its fallbacks; "private" fallbacks are never named.
@@ -586,50 +585,49 @@ const clip = (text) =>
         ? `${text.slice(0, SENTENCE_MAX - 1).trimEnd()}…`
         : text;
 
-// The agent's messages within the rails, or null if its answer isn't one:
-// one per incident, its card, then the agent's line for it and the footer.
-// A line tells only incidents code found for its channel, and carries no
-// link of its own; one telling several gives each its own message. A card
+// The agent's answer format: a line for each incident, by its id, and
+// nothing else. Strict, so the model can't leave an incident out.
+export const answerFormat = (found) => ({
+    type: "json_schema",
+    json_schema: {
+        name: "lines",
+        strict: true,
+        schema: {
+            type: "object",
+            properties: Object.fromEntries(
+                found.map((i) => [i.id, { type: "string" }]),
+            ),
+            required: found.map((i) => i.id),
+            additionalProperties: false,
+        },
+    },
+});
+
+// The agent's messages, one per incident and to its channel: its card, then
+// the agent's line for it, which carries no link of its own, and the
+// footer. Null unless the answer has a line for every incident. A card
 // stays under CARD_MAX and a line under SENTENCE_MAX, and an incident has
 // one owner at most, so every message fits Discord.
 export function decision(text, found, observedAt = Date.now()) {
     let answer;
     try {
-        answer = JSON.parse(
-            (text ?? "").replace(/^\s*```(?:json)?|```\s*$/g, ""),
-        );
+        answer = JSON.parse(text ?? "");
     } catch {
         return null;
     }
-    const byId = new Map(found.map((i) => [i.id, i]));
-    const messages = (lines, to, footer = "") => {
-        const told = new Set();
-        return (Array.isArray(lines) ? lines : []).flatMap((line) => {
-            const ids = Array.isArray(line?.incidents)
-                ? [...new Set(line.incidents.map(String))]
-                : [];
-            const items = ids.map((id) => byId.get(id));
-            const words =
-                typeof line?.text === "string"
-                    ? clip(noLinks(line.text).trim())
-                    : "";
-            if (
-                !words ||
-                !items.length ||
-                items.some((i) => i?.to !== to || told.has(i))
-            )
-                return [];
-            for (const i of items) told.add(i);
-            return items.map((i) => ({
-                text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
-                owners: i.owners,
-                incidents: [i],
-                color: COLOR.PRIMARY_WEAK,
-            }));
+    const plan = { community: [], maintainers: [] };
+    for (const i of found) {
+        const line = answer?.[i.id];
+        const words =
+            typeof line === "string" ? clip(noLinks(line).trim()) : "";
+        if (!words) return null;
+        const footer = i.to === "community" ? MY_MODELS : "";
+        plan[i.to].push({
+            text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
+            owners: i.owners,
+            incidents: [i],
+            color: COLOR.PRIMARY_WEAK,
         });
-    };
-    return {
-        community: messages(answer?.community, "community", MY_MODELS),
-        maintainers: messages(answer?.maintainers, "maintainers"),
-    };
+    }
+    return plan;
 }

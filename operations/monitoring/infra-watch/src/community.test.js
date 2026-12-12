@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    answerFormat,
     decision,
     fallbackKey,
     filteredModels,
@@ -319,26 +320,23 @@ test("community cards fit a phone: long names continue on rows of their own, nev
         backMore: 5,
     };
     const plan = decision(
-        JSON.stringify({ community: [{ incidents: ["1"], text: "Changed." }] }),
+        JSON.stringify({ 1: "Changed." }),
         find({ listings: changes }),
     );
     const box = plan.community[0].text.split("```")[1].split("\n").slice(1, -1);
     for (const line of box) assert.ok([...plain(line)].length <= 49, line);
     // The longest title fits too.
-    const broken = decision(
-        JSON.stringify({ community: [{ incidents: ["1"], text: "Broken." }] }),
-        [
-            {
-                id: "1",
-                kind: "stream",
-                to: "community",
-                model: "community/o/m",
-                error: "stream returned an error event",
-                owners: ["o"],
-                quiet: [],
-            },
-        ],
-    ).community[0].text;
+    const broken = decision(JSON.stringify({ 1: "Broken." }), [
+        {
+            id: "1",
+            kind: "stream",
+            to: "community",
+            model: "community/o/m",
+            error: "stream returned an error event",
+            owners: ["o"],
+            quiet: [],
+        },
+    ]).community[0].text;
     for (const line of broken.split("```")[1].split("\n").slice(1, -1))
         assert.ok([...plain(line)].length <= 49, line);
     // Joined back, every name is whole.
@@ -370,9 +368,7 @@ test("a card too long for a post names fewer models and counts the rest", () => 
         backMore: 50,
     };
     const { text } = decision(
-        JSON.stringify({
-            community: [{ incidents: ["1"], text: "s".repeat(250) }],
-        }),
+        JSON.stringify({ 1: "s".repeat(250) }),
         find({ listings }),
     ).community[0];
     const more = [...text.matchAll(/…and (\d+) more/g)].map(([, n]) => +n);
@@ -427,10 +423,8 @@ test("a no-success warning pings its publisher once, before its date, even acros
         { ...proxy, hidden_at: Math.floor((NOW - 7 * DAY) / 1000) },
     ]);
     assert.deepEqual(find({ warnings: due }), []);
-    const { text } = decision(
-        JSON.stringify({ community: [{ incidents: ["1"], text: "Fix it." }] }),
-        [incident],
-    ).community[0];
+    const { text } = decision(JSON.stringify({ 1: "Fix it." }), [incident])
+        .community[0];
     assert.match(text, /PRIVATE ON/);
     assert.match(text, /My Models/);
 });
@@ -521,9 +515,7 @@ test("the weekly eval's score gaps go to the maintainers once per run, in its fi
         gaps: Array.from({ length: 25 }, (_, n) => gap(n + 1)),
     };
     const plan = decision(
-        JSON.stringify({
-            maintainers: [{ incidents: ["1"], text: "Check it." }],
-        }),
+        JSON.stringify({ 1: "Check it." }),
         find({ evals: [many] }),
     );
     assert.match(plan.maintainers[0].text, /COMMUNITY MODELS: SCORE GAP/);
@@ -545,9 +537,7 @@ test("the weekly eval's score gaps go to the maintainers once per run, in its fi
         twinRate: 0.57,
     });
     const big = decision(
-        JSON.stringify({
-            maintainers: [{ incidents: ["1"], text: "Check it." }],
-        }),
+        JSON.stringify({ 1: "Check it." }),
         find({
             evals: [
                 {
@@ -788,12 +778,8 @@ test("a notice holds three fallbacks, the oldest; the rest wait for the next not
     const [notice] = first.found;
     assert.deepEqual(notice.quiet, keys(0, 3));
     assert.ok(
-        decision(
-            JSON.stringify({
-                community: [{ incidents: [notice.id], text: "s".repeat(250) }],
-            }),
-            first.found,
-        ).community[0],
+        decision(JSON.stringify({ [notice.id]: "s".repeat(250) }), first.found)
+            .community[0],
     );
     // Told, the next oldest follow.
     const quiet = Object.fromEntries(notice.quiet.map((key) => [key, NOW]));
@@ -978,21 +964,15 @@ const FOUND = [
     },
 ];
 const answer = (value) => decision(JSON.stringify(value), FOUND);
-const line = (ids, text) => ({ incidents: ids, text });
 // A post's text without its cards: the agent's lines and the footer.
 const words = (text) => text.replace(/```ansi\n[\s\S]*?\n```\n/g, "");
 
-test("each incident code found for a channel is its own message, under its line, pinging only its owner", () => {
+test("each incident is its own message in its channel, under its line, pinging only its owner", () => {
     const plan = answer({
-        community: [
-            line(["1"], "Stream"),
-            line(["1"], "Again"),
-            line(["4"], "Wrong channel"),
-            line(["9"], "Made up"),
-            line(["1", "4"], "Mixed"),
-            line(["2", "3"], "Fallback and listings"),
-        ],
-        maintainers: [line(["4"], "Gen")],
+        1: "Stream",
+        2: "Fallback",
+        3: "Listings",
+        4: "Gen",
     });
     assert.deepEqual(
         plan.community.map((m) => [m.incidents[0].id, m.owners]),
@@ -1002,10 +982,9 @@ test("each incident code found for a channel is its own message, under its line,
             ["3", []],
         ],
     );
-    // A line telling two incidents goes under each one's card.
     assert.deepEqual(
         plan.community.map((m) => words(m.text).split("\n")[0]),
-        ["Stream", "Fallback and listings", "Fallback and listings"],
+        ["Stream", "Fallback", "Listings"],
     );
     assert.match(
         plan.community[0].text,
@@ -1017,11 +996,27 @@ test("each incident code found for a channel is its own message, under its line,
         plan.maintainers.map((m) => m.incidents[0].id),
         ["4"],
     );
-    assert.deepEqual(answer({ community: [line(["9"], "Made up")] }), {
-        community: [],
-        maintainers: [],
-    });
+});
+
+test("the answer format asks for a line for every incident and nothing else", () => {
+    const { schema } = answerFormat(FOUND).json_schema;
+    assert.deepEqual(schema.required, ["1", "2", "3", "4"]);
+    assert.deepEqual(Object.keys(schema.properties), ["1", "2", "3", "4"]);
+    assert.equal(schema.additionalProperties, false);
+});
+
+test("an answer without a line for every incident is no decision: nothing is posted", () => {
+    // One incident left out, an empty answer, a line that is only a link,
+    // a line that isn't text, and an answer that isn't JSON.
+    for (const broken of [
+        { 1: "Stream", 2: "Fallback", 3: "Listings" },
+        {},
+        { 1: "Stream", 2: "Fallback", 3: "Listings", 4: "https://x.example" },
+        { 1: "Stream", 2: "Fallback", 3: "Listings", 4: ["Gen"] },
+    ])
+        assert.equal(answer(broken), null, JSON.stringify(broken));
     assert.equal(decision("not json", FOUND), null);
+    assert.equal(decision(undefined, FOUND), null);
 });
 
 test("every message fits Discord, at the longest ids and sentences", () => {
@@ -1031,14 +1026,9 @@ test("every message fits Discord, at the longest ids and sentences", () => {
         model: `community/${owner(n)}/${"m".repeat(120)}`,
     }));
     const plan = decision(
-        JSON.stringify({
-            community: [
-                line(
-                    streams.map((i) => i.id),
-                    "z".repeat(400),
-                ),
-            ],
-        }),
+        JSON.stringify(
+            Object.fromEntries(streams.map((i) => [i.id, "z".repeat(400)])),
+        ),
         streams,
     );
     assert.equal(plan.community.length, 12);
@@ -1055,10 +1045,9 @@ test("a card's title says it is community models and whose fault, and its facts 
     ];
     const error =
         "stream returned usage_missing: missing or invalid token usage";
-    const plan = decision(
-        JSON.stringify({ maintainers: [line(["1"], "Check gen.")] }),
-        [{ ...FOUND[3], id: "1", error, models }],
-    );
+    const plan = decision(JSON.stringify({ 1: "Check gen." }), [
+        { ...FOUND[3], id: "1", error, models },
+    ]);
     const text = plan.maintainers[0].text;
     assert.match(text, /COMMUNITY MODELS: LIKELY A GEN PROBLEM/);
     // Too long for a phone, the error and the id continue on rows of their
@@ -1075,33 +1064,27 @@ test("a card's title says it is community models and whose fault, and its facts 
         assert.ok(text.includes(`│ ${row}`), row);
     assert.doesNotMatch(text, /o4\/m/);
     // A listing's health is rounded to the nearest percent.
-    const listing = decision(
-        JSON.stringify({ community: [line(["1"], "Hidden.")] }),
-        [
-            {
-                ...FOUND[2],
-                id: "1",
-                newly: [{ model: "community/q/m", health: 67.3469387755102 }],
-            },
-        ],
-    );
+    const listing = decision(JSON.stringify({ 1: "Hidden." }), [
+        {
+            ...FOUND[2],
+            id: "1",
+            newly: [{ model: "community/q/m", health: 67.3469387755102 }],
+        },
+    ]);
     assert.ok(listing.community[0].text.includes("│ HIDDEN  q/m (67%)"));
     // A mismatch's rows line up under its longest label.
-    const mismatch = decision(
-        JSON.stringify({ community: [line(["1"], "Reported.")] }),
-        [
-            {
-                id: "1",
-                kind: "mismatch",
-                to: "community",
-                model: FLASH,
-                declared: "gemini-3-flash-preview",
-                served: "llama-3.1-8b",
-                owners: ["o"],
-                quiet: [],
-            },
-        ],
-    ).community[0].text;
+    const mismatch = decision(JSON.stringify({ 1: "Reported." }), [
+        {
+            id: "1",
+            kind: "mismatch",
+            to: "community",
+            model: FLASH,
+            declared: "gemini-3-flash-preview",
+            served: "llama-3.1-8b",
+            owners: ["o"],
+            quiet: [],
+        },
+    ]).community[0].text;
     assert.match(mismatch, /COMMUNITY MODEL NAME MISMATCH/);
     for (const row of [
         "MODEL     o/flash",
@@ -1114,10 +1097,9 @@ test("a card's title says it is community models and whose fault, and its facts 
 
 test("the agent's sentence stays under the old monitor's 250 characters", () => {
     const long = `${"word ".repeat(100)}end.`;
-    const plan = decision(
-        JSON.stringify({ maintainers: [line(["1"], long)] }),
-        [{ ...FOUND[3], id: "1" }],
-    );
+    const plan = decision(JSON.stringify({ 1: long }), [
+        { ...FOUND[3], id: "1" },
+    ]);
     const sentence = plan.maintainers[0].text
         .split("```")
         .at(-1)
@@ -1134,10 +1116,7 @@ test("a post carries no link of the agent's own", () => {
         "1https://evil.example/d _https://evil.example/e_ www.evil.example/c",
         "done",
     ].join(" ");
-    const plan = answer({
-        community: [line(["1"], text)],
-        maintainers: [line(["4"], text)],
-    });
+    const plan = answer({ 1: text, 2: text, 3: text, 4: text });
     for (const post of [plan.community[0].text, plan.maintainers[0].text]) {
         const own = words(post).replace(/\n\nPublishers see .*$/s, "");
         assert.doesNotMatch(own, /https?:|www\.|\]\(/i);
@@ -1199,10 +1178,7 @@ test("a big listing change names 5 models a list and still fits a post at the lo
         owners: [],
         quiet: [],
     };
-    const plan = decision(
-        JSON.stringify({ community: [line(["1"], "x".repeat(400))] }),
-        [incident],
-    );
+    const plan = decision(JSON.stringify({ 1: "x".repeat(400) }), [incident]);
     assert.ok(plan.community[0].text.length <= 4096, "the card is delivered");
 });
 

@@ -196,6 +196,22 @@ describe("keys create --expires-in validation", () => {
     );
 });
 
+describe("keys create --budget validation", () => {
+    it.each(["", " ", "-1", "abc"])(
+        "rejects invalid budget %j",
+        async (invalidValue) => {
+            const { fetch } = prepare(null);
+            await expect(
+                keysCommand.parseAsync(
+                    ["create", "--name", "test", "--budget", invalidValue],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow();
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+});
+
 describe("keys revoke", () => {
     it("emits the revoked key id as JSON", async () => {
         const { fetch, stdout } = prepare(null);

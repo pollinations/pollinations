@@ -4,6 +4,7 @@ import {
     discordIds,
     edit,
     exclusive,
+    MAX_429_RETRY_AFTER_MS,
     payload,
     send,
     serial,
@@ -270,7 +271,11 @@ test("send and edit disable redirects and cancel non-OK response bodies", async 
         };
     };
     assert.equal(
-        await send("https://x.test/h", { content: "hi" }, { fetchImpl, sleep: noSleep }),
+        await send(
+            "https://x.test/h",
+            { content: "hi" },
+            { fetchImpl, sleep: noSleep },
+        ),
         false,
     );
     assert.equal(cancelled, 1);
@@ -281,4 +286,67 @@ test("send and edit disable redirects and cancel non-OK response bodies", async 
         false,
     );
     assert.equal(inits[1].redirect, "error");
+});
+
+test("send aborts a stalled 200 OK body read inside its timeout instead of wedging", async () => {
+    let attempts = 0;
+    let bodyCancelled = false;
+    const stalled = async () => {
+        attempts++;
+        return {
+            ok: true,
+            status: 200,
+            body: {
+                cancel: async () => {
+                    bodyCancelled = true;
+                },
+            },
+            json: () => new Promise(() => {}),
+        };
+    };
+    const result = await send(
+        "https://x.test/h",
+        { content: "hi" },
+        { fetchImpl: stalled, sleep: noSleep, timeoutMs: 25 },
+    );
+    assert.equal(result, false);
+    assert.equal(attempts, 3);
+    assert.equal(bodyCancelled, true);
+});
+
+test("send clamps extreme or negative 429 Retry-After headers and cancels error bodies", async () => {
+    const waits = [];
+    const sleep = async (ms) => waits.push(ms);
+    let cancelledCount = 0;
+    const responses = [
+        {
+            ok: false,
+            status: 429,
+            headers: { get: () => "86400" },
+            body: {
+                cancel: async () => {
+                    cancelledCount++;
+                },
+            },
+        },
+        {
+            ok: false,
+            status: 429,
+            headers: { get: () => "-5" },
+            body: {
+                cancel: async () => {
+                    cancelledCount++;
+                },
+            },
+        },
+        { ok: true, status: 204 },
+    ];
+    const ok = await send(
+        "https://x.test/h",
+        {},
+        { fetchImpl: async () => responses.shift(), sleep },
+    );
+    assert.equal(ok, true);
+    assert.deepEqual(waits, [MAX_429_RETRY_AFTER_MS, 0]);
+    assert.equal(cancelledCount, 2);
 });

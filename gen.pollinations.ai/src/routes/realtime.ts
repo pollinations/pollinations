@@ -150,6 +150,8 @@ type RealtimeBillingContext = {
     openResponses: number;
     /** Set when the client leaves; a response still open then costs the hold. */
     clientClosed?: boolean;
+    /** A response ended without usage after the client left. */
+    usageMissing?: boolean;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
@@ -868,7 +870,9 @@ async function settleRealtimeSession(
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
-    const unreported = tracking.clientClosed && tracking.openResponses > 0;
+    const unreported =
+        tracking.clientClosed &&
+        (tracking.openResponses > 0 || tracking.usageMissing);
     if (!hasPositiveUsage(usage) && !unreported) {
         if (!tracking.deductionAttempted) {
             try {
@@ -1067,9 +1071,12 @@ function collectBillingEvents(
         const eventData = parseEventData(event.data);
         const type = asRecord(eventData).type;
         if (type === "response.created") billing.openResponses += 1;
-        if (type === "response.done")
-            billing.openResponses = Math.max(0, billing.openResponses - 1);
         const responseBilling = extractResponseBilling(eventData);
+        if (type === "response.done") {
+            billing.openResponses = Math.max(0, billing.openResponses - 1);
+            if (billing.clientClosed && !responseBilling)
+                billing.usageMissing = true;
+        }
         if (responseBilling) {
             billing.cacheUsage.audioTokens +=
                 responseBilling.cacheUsage.audioTokens;

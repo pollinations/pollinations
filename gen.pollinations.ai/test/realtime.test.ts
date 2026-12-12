@@ -613,6 +613,34 @@ test.each([false, true])(
     },
 );
 
+test.each([
+    ["missing usage", { type: "response.done", response: {} }],
+    ["drain timeout", undefined],
+] as const)("charges the hold for a left response on %s", async (_, done) => {
+    const session = await openPaidRealtimeSession({
+        name: `azure-realtime-drain-${done ? "missing" : "timeout"}-key`,
+    });
+    const forwarded = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await forwarded;
+    const cancel = nextJsonMessage(session.upstream.server);
+    const upstreamClose = nextClose(session.upstream.server);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+        session.client.close(1000, "done");
+        await cancel;
+        if (done) session.upstream.server.send(JSON.stringify(done));
+        else vi.advanceTimersByTime(20_000);
+    } finally {
+        vi.useRealTimers();
+    }
+    await upstreamClose;
+    await waitOnExecutionContext(session.ctx);
+
+    const user = await waitForPackBalanceBelow(session.userId, 1);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.25, 8);
+});
+
 test("does not reply to an abnormal Azure close", async () => {
     const session = await openPaidRealtimeSession({
         name: "azure-realtime-abnormal-close-key",

@@ -14,6 +14,8 @@ import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
     COMPOSIO_TOOL_CALL_COST,
+    EXA_CONTENTS_PRICE_PER_PAGE,
+    EXA_MAX_FETCH_URLS,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -122,12 +124,12 @@ async function settleUsage(
     c: Context<Env>,
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
     usage: McpUsageReceipt,
+    cost: number,
     startedAt: Date,
     hold?: WalletHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
-    const cost = usageCost(server, usage);
     const price = cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -203,7 +205,27 @@ async function settleUsage(
     );
 }
 
-const COMPOSIO_MAX_MULTI_EXECUTE_TOOLS = 50;
+// Tools that act on every item of one array argument: the hold covers each
+// item, and a call with more than `max` items is refused before it runs.
+const perItemToolCosts: Partial<
+    Record<
+        string,
+        { tool: string; argument: string; max: number; unitCost: number }
+    >
+> = {
+    composio: {
+        tool: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        argument: "tools",
+        max: 50,
+        unitCost: COMPOSIO_TOOL_CALL_COST,
+    },
+    exa: {
+        tool: "web_fetch_exa",
+        argument: "urls",
+        max: EXA_MAX_FETCH_URLS,
+        unitCost: EXA_CONTENTS_PRICE_PER_PAGE,
+    },
+};
 
 function mcpToolCallHoldPrice(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
@@ -217,38 +239,22 @@ function mcpToolCallHoldPrice(
     if (Object.hasOwn(costs, tool)) {
         return roundPollenLedgerAmount(costs[tool] * multiplier);
     }
-    if (server.id === "composio" && tool === "COMPOSIO_MULTI_EXECUTE_TOOL") {
-        const args = params?.arguments;
-        const tools =
-            args && typeof args === "object" && "tools" in args
-                ? args.tools
-                : undefined;
-        if (
-            Array.isArray(tools) &&
-            tools.length > COMPOSIO_MAX_MULTI_EXECUTE_TOOLS
-        ) {
+    const perItem = perItemToolCosts[server.id];
+    if (perItem?.tool === tool) {
+        const items = (
+            params?.arguments as Record<string, unknown> | null | undefined
+        )?.[perItem.argument];
+        if (Array.isArray(items) && items.length > perItem.max) {
             throw new HTTPException(400, {
-                message: `COMPOSIO_MULTI_EXECUTE_TOOL accepts at most ${COMPOSIO_MAX_MULTI_EXECUTE_TOOLS} tools.`,
+                message: `${tool} accepts at most ${perItem.max} ${perItem.argument}.`,
             });
         }
-        const units = Array.isArray(tools) ? Math.max(1, tools.length) : 1;
-        return roundPollenLedgerAmount(
-            units * COMPOSIO_TOOL_CALL_COST * multiplier,
-        );
+        const units = Array.isArray(items) ? Math.max(1, items.length) : 1;
+        return roundPollenLedgerAmount(units * perItem.unitCost * multiplier);
     }
     return undefined;
 }
 
-const bodyLimitedMcpServers = new Set([
-    "ask-jev",
-    "composio",
-    "computer",
-    "exa",
-    "ffmpeg",
-    "pollinations",
-    "pollinations-code",
-    "visuals",
-]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
@@ -268,7 +274,6 @@ export const mcpRoutes = new Hono<Env>()
     )
     .use("/mcp/:serverId", auth())
     .post("/mcp/:serverId", async (c, next) => {
-        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
@@ -352,10 +357,33 @@ export const mcpRoutes = new Hono<Env>()
                 throw error;
             });
         if (server.billing === "usage_receipt") {
-            const usage = parseMcpUsageHeaders(response.headers);
+            // A receipt Gen can't bill is the server's bug: fail the call
+            // loudly and charge nothing, so the server gets fixed.
+            let usage: McpUsageReceipt | undefined;
+            let cost = 0;
+            try {
+                usage = parseMcpUsageHeaders(response.headers);
+                if (usage) cost = usageCost(server, usage);
+            } catch (error) {
+                await releaseHold();
+                c.var.log.error("Invalid MCP usage receipt: {error}", {
+                    server: server.id,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                    receipt: Object.fromEntries(
+                        Object.values(MCP_USAGE_HEADERS).map((header) => [
+                            header,
+                            response.headers.get(header),
+                        ]),
+                    ),
+                });
+                throw new HTTPException(502, {
+                    message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
+                });
+            }
             if (usage) {
                 try {
-                    await settleUsage(c, server, usage, startedAt, hold);
+                    await settleUsage(c, server, usage, cost, startedAt, hold);
                 } catch (error) {
                     c.var.log.error("MCP billing failed: {error}", {
                         error:

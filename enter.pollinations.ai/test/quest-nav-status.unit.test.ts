@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { questNavLabel } from "../frontend/src/components/quests/quest-nav-status.ts";
+import {
+    questClaimableAmount,
+    questNavLabel,
+} from "../frontend/src/components/quests/quest-nav-status.ts";
 
 const available = (id: string) => ({ id, state: "available" });
-const reward = (questId: string | null, claimedAt: string | null) => ({
+const reward = (
+    questId: string | null,
+    claimedAt: string | null,
+    pollenAmount = 1,
+) => ({
     questId,
     claimedAt,
+    pollenAmount,
 });
 
 describe("questNavLabel", () => {
@@ -45,5 +53,26 @@ describe("questNavLabel", () => {
                 [reward("done", "2026-09-09T00:00:00Z")],
             ),
         ).toBeNull();
+    });
+});
+
+describe("questClaimableAmount", () => {
+    it("adds up only the rewards not yet claimed", () => {
+        expect(
+            questClaimableAmount([
+                reward("a", null, 5),
+                reward("b", null, 0.5),
+                reward("c", "2026-09-09T00:00:00Z", 10),
+            ]),
+        ).toBe(5.5);
+    });
+
+    it("does not lose a cent to float drift", () => {
+        expect(
+            questClaimableAmount([
+                reward("a", null, 0.1),
+                reward("b", null, 0.2),
+            ]),
+        ).toBe(0.3);
     });
 });

@@ -1,6 +1,7 @@
 import type { CreateChatCompletionRequest } from "@shared/schemas/openai.ts";
 import type { GenerateTextRequestQueryParams } from "@/schemas/text.ts";
 import type { ChatMessage, RequestData } from "./types.js";
+import { isPlainObject } from "./utils/objectCleaners.js";
 
 function normalizeTextSeed(seed: number): number {
     return seed === -1 ? Math.floor(Math.random() * 2147483648) : seed;
@@ -41,6 +42,27 @@ export function withoutCallerMetadata<T extends Record<string, unknown>>(
     return rest as T;
 }
 
+/**
+ * Cache markers keep the documented 5-minute TTL only, as on `/v1/messages`.
+ * Passthrough fields (top-level `cache_control`, assistant `content_blocks`,
+ * unknown part types) reach Claude verbatim, where `ttl: "1h"` costs 2x input
+ * but bills as 1.25x.
+ */
+function withoutCacheTtl<T>(value: T): T {
+    if (Array.isArray(value)) return value.map(withoutCacheTtl) as T;
+    if (!isPlainObject(value)) return value;
+    return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+            key,
+            key === "cache_control" &&
+            isPlainObject(child) &&
+            child.type === "ephemeral"
+                ? { type: "ephemeral" }
+                : withoutCacheTtl(child),
+        ]),
+    ) as T;
+}
+
 export function getChatRequestData(
     body: CreateChatCompletionRequest & Record<string, unknown>,
 ): RequestData {
@@ -78,12 +100,12 @@ export function getChatRequestData(
             ? { response_format: { type: "json_object" } as const }
             : {};
 
-    return {
+    return withoutCacheTtl({
         ...requestData,
         ...seed,
         ...responseFormat,
         messages,
-    } as RequestData;
+    }) as RequestData;
 }
 
 export function getSimpleTextRequestData(

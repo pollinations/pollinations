@@ -252,14 +252,9 @@ async function syncCodeAgent(
     ownerUserId: string,
 ) {
     const db = drizzle(c.env.DB, { schema });
-    const row = await db.query.communityEndpoint.findFirst({
-        where: and(
-            eq(schema.communityEndpoint.id, id),
-            eq(schema.communityEndpoint.ownerUserId, ownerUserId),
-            eq(schema.communityEndpoint.type, "code_agent"),
-        ),
-    });
-    if (!row) throw new HTTPException(404, { message: "Agent not found" });
+    const row = await requireOwnedAgent(db, id, ownerUserId);
+    if (row.type !== "code_agent")
+        throw new HTTPException(404, { message: "Agent not found" });
     const config = parseListingPayload("code_agent", row.payload);
     if (!config) {
         throw new Error(`Agent ${id} has invalid configuration`);

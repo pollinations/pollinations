@@ -595,21 +595,6 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                       });
             const inst = zdt.toInstant();
 
-            if (
-                zdt.toPlainDate().toString() >= "2021-12-14" &&
-                zdt.toPlainDate().toString() <= "2021-12-22"
-            )
-                console.error(
-                    "[dbg2]",
-                    zdt.toPlainDate().toString(),
-                    "inst:",
-                    inst.toString(),
-                    "emitted:",
-                    emittedByRule,
-                    "passesAfter:",
-                    !afterInstant ||
-                        inst.epochNanoseconds > afterInstant.epochNanoseconds,
-                );
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;
             // A skipped local day (Samoa dropped 2011-12-30) resolves to the next day's
             // instant; one instant is one occurrence.

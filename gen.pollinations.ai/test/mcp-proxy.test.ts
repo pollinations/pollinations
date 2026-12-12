@@ -827,13 +827,15 @@ test("refuses agent run tokens on Connectors", async () => {
     expect(response.status).toBe(403);
 });
 
-test("prepaid keys and their agents cannot open account-scoped MCP services", async () => {
+// ffmpeg bills from a receipt after the call, with no key-budget check first.
+test("prepaid keys and their agents cannot open account-scoped or receipt-billed MCP services", async () => {
     const mocks = createFetchMock({ tinybird: createMockTinybird() });
     await mocks.enable("tinybird");
     onTestFinished(teardownFetchMock);
     const prepaid = await createTestApiKey({
         createdVia: "x402",
         user: { packBalance: 2 },
+        pollenBudget: 2,
     });
     const run = await signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
@@ -842,7 +844,7 @@ test("prepaid keys and their agents cannot open account-scoped MCP services", as
         agentModelId: "community/owner/agent",
     });
     for (const key of [prepaid.key, run]) {
-        for (const server of ["computer", "composio", "machines"]) {
+        for (const server of ["computer", "composio", "machines", "ffmpeg"]) {
             const ctx = createExecutionContext();
             const response = await worker.fetch(
                 new Request(`https://gen.pollinations.ai/mcp/${server}`, {

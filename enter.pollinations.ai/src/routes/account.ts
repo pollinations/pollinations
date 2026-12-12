@@ -1584,7 +1584,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Balance",
             description:
-                "Returns the balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage`, a dashboard session or an x402 prepaid key, whose account is its own), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
+                "Returns the balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage` or a dashboard session), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
             responses: {
                 200: {
                     description: "Balance",
@@ -1606,14 +1606,11 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
             const keyBudget = apiKey?.pollenBalance ?? null;
-            // A prepaid key is the only key on its own account.
-            const prepaid = isPrepaidKey(apiKey);
-            const canViewAccount =
-                prepaid || hasAccountPermission(apiKey, "usage");
+            const canViewAccount = hasAccountPermission(apiKey, "usage");
 
             // Unbudgeted keys cannot see any balance without account:usage.
             // Agent runs never get it, but they see their parent key's budget.
-            if (keyBudget == null && !prepaid) {
+            if (keyBudget == null) {
                 if (c.var.auth.agentRun) {
                     throw new HTTPException(403, {
                         message:
@@ -2830,8 +2827,8 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                // A prepaid key gets no owner, so media treats it as
-                // unattached: it can upload inputs but not list or manage them.
+                // Prepaid keys share one holding account. Without an owner,
+                // media lets them upload inputs but not list or manage uploads.
                 userId: isPrepaidKey(apiKey)
                     ? null
                     : (c.var.auth.user?.id ?? null),

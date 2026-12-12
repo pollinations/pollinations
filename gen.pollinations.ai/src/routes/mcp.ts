@@ -317,7 +317,10 @@ export const mcpRoutes = new Hono<Env>()
         }
         if (
             isPrepaidKey(c.var.auth.apiKey) &&
-            (server.userScoped || server.id === "machines")
+            (server.userScoped ||
+                server.id === "machines" ||
+                (server.billing === "usage_receipt" &&
+                    server.priceMultiplier > 0))
         ) {
             throw new HTTPException(403, {
                 message: PREPAID_KEY_REFUSAL,

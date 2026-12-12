@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { isPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -179,9 +180,13 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             // Every account that submitted this identical request keeps
             // reading the shared record, including when a new run replaces
             // a terminal one.
-            const ownerIds = [
-                ...new Set([...(previous?.ownerIds ?? []), job.auth.user.id]),
-            ];
+            const ownerIds = new Set(previous?.ownerIds);
+            const prepaidKeyIds = new Set(previous?.prepaidKeyIds);
+            if (job.auth.apiKey && isPrepaidKey(job.auth.apiKey)) {
+                prepaidKeyIds.add(job.auth.apiKey.id);
+            } else {
+                ownerIds.add(job.auth.user.id);
+            }
             status = cachePresent ? "succeeded" : "pending";
             if (cachePresent) {
                 await body?.cancel();
@@ -192,7 +197,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 await this.persist(job, body);
             }
             await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
-                ownerIds,
+                ownerIds: [...ownerIds],
+                ...(prepaidKeyIds.size > 0 && {
+                    prepaidKeyIds: [...prepaidKeyIds],
+                }),
                 cache: job.cache,
                 status,
                 createdAt: sameRun ? previous.createdAt : Date.now(),
@@ -207,9 +215,16 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     }
 
     /** Other accounts see a 404, even if they can guess the request hash. */
-    async status(userId: string): Promise<AsyncJobRecord | null> {
+    async status(
+        userId: string,
+        prepaidKeyId?: string,
+    ): Promise<AsyncJobRecord | null> {
         const record = await this.readRecord();
-        return record?.ownerIds.includes(userId) ? record : null;
+        const owns =
+            prepaidKeyId === undefined
+                ? record?.ownerIds.includes(userId)
+                : record?.prepaidKeyIds?.includes(prepaidKeyId);
+        return owns ? record : null;
     }
 
     private async readRecord(): Promise<AsyncJobRecord | null> {

@@ -17,18 +17,12 @@ import {
     paymentId,
     preparePurchase,
 } from "../../src/services/x402-key-purchases.ts";
-import { test } from "../fixtures.ts";
+import { createApiKeyViaApi, test } from "../fixtures.ts";
 
 const randomHex = (bytes: number) =>
     `0x${Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (byte) =>
         byte.toString(16).padStart(2, "0"),
     ).join("")}`;
-
-// Every purchase creates one account, whose key carries the x402 source.
-const x402Accounts = async () =>
-    (await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM apikey WHERE json_extract(metadata, '$.createdVia') = 'x402'",
-    ).first<number>("n")) ?? 0;
 
 describe("x402 prepaid API keys", () => {
     test("documents the responses of every x402 key route", async () => {
@@ -132,7 +126,7 @@ describe("x402 prepaid API keys", () => {
 
     test("rejects invalid purchase amounts", async () => {
         for (const method of ["GET", "POST"]) {
-            for (const value of ["0", "0.50", "0.99", "10000.01", "1e2"]) {
+            for (const value of ["0", "10000.01", "1e2", "0.001"]) {
                 const response = await SELF.fetch(
                     `http://localhost:3000/api/x402/keys/${value}`,
                     { method },
@@ -142,7 +136,18 @@ describe("x402 prepaid API keys", () => {
         }
     });
 
-    test("offers an exact x402 challenge", async () => {
+    test("offers an exact x402 challenge for a configured holding account", async ({
+        accountToken,
+    }) => {
+        const ownerKey = await createApiKeyViaApi(accountToken, {
+            name: "holding-owner-challenge",
+        });
+        const owner = await env.DB.prepare(
+            "SELECT user_id FROM apikey WHERE id = ?",
+        )
+            .bind(ownerKey.id)
+            .first<{ user_id: string }>();
+        if (!owner) throw new Error("Test account is missing");
         // The SDK needs facilitator capabilities to build the challenge.
         const originalFetch = globalThis.fetch;
         vi.stubGlobal(
@@ -174,13 +179,14 @@ describe("x402 prepaid API keys", () => {
         for (const method of ["GET", "POST"]) {
             for (const [value, atomicAmount] of [
                 ["p2", "2000000"],
-                ["1.50", "1500000"],
+                ["0.50", "500000"],
             ]) {
                 const response = await x402KeysRoutes.request(
                     `http://localhost/${value}`,
                     { method },
                     {
                         ...env,
+                        X402_HOLDING_USER_ID: owner.user_id,
                         WEFT_SELLER_API_KEY: "ax_test",
                         WEFT_FACILITATOR_URL:
                             "https://x402.staging.weft.network",
@@ -211,20 +217,34 @@ describe("x402 prepaid API keys", () => {
         }
     });
 
-    test("credits a purchase's own account only once", async () => {
+    test("credits a new key and its holding wallet only once", async ({
+        accountToken,
+    }) => {
+        const ownerKey = await createApiKeyViaApi(accountToken, {
+            name: "holding-owner",
+        });
+        const owner = await env.DB.prepare(
+            "SELECT user_id, pack_balance FROM apikey JOIN user ON user.id = apikey.user_id WHERE apikey.id = ?",
+        )
+            .bind(ownerKey.id)
+            .first<{ user_id: string; pack_balance: number | null }>();
+        if (!owner) throw new Error("Test account is missing");
+
         const id = crypto.randomUUID();
-        const issued = await preparePurchase(env, undefined, id, "1.50");
+        const issued = await preparePurchase(
+            env,
+            undefined,
+            id,
+            owner.user_id,
+            "0.50",
+        );
         expect(issued.key).toMatch(/^sk_/);
         const pending = await getPurchase(env.DB, id);
         expect(pending?.credited_at).toBeNull();
-        expect(pending?.user_id).toBe(issued.userId);
         expect(pending?.encrypted_key).not.toContain(issued.key);
-        const accounts = await x402Accounts();
         await expect(
-            preparePurchase(env, undefined, id, "1.50"),
+            preparePurchase(env, undefined, id, owner.user_id, "0.50"),
         ).rejects.toThrow("already used");
-        // The refused replay leaves no account or key behind.
-        expect(await x402Accounts()).toBe(accounts);
         expect((await getPurchase(env.DB, id))?.key_id).toBe(issued.id);
 
         const before = await SELF.fetch(
@@ -232,29 +252,26 @@ describe("x402 prepaid API keys", () => {
             { headers: { Authorization: `Bearer ${issued.key}` } },
         );
         expect(before.status).toBe(200);
-        expect(await before.json()).toMatchObject({ balance: 0 });
+        expect(await before.json()).toEqual({ balance: 0 });
 
         await Promise.all([
-            creditPurchase(env.DB, id, issued.userId, issued.id),
-            creditPurchase(env.DB, id, issued.userId, issued.id),
+            creditPurchase(env.DB, id, owner.user_id, issued.id),
+            creditPurchase(env.DB, id, owner.user_id, issued.id),
         ]);
-        await creditPurchase(env.DB, id, issued.userId, issued.id);
+        await creditPurchase(env.DB, id, owner.user_id, issued.id);
 
         const keyBalance = await SELF.fetch(
             "http://localhost:3000/api/account/balance",
             { headers: { Authorization: `Bearer ${issued.key}` } },
         );
         expect(keyBalance.status).toBe(200);
-        expect(await keyBalance.json()).toMatchObject({ balance: 1.5 });
+        expect(await keyBalance.json()).toEqual({ balance: 0.5 });
         const account = await env.DB.prepare(
-            "SELECT pack_balance, quest_pollen_restricted FROM user WHERE id = ?",
+            "SELECT pack_balance FROM user WHERE id = ?",
         )
-            .bind(issued.userId)
-            .first<{ pack_balance: number; quest_pollen_restricted: number }>();
-        expect(account).toEqual({
-            pack_balance: 1.5,
-            quest_pollen_restricted: 1,
-        });
+            .bind(owner.user_id)
+            .first<{ pack_balance: number }>();
+        expect(account?.pack_balance).toBe((owner.pack_balance ?? 0) + 0.5);
 
         const delegated = await signAgentRunToken({
             secret: env.BETTER_AUTH_SECRET,
@@ -270,9 +287,8 @@ describe("x402 prepaid API keys", () => {
             expect(status.status).toBe(200);
             expect(await status.json()).toMatchObject({
                 id: issued.id,
-                // No owner, so media lets it upload but not list or manage.
                 userId: null,
-                pollenBudget: null,
+                pollenBudget: 0.5,
             });
             for (const path of [
                 "account/profile",
@@ -314,15 +330,37 @@ describe("x402 prepaid API keys", () => {
         expect((await getPurchase(env.DB, id))?.credited_at).not.toBeNull();
     });
 
-    test("rejects reusing one payment for a different pack", async () => {
+    test("rejects reusing one payment for a different pack", async ({
+        accountToken,
+    }) => {
+        const ownerKey = await createApiKeyViaApi(accountToken, {
+            name: "holding-owner-2",
+        });
+        const owner = await env.DB.prepare(
+            "SELECT user_id FROM apikey WHERE id = ?",
+        )
+            .bind(ownerKey.id)
+            .first<{ user_id: string }>();
+        if (!owner) throw new Error("Test account is missing");
         const id = crypto.randomUUID();
-        await preparePurchase(env, undefined, id, "p2");
-        await expect(preparePurchase(env, undefined, id, "p5")).rejects.toThrow(
-            "already used",
-        );
+        await preparePurchase(env, undefined, id, owner.user_id, "p2");
+        await expect(
+            preparePurchase(env, undefined, id, owner.user_id, "p5"),
+        ).rejects.toThrow("already used");
     });
 
-    test("answers a settled payment replayed for another pack with 409", async () => {
+    test("answers a settled payment replayed for another pack with 409", async ({
+        accountToken,
+    }) => {
+        const ownerKey = await createApiKeyViaApi(accountToken, {
+            name: "holding-owner-replay",
+        });
+        const owner = await env.DB.prepare(
+            "SELECT user_id FROM apikey WHERE id = ?",
+        )
+            .bind(ownerKey.id)
+            .first<{ user_id: string }>();
+        if (!owner) throw new Error("Test account is missing");
         const signature = encodePaymentSignatureHeader({
             x402Version: 2,
             accepted: {
@@ -334,14 +372,21 @@ describe("x402 prepaid API keys", () => {
             },
         } as unknown as Parameters<typeof encodePaymentSignatureHeader>[0]);
         const id = await paymentId(signature);
-        const issued = await preparePurchase(env, undefined, id, "p2");
-        await creditPurchase(env.DB, id, issued.userId, issued.id);
+        const issued = await preparePurchase(
+            env,
+            undefined,
+            id,
+            owner.user_id,
+            "p2",
+        );
+        await creditPurchase(env.DB, id, owner.user_id, issued.id);
 
         const response = await x402KeysRoutes.request(
             "http://localhost/p5",
             { method: "POST", headers: { "payment-signature": signature } },
             {
                 ...env,
+                X402_HOLDING_USER_ID: owner.user_id,
                 WEFT_SELLER_API_KEY: "ax_test",
                 WEFT_FACILITATOR_URL: "https://x402.staging.weft.network",
                 WEFT_NETWORK: "eip155:84532",
@@ -356,12 +401,17 @@ describe("x402 prepaid API keys", () => {
         const facilitator = "https://x402.staging.weft.network";
         // Mounted with the app logger, which the credit-failure branch uses.
         const app = new Hono<Env>().use("*", logger).route("/", x402KeysRoutes);
-        const send = (pack: string, headers: Record<string, string> = {}) =>
+        const send = (
+            holdingUserId: string,
+            pack: string,
+            headers: Record<string, string> = {},
+        ) =>
             app.request(
                 `http://localhost/${pack}`,
                 { method: "POST", headers },
                 {
                     ...env,
+                    X402_HOLDING_USER_ID: holdingUserId,
                     WEFT_SELLER_API_KEY: "ax_test",
                     WEFT_FACILITATOR_URL: facilitator,
                     WEFT_NETWORK: "eip155:84532",
@@ -370,14 +420,30 @@ describe("x402 prepaid API keys", () => {
                 createExecutionContext(),
             );
 
-        // Totals across every purchase's own account.
-        const ledger = async () =>
+        async function holdingOwner(accountToken: string, name: string) {
+            const key = await createApiKeyViaApi(accountToken, { name });
+            const row = await env.DB.prepare(
+                "SELECT user_id FROM apikey WHERE id = ?",
+            )
+                .bind(key.id)
+                .first<{ user_id: string }>();
+            if (!row) throw new Error("Test account is missing");
+            return row.user_id;
+        }
+
+        const ledger = async (userId: string) =>
             (await env.DB.prepare(
-                `SELECT
-                    (SELECT COALESCE(SUM(pack_balance), 0) FROM user WHERE id LIKE 'x402\\_%' ESCAPE '\\') AS paid,
-                    (SELECT COUNT(*) FROM apikey WHERE json_extract(metadata, '$.createdVia') = 'x402') AS keys,
-                    (SELECT COUNT(*) FROM x402_key_purchase) AS purchases`,
-            ).first()) as Record<"paid" | "keys" | "purchases", number>;
+                `SELECT COALESCE(u.pack_balance, 0) AS paid,
+                    (SELECT COUNT(*) FROM apikey WHERE user_id = u.id) AS keys,
+                    (SELECT COALESCE(SUM(pollen_balance), 0) FROM apikey WHERE user_id = u.id) AS key_pollen,
+                    (SELECT COUNT(*) FROM x402_key_purchase WHERE user_id = u.id) AS purchases
+                 FROM user u WHERE u.id = ?`,
+            )
+                .bind(userId)
+                .first()) as Record<
+                "paid" | "keys" | "key_pollen" | "purchases",
+                number
+            >;
 
         const payer = "0x1111111111111111111111111111111111111111";
 
@@ -431,9 +497,11 @@ describe("x402 prepaid API keys", () => {
 
         // A payment for the route's own terms. The facilitator is stubbed,
         // so the transfer needs no real signature.
-        async function payment(pack: string) {
+        async function payment(holdingUserId: string, pack: string) {
             stubFacilitator();
-            const terms = (await send(pack)).headers.get("payment-required");
+            const terms = (await send(holdingUserId, pack)).headers.get(
+                "payment-required",
+            );
             vi.unstubAllGlobals();
             if (!terms) throw new Error("Missing x402 payment terms");
             const challenge = decodePaymentRequiredHeader(terms);
@@ -468,15 +536,17 @@ describe("x402 prepaid API keys", () => {
                 },
             });
 
-        test("independent purchases get separate accounts and read only their own key usage", async ({
+        test("independent purchases can read only their own key usage", async ({
+            accountToken,
             mocks,
         }) => {
+            const owner = await holdingOwner(accountToken, "usage-owner");
             const purchases: { id: string; key: string }[] = [];
             const fixtureFetch = globalThis.fetch;
             for (const pack of ["p2", "p5"]) {
-                const buyer = await payment(pack);
+                const buyer = await payment(owner, pack);
                 stubFacilitator();
-                const response = await send(pack, {
+                const response = await send(owner, pack, {
                     "payment-signature": buyer.signature,
                 });
                 vi.unstubAllGlobals();
@@ -486,16 +556,6 @@ describe("x402 prepaid API keys", () => {
                 );
             }
             expect(purchases[0].id).not.toBe(purchases[1].id);
-            const owners = await Promise.all(
-                purchases.map(({ id }) =>
-                    env.DB.prepare("SELECT user_id FROM apikey WHERE id = ?")
-                        .bind(id)
-                        .first<string>("user_id"),
-                ),
-            );
-            expect(owners[0]).toMatch(/^x402_/);
-            expect(owners[1]).toMatch(/^x402_/);
-            expect(owners[0]).not.toBe(owners[1]);
             // The facilitator fixture swaps global fetch. Route usage through
             // this test's Tinybird fixture for both authenticated reads.
             globalThis.fetch = fixtureFetch;
@@ -515,14 +575,23 @@ describe("x402 prepaid API keys", () => {
             );
         });
 
-        test("never returns a key for a recorded payment", async () => {
-            const pending = await payment("p2");
-            await preparePurchase(env, undefined, pending.id, "p2");
-            const done = await payment("p5");
-            const issued = await preparePurchase(env, undefined, done.id, "p5");
-            await creditPurchase(env.DB, done.id, issued.userId, issued.id);
+        test("never returns a key for a recorded payment", async ({
+            accountToken,
+        }) => {
+            const owner = await holdingOwner(accountToken, "replay-recorded");
+            const pending = await payment(owner, "p2");
+            await preparePurchase(env, undefined, pending.id, owner, "p2");
+            const done = await payment(owner, "p5");
+            const issued = await preparePurchase(
+                env,
+                undefined,
+                done.id,
+                owner,
+                "p5",
+            );
+            await creditPurchase(env.DB, done.id, owner, issued.id);
             expect(await paymentId(variant(done))).toBe(done.id);
-            const before = await ledger();
+            const before = await ledger(owner);
             const calls = stubFacilitator();
 
             const responses = await Promise.all(
@@ -532,7 +601,7 @@ describe("x402 prepaid API keys", () => {
                     [variant(done), "p5"],
                     [done.signature, "p2"],
                 ].map(([signature, pack]) =>
-                    send(pack, { "payment-signature": signature }),
+                    send(owner, pack, { "payment-signature": signature }),
                 ),
             );
             vi.unstubAllGlobals();
@@ -547,7 +616,7 @@ describe("x402 prepaid API keys", () => {
             }
             expect(calls).not.toContain("/verify");
             expect(calls).not.toContain("/settle");
-            expect(await ledger()).toEqual(before);
+            expect(await ledger(owner)).toEqual(before);
             expect(
                 (await getPurchase(env.DB, pending.id))?.credited_at,
             ).toBeNull();
@@ -555,21 +624,30 @@ describe("x402 prepaid API keys", () => {
 
         // Purchases recorded before transfer ids are stored under the hash of
         // the whole envelope.
-        async function oldPurchase() {
-            const buyer = await payment("p2");
+        async function oldPurchase(owner: string) {
+            const buyer = await payment(owner, "p2");
             const oldId = await legacyPaymentId(buyer.signature);
             expect(oldId).not.toBe(buyer.id);
-            const issued = await preparePurchase(env, undefined, oldId, "p2");
-            await creditPurchase(env.DB, oldId, issued.userId, issued.id);
+            const issued = await preparePurchase(
+                env,
+                undefined,
+                oldId,
+                owner,
+                "p2",
+            );
+            await creditPurchase(env.DB, oldId, owner, issued.id);
             return buyer;
         }
 
-        test("an old purchase replayed as recorded gets 409 before verify", async () => {
-            const buyer = await oldPurchase();
-            const before = await ledger();
+        test("an old purchase replayed as recorded gets 409 before verify", async ({
+            accountToken,
+        }) => {
+            const owner = await holdingOwner(accountToken, "old-replay");
+            const buyer = await oldPurchase(owner);
+            const before = await ledger(owner);
             const calls = stubFacilitator();
 
-            const response = await send("p2", {
+            const response = await send(owner, "p2", {
                 "payment-signature": buyer.signature,
             });
             vi.unstubAllGlobals();
@@ -578,12 +656,15 @@ describe("x402 prepaid API keys", () => {
             expect(await response.text()).not.toContain("sk_");
             expect(calls).not.toContain("/verify");
             expect(calls).not.toContain("/settle");
-            expect(await ledger()).toEqual(before);
+            expect(await ledger(owner)).toEqual(before);
         });
 
         // Other unsigned fields give another old id, so only the facilitator
         // refusing the spent nonce stops this replay.
-        test("an old purchase in another envelope gets no key when its nonce is refused", async () => {
+        test("an old purchase in another envelope gets no key when its nonce is refused", async ({
+            accountToken,
+        }) => {
+            const owner = await holdingOwner(accountToken, "old-variant");
             const reason = "invalid_exact_evm_nonce_already_used";
             for (const refusal of [
                 { "/verify": { isValid: false, invalidReason: reason, payer } },
@@ -597,11 +678,11 @@ describe("x402 prepaid API keys", () => {
                     },
                 },
             ]) {
-                const buyer = await oldPurchase();
-                const before = await ledger();
+                const buyer = await oldPurchase(owner);
+                const before = await ledger(owner);
                 const calls = stubFacilitator(undefined, refusal);
 
-                const response = await send("p2", {
+                const response = await send(owner, "p2", {
                     "payment-signature": variant(buyer),
                 });
                 vi.unstubAllGlobals();
@@ -609,17 +690,21 @@ describe("x402 prepaid API keys", () => {
                 expect(response.status).toBe(402);
                 expect(await response.text()).not.toContain("sk_");
                 expect(calls).toContain("/verify");
-                const after = await ledger();
+                const after = await ledger(owner);
                 expect(after.paid).toBe(before.paid);
+                expect(after.key_pollen).toBe(before.key_pollen);
                 expect(
                     (await getPurchase(env.DB, buyer.id))?.credited_at ?? null,
                 ).toBeNull();
             }
         });
 
-        test("one transfer in two envelopes verified at once is one purchase", async () => {
-            const buyer = await payment("p2");
-            const before = await ledger();
+        test("one transfer in two envelopes verified at once is one purchase", async ({
+            accountToken,
+        }) => {
+            const owner = await holdingOwner(accountToken, "race-envelopes");
+            const buyer = await payment(owner, "p2");
+            const before = await ledger(owner);
             let verified = 0;
             let release = () => {};
             const bothVerified = new Promise<void>((resolve) => {
@@ -632,7 +717,7 @@ describe("x402 prepaid API keys", () => {
 
             const responses = await Promise.all(
                 [buyer.signature, variant(buyer)].map((signature) =>
-                    send("p2", { "payment-signature": signature }),
+                    send(owner, "p2", { "payment-signature": signature }),
                 ),
             );
             vi.unstubAllGlobals();
@@ -644,21 +729,23 @@ describe("x402 prepaid API keys", () => {
                     .sort((a, b) => a - b),
             ).toEqual([200, 409]);
             expect(calls.filter((path) => path === "/settle")).toHaveLength(1);
-            expect(await ledger()).toEqual({
+            expect(await ledger(owner)).toEqual({
                 paid: before.paid + 2,
                 keys: before.keys + 1,
+                key_pollen: before.key_pollen + 2,
                 purchases: before.purchases + 1,
             });
         });
 
-        test("credits a racing payment once", async () => {
-            const buyer = await payment("p2");
-            const before = await ledger();
+        test("credits a racing payment once", async ({ accountToken }) => {
+            const owner = await holdingOwner(accountToken, "race-duplicate");
+            const buyer = await payment(owner, "p2");
+            const before = await ledger(owner);
             const calls = stubFacilitator();
 
             const responses = await Promise.all(
                 Array.from({ length: 4 }, () =>
-                    send("p2", { "payment-signature": buyer.signature }),
+                    send(owner, "p2", { "payment-signature": buyer.signature }),
                 ),
             );
             vi.unstubAllGlobals();
@@ -669,16 +756,20 @@ describe("x402 prepaid API keys", () => {
                     .sort((a, b) => a - b),
             ).toEqual([200, 409, 409, 409]);
             expect(calls.filter((path) => path === "/settle")).toHaveLength(1);
-            expect(await ledger()).toEqual({
+            expect(await ledger(owner)).toEqual({
                 paid: before.paid + 2,
                 keys: before.keys + 1,
+                key_pollen: before.key_pollen + 2,
                 purchases: before.purchases + 1,
             });
         });
 
-        test("a failed credit answers 503 without a key", async () => {
-            const buyer = await payment("p2");
-            const before = await ledger();
+        test("a failed credit answers 503 without a key", async ({
+            accountToken,
+        }) => {
+            const owner = await holdingOwner(accountToken, "credit-failure");
+            const buyer = await payment(owner, "p2");
+            const before = await ledger(owner);
             const calls = stubFacilitator();
             const batch = env.DB.batch.bind(env.DB);
             let failed = false;
@@ -692,7 +783,7 @@ describe("x402 prepaid API keys", () => {
                 });
             try {
                 const headers = { "payment-signature": buyer.signature };
-                const first = await send("p2", headers);
+                const first = await send(owner, "p2", headers);
                 expect(failed).toBe(true);
                 expect(first.status).toBe(503);
                 const body = await first.text();
@@ -703,11 +794,11 @@ describe("x402 prepaid API keys", () => {
                 expect(
                     (await getPurchase(env.DB, buyer.id))?.credited_at,
                 ).toBeNull();
-                expect((await send("p2", headers)).status).toBe(409);
+                expect((await send(owner, "p2", headers)).status).toBe(409);
                 expect(calls.filter((path) => path === "/settle")).toHaveLength(
                     1,
                 );
-                expect((await ledger()).paid).toBe(before.paid);
+                expect((await ledger(owner)).paid).toBe(before.paid);
             } finally {
                 failCredit.mockRestore();
                 vi.unstubAllGlobals();

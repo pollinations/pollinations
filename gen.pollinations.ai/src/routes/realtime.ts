@@ -1672,8 +1672,9 @@ async function releaseSessionHold(
     );
 }
 
-// A session bills as it runs, with no hold to stop it, so it can overdraw
-// far more than one request.
+// Prepaid keys share one wallet. A session grows its wallet hold as it runs
+// without checking the key's budget again, so it could spend other buyers'
+// credit.
 const PREPAID_REALTIME_REFUSAL =
     "Prepaid keys can't open Realtime sessions. Sign in at https://enter.pollinations.ai and create a key there to use Realtime.";
 

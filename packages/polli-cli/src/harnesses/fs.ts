@@ -23,6 +23,7 @@ export const resolveHomePath = (home: string, path: string) =>
 
 const isExecutable = (path: string) => {
     try {
+        if (!statSync(path).isFile()) return false;
         accessSync(path, constants.X_OK);
         return true;
     } catch {

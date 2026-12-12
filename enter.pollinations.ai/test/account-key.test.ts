@@ -207,6 +207,41 @@ test("the key lookup budget only reports what it would refuse", async ({
     expect(outcomes).toEqual(["valid", "rejected", "error"]);
 });
 
+test("the key lookup retries once when D1's queue refuses it", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, {
+        name: "overloaded",
+    });
+    const refuse = (message: string) => () => {
+        throw new Error(`D1_ERROR: D1 DB is overloaded. ${message}`);
+    };
+    const queued = refuse("Requests queued for too long.");
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        prepare.mockImplementationOnce(queued);
+        expect((await authenticateKey(key))?.apiKey).toBeTruthy();
+
+        prepare.mockClear();
+        prepare.mockImplementation(queued);
+        await expect(authenticateKey(`${key}x`)).rejects.toThrow(/overloaded/);
+        expect(prepare).toHaveBeenCalledTimes(2);
+
+        // Over its CPU and memory budget, D1 gets no second query.
+        prepare.mockClear();
+        prepare.mockImplementation(
+            refuse("Too many resources consumed within a 10 second window"),
+        );
+        await expect(authenticateKey(`${key}y`)).rejects.toThrow(/resources/);
+        expect(prepare).toHaveBeenCalledTimes(1);
+    } finally {
+        vi.restoreAllMocks();
+    }
+});
+
 test("a failing lookup budget does not stop a valid key", async ({
     accountToken,
     mocks,

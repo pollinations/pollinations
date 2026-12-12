@@ -8,12 +8,14 @@ const array = (value) =>
 const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
 // Keep inline Atom XHTML in document order: escape its child markup so the
 // parser returns it as one text value instead of a key-ordered object.
+// Atom allows it in content, summary and title, optionally prefixed
+// (<atom:summary>); the close tag must carry the same prefix.
 const escapeXmlText = (value) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeInlineXhtml = (xml) =>
     xml.replace(
-        /(<content\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/content>)/gi,
-        (_, open, inner, close) => open + escapeXmlText(inner) + close,
+        /(<((?:[A-Za-z_][\w.-]*:)?(?:content|summary|title))\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/\2>)/gi,
+        (_, open, _tag, inner, close) => open + escapeXmlText(inner) + close,
     );
 const cutCharacters = (value, limit) => {
     const characters = [...value];

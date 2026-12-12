@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Pollen Mixtape",
+    "url": null,
+    "description": "Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "library",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/pollen-mixtape",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20563",
+    "approvedDate": "2026-12-12",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/ac5a786b-46da-4cff-a9ff-c308692c712c"
+  },
+  {
     "emoji": "🎮",
     "name": "Doodle Dungeon",
     "url": "https://polli-doodle-dungeon.surge.sh",

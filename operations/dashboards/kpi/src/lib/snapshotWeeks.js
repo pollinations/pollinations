@@ -2,34 +2,47 @@ import { currentWeekStart } from "./format";
 
 const DAY_MS = 86_400_000;
 
+function addDays(date, days) {
+    return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS)
+        .toISOString()
+        .slice(0, 10);
+}
+
+function mondayOf(date) {
+    const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+    return addDays(date, -((day + 6) % 7));
+}
+
 /**
- * Pairs each Monday snapshot with the next Monday's, or with the latest
- * snapshot for the current week. Net changes between observed totals, not
- * reconstructed events; a missing boundary leaves `end` undefined.
+ * One row per week with a boundary snapshot. The week closes at the next Monday's
+ * snapshot, or the latest one for the current week; growth also needs that
+ * week's own Monday. Net changes between observed totals, not reconstructed
+ * events; a missing boundary leaves `start` or `end` undefined.
  */
 function snapshotWeeks(snapshots, currentMonday) {
     const byDate = new Map(snapshots.map((row) => [row.date, row]));
     const latest = snapshots.at(-1);
-    return snapshots
-        .filter((row) => new Date(`${row.date}T00:00:00Z`).getUTCDay() === 1)
-        .map((start) => {
-            const nextMonday = new Date(
-                Date.parse(`${start.date}T00:00:00Z`) + 7 * DAY_MS,
-            )
-                .toISOString()
-                .slice(0, 10);
-            const end =
-                start.date === currentMonday ? latest : byDate.get(nextMonday);
-            return { week: start.date, start, end };
-        });
+    const weeks = new Set(snapshots.map((row) => mondayOf(row.date)));
+    return [...weeks]
+        .map((week) => ({
+            week,
+            start: byDate.get(week),
+            end:
+                byDate.get(addDays(week, 7)) ??
+                (week === currentMonday ? latest : undefined),
+        }))
+        .filter(({ start, end }) => start || end);
 }
+
+const growth = (start, end, key) =>
+    start && end ? end[key] - start[key] : null;
 
 export function buildStarWeeks(snapshots, currentMonday = currentWeekStart()) {
     return snapshotWeeks(snapshots, currentMonday).map(
         ({ week, start, end }) => ({
             week,
             githubStars: end?.stars,
-            githubStarGrowth: end ? end.stars - start.stars : null,
+            githubStarGrowth: growth(start, end, "stars"),
         }),
     );
 }
@@ -42,7 +55,7 @@ export function buildDiscordWeeks(
         ({ week, start, end }) => ({
             week,
             discordMembers: end?.members,
-            discordMemberGrowth: end ? end.members - start.members : null,
+            discordMemberGrowth: growth(start, end, "members"),
             discordOnline: end?.online,
         }),
     );

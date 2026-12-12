@@ -24,7 +24,9 @@ it("does not fabricate weekly growth from missing or partial boundaries", () => 
     expect(buildStarWeeks([], "2026-09-28")).toEqual([]);
     expect(
         buildStarWeeks([{ date: "2026-09-29", stars: 100 }], "2026-09-28"),
-    ).toEqual([]);
+    ).toEqual([
+        { week: "2026-09-28", githubStars: 100, githubStarGrowth: null },
+    ]);
     expect(
         buildStarWeeks(
             [
@@ -56,4 +58,52 @@ it("reports Discord members, net joins and online at the week's closing snapshot
             discordOnline: 1254,
         },
     ]);
+});
+
+it("shows Discord members before the first Monday snapshot, without growth", () => {
+    const snapshots = [
+        { date: "2026-12-10", members: 20666, online: 1140 },
+        { date: "2026-12-11", members: 20666, online: 1028 },
+    ];
+    expect(buildDiscordWeeks(snapshots, "2026-12-07")).toEqual([
+        {
+            week: "2026-12-07",
+            discordMembers: 20666,
+            discordMemberGrowth: null,
+            discordOnline: 1028,
+        },
+    ]);
+    expect(
+        buildDiscordWeeks(
+            [
+                ...snapshots,
+                { date: "2026-12-14", members: 20700, online: 1100 },
+            ],
+            "2026-12-14",
+        ),
+    ).toEqual([
+        {
+            week: "2026-12-07",
+            discordMembers: 20700,
+            discordMemberGrowth: null,
+            discordOnline: 1100,
+        },
+        {
+            week: "2026-12-14",
+            discordMembers: 20700,
+            discordMemberGrowth: 0,
+            discordOnline: 1100,
+        },
+    ]);
+    // A later snapshot never replaces the closing Monday.
+    expect(
+        buildDiscordWeeks(
+            [
+                ...snapshots,
+                { date: "2026-12-14", members: 20700, online: 1100 },
+                { date: "2026-12-15", members: 20720, online: 1200 },
+            ],
+            "2026-12-07",
+        )[0].discordMembers,
+    ).toBe(20700);
 });

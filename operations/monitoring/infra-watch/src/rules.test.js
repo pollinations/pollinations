@@ -14,9 +14,11 @@ import {
     legacyDown,
     noteworthy,
     paymentsFailing,
+    pings,
     releaseCommands,
     renderCard,
     STALE_MS,
+    signInFailing,
     snapshot,
     step,
     waiting,
@@ -90,6 +92,18 @@ test("degraded needs at least 5 failed requests", () => {
 test("primary weak: the primary route fails but callers are fine", () => {
     const found = conditions(quiet(weakPrimary));
     assert.equal(found["model:a/model"].kind, "PRIMARY_WEAK");
+});
+
+test("our own failures before any provider call do not weaken the primary", () => {
+    const found = conditions(
+        quiet([
+            row("a/model", 92, 100),
+            route("a/model", "deepinfra", 20, 20),
+            route("a/model", "pollinations", 0, 8),
+            route("a/model", "aws", 72, 72, { fallback_used: true }),
+        ]),
+    );
+    assert.deepEqual(found, {});
 });
 
 test("a mostly healthy primary stays quiet, even with retried 503s", () => {
@@ -438,6 +452,39 @@ test("an early-errors burst pings again only once it doubles the worst one pinge
     assert.match(noteworthy(at(232), at(464)), /232 to 464/);
 });
 
+test("sign-in fails under 60% sessions with 10+ returns, never at a week's worst", () => {
+    assert.deepEqual(signInFailing([]), {});
+    assert.deepEqual(signInFailing([{ returned: 9, completed: 0 }]), {});
+    // 80%, the worst half hour of 1-7 Nov 2026.
+    assert.deepEqual(signInFailing([{ returned: 100, completed: 80 }]), {});
+    assert.deepEqual(signInFailing([{ returned: 10, completed: 6 }]), {});
+    assert.deepEqual(signInFailing([{ returned: 10, completed: 5 }]).signin, {
+        kind: "SIGN_IN_FAILING",
+        returned: 10,
+        completed: 5,
+    });
+});
+
+test("sign-in opens after 3 failing checks, pings, and closes on a good one", () => {
+    const failing = signInFailing([{ returned: 40, completed: 12 }]);
+    let r = step({}, failing, 1);
+    r = step(r.state, failing, 2);
+    assert.deepEqual(r.actions, []);
+    r = step(r.state, failing, 3);
+    assert.deepEqual(
+        r.actions.map((a) => `${a.type} ${a.key}`),
+        ["open signin"],
+    );
+    const card = renderCard("signin", r.state.open.signin, { now: 3 });
+    assert.ok(card.ping);
+    assert.equal(card.color, 0xe24b4a);
+    const text = plain(card.text);
+    assert.ok(text.includes("FAILING: sign-in (GitHub, Google)"));
+    assert.ok(text.includes("12 of 40 returns 30m (30%)"));
+    r = step(r.state, {}, 4);
+    assert.equal(r.actions[0].type, "close");
+});
+
 test("analytics outage pauses model incidents but is not gen down", () => {
     let r = step({}, degraded(), 0);
     const blind = conditions({ analyticsDown: true });
@@ -553,6 +600,33 @@ test("a rescued interval stays yellow while earlier customer impact keeps the ca
     assert.match(card(2).text, /🟡 <t:3600:t> · No customers hit/);
     assert.doesNotMatch(card(0).text, /accounts hit|0 accounts/);
     assert.match(card(2).text, /• Fallback 1 · aws/);
+});
+
+test("model cards show our own failures apart from the primary", () => {
+    const { text } = renderCard(
+        "model:a/model",
+        opened({
+            timeline: [
+                {
+                    ...sample,
+                    routes: [
+                        sample.routes[0],
+                        {
+                            provider: "pollinations",
+                            fallback: false,
+                            attempts: 3,
+                            failures: 3,
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    assert.match(text, /• Primary · azure · 15 out of 40 failed/);
+    assert.match(
+        text,
+        /• Pollinations · no provider called · 3 out of 3 failed/,
+    );
 });
 
 test("routes with exclusively excluded responses differ from unused routes", () => {
@@ -716,14 +790,27 @@ test("infrastructure cards turn green and show the confirmed recovery", () => {
 
 test("who an opening card pings", () => {
     const ping = (incident) => renderCard("k", incident, { now: 0 }).ping;
+    // 11 Dec 01:48: qwen3guard failed one account, outside its last 5-minute
+    // sample, which counted 0 failing callers. That card pinged.
     const one = opened({
-        info: { ...opened().info, callers: { callers: 6, failing_callers: 1 } },
+        affectedAccounts: 1,
+        info: { ...opened().info, callers: { callers: 1, failing_callers: 0 } },
     });
     assert.equal(ping(one), false);
+    assert.equal(ping(opened({ affectedAccounts: 2 })), true);
     assert.equal(ping(opened({ kind: "PRIMARY_WEAK" })), false);
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
     assert.equal(ping(host("PUBLIC_DOWN")), true);
     assert.equal(ping(host("UPSTREAM_DOWN")), false);
+    // 7 Dec 07:00: one D1 stall opened a D1 card and a red burst card.
+    const burst = (d1) => ({
+        kind: "EARLY_ERRORS",
+        info: { severe: true, failures: 111, d1 },
+    });
+    const d1Open = { d1: { kind: "D1_PRESSURE" } };
+    assert.equal(pings(burst(109), d1Open), false);
+    assert.equal(pings(burst(109), {}), true);
+    assert.equal(pings(burst(10), d1Open), true);
 });
 
 test("durations read plainly", () => {

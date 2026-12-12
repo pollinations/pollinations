@@ -316,7 +316,10 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                             Balances, access to reward history, agents, and
                             community models
                         </li>
-                        <li>Published media listings and tags</li>
+                        <li>
+                            Your private Media list and published upload
+                            listings and tags
+                        </li>
                     </ul>
                     <p>
                         We retain only your immutable GitHub or Google user ID
@@ -324,9 +327,10 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                         duplicate quest payouts.
                     </p>
                     <p>
-                        Cached copies of uploaded and generated media may remain
-                        temporarily until their retention period ends. Required
-                        billing and usage records may also be retained.
+                        Recent generation records expire within 30 days. Shared
+                        files and cached copies may remain accessible through
+                        existing links. Required billing and usage records may
+                        also be retained.
                     </p>
                 </div>
             </Alert>
@@ -369,7 +373,9 @@ function CommunityConnections({
     const [discordConnection, setDiscordConnection] = useState<
         DiscordConnection | null | undefined
     >();
-    const [connectionPending, setConnectionPending] = useState(false);
+    const [pendingConnection, setPendingConnection] = useState<
+        "github" | "discord" | null
+    >(null);
     const [connectionError, setConnectionError] = useState<string | null>(null);
     useEffect(() => {
         if (!discordAvailable) return;
@@ -414,7 +420,7 @@ function CommunityConnections({
 
     const checkingDiscord = discordAvailable && discordConnection === undefined;
     async function handleDiscordConnection(): Promise<void> {
-        setConnectionPending(true);
+        setPendingConnection("discord");
         setConnectionError(null);
 
         try {
@@ -442,20 +448,20 @@ function CommunityConnections({
                     : "Could not connect Discord.",
             );
         } finally {
-            setConnectionPending(false);
+            setPendingConnection(null);
         }
     }
 
     // GitHub stays connected once linked: quests and community models key on it.
     async function connectGitHub(): Promise<void> {
-        setConnectionPending(true);
+        setPendingConnection("github");
         setConnectionError(null);
         const { error } = await authClient
             .linkSocial({ provider: "github", callbackURL: "/account" })
             .catch(() => ({ error: true }));
         if (error) {
             setConnectionError("Could not connect GitHub.");
-            setConnectionPending(false);
+            setPendingConnection(null);
         }
     }
 
@@ -483,10 +489,13 @@ function CommunityConnections({
                         intent="commit"
                         icon={<GitHubIcon />}
                         className="shrink-0 self-start sm:self-center"
-                        disabled={connectionPending}
+                        disabled={pendingConnection === "discord"}
+                        loading={pendingConnection === "github"}
                         onClick={() => void connectGitHub()}
                     >
-                        {connectionPending ? "Working..." : "Connect GitHub"}
+                        {pendingConnection === "github"
+                            ? "Working..."
+                            : "Connect GitHub"}
                     </Button>
                 )}
             </Surface>
@@ -535,11 +544,12 @@ function CommunityConnections({
                     disabled={
                         !discordAvailable ||
                         checkingDiscord ||
-                        connectionPending
+                        pendingConnection === "github"
                     }
+                    loading={pendingConnection === "discord"}
                     onClick={() => void handleDiscordConnection()}
                 >
-                    {connectionPending
+                    {pendingConnection === "discord"
                         ? "Working..."
                         : discordConnection
                           ? "Disconnect Discord"

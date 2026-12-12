@@ -1,9 +1,555 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Hide in Plain Sight",
+    "url": "https://benjaminkincses.github.io/hide-in-plain-sight",
+    "description": "Hide a secret word in an ordinary picture, then read it back with a fresh model call. Type a word, a Pollinations model draws a scene spelling it, and Reveal asks a new model what it finds.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/hide-in-plain-sight",
+    "repositoryStars": null,
+    "discordUsername": "benjaminkincses",
+    "other": null,
+    "submittedDate": "2026-11-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19567",
+    "approvedDate": "2026-12-12",
+    "byop": true,
+    "requests24h": 2,
+    "screenshotUrl": "https://media.pollinations.ai/799eb50d-6762-4886-a6e2-76330b097eb2"
+  },
+  {
+    "emoji": "🎮",
+    "name": "Pocket Arcade",
+    "url": "https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site",
+    "description": "Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/pocket-arcade",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21907",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 1,
+    "screenshotUrl": "https://media.pollinations.ai/c2587fd8-88bd-418b-ac38-affea154de1e"
+  },
+  {
+    "emoji": "📚",
+    "name": "Say Again",
+    "url": "https://say-again-mrbrolz.glazeddog2.chatgpt.site",
+    "description": "Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/say-again",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21906",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 3,
+    "screenshotUrl": "https://media.pollinations.ai/ad0fdb4c-6b8c-4d57-8d12-9018de6695b9"
+  },
+  {
+    "emoji": "🖼️",
+    "name": "Field Journal",
+    "url": null,
+    "description": "An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/pollinations-field-journal",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21909",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 26,
+    "screenshotUrl": "https://media.pollinations.ai/b49aad3a-ca25-423d-b5d8-c79cd81f57af"
+  },
+  {
+    "emoji": "💬",
+    "name": "Dotti — DANCA Media Concierge",
+    "url": "https://dancamedia.danca.world/dotti",
+    "description": "Dotti is DANCA Media's live AI concierge and customer service chat, powered by the Pollinations API (gen.pollinations.ai, model 'openai') from a server-side endpoint.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "blackadidanca",
+    "githubUserId": "197923526",
+    "repositoryUrl": "https://github.com/blackadidanca/dotti-pollinations-integration",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21927",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 102,
+    "screenshotUrl": "https://media.pollinations.ai/f50b14c4-cfbd-47d5-8eec-587cf4fbce03"
+  },
+  {
+    "emoji": "💼",
+    "name": "ProofPulse",
+    "url": "https://proof-pulse-ashy.vercel.app",
+    "description": "Verify prediction market evidence with SHA-256 dossiers for Delphi and Polymarket. Uses Pollinations Pay (quest or paid credits) for web search, PDF reading, fact checks, and TTS.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "hhio618",
+    "githubUserId": "1272158",
+    "repositoryUrl": "https://github.com/hhio618/ProofPulse",
+    "repositoryStars": 1,
+    "discordUsername": "hhio618",
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21924",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 3,
+    "screenshotUrl": "https://media.pollinations.ai/5e341788-5c6b-4798-8b93-7f92a80a7d91"
+  },
+  {
+    "emoji": "💼",
+    "name": "Workfloor",
+    "url": "https://workfloor-production.up.railway.app/",
+    "description": "A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/workfloor",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21908",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 4,
+    "screenshotUrl": "https://media.pollinations.ai/c108f10c-67af-400e-ada4-b43e36d0a65c"
+  },
+  {
+    "emoji": "🖼️",
+    "name": "Hidden Ink",
+    "url": "https://scalyxapp-jpg.github.io/hidden-ink",
+    "description": "Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/hidden-ink",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21022",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/2f4ac558-2cc7-4f20-a2c0-8df21263d145"
+  },
+  {
+    "emoji": "📚",
+    "name": "Singcheck",
+    "url": "https://rekty.github.io/singcheck",
+    "description": "Sing a note and watch your pitch in cents, or read a line aloud and let Pollinations transcription and a text model show which words slipped. Each take bills the visitor's own Pollinations balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/singcheck",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-20",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20401",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/675529db-ab09-45bc-b3e4-30b7a05cbc9f"
+  },
+  {
+    "emoji": "🎮",
+    "name": "Model Arena",
+    "url": "https://benjaminkincses.github.io/model-arena-game",
+    "description": "A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/model-arena-game",
+    "repositoryStars": null,
+    "discordUsername": "benjaminkincses",
+    "other": null,
+    "submittedDate": "2026-11-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19565",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 2,
+    "screenshotUrl": "https://media.pollinations.ai/91f60a5c-1c22-4de9-a17a-c512ecb399ce"
+  },
+  {
+    "emoji": "🎮",
+    "name": "Machine Mind",
+    "url": "https://benjaminkincses.github.io/machine-mind",
+    "description": "A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/machine-mind",
+    "repositoryStars": null,
+    "discordUsername": "benjaminkincses",
+    "other": null,
+    "submittedDate": "2026-11-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19562",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 2,
+    "screenshotUrl": "https://media.pollinations.ai/c2a6f5bf-71cf-4664-94b1-2d21503f9f2e"
+  },
+  {
+    "emoji": "🎬",
+    "name": "Voice Character Studio",
+    "url": "https://rekty1988-voice-character-studio.static.hf.space",
+    "description": "Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/voice-character-studio",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-10-16",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/17702",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/92dc2f9d-6f23-4973-8859-db327cbf70f0"
+  },
+  {
+    "emoji": "💼",
+    "name": "Pollen Towers",
+    "url": "https://scalyxapp-jpg.github.io/pollen-towers",
+    "description": "A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/pollen-towers",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21023",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/cbc34264-370c-407d-8995-3a69528260c4"
+  },
+  {
+    "emoji": "🎮",
+    "name": "The Tower",
+    "url": "https://benjaminkincses.github.io/towers",
+    "description": "A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/towers",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-10-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/18430",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 2,
+    "screenshotUrl": "https://media.pollinations.ai/3f759113-5fce-4b22-831b-74497076abd1"
+  },
+  {
+    "emoji": "🎮",
+    "name": "Rulebook Arcade",
+    "url": "https://rulebook-arcade.jm716111.chatgpt.site",
+    "description": "Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/rulebook-arcade",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-05",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21419",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 247,
+    "screenshotUrl": "https://media.pollinations.ai/31ed6dab-4656-4590-9060-b714746c91de"
+  },
+  {
+    "emoji": "📚",
+    "name": "Sing It Straight",
+    "url": "https://tomdacatto.github.io/pollinations-sing-it-straight",
+    "description": "A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-sing-it-straight",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20242",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c29b5981-62de-4c60-a939-a3a02af654f0"
+  },
+  {
+    "emoji": "📚",
+    "name": "FieldLens",
+    "url": "https://marcus-mok-gh.github.io/fieldlens",
+    "description": "Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "Marcus-Mok-GH",
+    "githubUserId": "133474899",
+    "repositoryUrl": "https://github.com/Marcus-Mok-GH/fieldlens",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20148",
+    "approvedDate": "2026-12-11",
+    "byop": true,
+    "requests24h": 2,
+    "screenshotUrl": "https://media.pollinations.ai/a6f0bdc8-aead-4ca3-a9c7-f33c7a9eef99"
+  },
+  {
+    "emoji": "🖼️",
+    "name": "Pollinations Postcard",
+    "url": null,
+    "description": "An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard.",
+    "language": "en",
+    "category": "image",
+    "platform": "library",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/pollinations-postcard",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20060",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/fba6b959-0a8a-4f41-9b75-9f637868d890"
+  },
+  {
+    "emoji": "💼",
+    "name": "HiveRise",
+    "url": "https://pollen-hiverise-tower.jm716111.chatgpt.site",
+    "description": "Run projects across five AI company floors. Pollinations agents prepare deliverables, and a decision queue lets you approve, hold, or request revisions using your own balance.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/hiverise-tower",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21213",
+    "approvedDate": "2026-12-10",
+    "byop": true,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7a1f4cc9-cd7a-4c35-8799-4d849a3a2ee9"
+  },
+  {
+    "emoji": "🎬",
+    "name": "idea-to-video",
+    "url": null,
+    "description": "An Agent Skill that turns one idea into a short narrated video with subtitles. Free-tier image and speech models by default; paid video and music are optional. Sign in with polli auth login .",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "cli",
+    "githubUsername": "isalpeyem98-ux",
+    "githubUserId": "271428815",
+    "repositoryUrl": "https://github.com/isalpeyem98-ux/idea-to-video",
+    "repositoryStars": null,
+    "discordUsername": "isal.peyem",
+    "other": null,
+    "submittedDate": "2026-12-04",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21233",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3705b8ca-1595-4ff2-a56d-7fa6be122937"
+  },
+  {
+    "emoji": "📚",
+    "name": "VoiceCraft Coach",
+    "url": "https://ericbatistasilva.github.io/voicecraft-coach",
+    "description": "Frontend-only vocal and public speaking coach with real-time Web Audio pitch tracking, reference piano tones, WPM & filler metrics, and AI coaching via Pollinations Pay.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ericbatistasilva",
+    "githubUserId": "188717109",
+    "repositoryUrl": "https://github.com/ericbatistasilva/voicecraft-coach",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21226",
+    "approvedDate": "2026-12-10",
+    "byop": true,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0ce683d0-ef31-4da4-9ecd-f0ce9ef4d44c"
+  },
+  {
+    "emoji": "📚",
+    "name": "Pitch Ladder",
+    "url": "https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV",
+    "description": "Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "baimoyan2005",
+    "githubUserId": "286565108",
+    "repositoryUrl": "https://github.com/baimoyan2005/pitch-ladder",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-04",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21271",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f3349dca-4765-48e3-a813-f2280c934cf7"
+  },
+  {
+    "emoji": "📚",
+    "name": "Polli Pitch & Speak",
+    "url": "https://oberoiraz-svg.github.io/polli-pitch-speak",
+    "description": "Singing pitch tracker and speaking coach with live musical staff intonation curve, Whisper transcript, audio-native coaching, and spoken drills via Pollinations.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "oberoiraz-svg",
+    "githubUserId": "252615316",
+    "repositoryUrl": "https://github.com/oberoiraz-svg/polli-pitch-speak",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21141",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7f0a8ad6-b4ad-4cc5-9c80-3f7117d37577"
+  },
+  {
+    "emoji": "🖼️",
+    "name": "poster",
+    "url": null,
+    "description": "An Agent Skill that turns a one-line brief into a poster: Pollinations generates the artwork and real HTML/CSS sets the type, so the words are spelled right and readable.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "amerra2867",
+    "githubUserId": "354302706",
+    "repositoryUrl": "https://github.com/amerra2867/poster-skill",
+    "repositoryStars": 1,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21192",
+    "approvedDate": "2026-12-05",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8462903d-9d6f-4426-b17f-2b40fb872d63"
+  },
+  {
+    "emoji": "🎮",
+    "name": "Dream Game",
+    "url": "https://scalyxapp-jpg.github.io/dream-game",
+    "description": "Describe a game in one sentence and get a playable canvas game written by Pollinations text models. Share it by URL; visitors pay with their own credits.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/dream-game",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21025",
+    "approvedDate": "2026-12-05",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/252bcc5b-df72-47d8-8aaf-98a6635a1fea"
+  },
+  {
+    "emoji": "📚",
+    "name": "Song Coach",
+    "url": "https://scalyxapp-jpg.github.io/song-coach",
+    "description": "Practise speaking or singing in the browser: Pollinations transcribes and coaches your delivery, and your pitch contour is scored locally.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/song-coach",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21028",
+    "approvedDate": "2026-12-05",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6c7b2b7c-7df5-4d0e-a77d-2f373163ed89"
+  },
+  {
     "emoji": "📚",
     "name": "Polli Field Lens",
     "url": "https://oberoiraz-svg.github.io/polli-field-lens",
-    "description": "Point your camera or upload any photo to get clickable visual callout pins, science and geology breakdowns, follow-up Q&A, and neural audio narration with Bring Your Own Pollen.",
+    "description": "Point your camera or upload any photo to get clickable visual callout pins, science and geology breakdowns, follow-up Q&A, and neural audio narration with Pollinations Pay.",
     "language": "en",
     "category": "learn",
     "platform": "web",
@@ -16,8 +562,8 @@
     "submittedDate": "2026-12-02",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21130",
     "approvedDate": "2026-12-03",
-    "byop": false,
-    "requests24h": 27,
+    "byop": true,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/8587f697-fa0f-478c-9dbf-140e45e75f98"
   },
   {
@@ -38,14 +584,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21154",
     "approvedDate": "2026-12-03",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 247,
     "screenshotUrl": "https://media.pollinations.ai/9a6d4ed7-f77f-4305-8117-34849c10a0d2"
   },
   {
     "emoji": "🎮",
     "name": "Recess",
     "url": "https://notsointresting.github.io/recess",
-    "description": "Four AI kids are left alone at recess. A decision model picks their moves, and each game they invent goes into a Rulebook. Visitors pay with their own Pollen.",
+    "description": "Four AI kids are left alone at recess. A decision model picks their moves, and each game they invent goes into a Rulebook. Visitors pay with their own credits.",
     "language": "en",
     "category": "games",
     "platform": "web",
@@ -66,7 +612,7 @@
     "emoji": "🎮",
     "name": "Machine Room",
     "url": "https://machine-room.pollinations.app",
-    "description": "ORACLE-84 is a 1984 mainframe played live by a Pollinations text model. Type commands, read its logs, and watch it insist it is a machine. Connect in one click and pay with your own Pollen.",
+    "description": "ORACLE-84 is a 1984 mainframe played live by a Pollinations text model. Type commands, read its logs, and watch it insist it is a machine. Connect in one click and pay with your own credits.",
     "language": "en",
     "category": "games",
     "platform": "web",
@@ -79,8 +625,8 @@
     "submittedDate": "2026-11-15",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19810",
     "approvedDate": "2026-12-03",
-    "byop": false,
-    "requests24h": 0,
+    "byop": true,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/77b6e004-88d4-4ec7-a732-3e5aa0db03e0"
   },
   {
@@ -94,7 +640,7 @@
     "githubUsername": "techmitten",
     "githubUserId": "108380065",
     "repositoryUrl": "https://github.com/techmitten/aicodezero",
-    "repositoryStars": 1,
+    "repositoryStars": 4,
     "discordUsername": "techmitten",
     "other": null,
     "submittedDate": "2026-11-30",
@@ -122,7 +668,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21117",
     "approvedDate": "2026-12-03",
     "byop": false,
-    "requests24h": 423,
+    "requests24h": 514,
     "screenshotUrl": "https://media.pollinations.ai/c5a52337-632b-4037-a341-bbebd2975714"
   },
   {
@@ -143,7 +689,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21114",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 423,
+    "requests24h": 513,
     "screenshotUrl": "https://media.pollinations.ai/7ed1709b-b726-4dea-b460-7fb42d356519"
   },
   {
@@ -199,7 +745,7 @@
     "githubUsername": "danieljbinns",
     "githubUserId": "215083414",
     "repositoryUrl": "https://github.com/danieljbinns/pocket-field-guide",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-30",
@@ -220,7 +766,7 @@
     "githubUsername": "ammarelshaf3y",
     "githubUserId": "49810508",
     "repositoryUrl": "https://github.com/ammarelshaf3y/pollinations-comic",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-27",
@@ -255,7 +801,7 @@
     "emoji": "🎮",
     "name": "Polli Game Forge",
     "url": "https://oberoiraz-svg.github.io/polli-game-forge",
-    "description": "Describe your dream game and get a playable HTML5 Canvas game + AI cover art you can remix and share in one link, powered by Pollinations with Bring Your Own Pollen.",
+    "description": "Describe your dream game and get a playable HTML5 Canvas game + AI cover art you can remix and share in one link, using Pollinations Pay.",
     "language": "en",
     "category": "games",
     "platform": "web",
@@ -269,14 +815,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20841",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 27,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e3497790-e261-4607-83ea-61ee0056a547"
   },
   {
     "emoji": "🎮",
     "name": "Gamesmith",
     "url": "https://danieljbinns.github.io/gamesmith",
-    "description": "Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen.",
+    "description": "Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay with your own credits.",
     "language": "en",
     "category": "games",
     "platform": "web",
@@ -311,7 +857,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20893",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 247,
     "screenshotUrl": "https://media.pollinations.ai/d358f717-7b19-4c03-8713-c86abab2616f"
   },
   {
@@ -331,7 +877,7 @@
     "submittedDate": "2026-11-24",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20572",
     "approvedDate": "2026-12-02",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e0b34744-1a07-4207-9bac-fc8d80b44da8"
   },
@@ -339,7 +885,7 @@
     "emoji": "📚",
     "name": "Voice Gym",
     "url": "https://danieljbinns.github.io/voice-gym",
-    "description": "Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen.",
+    "description": "Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay with your own credits.",
     "language": "en",
     "category": "learn",
     "platform": "web",
@@ -374,7 +920,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20657",
     "approvedDate": "2026-12-02",
     "byop": true,
-    "requests24h": 368,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/fa826e8e-ea54-4a1a-b109-116b00408de3"
   },
   {
@@ -402,7 +948,7 @@
     "emoji": "📚",
     "name": "Point & Ask",
     "url": "https://danieljbinns.github.io/point-and-ask",
-    "description": "Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen.",
+    "description": "Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Use your own credits.",
     "language": "en",
     "category": "learn",
     "platform": "web",
@@ -472,7 +1018,7 @@
     "githubUsername": "degradatione-cloud",
     "githubUserId": "320158011",
     "repositoryUrl": "https://github.com/degradatione-cloud/paper-cinema",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-21",
@@ -493,7 +1039,7 @@
     "githubUsername": "benjaminkincses",
     "githubUserId": "4175097",
     "repositoryUrl": "https://github.com/benjaminkincses/pollinations-creative-skill",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-22",
@@ -514,21 +1060,21 @@
     "githubUsername": "PsionicSnowdream",
     "githubUserId": "36727218",
     "repositoryUrl": "https://github.com/PsionicSnowdream/game_icon_generator",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": "themaxskill",
     "other": null,
     "submittedDate": "2026-11-23",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20501",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 61,
     "screenshotUrl": "https://media.pollinations.ai/9d905172-c4f6-4cab-9513-1625beebbbd1"
   },
   {
     "emoji": "🎬",
     "name": "Repo anthem",
     "url": null,
-    "description": "Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files.",
+    "description": "Agent skill: your coding agent writes a spoken theme (or a song, with paid credit) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files.",
     "language": "en",
     "category": "video_audio",
     "platform": "cli",
@@ -542,14 +1088,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20241",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 214,
+    "requests24h": 50,
     "screenshotUrl": "https://media.pollinations.ai/1fb75f07-f414-44e9-85ce-475b36ca7349"
   },
   {
     "emoji": "🎮",
     "name": "Sprite Arcade",
     "url": "https://tomdacatto.github.io/pollinations-sprite-arcade",
-    "description": "Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Change it, download it, or share a link. Pay with Pollen.",
+    "description": "Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Edit, download or share it. Pay with credits.",
     "language": "en",
     "category": "games",
     "platform": "web",
@@ -570,7 +1116,7 @@
     "emoji": "✍️",
     "name": "Stretchtext Anywhere",
     "url": "https://scalyxapp-jpg.github.io/stretchtext-anywhere",
-    "description": "Select any passage on a web page and it grows in place; click it again to get the original words back, with every stretch paid from your own Pollen.",
+    "description": "Select any passage on a web page and it grows in place; click it again to get the original words back, with each expansion charged to your balance.",
     "language": "en",
     "category": "writing",
     "platform": "browser-ext",
@@ -583,7 +1129,7 @@
     "submittedDate": "2026-12-01",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21024",
     "approvedDate": "2026-12-02",
-    "byop": true,
+    "byop": false,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/0a967bff-bde4-44ed-a6ef-85e4aa2201d1"
   },
@@ -646,8 +1192,8 @@
     "submittedDate": "2026-11-18",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20260",
     "approvedDate": "2026-12-02",
-    "byop": false,
-    "requests24h": 3,
+    "byop": true,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/32f0a884-650c-4395-8f7b-175056cabb7a"
   },
   {
@@ -675,7 +1221,7 @@
     "emoji": "📚",
     "name": "Look & Say",
     "url": "https://tomdacatto.github.io/pollinations-look-and-say",
-    "description": "Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays.",
+    "description": "Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then take a quiz. Pay with credits.",
     "language": "en",
     "category": "learn",
     "platform": "web",
@@ -696,7 +1242,7 @@
     "emoji": "📚",
     "name": "Warmup",
     "url": "https://1750030692.github.io/warmup",
-    "description": "Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance.",
+    "description": "Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own credit balance.",
     "language": "en",
     "category": "learn",
     "platform": "web",
@@ -724,14 +1270,14 @@
     "githubUsername": "patbing",
     "githubUserId": "188037210",
     "repositoryUrl": "https://github.com/patbing/made-to-measure",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-18",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20070",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/d7e8bb9f-62f7-4a84-aa23-902ce76bcfb4"
   },
   {
@@ -780,7 +1326,7 @@
     "emoji": "🖼️",
     "name": "Veil",
     "url": "https://kreggscode.github.io/veil-stego",
-    "description": "Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own Pollen.",
+    "description": "Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own credits.",
     "language": "en",
     "category": "image",
     "platform": "web",
@@ -794,14 +1340,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/18389",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 1720,
+    "requests24h": 1582,
     "screenshotUrl": "https://media.pollinations.ai/4fb7c3ca-30f2-4bad-9412-a4ed62473bd0"
   },
   {
     "emoji": "🛠️",
     "name": "Premortem Ledger",
     "url": "https://premortem-ledger.pollinations.app",
-    "description": "Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen.",
+    "description": "Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. Pay with your own credits.",
     "language": "en",
     "category": "build",
     "platform": "web",
@@ -815,7 +1361,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19881",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 423,
+    "requests24h": 513,
     "screenshotUrl": "https://media.pollinations.ai/3089d87c-9211-49dc-b801-18d963b4712a"
   },
   {
@@ -877,7 +1423,7 @@
     "submittedDate": "2026-11-28",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20713",
     "approvedDate": "2026-12-01",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/354d3356-114e-4abf-856a-a3a16646214e"
   },
@@ -899,7 +1445,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20712",
     "approvedDate": "2026-12-01",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/aaa8b7ab-36af-47d7-93c5-11ac8b0d2cfe"
   },
   {
@@ -919,8 +1465,8 @@
     "submittedDate": "2026-11-28",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20710",
     "approvedDate": "2026-12-01",
-    "byop": false,
-    "requests24h": 0,
+    "byop": true,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/472f9788-bdf4-496f-987b-b80fd0988b96"
   },
   {
@@ -983,7 +1529,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20427",
     "approvedDate": "2026-11-21",
     "byop": true,
-    "requests24h": 11,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/3db4959c-363d-44b2-b093-b8dfde8cc875"
   },
   {
@@ -1130,7 +1676,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19618",
     "approvedDate": "2026-11-17",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/62baacc0-7478-43c1-82ef-f5f7513746b6"
   },
   {
@@ -1151,7 +1697,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19625",
     "approvedDate": "2026-11-17",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/3d6d7b8b-21fe-4f16-9edb-5b369298edd8"
   },
   {
@@ -1172,7 +1718,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19877",
     "approvedDate": "2026-11-17",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e30d4e06-e577-4540-a6e9-3f675d5d657f"
   },
   {
@@ -1256,7 +1802,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19361",
     "approvedDate": "2026-11-16",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/a3da4ac8-880f-46a3-9881-b65236b3d92e"
   },
   {
@@ -1277,7 +1823,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19787",
     "approvedDate": "2026-11-16",
     "byop": false,
-    "requests24h": 193,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/5681426e-8206-4891-9814-f9c67973cf3a"
   },
   {
@@ -1361,7 +1907,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19740",
     "approvedDate": "2026-11-16",
     "byop": false,
-    "requests24h": 83,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/b67f1475-8880-4cfa-b2d7-b1af42357735"
   },
   {
@@ -1381,7 +1927,7 @@
     "submittedDate": "2026-11-12",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19597",
     "approvedDate": "2026-11-16",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/9f63964f-f9e1-48f6-b4b1-13710bf17a1f"
   },
@@ -1424,7 +1970,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19612",
     "approvedDate": "2026-11-16",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/ead230d9-e48a-4904-8c9b-5b2bfdde1ed7"
   },
   {
@@ -1466,7 +2012,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19001",
     "approvedDate": "2026-11-16",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/855b1f4c-4694-4d0c-bd74-08237d86fd18"
   },
   {
@@ -1487,7 +2033,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19510",
     "approvedDate": "2026-11-16",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 29,
     "screenshotUrl": "https://media.pollinations.ai/e4e13721-8898-4c6d-974a-64b484f51b3e"
   },
   {
@@ -1522,7 +2068,7 @@
     "githubUsername": "Deheroesytumbas",
     "githubUserId": "268655041",
     "repositoryUrl": "https://github.com/Deheroesytumbas/susurros-de-buda-pollinations",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-10",
@@ -1571,7 +2117,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19204",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 247,
     "screenshotUrl": "https://media.pollinations.ai/395f2b31-b2a6-4b5a-9439-a3e7eb005e31"
   },
   {
@@ -1633,7 +2179,7 @@
     "submittedDate": "2026-11-10",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19445",
     "approvedDate": "2026-11-12",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/88a07638-1703-45b8-91be-1018c802c5b3"
   },
@@ -1654,7 +2200,7 @@
     "submittedDate": "2026-10-26",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/18475",
     "approvedDate": "2026-11-12",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/79732066-0567-42b2-a5d9-11c636123605"
   },
@@ -1676,7 +2222,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19202",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 247,
     "screenshotUrl": "https://media.pollinations.ai/cfa4f437-d369-467a-a7ed-1eb4c4af56fd"
   },
   {
@@ -1697,7 +2243,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19348",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/df7879cc-d408-4075-bbe0-b05a49f5de6a"
   },
   {
@@ -1718,7 +2264,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19337",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/2158a451-e386-425e-b3f9-5bae1ddb0211"
   },
   {
@@ -1823,7 +2369,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19235",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/e6a99693-fdc9-4063-8d3f-65bc32f93fd4"
   },
   {
@@ -1865,7 +2411,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19185",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 427,
+    "requests24h": 523,
     "screenshotUrl": "https://media.pollinations.ai/20fe8b99-926e-4c49-9880-55c6e09eb7a7"
   },
   {
@@ -1886,7 +2432,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19352",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/ed704175-08d3-40b2-aeb2-4bc5bb21f315"
   },
   {
@@ -1928,7 +2474,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19355",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/66e32ec3-1c99-4c30-96dd-afd6e27afb58"
   },
   {
@@ -1970,7 +2516,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19419",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/4031e01d-d870-43d3-b148-9f2515094cd0"
   },
   {
@@ -2012,7 +2558,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19366",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/941c4b32-7fec-4d51-ab04-cd77d48c7518"
   },
   {
@@ -2095,7 +2641,7 @@
     "submittedDate": "2026-10-26",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/18473",
     "approvedDate": "2026-11-11",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4ccdc850-8339-45bb-97f7-03f72f36892e"
   },
@@ -2117,7 +2663,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19413",
     "approvedDate": "2026-11-10",
     "byop": true,
-    "requests24h": 19,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/2136e778-7784-4d66-b55f-c595e1482a2c"
   },
   {
@@ -2537,7 +3083,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15110",
     "approvedDate": "2026-10-31",
     "byop": false,
-    "requests24h": 423,
+    "requests24h": 513,
     "screenshotUrl": "https://media.pollinations.ai/2eb4dfbf-89ed-4955-8aac-1b6ce47b8ebf"
   },
   {
@@ -2999,7 +3545,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17338",
     "approvedDate": "2026-10-17",
     "byop": false,
-    "requests24h": 214,
+    "requests24h": 50,
     "screenshotUrl": "https://media.pollinations.ai/52ca108a-af3c-4d21-bb5b-d4d6259e89ed"
   },
   {
@@ -3062,7 +3608,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17762",
     "approvedDate": "2026-10-17",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/aa625c77-1908-4151-b33d-135b3e445597"
   },
   {
@@ -3272,7 +3818,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/16899",
     "approvedDate": "2026-10-14",
     "byop": false,
-    "requests24h": 410,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/e0b59a48-7971-41e8-8739-ca297df5aa2f"
   },
   {
@@ -3349,14 +3895,14 @@
     "githubUsername": "tomdacatto",
     "githubUserId": "204561696",
     "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/apps/npcs/roblox-npc",
-    "repositoryStars": 5352,
+    "repositoryStars": 5369,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-09-28",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15669",
     "approvedDate": "2026-10-12",
     "byop": false,
-    "requests24h": 214,
+    "requests24h": 50,
     "screenshotUrl": "https://media.pollinations.ai/13b2a571-e3a7-4043-a295-5dbe475bbc74"
   },
   {
@@ -3369,8 +3915,8 @@
     "platform": "library",
     "githubUsername": "xiaotian1171",
     "githubUserId": "63298614",
-    "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/apps/npcs/roblox-pollen-village",
-    "repositoryStars": 5352,
+    "repositoryUrl": "https://github.com/pollinations/pollen-village",
+    "repositoryStars": null,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-09-29",
@@ -3482,7 +4028,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17015",
     "approvedDate": "2026-10-11",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 247,
     "screenshotUrl": "https://media.pollinations.ai/d6d4c0da-3be3-437e-9970-76e2830d6f29"
   },
   {
@@ -3818,7 +4364,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15871",
     "approvedDate": "2026-10-04",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/dd4600eb-975b-4c9b-ab36-a6774cb1f6ea"
   },
   {
@@ -3944,7 +4490,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/16155",
     "approvedDate": "2026-10-03",
     "byop": false,
-    "requests24h": 423,
+    "requests24h": 513,
     "screenshotUrl": "https://media.pollinations.ai/9609f959-c5b1-4054-adfe-9ecf272686c9"
   },
   {
@@ -3986,7 +4532,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15622",
     "approvedDate": "2026-10-02",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/ce9c67c3-3225-49af-9b30-4b6c2acf67a7"
   },
   {
@@ -4028,7 +4574,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15611",
     "approvedDate": "2026-10-01",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/30b171a3-6763-43a7-95d1-099a90559e42"
   },
   {
@@ -4175,14 +4721,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15666",
     "approvedDate": "2026-09-29",
     "byop": false,
-    "requests24h": 214,
+    "requests24h": 50,
     "screenshotUrl": "https://media.pollinations.ai/28a4cba9-aa7e-453e-9181-f49277830f84"
   },
   {
     "emoji": "💬",
     "name": "Roleplay AI",
     "url": "https://arpitgoswami.github.io/roleplay-app",
-    "description": "Here is the complete, polished submission description tailored specifically for Roleplay App, ready to copy and paste for your submission! Roleplay App — Interactive AI Storytelling in Your Browser Br",
+    "description": "A lightweight browser-based roleplay and character chat app for immersive interactive storytelling, powered by Pollinations text generation. No installation required.",
     "language": "en",
     "category": "chat",
     "platform": "web",
@@ -4203,7 +4749,7 @@
     "emoji": "🎬",
     "name": "GAANA BANANA",
     "url": "https://gaana.namansoni.in",
-    "description": "# Gaana Banana AI se apna gaana banaiye — India ka personalized AI song maker. Naam likho, theme chuno, 1-2 minute mein vocals wala poora gaana ready. Perfect gift for birthdays, anniversaries, love, ",
+    "description": "A browser-based personalized song generator for Hindi, Hinglish, and English. Create vocal songs for birthdays, weddings, friendship, family, and other occasions.",
     "language": "en-HI",
     "category": "video_audio",
     "platform": "web",
@@ -4217,14 +4763,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15636",
     "approvedDate": "2026-09-29",
     "byop": false,
-    "requests24h": 4207,
+    "requests24h": 4291,
     "screenshotUrl": "https://media.pollinations.ai/9695211e-859b-4fbc-aa81-31e9820e4be5"
   },
   {
     "emoji": "🛠️",
     "name": "Calibrated Decisions",
     "url": "https://jonakss--calibrated-decisions-app-page.modal.run",
-    "description": "A visual playground for the Pollinations Jev typed-decisions API (POST /alpha/decisions). Write a decision state, build typed questions (choice with record options, score with ordered rungs, noul yes/",
+    "description": "A visual playground for the Pollinations typed-decisions API. Build choice, score, and yes/no questions, then inspect calibrated probabilities, confidence, and routing metadata.",
     "language": "en",
     "category": "build",
     "platform": "web",
@@ -4238,7 +4784,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15323",
     "approvedDate": "2026-09-29",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/24de9377-3d4b-4b3f-8bcd-0c2af0356303"
   },
   {
@@ -4658,7 +5204,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14867",
     "approvedDate": "2026-09-14",
     "byop": false,
-    "requests24h": 65,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/0245f8c8-4a09-4b90-b646-f91c4545c838"
   },
   {
@@ -4721,7 +5267,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14720",
     "approvedDate": "2026-09-11",
     "byop": false,
-    "requests24h": 4207,
+    "requests24h": 4291,
     "screenshotUrl": "https://media.pollinations.ai/a2d3e132-60b7-4d26-837c-5866a4f11398"
   },
   {
@@ -4868,7 +5414,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10973",
     "approvedDate": "2026-09-16",
     "byop": false,
-    "requests24h": 214,
+    "requests24h": 50,
     "screenshotUrl": "https://media.pollinations.ai/066bfce8-c4a1-45f2-ac67-b5321c43a5ce"
   },
   {
@@ -4910,7 +5456,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14416",
     "approvedDate": "2026-09-03",
     "byop": true,
-    "requests24h": 691,
+    "requests24h": 1453,
     "screenshotUrl": "https://media.pollinations.ai/5925b12d-0349-4375-b901-a22c14a78404"
   },
   {
@@ -4952,7 +5498,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14311",
     "approvedDate": "2026-09-02",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/308e6244-9cba-444f-bd12-2f81f8837c44"
   },
   {
@@ -4973,7 +5519,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14035",
     "approvedDate": "2026-09-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 17,
     "screenshotUrl": "https://media.pollinations.ai/1a769c42-1850-4363-8610-2eaae1874cb9"
   },
   {
@@ -5057,7 +5603,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14070",
     "approvedDate": "2026-08-28",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/85cfe3e7-2175-4f72-a6fb-79ef85ce9c76"
   },
   {
@@ -5225,7 +5771,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/13699",
     "approvedDate": "2026-08-23",
     "byop": false,
-    "requests24h": 19,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/39af2aad-365d-4fac-9d3f-723090be9d67"
   },
   {
@@ -5351,7 +5897,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/13559",
     "approvedDate": "2026-08-20",
     "byop": false,
-    "requests24h": 7454,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c62a8f7c-1779-42b8-aacd-22ae20a5b3ad"
   },
   {
@@ -5519,7 +6065,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11741",
     "approvedDate": "2026-08-14",
     "byop": false,
-    "requests24h": 32,
+    "requests24h": 51,
     "screenshotUrl": "https://media.pollinations.ai/c8cd8b9d-b1f6-4de9-a2cc-c8be8a556fbc"
   },
   {
@@ -5792,7 +6338,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11230",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/a97d46c2-f627-4a44-afa2-05b74ec6b0ac"
   },
   {
@@ -5855,7 +6401,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11262",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/0e125e5e-c227-4b45-b4d5-ccc2d6338ebb"
   },
   {
@@ -5876,7 +6422,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11282",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 48,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/ecc7b9fc-fa82-438b-b556-8a05e2006406"
   },
   {
@@ -5897,7 +6443,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11288",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/bc6df011-2d96-4509-ac39-c5e0f65cd3ef"
   },
   {
@@ -6023,7 +6569,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12706",
     "approvedDate": "2026-08-06",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 19,
     "screenshotUrl": "https://media.pollinations.ai/aee70c45-c1b6-4deb-a14b-5d1f4f8a4d8f"
   },
   {
@@ -6107,7 +6653,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11263",
     "approvedDate": "2026-08-05",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/42c1fe61-8403-4662-862d-c2970d52b695"
   },
   {
@@ -6233,7 +6779,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12243",
     "approvedDate": "2026-08-05",
     "byop": false,
-    "requests24h": 231,
+    "requests24h": 116,
     "screenshotUrl": "https://media.pollinations.ai/e1e766bd-1283-428f-9eb1-43cd9a39cea5"
   },
   {
@@ -6380,7 +6926,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12765",
     "approvedDate": "2026-07-28",
     "byop": true,
-    "requests24h": 29,
+    "requests24h": 20,
     "screenshotUrl": "https://media.pollinations.ai/82614c3c-aef8-4784-97b4-3457aedd1a38"
   },
   {
@@ -6520,7 +7066,7 @@
     "githubUsername": "falconafk31",
     "githubUserId": "41593642",
     "repositoryUrl": "https://github.com/falconafk31/affiliate-video-maker",
-    "repositoryStars": 15,
+    "repositoryStars": 21,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-06-03",
@@ -6674,7 +7220,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11813",
     "approvedDate": "2026-07-13",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/62815709-931b-40f0-8591-89d3f2bd3d18"
   },
   {
@@ -6757,8 +7303,8 @@
     "submittedDate": "2026-07-03",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12199",
     "approvedDate": "2026-07-13",
-    "byop": false,
-    "requests24h": 34,
+    "byop": true,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/bbd18580-7820-423e-b179-6225b1f05d1e"
   },
   {
@@ -6800,7 +7346,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12315",
     "approvedDate": "2026-07-13",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/97a427db-a6b1-4465-947b-d3b3232c972c"
   },
   {
@@ -6884,7 +7430,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11827",
     "approvedDate": "2026-07-13",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/339c63d5-95ef-4d0b-920a-d309e6c6e569"
   },
   {
@@ -6906,7 +7452,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12240",
     "approvedDate": "2026-07-05",
     "byop": false,
-    "requests24h": 1037
+    "requests24h": 1206
   },
   {
     "emoji": "🖼️",
@@ -7157,7 +7703,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12013",
     "approvedDate": "2026-06-28",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 64,
     "screenshotUrl": "https://media.pollinations.ai/afd75137-5765-44da-b71c-1e3e375e16e5"
   },
   {
@@ -7451,7 +7997,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10166",
     "approvedDate": "2026-06-02",
     "byop": false,
-    "requests24h": 37,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/2bfe0842-8e99-452e-b7bc-cb9acae36f4d"
   },
   {
@@ -7535,7 +8081,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10487",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 9,
     "screenshotUrl": "https://media.pollinations.ai/bcdf9453-1a26-43a9-a02a-200cff2b6096"
   },
   {
@@ -7556,7 +8102,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10507",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 205,
     "screenshotUrl": "https://media.pollinations.ai/4bc7a1b1-f075-4ae0-903a-e12527f1cbf9"
   },
   {
@@ -7598,7 +8144,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10572",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 100,
+    "requests24h": 115,
     "screenshotUrl": "https://media.pollinations.ai/966a4413-8c08-4caa-aa79-3a5aa7a923b0"
   },
   {
@@ -7661,7 +8207,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10703",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 9,
     "screenshotUrl": "https://media.pollinations.ai/bcdf9453-1a26-43a9-a02a-200cff2b6096"
   },
   {
@@ -7745,7 +8291,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10101",
     "approvedDate": "2026-05-30",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 19,
     "screenshotUrl": "https://media.pollinations.ai/5faa4e70-a9f8-4208-b5e3-a2f6fd0fef5f"
   },
   {
@@ -8018,7 +8564,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10015",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 10,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/c60287d0-1547-4bf2-ba12-64d9c21629a4"
   },
   {
@@ -8060,14 +8606,14 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9994",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c3f69469-e409-4e27-bedd-764e37c42628"
   },
   {
     "emoji": "🎨",
     "name": "AI Image Generator",
-    "url": "https://unique-chebakia-44dbdc.netlify.app/",
-    "description": "Generate images with AI Image Generator.",
+    "url": "https://cr-ai-image-generator.netlify.app/",
+    "description": "Type a prompt and generate an image in your browser. Sign in with Pollinations and pay with your own credits.",
     "language": "en",
     "category": "image",
     "platform": "web",
@@ -8144,7 +8690,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9987",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 247,
     "screenshotUrl": "https://media.pollinations.ai/7f20cb3c-3c53-48d1-96c1-ef86908a77e1"
   },
   {
@@ -8165,7 +8711,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9978",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 18,
     "screenshotUrl": "https://media.pollinations.ai/99d7c407-4201-486c-9cd0-558d77b77352"
   },
   {
@@ -8186,7 +8732,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9956",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 1456,
+    "requests24h": 870,
     "screenshotUrl": "https://media.pollinations.ai/9552a085-255a-4647-b4ab-4f82c1f9b83e"
   },
   {
@@ -8228,7 +8774,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9949",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/84af02b1-1819-4c4f-a5f5-be68ea07f9db"
   },
   {
@@ -8312,7 +8858,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9196",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 4207,
+    "requests24h": 4291,
     "screenshotUrl": "https://media.pollinations.ai/d5475b43-a3b7-4fc8-b454-72908c4b02e8"
   },
   {
@@ -8375,7 +8921,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9012",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 10,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/406a02b0-e265-4f81-83bf-46423ca77c96"
   },
   {
@@ -8627,7 +9173,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10563",
     "approvedDate": "2026-05-15",
     "byop": false,
-    "requests24h": 9,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/facd03b0-fc39-4eaa-9729-0dd78296286d"
   },
   {
@@ -8648,7 +9194,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10876",
     "approvedDate": "2026-05-12",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/599a99f4-1656-4c43-ae5a-453bee2bc0c4"
   },
   {
@@ -8725,7 +9271,7 @@
     "githubUsername": "JoJoGamer2020",
     "githubUserId": "86715962",
     "repositoryUrl": "https://github.com/JoJoGamer2020/AI-Chat",
-    "repositoryStars": null,
+    "repositoryStars": 1,
     "discordUsername": "jojogamer2020",
     "other": null,
     "submittedDate": "2026-04-07",
@@ -8774,7 +9320,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10349",
     "approvedDate": "2026-05-10",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 9,
     "screenshotUrl": "https://media.pollinations.ai/bcdf9453-1a26-43a9-a02a-200cff2b6096"
   },
   {
@@ -8914,14 +9460,14 @@
     "githubUsername": "ivLis-Studio",
     "githubUserId": "25863234",
     "repositoryUrl": "https://github.com/ivLis-Studio/ivLyrics",
-    "repositoryStars": 222,
+    "repositoryStars": 226,
     "discordUsername": "ivl.is",
     "other": null,
     "submittedDate": "2026-03-16",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9169",
     "approvedDate": "2026-05-10",
     "byop": false,
-    "requests24h": 14,
+    "requests24h": 22,
     "screenshotUrl": "https://media.pollinations.ai/d0fa6dce-1a5e-4ae7-8fd3-3bc0af9ec46c"
   },
   {
@@ -8963,7 +9509,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10710",
     "approvedDate": "2026-05-10",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/05bd9ed0-0ac9-416c-a40b-587850361039"
   },
   {
@@ -9152,7 +9698,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10609",
     "approvedDate": "2026-05-05",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c481eca7-dfc7-4ebf-b41f-e640d9434715"
   },
   {
@@ -9194,7 +9740,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10670",
     "approvedDate": "2026-05-05",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/f66ce806-23df-4a1b-aa2b-1d0347820f8d"
   },
   {
@@ -9320,70 +9866,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10464",
     "approvedDate": "2026-04-27",
     "byop": false,
-    "requests24h": 8,
-    "screenshotUrl": "https://media.pollinations.ai/89634a57-5705-4a63-9313-e3de212a1be4"
-  },
-  {
-    "emoji": "📚",
-    "name": "StoryForge",
-    "url": "http://pollen-story-forge.vercel.app/",
-    "description": "StoryForge is a client-side web app that turns ideas into chapter-based short stories with AI cover art, using Pollinations. Built with Vanilla JS and CSS.",
-    "language": "en",
-    "category": "writing",
-    "platform": "web",
-    "githubUsername": "Giyuu7777",
-    "githubUserId": "193947750",
-    "repositoryUrl": "https://github.com/Giyuu7777/StoryForge",
-    "repositoryStars": null,
-    "discordUsername": "Giyuu7777",
-    "other": null,
-    "submittedDate": "2026-04-24",
-    "issueUrl": "https://github.com/pollinations/pollinations/issues/10459",
-    "approvedDate": "2026-04-27",
-    "byop": false,
-    "requests24h": 0,
-    "screenshotUrl": "https://media.pollinations.ai/312d137e-a012-4d66-8c42-78286f9be227"
-  },
-  {
-    "emoji": "⏳",
-    "name": "TimeMachine Chat",
-    "url": "https://timemachinechat.com/",
-    "description": "TimeMachine Chat provides a chat interface for tech essentials, with safety and security features. It consolidates those essentials into one app experience.",
-    "language": "en",
-    "category": "chat",
-    "platform": "web",
-    "githubUsername": "timemachine-studio",
-    "githubUserId": "183505255",
-    "repositoryUrl": null,
-    "repositoryStars": null,
-    "discordUsername": null,
-    "other": null,
-    "submittedDate": "2026-04-20",
-    "issueUrl": "https://github.com/pollinations/pollinations/issues/10351",
-    "approvedDate": "2026-04-24",
-    "byop": false,
-    "requests24h": 0,
-    "screenshotUrl": "https://media.pollinations.ai/ea799f33-8654-4bef-8708-641f9f0a3502"
-  },
-  {
-    "emoji": "🖼️",
-    "name": "Frieze",
-    "url": null,
-    "description": "Generate and display AI-generated banner images and slogans in your terminal using Frieze, a mostly silly shell tool.",
-    "language": "en",
-    "category": "image",
-    "platform": "cli",
-    "githubUsername": "peterjaric",
-    "githubUserId": "128737",
-    "repositoryUrl": "https://github.com/peterjaric/frieze",
-    "repositoryStars": null,
-    "discordUsername": null,
-    "other": null,
-    "submittedDate": "2026-04-25",
-    "issueUrl": "https://github.com/pollinations/pollinations/issues/10464",
-    "approvedDate": "2026-04-27",
-    "byop": false,
-    "requests24h": 8,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/89634a57-5705-4a63-9313-e3de212a1be4"
   },
   {
@@ -9446,7 +9929,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10352",
     "approvedDate": "2026-04-21",
     "byop": false,
-    "requests24h": 20,
+    "requests24h": 1059,
     "screenshotUrl": "https://media.pollinations.ai/ff3f745a-4ec8-4e0d-92b4-94d71fb40187"
   },
   {
@@ -9530,7 +10013,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10340",
     "approvedDate": "2026-04-19",
     "byop": false,
-    "requests24h": 116,
+    "requests24h": 316,
     "screenshotUrl": "https://media.pollinations.ai/8a1ae5e5-2740-411c-9b12-55ec869e4f78"
   },
   {
@@ -9593,7 +10076,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10332",
     "approvedDate": "2026-04-19",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 27,
     "screenshotUrl": "https://media.pollinations.ai/ae8c55a3-24f8-46bd-81ed-efe08e6098c7"
   },
   {
@@ -9719,7 +10202,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10273",
     "approvedDate": "2026-04-17",
     "byop": false,
-    "requests24h": 299,
+    "requests24h": 280,
     "screenshotUrl": "https://media.pollinations.ai/37f4aa10-f7b6-47ea-8f4c-34f5a128921c"
   },
   {
@@ -9782,7 +10265,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8490",
     "approvedDate": "2026-02-22",
     "byop": true,
-    "requests24h": 13,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/2816e11e-1142-4b77-8cf0-aba45562933f"
   },
   {
@@ -10097,7 +10580,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9209",
     "approvedDate": "2026-04-09",
     "byop": false,
-    "requests24h": 12,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/6958dbc0-e330-473b-ae0d-7adafffc785d"
   },
   {
@@ -10118,7 +10601,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9301",
     "approvedDate": "2026-04-09",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e70acb92-1c62-4330-b832-0951c12c27d3"
   },
   {
@@ -10279,7 +10762,7 @@
     "githubUsername": "SidhuK",
     "githubUserId": "22849795",
     "repositoryUrl": "https://github.com/SidhuK/WardenApp",
-    "repositoryStars": 348,
+    "repositoryStars": 349,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-03-17",
@@ -10307,7 +10790,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9972",
     "approvedDate": "2026-04-05",
     "byop": true,
-    "requests24h": 1175,
+    "requests24h": 1538,
     "screenshotUrl": "https://media.pollinations.ai/2caa7efb-bc90-4a57-85e8-b87fa67eecd1"
   },
   {
@@ -10496,7 +10979,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9791",
     "approvedDate": "2026-04-01",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/ca53c551-28ae-4a00-b6e1-18789286e582"
   },
   {
@@ -10539,7 +11022,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9782",
     "approvedDate": "2026-03-31",
     "byop": false,
-    "requests24h": 5
+    "requests24h": 7
   },
   {
     "emoji": "📝",
@@ -10584,48 +11067,6 @@
     "screenshotUrl": "https://media.pollinations.ai/68e23cb7-f7ba-434f-8d21-5ccd260b0e11"
   },
   {
-    "emoji": "🧩",
-    "name": "Puzzel Math",
-    "url": "https://apps.apple.com/vn/app/puzzlemath-kids/id6751527974?l=vi",
-    "description": "Use Puzzel Math to help elementary school students practice math through interactive exercises and mini-games.",
-    "language": "vi",
-    "category": "learn",
-    "platform": "ios",
-    "githubUsername": "TuanAnh0907",
-    "githubUserId": "71165050",
-    "repositoryUrl": null,
-    "repositoryStars": null,
-    "discordUsername": "tuananh3893",
-    "other": null,
-    "submittedDate": "2026-03-31",
-    "issueUrl": "https://github.com/pollinations/pollinations/issues/9778",
-    "approvedDate": "2026-04-01",
-    "byop": false,
-    "requests24h": 0,
-    "screenshotUrl": "https://media.pollinations.ai/4cc09366-43cf-4c5c-affa-9aa3592cc7ec"
-  },
-  {
-    "emoji": "🎮",
-    "name": "AI · RPG Engine",
-    "url": "https://yuuki8763.github.io/en/index.html",
-    "screenshotUrl": "https://media.pollinations.ai/93112bb6-9116-4347-8475-33ea8e558a81",
-    "description": "A browser-based AI roleplaying engine with configurable models, saved games, dice rolls, and Pollinations image generation.",
-    "language": "zh-TW,en",
-    "category": "games",
-    "platform": "web",
-    "githubUsername": "Yuuki8763",
-    "githubUserId": "265959416",
-    "repositoryUrl": "https://github.com/Yuuki8763/Yuuki8763.github.io",
-    "repositoryStars": 11,
-    "discordUsername": null,
-    "other": null,
-    "submittedDate": "2026-03-31",
-    "issueUrl": "https://github.com/pollinations/pollinations/issues/9782",
-    "approvedDate": "2026-03-31",
-    "byop": false,
-    "requests24h": 5
-  },
-  {
     "emoji": "📚",
     "name": "vocamax",
     "url": "https://play.google.com/store/apps/details?id=com.musiclearns.music_app",
@@ -10664,7 +11105,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9766",
     "approvedDate": "2026-03-31",
     "byop": false,
-    "requests24h": 14,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/a5a1c06c-cb6d-48f3-b801-280b71885705"
   },
   {
@@ -10790,7 +11231,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9305",
     "approvedDate": "2026-03-30",
     "byop": false,
-    "requests24h": 256,
+    "requests24h": 32,
     "screenshotUrl": "https://media.pollinations.ai/a93eee25-a5ab-483e-ba35-d391e4fc1326"
   },
   {
@@ -10979,7 +11420,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9719",
     "approvedDate": "2026-03-29",
     "byop": true,
-    "requests24h": 5,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/e5695d6e-5ee4-404e-976a-3943da4c1b95"
   },
   {
@@ -11189,7 +11630,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9674",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 15,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/81a653f2-8ada-4072-a3e3-b25cc1757857"
   },
   {
@@ -11273,7 +11714,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9656",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 7,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/30b85416-0921-4de1-bf3e-7479226af7ca"
   },
   {
@@ -11315,7 +11756,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9582",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 2621,
+    "requests24h": 171,
     "screenshotUrl": "https://media.pollinations.ai/87f98c77-9576-431a-ba90-12d178a22184"
   },
   {
@@ -11336,7 +11777,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9648",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/eb29cd45-715c-437d-bc92-ce79aeacaca4"
   },
   {
@@ -11378,7 +11819,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9639",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 16,
     "screenshotUrl": "https://media.pollinations.ai/a8d0bd73-3cd1-4b87-b0f5-1c488e93f8ac"
   },
   {
@@ -11399,7 +11840,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9631",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 37,
+    "requests24h": 23,
     "screenshotUrl": "https://media.pollinations.ai/33fb0bf2-db5c-4643-82f2-f2eb1783a338"
   },
   {
@@ -11476,7 +11917,7 @@
     "githubUsername": "teccdev",
     "githubUserId": "115671034",
     "repositoryUrl": "https://github.com/teccdev/tofu",
-    "repositoryStars": 2,
+    "repositoryStars": 3,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-03-26",
@@ -11546,7 +11987,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9596",
     "approvedDate": "2026-03-26",
     "byop": false,
-    "requests24h": 22,
+    "requests24h": 43,
     "screenshotUrl": "https://media.pollinations.ai/e0afc3d3-5d81-44bb-b65f-7cb0e8456d56"
   },
   {
@@ -11568,7 +12009,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9451",
     "approvedDate": "2026-03-25",
     "byop": false,
-    "requests24h": 1720
+    "requests24h": 1582
   },
   {
     "emoji": "⚡",
@@ -11777,7 +12218,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9475",
     "approvedDate": "2026-03-23",
     "byop": true,
-    "requests24h": 3,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/bbec8cea-059c-41d7-a4b2-b4dd7c757df7"
   },
   {
@@ -11798,7 +12239,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9435",
     "approvedDate": "2026-03-23",
     "byop": false,
-    "requests24h": 105,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/8f8396f3-c3e0-4320-97fc-8404175e4df4"
   },
   {
@@ -11840,7 +12281,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9449",
     "approvedDate": "2026-03-23",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/077e0af8-e635-466a-a439-0e71e9c07949"
   },
   {
@@ -12029,7 +12470,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8162",
     "approvedDate": "2026-03-20",
     "byop": false,
-    "requests24h": 24,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/9f94e86f-e63c-4c4a-b391-6728903b9ccb"
   },
   {
@@ -12050,7 +12491,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8136",
     "approvedDate": "2026-03-20",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/5cc086aa-939f-44c1-b423-a8a2ecfafbbc"
   },
   {
@@ -12113,7 +12554,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8697",
     "approvedDate": "2026-03-18",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/1fe19053-a4fb-4d96-ac65-2a42685148df"
   },
   {
@@ -12176,7 +12617,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8113",
     "approvedDate": "2026-03-18",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/9d135e2c-29f7-4eeb-9563-69e297863f51"
   },
   {
@@ -12218,7 +12659,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9059",
     "approvedDate": "2026-03-18",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 16,
     "screenshotUrl": "https://media.pollinations.ai/a2575060-1cc6-4046-8707-75a95905e79f"
   },
   {
@@ -12239,7 +12680,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8924",
     "approvedDate": "2026-03-18",
     "byop": false,
-    "requests24h": 74,
+    "requests24h": 47,
     "screenshotUrl": "https://media.pollinations.ai/0941e551-3e66-4d66-a33a-d5eb426da8fe"
   },
   {
@@ -12386,7 +12827,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9058",
     "approvedDate": "2026-03-15",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 16,
     "screenshotUrl": "https://media.pollinations.ai/4dbb7ac0-dbb7-48d0-b4a5-d1223c186b08"
   },
   {
@@ -12428,7 +12869,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9085",
     "approvedDate": "2026-03-13",
     "byop": false,
-    "requests24h": 61,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/c9e70534-b01b-4182-b7b0-c28bbfe13310"
   },
   {
@@ -12701,7 +13142,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8768",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 12,
     "screenshotUrl": "https://media.pollinations.ai/31bdc1e1-12a6-470d-817f-375733043bb3"
   },
   {
@@ -12722,7 +13163,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8780",
     "approvedDate": "2026-03-03",
     "byop": false,
-    "requests24h": 7,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/2d8b676c-c013-4e98-b1df-36269d841065"
   },
   {
@@ -12827,7 +13268,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7576",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 17,
     "screenshotUrl": "https://media.pollinations.ai/31cba991-8632-47b1-b6e3-8732771ca348"
   },
   {
@@ -12890,7 +13331,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8637",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/38300a3b-4b92-45a8-a9e3-cf56629dc3d1"
   },
   {
@@ -12911,7 +13352,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8668",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1145,
     "screenshotUrl": "https://media.pollinations.ai/a75b3a58-c0fe-4422-b370-dcd79da5b35e"
   },
   {
@@ -12995,7 +13436,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7744",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 19,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/87884896-60a3-40bd-be88-398d9bafc162"
   },
   {
@@ -13036,7 +13477,7 @@
     "submittedDate": "2026-02-28",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8700",
     "approvedDate": "2026-03-01",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/1dc959ed-a58e-4007-9de2-bea74f463dc7"
   },
@@ -13058,7 +13499,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8665",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 860,
+    "requests24h": 374,
     "screenshotUrl": "https://media.pollinations.ai/8b5379bc-46cc-414d-9cbe-72a405e01c52"
   },
   {
@@ -13079,7 +13520,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8521",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/bfc0ccff-70d4-4820-b2ee-75f3c92e36c2"
   },
   {
@@ -13121,7 +13562,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8318",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 122,
+    "requests24h": 210,
     "screenshotUrl": "https://media.pollinations.ai/da615233-c6f1-46ed-ad66-7c7e77fec2df"
   },
   {
@@ -13331,7 +13772,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8285",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/8936b940-b7d6-4332-929a-afbabff8bfa5"
   },
   {
@@ -13457,7 +13898,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8475",
     "approvedDate": "2026-02-24",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 64,
     "screenshotUrl": "https://media.pollinations.ai/8ca9f837-5583-4e43-a989-79c318f48704"
   },
   {
@@ -13709,7 +14150,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7273",
     "approvedDate": "2026-02-24",
     "byop": false,
-    "requests24h": 1722,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/0542a7fa-ab81-4aff-82e6-4af16ebac205"
   },
   {
@@ -13898,7 +14339,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8415",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 12,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/ebef35e2-dc9b-4040-9de2-c8a24d1e3200"
   },
   {
@@ -13982,7 +14423,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7657",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/566d97ae-fe5a-48d4-82ea-92f81cf03fd3"
   },
   {
@@ -14045,7 +14486,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7698",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 78,
+    "requests24h": 71,
     "screenshotUrl": "https://media.pollinations.ai/ad09128d-d596-4d78-9c5d-25b90c1a0abe"
   },
   {
@@ -14066,7 +14507,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7810",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 21,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/5ab17a1f-c632-4a2e-ae9f-7977a9231a92"
   },
   {
@@ -14087,7 +14528,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7848",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 10,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e501c6d0-37c0-4595-95de-826ee99e2c50"
   },
   {
@@ -14129,7 +14570,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7908",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 28,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/e278cc23-9a7f-4c76-aff7-f7554f503f21"
   },
   {
@@ -14150,7 +14591,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7918",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 76,
+    "requests24h": 9,
     "screenshotUrl": "https://media.pollinations.ai/36b6be16-2286-4b5b-bcaa-99fdebcbe2ee"
   },
   {
@@ -14192,7 +14633,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7987",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/cfe7abbc-048c-41b5-81af-b765dcea25cf"
   },
   {
@@ -14213,7 +14654,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8049",
     "approvedDate": "2026-02-22",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/864714cf-3373-47e6-87e3-08fc324d0a9a"
   },
   {
@@ -14234,7 +14675,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8046",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/298c72f3-3a4f-4889-bc3a-272b80474842"
   },
   {
@@ -14297,7 +14738,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8468",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 74,
+    "requests24h": 47,
     "screenshotUrl": "https://media.pollinations.ai/5a685e5d-41dd-4422-b225-fdd1a36c1816"
   },
   {
@@ -14423,7 +14864,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7249",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 177,
     "screenshotUrl": "https://media.pollinations.ai/189d31f9-929e-4f57-abc8-b231b778b259"
   },
   {
@@ -14548,7 +14989,7 @@
     "submittedDate": "2026-02-07",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8065",
     "approvedDate": "2026-02-16",
-    "byop": false,
+    "byop": true,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e742e69d-3ce8-47e8-bac4-73787cb43ea0"
   },
@@ -14654,7 +15095,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8093",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 459,
+    "requests24h": 428,
     "screenshotUrl": "https://media.pollinations.ai/6c5c5425-9ed1-4aca-b72c-70ca0f7caf5c"
   },
   {
@@ -14675,7 +15116,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8191",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 313,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/a0c89634-b454-4b9b-96bf-41f222f7bcce"
   },
   {
@@ -14710,14 +15151,14 @@
     "githubUsername": "fkom13",
     "githubUserId": "188256078",
     "repositoryUrl": "https://github.com/fkom13/opencode-pollinations-plugin",
-    "repositoryStars": 29,
+    "repositoryStars": 30,
     "discordUsername": "Eric Nolo",
     "other": null,
     "submittedDate": "2026-01-28",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7726",
     "approvedDate": "2026-02-16",
     "byop": true,
-    "requests24h": 266,
+    "requests24h": 73,
     "screenshotUrl": "https://media.pollinations.ai/49af64ca-fac1-4169-a2df-839d01883248"
   },
   {
@@ -14731,7 +15172,7 @@
     "githubUsername": "sligter",
     "githubUserId": "23713984",
     "repositoryUrl": "https://github.com/sligter/LandPPT",
-    "repositoryStars": 3656,
+    "repositoryStars": 3668,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-01-17",
@@ -14801,8 +15242,8 @@
     "submittedDate": "2026-02-16",
     "issueUrl": null,
     "approvedDate": "2026-02-16",
-    "byop": true,
-    "requests24h": 0
+    "byop": false,
+    "requests24h": 1206
   },
   {
     "emoji": "🛠️",
@@ -14885,7 +15326,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8079",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 54,
     "screenshotUrl": "https://media.pollinations.ai/8381114f-b026-405b-a86a-00b516ad21d6"
   },
   {
@@ -14969,7 +15410,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7732",
     "approvedDate": "2026-02-16",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 38,
     "screenshotUrl": "https://media.pollinations.ai/5014f61d-958e-4687-b5ab-8a4e9ca5d5cb"
   },
   {
@@ -15012,7 +15453,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8287",
     "approvedDate": "2026-02-15",
     "byop": false,
-    "requests24h": 29870
+    "requests24h": 34720
   },
   {
     "emoji": "🛡️",
@@ -15053,7 +15494,7 @@
     "issueUrl": null,
     "approvedDate": "2026-02-14",
     "byop": false,
-    "requests24h": 899472,
+    "requests24h": 964009,
     "screenshotUrl": "https://media.pollinations.ai/bb506b72-ec6e-462e-8cd7-137417410758"
   },
   {
@@ -15074,7 +15515,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7932",
     "approvedDate": "2026-02-04",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/aa2e082c-aac9-4aa6-981c-c2bfe4c92c4e"
   },
   {
@@ -15095,7 +15536,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7290",
     "approvedDate": null,
     "byop": false,
-    "requests24h": 1285,
+    "requests24h": 168,
     "screenshotUrl": "https://media.pollinations.ai/17f87fdf-bbd9-4b07-85c9-eaabb212fcdc"
   },
   {
@@ -15473,7 +15914,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7080",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 19,
+    "requests24h": 21,
     "screenshotUrl": "https://media.pollinations.ai/b01a84d6-0b51-4e13-87db-c3453df99b4b"
   },
   {
@@ -15494,7 +15935,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7074",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/16c0dcd3-684d-4c43-bf55-7bea460553fe"
   },
   {
@@ -15557,7 +15998,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7041",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/808e0534-d4b7-48de-a1b0-2747fdad274c"
   },
   {
@@ -15704,7 +16145,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6920",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 33,
     "screenshotUrl": "https://media.pollinations.ai/36a9e3b2-ba8f-409a-9770-0df7e20ebc70"
   },
   {
@@ -15746,7 +16187,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6917",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 146,
+    "requests24h": 80,
     "screenshotUrl": "https://media.pollinations.ai/1786d822-cb1a-425f-bba5-e3ec9e030dc1"
   },
   {
@@ -15809,7 +16250,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6882",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 1238,
+    "requests24h": 1652,
     "screenshotUrl": "https://media.pollinations.ai/8fd0ca3d-3126-43f3-826f-a181e0f00d29"
   },
   {
@@ -15851,7 +16292,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6856",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 13,
     "screenshotUrl": "https://media.pollinations.ai/93e68642-a5a7-41cd-a819-46ac941b09e2"
   },
   {
@@ -15893,7 +16334,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7192",
     "approvedDate": "2026-01-13",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/207b2b12-aacc-430e-b96d-190b1c998aa1"
   },
   {
@@ -15914,7 +16355,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7200",
     "approvedDate": "2026-01-13",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/32daf485-d49f-402f-816d-3a03bbc47684"
   },
   {
@@ -15956,7 +16397,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7208",
     "approvedDate": "2026-01-13",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/9fbb9edc-a0a0-499b-8a62-c2f7d3d3855d"
   },
   {
@@ -15977,7 +16418,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7088",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/b739105f-598d-4f79-ba83-6d8c99f8d0b7"
   },
   {
@@ -15998,7 +16439,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7076",
     "approvedDate": "2026-01-10",
     "byop": false,
-    "requests24h": 15,
+    "requests24h": 17,
     "screenshotUrl": "https://media.pollinations.ai/c57c9033-1183-4d49-b516-fb92a686ada2"
   },
   {
@@ -16040,7 +16481,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6980",
     "approvedDate": "2026-01-09",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/3eb10cc1-1020-4d80-adcc-815b5a3004a0"
   },
   {
@@ -16061,7 +16502,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6959",
     "approvedDate": "2026-01-09",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 85,
     "screenshotUrl": "https://media.pollinations.ai/efe16876-d689-45f4-abf9-950159673178"
   },
   {
@@ -16145,7 +16586,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6505",
     "approvedDate": "2026-01-04",
     "byop": false,
-    "requests24h": 589,
+    "requests24h": 3185,
     "screenshotUrl": "https://media.pollinations.ai/d3957f87-67f0-4894-8dc0-17921cdf0428"
   },
   {
@@ -16208,7 +16649,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6805",
     "approvedDate": "2026-01-04",
     "byop": false,
-    "requests24h": 7,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/5bef8a36-715f-4093-bcba-dafb464721c1"
   },
   {
@@ -16229,7 +16670,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6762",
     "approvedDate": "2026-01-03",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/b830dd53-9dce-4300-a623-60cb334e22a7"
   },
   {
@@ -16250,7 +16691,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7595",
     "approvedDate": "2026-01-03",
     "byop": true,
-    "requests24h": 6,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/073d4e53-a0d7-4b9f-bc9d-dcd86e11d293"
   },
   {
@@ -16292,7 +16733,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6718",
     "approvedDate": "2025-12-20",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/48fd22a8-9ae3-471f-9b0f-6b3a3210afe2"
   },
   {
@@ -16334,7 +16775,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5826",
     "approvedDate": "2025-12-09",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/806a94ca-6389-4edc-9f4f-c40ba3d3b5b1"
   },
   {
@@ -16355,7 +16796,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6714",
     "approvedDate": "2026-01-02",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/fc877222-edd8-48a7-a54d-9febd0dbea80"
   },
   {
@@ -16376,7 +16817,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6711",
     "approvedDate": "2026-01-02",
     "byop": false,
-    "requests24h": 1066,
+    "requests24h": 525,
     "screenshotUrl": "https://media.pollinations.ai/4288fcde-57e7-4390-b28e-33ac78229d7b"
   },
   {
@@ -16733,7 +17174,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6635",
     "approvedDate": "2025-12-30",
     "byop": false,
-    "requests24h": 248,
+    "requests24h": 848,
     "screenshotUrl": "https://media.pollinations.ai/48e5d4ab-1426-41e1-ab76-0acdae4821ce"
   },
   {
@@ -16754,7 +17195,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6551",
     "approvedDate": "2025-12-29",
     "byop": false,
-    "requests24h": 297,
+    "requests24h": 317,
     "screenshotUrl": "https://media.pollinations.ai/cb8dde72-a779-40a6-92d7-4a8afe35aa03"
   },
   {
@@ -16775,7 +17216,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6550",
     "approvedDate": "2025-12-29",
     "byop": false,
-    "requests24h": 7,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/75ff9e01-299a-4d22-8b65-5abece343fe2"
   },
   {
@@ -16838,7 +17279,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6504",
     "approvedDate": "2025-12-27",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 133,
     "screenshotUrl": "https://media.pollinations.ai/3713bbb7-2707-4ca5-8afb-fe12ac39470b"
   },
   {
@@ -17027,7 +17468,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6421",
     "approvedDate": "2025-12-24",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/4aa41441-fc7c-4974-a70b-5601da1208ef"
   },
   {
@@ -17048,7 +17489,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6424",
     "approvedDate": "2025-12-24",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 38,
     "screenshotUrl": "https://media.pollinations.ai/86198728-ff3c-4157-9acb-6074c2d86178"
   },
   {
@@ -17069,7 +17510,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6352",
     "approvedDate": "2025-12-22",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 18,
     "screenshotUrl": "https://media.pollinations.ai/fc30ed4b-dc15-4934-bf9b-e890eede8d8a"
   },
   {
@@ -17111,7 +17552,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6367",
     "approvedDate": "2025-12-22",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 17,
     "screenshotUrl": "https://media.pollinations.ai/16e477c7-3e23-4a2b-bd8f-fbdb12b033de"
   },
   {
@@ -17132,7 +17573,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6331",
     "approvedDate": "2025-12-22",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 38,
     "screenshotUrl": "https://media.pollinations.ai/f043f7fc-a465-473d-b106-5f250a1ec597"
   },
   {
@@ -17174,7 +17615,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6227",
     "approvedDate": "2025-12-20",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/655913bd-f0e4-4798-95b9-dd4a58b83f70"
   },
   {
@@ -17321,7 +17762,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5737",
     "approvedDate": "2025-12-13",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4b9305bd-1090-4261-92ec-60b42101427f"
   },
   {
@@ -17363,7 +17804,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5965",
     "approvedDate": "2025-12-13",
     "byop": false,
-    "requests24h": 10,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/340c124e-1791-4786-b17a-38189827bc0c"
   },
   {
@@ -17405,7 +17846,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/4914",
     "approvedDate": "2025-12-13",
     "byop": false,
-    "requests24h": 460,
+    "requests24h": 26,
     "screenshotUrl": "https://media.pollinations.ai/7f997220-5f6a-4eb2-96cf-c8c55bda287e"
   },
   {
@@ -17426,7 +17867,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5373",
     "approvedDate": "2025-12-13",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/ea338ed0-0a86-4929-9008-989d9325a915"
   },
   {
@@ -17461,7 +17902,7 @@
     "githubUsername": "tin2tin",
     "githubUserId": "1322593",
     "repositoryUrl": "https://github.com/tin2tin/Kinexus",
-    "repositoryStars": 9,
+    "repositoryStars": 10,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-12-07",
@@ -17482,7 +17923,7 @@
     "githubUsername": "rhystic1",
     "githubUserId": "3988944",
     "repositoryUrl": "https://github.com/Nikke-db/nikke-db-vue",
-    "repositoryStars": 146,
+    "repositoryStars": 147,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-12-13",
@@ -17594,7 +18035,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5856",
     "approvedDate": "2025-12-12",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/d90ab4b4-3ac1-4c36-98e4-66704ecd4720"
   },
   {
@@ -17699,7 +18140,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5640",
     "approvedDate": "2025-12-04",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 222,
     "screenshotUrl": "https://media.pollinations.ai/640310ef-1c69-4903-9f40-a6fbfbdaab47"
   },
   {
@@ -17867,7 +18308,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5628",
     "approvedDate": "2025-12-03",
     "byop": false,
-    "requests24h": 116,
+    "requests24h": 572,
     "screenshotUrl": "https://media.pollinations.ai/5fefba7e-5c52-40a7-a805-7cd4470c7792"
   },
   {
@@ -18041,14 +18482,14 @@
   {
     "emoji": "🔄",
     "name": "Opposite Prompt Generator",
-    "url": "https://opposite-prompt-generator.pollinations.ai",
+    "url": "https://opposite-prompt-generator.pollinations.app",
     "description": "Flip any prompt to its semantic opposite and generate the matching image",
     "language": "en",
     "category": "build",
     "platform": "web",
-    "githubUsername": "voodoohop",
-    "githubUserId": "5099901",
-    "repositoryUrl": null,
+    "githubUsername": "AnkitAnandMastery17",
+    "githubUserId": "109721758",
+    "repositoryUrl": "https://github.com/pollinations/opposite-prompt-generator",
     "repositoryStars": null,
     "discordUsername": null,
     "other": null,
@@ -18056,7 +18497,7 @@
     "issueUrl": null,
     "approvedDate": "2025-10-26",
     "byop": false,
-    "requests24h": 1037,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c0a95e1b-1525-4f34-9f16-24094c73b5d1"
   },
   {
@@ -18419,15 +18860,15 @@
   {
     "emoji": "🗺",
     "name": "Map to Isometric Converter ️",
-    "url": null,
+    "url": "https://map-to-isometric.pollinations.app",
     "description": "Convert 2D maps and images into isometric 3D representations using AI.",
     "language": "en",
     "category": "build",
     "platform": "api",
     "githubUsername": "AdityaTel89",
     "githubUserId": "101270144",
-    "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/apps/map-to-isometric",
-    "repositoryStars": 5352,
+    "repositoryUrl": "https://github.com/pollinations/map-to-isometric",
+    "repositoryStars": null,
     "discordUsername": null,
     "other": null,
     "submittedDate": null,
@@ -18440,15 +18881,15 @@
   {
     "emoji": "📦",
     "name": "Product Packaging Designer",
-    "url": null,
+    "url": "https://product-packaging-designer.pollinations.app",
     "description": "Design custom product packaging with AI assistance.",
     "language": "en",
     "category": "business",
     "platform": "api",
     "githubUsername": "prateekverma145",
     "githubUserId": "148776148",
-    "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/apps/product-packaging-designer",
-    "repositoryStars": 5352,
+    "repositoryUrl": "https://github.com/pollinations/product-packaging-designer",
+    "repositoryStars": null,
     "discordUsername": null,
     "other": null,
     "submittedDate": null,
@@ -18482,15 +18923,15 @@
   {
     "emoji": "💋",
     "name": "Virtual Makeup Try-On",
-    "url": null,
+    "url": "https://virtual-makeup.pollinations.app",
     "description": "Try AI-generated makeup looks and get style recommendations in-browser",
     "language": "en",
     "category": "image",
     "platform": "api",
     "githubUsername": "anmolsah",
     "githubUserId": "113588714",
-    "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/apps/virtual-makeup",
-    "repositoryStars": 5352,
+    "repositoryUrl": "https://github.com/pollinations/virtual-makeup",
+    "repositoryStars": null,
     "discordUsername": null,
     "other": null,
     "submittedDate": null,
@@ -18503,15 +18944,15 @@
   {
     "emoji": "🎲",
     "name": "AI Dungeon Master",
-    "url": null,
+    "url": "https://ai-dungeon-master.pollinations.app",
     "description": "AI-run text RPG that improvises stories, quests, and character dialogue",
     "language": "en",
     "category": "games",
     "platform": "api",
     "githubUsername": "codevector-2003",
     "githubUserId": "197366900",
-    "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/apps/ai-dungeon-master",
-    "repositoryStars": 5352,
+    "repositoryUrl": "https://github.com/pollinations/ai-dungeon-master",
+    "repositoryStars": null,
     "discordUsername": null,
     "other": null,
     "submittedDate": null,
@@ -18539,7 +18980,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/4308",
     "approvedDate": "2025-10-03",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/a88c420e-c2f9-4fd5-9afb-95a786d37cac"
   },
   {
@@ -18560,7 +19001,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/4287",
     "approvedDate": "2025-10-02",
     "byop": false,
-    "requests24h": 116,
+    "requests24h": 572,
     "screenshotUrl": "https://media.pollinations.ai/b7b24296-6c2a-4a48-ba58-615c6a723c59"
   },
   {
@@ -18833,7 +19274,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/3922",
     "approvedDate": "2025-08-31",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/bef13393-a96d-41da-9168-cfb6ea7f5543"
   },
   {
@@ -18917,7 +19358,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/3589",
     "approvedDate": "2025-08-11",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 40,
     "screenshotUrl": "https://media.pollinations.ai/ded5e7ff-fed4-47b6-b296-d0441f5b32bf"
   },
   {
@@ -18938,7 +19379,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2041",
     "approvedDate": "2025-08-08",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/dc297e1f-2316-402f-a466-6dd8e4500692"
   },
   {
@@ -19106,7 +19547,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2202",
     "approvedDate": "2025-07-15",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/f52977d3-ead6-495c-8151-48f5e805f40a"
   },
   {
@@ -19316,7 +19757,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2961",
     "approvedDate": "2025-07-12",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 64,
     "screenshotUrl": "https://media.pollinations.ai/eb0e7d0a-449c-4782-8166-c5d4b308ca14"
   },
   {
@@ -19330,7 +19771,7 @@
     "githubUsername": "MiguelsPizza",
     "githubUserId": "94631653",
     "repositoryUrl": "https://github.com/MiguelsPizza/WebMCP",
-    "repositoryStars": 1105,
+    "repositoryStars": 1104,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",
@@ -19358,7 +19799,7 @@
     "issueUrl": null,
     "approvedDate": "2025-07-06",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 99,
     "screenshotUrl": "https://media.pollinations.ai/c2a44856-278c-4b17-840c-56cfcfb8d7d8"
   },
   {
@@ -19379,7 +19820,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6266",
     "approvedDate": "2025-07-05",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 14,
     "screenshotUrl": "https://media.pollinations.ai/efda91cf-6f46-4545-97cf-db80dcb7d7d0"
   },
   {
@@ -19484,7 +19925,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2362",
     "approvedDate": "2025-06-13",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/c94aeea7-bb91-41f4-96c6-1042eb5292ab"
   },
   {
@@ -19589,7 +20030,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2221",
     "approvedDate": "2025-06-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 23,
     "screenshotUrl": "https://media.pollinations.ai/bea67d6e-6e11-4c02-84cc-163fb7533659"
   },
   {
@@ -19631,7 +20072,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2164",
     "approvedDate": "2025-05-30",
     "byop": false,
-    "requests24h": 7,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/fa88ffc4-d331-4c88-b84e-3b49d680c2e0"
   },
   {
@@ -19652,7 +20093,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2146",
     "approvedDate": "2025-05-30",
     "byop": false,
-    "requests24h": 78,
+    "requests24h": 71,
     "screenshotUrl": "https://media.pollinations.ai/d41c06e3-ee9b-4a72-ac24-48e60a227367"
   },
   {
@@ -19757,7 +20198,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2020",
     "approvedDate": "2025-05-20",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/295df102-d06b-422c-bfdc-1f3350742184"
   },
   {
@@ -19799,7 +20240,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1998",
     "approvedDate": "2025-05-19",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 12,
     "screenshotUrl": "https://media.pollinations.ai/804998cd-180a-46dc-a30c-516ba8118615"
   },
   {
@@ -19876,7 +20317,7 @@
     "githubUsername": "aandrew-me",
     "githubUserId": "66430340",
     "repositoryUrl": "https://github.com/aandrew-me/tgpt",
-    "repositoryStars": 3307,
+    "repositoryStars": 3312,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-12-28",
@@ -19918,7 +20359,7 @@
     "githubUsername": "harry0703",
     "githubUserId": "4928832",
     "repositoryUrl": "https://github.com/harry0703/MoneyPrinterTurbo",
-    "repositoryStars": 147491,
+    "repositoryStars": 148840,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-05-29",
@@ -19927,27 +20368,6 @@
     "byop": false,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e36fa1d3-2b47-4b03-b2ed-ebdf5bb81231"
-  },
-  {
-    "emoji": "✨",
-    "name": "Pollinations Task Master",
-    "url": null,
-    "description": "Offer a fork of Task Master that uses Pollinations, with CLI and MCP interfaces, distributed as the npm package 'pollinations-taskmaster'.",
-    "language": "en",
-    "category": "build",
-    "platform": "cli",
-    "githubUsername": "notlousybook",
-    "githubUserId": "197344995",
-    "repositoryUrl": "https://github.com/LousyBook94/pollinations-task-master",
-    "repositoryStars": 26,
-    "discordUsername": null,
-    "other": null,
-    "submittedDate": "2025-05-03",
-    "issueUrl": "https://github.com/pollinations/pollinations/issues/1887",
-    "approvedDate": "2025-05-12",
-    "byop": false,
-    "requests24h": 0,
-    "screenshotUrl": "https://media.pollinations.ai/88ce24a2-82fd-4ab9-9305-d556ee0bbe7b"
   },
   {
     "emoji": "✨",
@@ -20156,7 +20576,7 @@
     "issueUrl": null,
     "approvedDate": "2025-04-30",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/21242ef2-e36b-4f85-8ade-40f2c0c191a5"
   },
   {
@@ -20177,7 +20597,7 @@
     "issueUrl": null,
     "approvedDate": "2025-04-30",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/3892c9ac-7e2f-4f60-aed7-d26ec9de2365"
   },
   {
@@ -20233,7 +20653,7 @@
     "githubUsername": "aidevs",
     "githubUserId": "19439409",
     "repositoryUrl": "https://github.com/vercel/ai/tree/main/examples/ai-image-generator",
-    "repositoryStars": 28368,
+    "repositoryStars": 28510,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",
@@ -20282,7 +20702,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1730",
     "approvedDate": "2025-04-20",
     "byop": true,
-    "requests24h": 3,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4108cef5-ec21-4c2f-a96e-d6b61142de44"
   },
   {
@@ -20324,7 +20744,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1680",
     "approvedDate": "2025-04-15",
     "byop": false,
-    "requests24h": 1037,
+    "requests24h": 1206,
     "screenshotUrl": "https://media.pollinations.ai/cdf20f1c-84f7-432c-9499-44bde583dc9d"
   },
   {
@@ -20506,7 +20926,7 @@
     "githubUsername": "Azad-sl",
     "githubUserId": "85327306",
     "repositoryUrl": "https://github.com/Azad-sl/FreeAI",
-    "repositoryStars": 151,
+    "repositoryStars": 153,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",
@@ -20597,7 +21017,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/3316",
     "approvedDate": "2025-03-15",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/fdce1761-169a-44f0-b86a-f623b4b22bf9"
   },
   {
@@ -20660,7 +21080,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1349",
     "approvedDate": "2025-03-14",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/de0f6cf6-aaea-475b-944d-1a8149cf841d"
   },
   {
@@ -20681,7 +21101,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1356",
     "approvedDate": "2025-03-14",
     "byop": false,
-    "requests24h": 13,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/277a31aa-b176-48ab-adbd-bc3da9f78e0f"
   },
   {
@@ -20723,7 +21143,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1344",
     "approvedDate": "2025-03-14",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 23,
     "screenshotUrl": "https://media.pollinations.ai/8cf53184-109d-48f8-b500-6f10a167dfa1"
   },
   {
@@ -20765,7 +21185,7 @@
     "issueUrl": null,
     "approvedDate": "2025-03-01",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 38,
     "screenshotUrl": "https://media.pollinations.ai/fc0bf140-28ba-4d8d-901a-cbc9f50cb72f"
   },
   {
@@ -20779,7 +21199,7 @@
     "githubUsername": "lobehub",
     "githubUserId": "131470832",
     "repositoryUrl": "https://github.com/lobehub/lobehub",
-    "repositoryStars": 86417,
+    "repositoryStars": 86607,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",
@@ -20954,7 +21374,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2268",
     "approvedDate": "2024-12-18",
     "byop": false,
-    "requests24h": 130,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/d4e0f497-3b41-4ea3-8f2d-2d95eef818a7"
   },
   {
@@ -21073,7 +21493,7 @@
     "githubUsername": "QwenLM",
     "githubUserId": "141221163",
     "repositoryUrl": "https://github.com/QwenLM/Qwen-Agent",
-    "repositoryStars": 17307,
+    "repositoryStars": 17330,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-03-25",
@@ -21094,7 +21514,7 @@
     "githubUsername": "SillyTavern",
     "githubUserId": "134869877",
     "repositoryUrl": "https://github.com/SillyTavern/SillyTavern",
-    "repositoryStars": 36362,
+    "repositoryStars": 36665,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-05-29",
@@ -21199,7 +21619,7 @@
     "githubUsername": "pollinations-test",
     "githubUserId": "151645294",
     "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/packages/sdk",
-    "repositoryStars": 5352,
+    "repositoryStars": 5369,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",

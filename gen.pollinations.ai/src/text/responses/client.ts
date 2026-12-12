@@ -7,6 +7,7 @@ import {
     signBedrockHeaders,
 } from "../auth/bedrock.js";
 import { findModelByName } from "../availableModels.js";
+import { textProviderRejection } from "../errors.js";
 import { imageUrlToBase64Transform } from "../transforms/imageUrlToBase64Transform.js";
 import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
@@ -151,26 +152,32 @@ async function finalStreamResponse(
     requestUrl: URL,
 ): Promise<unknown> {
     let final: unknown;
-    let failure: string | undefined;
+    let failure: Record<string, unknown> | undefined;
     const parser = createParser({
         onEvent(message) {
             const event = parseJson(message.data);
             if (!isPlainObject(event)) return;
             const type = event.type ?? message.event;
-            if (type === "error") failure = errorMessage(event, response);
+            if (type === "error") failure = event;
             if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
                 final = event.response;
             }
         },
     });
-    parser.feed(await response.text());
+    // Match the streaming adapter: accept a final event closed by EOF.
+    parser.feed(`${await response.text()}\n\n`);
+    parser.reset({ consume: true });
     if (final !== undefined) return final;
     const error = new Error(
-        failure ?? "Responses provider stream ended without a final response",
+        failure
+            ? errorMessage(failure, response)
+            : "Responses provider stream ended without a final response",
     ) as ServiceError;
     error.status = 502;
     error.requestUrl = requestUrl;
-    throw error;
+    error.details = failure;
+    error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+    throw Object.assign(error, textProviderRejection(failure));
 }
 
 export async function callDirectResponses(
@@ -264,6 +271,8 @@ export async function callDirectResponses(
         error.responseBody = text;
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+        if (!target.callerFacingStatus)
+            Object.assign(error, textProviderRejection(details));
         throw error;
     }
     if (request.stream && !response.body) {

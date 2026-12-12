@@ -17,6 +17,7 @@ export {
 
 import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
 import { IMAGE_SERVICES, type ImageModelName } from "./image";
+import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
@@ -124,6 +125,21 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the media `aspectRatio` parameter accepts. */
+export const ASPECT_RATIOS = [
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "21:9",
+    "9:21",
+    "2:1",
+    "adaptive",
+] as const;
+
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
 export type BillingAdjustmentRule = BillingRateDefinition & {
     // Counts billable units from the response output (stream outputs carry a
     // `streamEvents` array). Returning 0 skips the rule for this request.
@@ -218,6 +234,7 @@ export type ModelDefinition = {
     // prefix ("Title - description"). Prefer `title` for display names.
     description?: string;
     inputModalities?: ModelInputModality[];
+    outputFormats?: ModelInfo["output_formats"];
     outputModalities?: ModelOutputModality[];
     tools?: boolean;
     /** Controls honored by this model through `/v1/chat/completions`. */
@@ -248,6 +265,10 @@ export type ModelDefinition = {
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
     // Supported output resolutions; first entry is the default.
     resolutions?: string[];
+    /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
+    aspectRatios?: readonly AspectRatio[];
+    /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
+    sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
@@ -285,6 +306,7 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
+    const rates = withImageInputRate(rateDefinition);
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];
@@ -292,8 +314,7 @@ function convertUsage(
                 usageType === "completionReasoningTokens"
                     ? "completionTextTokens"
                     : usageType;
-            const conversionRate =
-                rateDefinition[usageTypeWithFallback as UsageType];
+            const conversionRate = rates[usageTypeWithFallback as UsageType];
             if (conversionRate === undefined) {
                 console.warn(
                     `[registry] Missing conversion rate: model=${model.toString()} usageType=${usageType} amount=${amount} — billing 0 for this line`,
@@ -304,6 +325,16 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
+}
+
+// Image tokens without their own rate bill at the text input rate: the usage
+// parser carves them out of the provider's prompt tokens, which it charges as
+// input. An explicit image rate, including 0, wins.
+export function withImageInputRate(rates: CostDefinition): CostDefinition {
+    return rates.promptImageTokens === undefined &&
+        rates.promptTextTokens !== undefined
+        ? { ...rates, promptImageTokens: rates.promptTextTokens }
+        : rates;
 }
 
 export function derivePrice(
@@ -662,13 +693,11 @@ function filterVisible<TModelName extends ModelName>(
     );
 }
 
-/** Receipt-only accounting doesn't add a charge to an explicit fixed token quote. */
+/** Receipt-only accounting doesn't add a charge when the price comes from token rates. */
 export function hasAdditionalBilling(definition: ModelDefinition): boolean {
     const billing = definition.billing;
     return Boolean(
-        billing &&
-            (typeof billing.priceFromUsage !== "object" ||
-                billing.adjustments?.length),
+        billing && (!billing.priceFromUsage || billing.adjustments?.length),
     );
 }
 

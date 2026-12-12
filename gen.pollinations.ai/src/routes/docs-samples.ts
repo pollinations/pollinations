@@ -159,7 +159,7 @@ console.log(await response.text());`,
         {
             label: "HTML",
             lang: "HTML",
-            source: `<!-- No code needed — use as an image URL -->
+            source: `<!-- Use as an image URL; a key is needed unless the image is cached -->
 <img src="https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell" />`,
         },
         {

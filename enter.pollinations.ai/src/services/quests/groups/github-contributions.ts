@@ -34,9 +34,10 @@ import {
 
 const PR_REWARD = 5;
 const ISSUE_REPORT_REWARD = 2;
-// The maintainer sets an advisory's severity before publishing it.
+// The maintainer sets an advisory's severity before publishing it. A low one
+// pays the same as a reported issue that gets fixed.
 const ADVISORY_REWARDS: Record<string, number> = {
-    low: 10,
+    low: ISSUE_REPORT_REWARD,
     medium: 10,
     high: 25,
     critical: 25,
@@ -141,7 +142,7 @@ const reportedIssueQuest: QuestDefinition = {
 const securityReportQuest: QuestDefinition = {
     id: "security_report",
     title: "Report a security vulnerability",
-    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Each finder or reporter who accepts GitHub's credit earns, once per published advisory, $${ADVISORY_REWARDS.medium} for low or medium severity or $${ADVISORY_REWARDS.critical} for high or critical.`,
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Each finder or reporter who accepts GitHub's credit earns, once per published advisory, $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).

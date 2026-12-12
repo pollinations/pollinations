@@ -2774,6 +2774,7 @@ test("a published security advisory pays each credited finder by its severity, o
     });
     mocks.github.state.advisories.push(
         advisory("GHSA-aaaa-aaaa-aaaa", "medium"),
+        advisory("GHSA-dddd-dddd-dddd", "low"),
         advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
             credits: [{ id: githubId, type: "reporter", state: "accepted" }],
         }),
@@ -2802,6 +2803,7 @@ test("a published security advisory pays each credited finder by its severity, o
     const paid = [
         { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 10 },
         { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 25 },
+        { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
     ];
     expect(await advisoryRewards()).toEqual(paid);
 

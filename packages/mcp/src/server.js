@@ -3,6 +3,7 @@ import {
     McpServer,
     readRequestBody,
 } from "@modelcontextprotocol/server";
+import { SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { z } from "zod";
 import { accountTools } from "./services/accountService.js";
 import { audioTools } from "./services/audioService.js";
@@ -11,6 +12,7 @@ import { embeddingTools } from "./services/embeddingService.js";
 import { imageTools } from "./services/imageService.js";
 import { jobTools } from "./services/jobService.js";
 import { model3dTools } from "./services/model3dService.js";
+import { createSkillSource } from "./services/skillsService.js";
 import { textTools } from "./services/textService.js";
 import { validateApiBaseUrl } from "./utils/coreUtils.js";
 
@@ -54,6 +56,7 @@ Pollinations is a live multi-model gateway. Never decide that a requested model 
 - listMcpServers lists the other MCP servers Pollinations hosts, with their endpoints and pricing.
 - For pricing, quote the returned pricing fields and currency; do not estimate.
 - Use getModelStatus for recent health and latency, not model discovery.
+- The published Agent Skills are served as MCP resources (SEP-2640): a host that supports the io.modelcontextprotocol/skills extension can list them with skills/list and read skill://<name>/SKILL.md with resources/read, then load that skill instead of improvising API calls.
 
 ## Account
 
@@ -75,6 +78,7 @@ export function buildServer() {
             instructions: SERVER_INSTRUCTIONS,
             capabilities: {
                 tools: {},
+                resources: {},
             },
         },
     );
@@ -87,6 +91,12 @@ export function buildServer() {
             handler,
         );
     }
+
+    // The Skills extension has to be attached before the server connects.
+    new SkillsExtension({
+        source: createSkillSource(),
+        cacheHint: { ttlMs: 300_000, cacheScope: "public" },
+    }).attach(server);
 
     server.onerror = (error) => {
         console.error(`Server error: ${error.message}`);

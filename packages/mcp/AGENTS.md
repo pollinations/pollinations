@@ -22,6 +22,7 @@ packages/mcp/
       model3dService.js           # generate3D
       discoveryService.js        # listModels, getModelStatus
       accountService.js          # getBalance                          (via /account/*)
+      skillsService.js           # published Agent Skills              (MCP Skills extension)
     utils/
       authUtils.js               # request-scoped bearer auth
       coreUtils.js               # fetch wrappers, URL builders, error mapping

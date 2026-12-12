@@ -90,6 +90,16 @@ Agents (`agent: true`) bill the caller for each model and tool call they make;
 `getUsage` lists those charges under the models the agent called. An agent
 without `base_model` lists only `currency` in `pricing`.
 
+## Skills
+
+The server implements the [MCP Skills extension (SEP-2640)](https://modelcontextprotocol.io/extensions/skills/overview).
+A host that supports `io.modelcontextprotocol/skills` can list the published
+Pollinations Agent Skills with `skills/list` and read them with
+`resources/read` on `skill://<name>/SKILL.md`. Every entry carries the skill's
+frontmatter plus the digest and size of each file, so a host can verify a skill
+before loading it. The skills are served from
+`https://gen.pollinations.ai/.well-known/agent-skills/index.json`.
+
 ## Development
 
 Requires Node.js 20 or newer. Run the tests with:

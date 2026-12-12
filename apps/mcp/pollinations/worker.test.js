@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import worker from "./worker.js";
 
@@ -567,6 +569,91 @@ test("proxies discovery and reuses audio, video, and 3D links without uploads", 
         mimeType: "audio/mpeg",
     });
     assert.deepEqual(cancelled, ["3d", "video", "audio"]);
+
+    assert.ok(
+        seen.every(({ authorization }) => authorization === `Bearer ${TOKEN}`),
+    );
+    await client.close();
+});
+
+test("serves the published Agent Skills over the skills extension", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const seen = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+
+    const skillMarkdown = [
+        "---",
+        "name: polli",
+        'description: "Use the Pollinations CLI."',
+        'allowed-tools: "Bash(polli *)"',
+        "---",
+        "",
+        "# polli",
+        "",
+    ].join("\n");
+
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        seen.push({
+            url,
+            authorization: new Headers(init.headers).get("authorization"),
+        });
+        if (
+            url ===
+            "https://gen.pollinations.ai/.well-known/agent-skills/index.json"
+        ) {
+            return Response.json({
+                $schema:
+                    "https://schemas.agentskills.io/discovery/0.2/schema.json",
+                skills: [
+                    {
+                        name: "polli",
+                        type: "skill-md",
+                        description: "Use the Pollinations CLI.",
+                        url: "/.well-known/agent-skills/polli/SKILL.md",
+                        digest: `sha256:${createHash("sha256")
+                            .update(skillMarkdown)
+                            .digest("hex")}`,
+                    },
+                ],
+            });
+        }
+        if (
+            url ===
+            "https://gen.pollinations.ai/.well-known/agent-skills/polli/SKILL.md"
+        ) {
+            return new Response(skillMarkdown, {
+                status: 200,
+                headers: { "content-type": "text/markdown" },
+            });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const client = await connectClient({
+        versionNegotiation: { mode: "auto" },
+    });
+    const skills = new SkillsClient(client);
+    assert.equal(skills.supported, true);
+
+    const listing = await skills.list();
+    assert.equal(listing.skills.length, 1);
+    const entry = listing.skills[0];
+    assert.equal(entry.uri, "skill://polli/SKILL.md");
+    assert.equal(entry.frontmatter.name, "polli");
+    assert.equal(entry.frontmatter["allowed-tools"], "Bash(polli *)");
+    assert.equal(entry.resources.length, 1);
+    assert.equal(
+        entry.resources[0].size,
+        new TextEncoder().encode(skillMarkdown).length,
+    );
+    assert.match(entry.resources[0].digest, /^sha256:[0-9a-f]{64}$/);
+
+    const file = await skills.read(entry);
+    assert.equal(file.verified, true);
+    assert.match(file.text, /# polli/);
 
     assert.ok(
         seen.every(({ authorization }) => authorization === `Bearer ${TOKEN}`),

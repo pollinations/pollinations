@@ -854,6 +854,9 @@ export const OpenAIModelSchema = z
         pricing_adjustments: ModelInfoSchema.shape.pricing_adjustments.describe(
             "Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges.",
         ),
+        flat_rate: ModelInfoSchema.shape.flat_rate.describe(
+            "True when the price is a flat amount per generated item (one image, 3D model or audio request) rather than per token or per second. Omitted when the model is not flat-rate.",
+        ),
         is_specialized: ModelInfoSchema.shape.is_specialized.describe(
             "True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized.",
         ),

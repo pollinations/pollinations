@@ -16,7 +16,9 @@ import jqModules from "@cloudflare/computer/shell/jq";
 import xanModules from "@cloudflare/computer/shell/xan";
 import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { isBlockedHostname } from "../../../../shared/community-endpoint-urls.ts";
 import { MCP_MAX_BODY_BYTES } from "../../../../shared/mcp-request.ts";
+import { validateUserMediaUrl } from "../../../../shared/user-media-url.ts";
 import { withMcpUsageHeaders } from "../../../../shared/mcp-usage.ts";
 import {
     COMPUTER_TOOL_CALL_PRICE,
@@ -82,18 +84,115 @@ token; never write private data.
 // service proxy, so the loader loopback needs the class exported here.
 export { WorkspaceServiceProxy };
 
+const EGRESS_TIMEOUT_MS = 30_000;
+const MAX_EGRESS_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const BLOCKED_EGRESS_SUFFIXES = [
+    ".pollinations.ai",
+    ".myceli.ai",
+    ".workers.dev",
+    ".internal",
+    ".local",
+    ".localhost",
+    ".arpa",
+    ".onion",
+];
+const BLOCKED_EGRESS_HOSTS = new Set(["pollinations.ai", "myceli.ai"]);
+
+export function assertPublicEgressUrl(rawUrl: string): URL {
+    const check = validateUserMediaUrl(rawUrl);
+    if (!check.ok) {
+        throw new Error(`Outbound egress blocked (${check.reason})`);
+    }
+    const host = check.url.hostname
+        .replace(/^\[|\]$/g, "")
+        .replace(/\.+$/, "")
+        .toLowerCase();
+    if (
+        BLOCKED_EGRESS_HOSTS.has(host) ||
+        BLOCKED_EGRESS_SUFFIXES.some((suffix) => host.endsWith(suffix)) ||
+        isBlockedHostname(host)
+    ) {
+        throw new Error("Outbound egress blocked (restricted host)");
+    }
+    return check.url;
+}
+
 // All outbound requests from the shell go through here. curl sends no
 // User-Agent by default, and APIs such as api.github.com reject that.
 export class Egress extends WorkerEntrypoint {
-    override fetch(request: Request): Promise<Response> {
-        const outbound = new Request(request);
-        if (!outbound.headers.has("user-agent")) {
-            outbound.headers.set(
+    override async fetch(request: Request): Promise<Response> {
+        let currentUrl: URL;
+        try {
+            currentUrl = assertPublicEgressUrl(request.url);
+        } catch (error) {
+            return new Response(
+                error instanceof Error ? error.message : "Outbound egress blocked",
+                { status: 403 },
+            );
+        }
+
+        const headers = new Headers(request.headers);
+        if (!headers.has("user-agent")) {
+            headers.set(
                 "user-agent",
                 "pollinations-computer (+https://pollinations.ai)",
             );
         }
-        return fetch(outbound);
+
+        let method = request.method;
+        let body: BodyInit | null =
+            method === "GET" || method === "HEAD" ? null : request.body;
+
+        for (let hop = 0; hop <= MAX_EGRESS_REDIRECTS; hop++) {
+            const response = await fetch(currentUrl.toString(), {
+                method,
+                headers,
+                body,
+                redirect: "manual",
+                signal: AbortSignal.timeout(EGRESS_TIMEOUT_MS),
+            });
+
+            if (!REDIRECT_STATUSES.has(response.status)) {
+                return response;
+            }
+            const location = response.headers.get("location");
+            if (!location) {
+                return response;
+            }
+            await response.body?.cancel();
+            if (hop === MAX_EGRESS_REDIRECTS) {
+                return new Response("Too many redirects", { status: 502 });
+            }
+
+            let nextUrl: URL;
+            try {
+                nextUrl = assertPublicEgressUrl(
+                    new URL(location, currentUrl).toString(),
+                );
+            } catch (error) {
+                return new Response(
+                    error instanceof Error
+                        ? error.message
+                        : "Outbound redirect blocked",
+                    { status: 403 },
+                );
+            }
+            if (nextUrl.origin !== currentUrl.origin) {
+                headers.delete("authorization");
+                headers.delete("cookie");
+            }
+            if (
+                response.status === 303 ||
+                ((response.status === 301 || response.status === 302) &&
+                    method === "POST")
+            ) {
+                method = "GET";
+                body = null;
+            }
+            currentUrl = nextUrl;
+        }
+        return new Response("Too many redirects", { status: 502 });
     }
 }
 

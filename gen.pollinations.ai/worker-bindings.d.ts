@@ -19,6 +19,8 @@ interface CloudflareBindings {
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
     ZONOS3_VPC?: Fetcher;
+    MODERATION_VISION_VPC?: Fetcher;
+    MODERATION_DECISION_VPC?: Fetcher;
     BETTER_AUTH_SECRET: string;
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
@@ -86,6 +88,13 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_GUARDRAIL_VERSION?: string;
     BEDROCK_SHIELD_INLINE?: "on";
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
+    BASELINE_MODERATION_MODE?: import("../shared/schemas/baseline-safety.ts").BaselineSafetyMode;
+    BASELINE_MODERATION_SCOPE?: import("../shared/schemas/baseline-safety.ts").BaselineSafetyScope;
+    BASELINE_MODERATION_FAIL_MODE?: import("../shared/schemas/baseline-safety.ts").BaselineSafetyFailMode;
+    BASELINE_MODERATION_VISION_URL?: string;
+    BASELINE_MODERATION_DECISION_URL?: string;
+    BASELINE_MODERATION_DECISION_MODEL?: string;
+    BASELINE_MODERATION_DECISION_API_KEY?: string;
     AZURE_MYCELI_PROD_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY: string;

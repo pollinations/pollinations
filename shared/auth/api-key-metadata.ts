@@ -1,3 +1,15 @@
+// x402 issuance sets this protected metadata on the parent key. Delegated
+// agent credentials resolve to that same key, including its creation source.
+export function isPrepaidKey(
+    apiKey: { metadata?: Record<string, unknown> } | undefined,
+): boolean {
+    return apiKey?.metadata?.createdVia === "x402";
+}
+
+/** Prepaid keys have no login behind them, so they only generate. */
+export const PREPAID_KEY_REFUSAL =
+    "Prepaid keys can only generate. Sign in at https://enter.pollinations.ai and create a key there for account, media and workspace features.";
+
 export function parseMetadata(
     raw: string | null | undefined,
 ): Record<string, unknown> {

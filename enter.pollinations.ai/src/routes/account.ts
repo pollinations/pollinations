@@ -9,6 +9,8 @@ import {
     API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
     generateApiKey,
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
@@ -1224,6 +1226,14 @@ const usageResponseSchema = z.object({
     count: z.number().describe("Number of records returned"),
 });
 
+// Prepaid keys only generate. Other account routes include ones such as
+// /profile which ordinary keys can read without a permission grant.
+const prepaidAccountReads = new Set([
+    "/api/account/balance",
+    "/api/account/key",
+    "/api/account/key/usage",
+]);
+
 /**
  * Account routes - profile, balance and usage endpoints, served publicly as
  * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
@@ -1284,6 +1294,19 @@ export const accountRoutes = new Hono<Env>()
         await next();
         c.header("Cache-Control", "private, no-store, max-age=0");
         c.header("Pragma", "no-cache");
+    })
+    .use("*", async (c, next) => {
+        if (isPrepaidKey(c.var.auth.apiKey)) {
+            if (
+                (c.req.method !== "GET" && c.req.method !== "HEAD") ||
+                !prepaidAccountReads.has(c.req.path)
+            ) {
+                throw new HTTPException(403, {
+                    message: PREPAID_KEY_REFUSAL,
+                });
+            }
+        }
+        await next();
     })
     .route("/agents", agentsRoutes)
     .route("/sites", sitesRoutes)
@@ -2712,7 +2735,7 @@ export const accountRoutes = new Hono<Env>()
                                         .string()
                                         .nullable()
                                         .describe(
-                                            "Stable id of the user that owns this key — server-attested.",
+                                            "Stable id of the user that owns this key — server-attested. Null for x402 prepaid keys.",
                                         ),
                                     byopApp: z
                                         .object({
@@ -2804,7 +2827,11 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                userId: c.var.auth.user?.id ?? null,
+                // Prepaid keys share one holding account. Without an owner,
+                // media lets them upload inputs but not list or manage uploads.
+                userId: isPrepaidKey(apiKey)
+                    ? null
+                    : (c.var.auth.user?.id ?? null),
                 byopApp,
             });
         },

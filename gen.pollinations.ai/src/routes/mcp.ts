@@ -1,5 +1,10 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
-import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
+import {
+    type AuthUser,
+    extractApiKey,
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
@@ -309,6 +314,17 @@ export const mcpRoutes = new Hono<Env>()
         const server = getMcpServerDefinition(serverId);
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
+        }
+        if (
+            isPrepaidKey(c.var.auth.apiKey) &&
+            (server.userScoped ||
+                server.id === "machines" ||
+                (server.billing === "usage_receipt" &&
+                    server.priceMultiplier > 0))
+        ) {
+            throw new HTTPException(403, {
+                message: PREPAID_KEY_REFUSAL,
+            });
         }
         if (server.agents === false && c.var.auth.agentRun) {
             throw new HTTPException(403, {

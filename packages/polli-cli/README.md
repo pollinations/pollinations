@@ -30,13 +30,19 @@ Every command is agent-friendly:
 
 - `--json` — structured stdout, human messages to stderr. Safe to parse.
 - Exit code `0` on success, non-zero on error.
-- A 402 error links to your balance, Quests, and top-up options.
+- A generation budget refusal explains which limit blocked the request and how to resolve it.
 - `polli auth status --json` (or `polli whoami --json`) exposes everything about the current session.
 
 ## Other ways to start
 
 ```bash
 printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:POLLINATIONS_API_KEY | polli auth login --with-token
 ```
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
@@ -69,8 +75,9 @@ polli gen video "a waterfall in slow motion" --duration 5 --estimate  # cost est
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
-polli gen voice-change talk.mp3 --voice nova
-polli gen isolate interview.mp4                        # strip music/noise, keep speech
+polli gen audio-voice-change talk.mp3 --voice nova
+polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
+polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/
 polli gen transcribe speech.mp3
 
 polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
@@ -98,7 +105,7 @@ polli quests --claimed       # already-completed and earned quest status
 Two kinds of keys:
 
 - **Secret (`sk_`)** — backend use, full access. Default.
-- **App Key (`pk_`)** — identifies your app in Pollinations Connect; never authenticates requests.
+- **App Key (`pk_`)** — identifies your app in Pollinations Pay; never authenticates requests.
 
 ```bash
 polli keys list
@@ -107,20 +114,22 @@ polli keys create --name myapp --type publishable \
   --redirect-uri https://myapp.com/callback --earnings          # 3rd-party app key
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
+polli keys update <id> --all-models  # remove the model restriction
 polli keys revoke <id>
 ```
 
 `--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. To change a key's name or budget, use the dashboard or revoke and recreate. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
-polli usage                  # pollen balance
+polli usage                  # balance
 polli usage --history        # recent requests
 polli usage --daily          # daily spend
 polli usage --daily --key polli-harness-claude --days 1   # what one harness key cost in the last day
 polli earnings               # developer earnings (default 30 days, --days <n>)
 polli quests --claimable     # only rewards ready to claim
 polli agents list            # managed prompt agents
-polli my-models list         # invite-only community text, image, and transcription models
+polli my-models list         # your community models: private by default, public needs publisher access
+polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 
 Manage agents with API-shaped JSON config files:
@@ -145,7 +154,7 @@ polli agents delete <id>
 
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 
-`polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys and, where invite-only My Models access is enabled, my-models. Quest claiming remains in the dashboard.
+`polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys, agents, and my-models. Quest claiming remains in the dashboard.
 
 ## Coding harnesses
 
@@ -224,7 +233,7 @@ keeps its history while the editor runs.
 
 ## Sandboxes
 
-Linux VMs on E2B or Azure, paid from your wallet (alpha).
+Linux VMs on E2B or Azure, billed to your Pollinations balance (alpha).
 
 ```bash
 polli sandbox create              # prints the id and sets up ssh

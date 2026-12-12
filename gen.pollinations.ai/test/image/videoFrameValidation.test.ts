@@ -3,11 +3,14 @@ import {
     IMAGE_SERVICES,
     type ImageModelName,
 } from "@shared/registry/image.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
+import {
+    ASPECT_RATIOS,
+    type ModelDefinition,
+} from "@shared/registry/registry.ts";
 import { describe, expect, it } from "vitest";
+import { ImageParamsSchema } from "../../src/image/params.ts";
 
 const VIDEO_FRAME_LIMITS = [
-    ["google/gemini-omni-1.1-flash", 2],
     ["google/gemini-omni-1.2-flash", 2],
     ["google/veo-3.1-fast", 2],
     ["google/veo-3.1-fast:replicate", 2],
@@ -24,6 +27,10 @@ const VIDEO_FRAME_LIMITS = [
     ["alibaba/wan-2.2-fast", 2],
     ["alibaba/wan-2.2-fast:replicate", 2],
     ["alibaba/wan-2.7", 2],
+    ["alibaba/happywan", 2],
+    ["alibaba/happywan-prime", 2],
+    ["alibaba/happywan-prime:fal", 2],
+    ["alibaba/happywan:fal", 2],
     ["x-ai/grok-imagine-video", 1],
     ["x-ai/grok-imagine-video:fal", 1],
     ["x-ai/grok-imagine-video-1.5", 1],
@@ -31,30 +38,153 @@ const VIDEO_FRAME_LIMITS = [
     ["x-ai/grok-imagine-video-1.5-lite", 1],
     ["x-ai/grok-imagine-video-1.5-lite:openrouter", 1],
     ["bytedance/seedance-2.5", 2],
+    ["bytedance/seedance-2.5-flash", 2],
+    ["bytedance/seedance-2.5-flash:openrouter", 2],
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
+    ["kwaivgi/kling-v3.0-pro", 2],
+    ["kwaivgi/kling-v3.0-pro:azure", 2],
+    ["kwaivgi/kling-v4.0-flash", 1],
+    ["lightricks/ltx-2.5-fast", 2],
+    ["lightricks/ltx-2.5-fast:fal", 2],
+    ["lightricks/ltx-2.5-pro", 2],
+    ["lightricks/ltx-2.5-pro:azure", 2],
     ["black-forest-labs/flux-3-max", 2],
+    ["black-forest-labs/flux-3.1-video", 1],
+    ["black-forest-labs/flux-3.1-video:openrouter", 1],
+    ["heygen/heygen-avatar-6", 1],
+    ["heygen/heygen-avatar-6:openrouter", 1],
+    ["heygen/heygen-avatar-6-turbo", 1],
+    ["heygen/heygen-avatar-6-turbo:openrouter", 1],
     ["heygen/heygen-video-1", 1],
     ["heygen/heygen-video-1:openrouter", 1],
     ["minimax/minimax-h3", 0],
     ["minimax/minimax-h3-max", 2],
     ["minimax/minimax-h3-max-turbo", 2],
     ["prunaai/p-video", 1],
+    ["prunaai/p-video:replicate", 1],
+    ["prunaai/p-video-2-pro-replace", 0, 2],
+    ["prunaai/p-video-2-pro-lipsync", 0],
+    ["prunaai/p-video-upscale", 0],
     ["kandinskylab/kandinsky-6.0-lite", 1],
     ["mirelo/sfx-2.0", 0],
-] as const satisfies readonly (readonly [ImageModelName, number])[];
+] as const satisfies readonly (readonly [ImageModelName, number, number?])[];
 
 describe("video frame capabilities", () => {
+    it.each(["reference_images", "reference_videos", "reference_audios"])(
+        "rejects Seedance Flash frames combined with %s before dispatch",
+        (field) => {
+            const result = ImageParamsSchema.safeParse({
+                model: "bytedance/seedance-2.5-flash",
+                image: ["https://example.com/frame.png"],
+                [field]: ["https://example.com/reference"],
+            });
+            expect(
+                result.error?.issues.map((issue) => issue.message),
+            ).toContain(
+                "Seedance Flash keyframes cannot be combined with reference images, videos or audio.",
+            );
+        },
+    );
+
+    it("rejects a FLUX 3.1 Video start frame combined with references", () => {
+        const result = ImageParamsSchema.safeParse({
+            model: "black-forest-labs/flux-3.1-video",
+            image: ["https://example.com/frame.png"],
+            reference_videos: ["https://example.com/reference.mp4"],
+        });
+        expect(result.error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+        );
+    });
+
+    it("accepts 2:1 only for FLUX 3.1 Video", () => {
+        const parse = (model: string) =>
+            ImageParamsSchema.safeParse({ model, aspectRatio: "2:1" });
+        expect(parse("black-forest-labs/flux-3.1-video").success).toBe(true);
+        expect(parse("black-forest-labs/flux-3-max").success).toBe(false);
+    });
+
+    // The ratios each model accepted before the registry held these lists:
+    // params.ts checks for MiniMax and Gemini Omni, adapter checks for the
+    // rest. Every other model accepts all ratios except 2:1.
+    const H3_MAX = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+    const RECRAFT = ["1:1", "4:3", "3:4", "16:9", "9:16", "adaptive"];
+    it.each([
+        ["minimax/minimax-h3", ["16:9"]],
+        ["minimax/minimax-h3-max", H3_MAX],
+        ["minimax/minimax-h3-max-turbo", H3_MAX],
+        ["google/gemini-omni-1.2-flash", ["16:9", "9:16"]],
+        [
+            "black-forest-labs/flux-3-max",
+            ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+        ],
+        [
+            "black-forest-labs/flux-3.1-video",
+            ["21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"],
+        ],
+        ["lightricks/ltx-2.5-pro", ["16:9", "9:16"]],
+        ["lightricks/ltx-2.5-fast", ["16:9", "9:16"]],
+        [
+            "bytedance/seedream-4.5",
+            ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9", "adaptive"],
+        ],
+        ["recraft/recraft-v4.1-flash", RECRAFT],
+        ["recraft/recraft-v4.1-pro-vector", RECRAFT],
+        ["bytedance/seedance-2.0", ASPECT_RATIOS.filter((r) => r !== "2:1")],
+    ])("%s accepts only %j", (model, accepted) => {
+        for (const aspectRatio of ASPECT_RATIOS) {
+            expect(
+                ImageParamsSchema.safeParse({ model, aspectRatio }).success,
+                aspectRatio,
+            ).toBe(accepted.includes(aspectRatio));
+        }
+    });
+
+    it.each([
+        ["hotshotco/hotshot-xl", 512],
+        ["inferenceport-ai/lightning-image-turbo", 1024],
+    ] as const)("%s accepts only %ipx squares", (model, side) => {
+        const accepts = (width?: number, height?: number) =>
+            ImageParamsSchema.safeParse({ model, width, height }).success;
+        expect(accepts()).toBe(true);
+        expect(accepts(side)).toBe(true);
+        expect(accepts(undefined, side)).toBe(true);
+        expect(accepts(side, side)).toBe(true);
+        expect(accepts(side + 1)).toBe(false);
+        expect(accepts(undefined, side * 2)).toBe(false);
+        expect(accepts(side, 16)).toBe(false);
+    });
+
+    it("caps FLUX 3.1 Video at eight references in total", () => {
+        const urls = (n: number) =>
+            Array.from({ length: n }, (_, i) => `https://example.com/${i}`);
+        const parse = (audios: number) =>
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux-3.1-video",
+                reference_images: urls(5),
+                reference_audios: urls(audios),
+            });
+        expect(parse(3).success).toBe(true);
+        expect(parse(4).error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
+        );
+    });
+
     it("keeps the explicit test matrix in sync with every deployed video model", () => {
         expect(getVideoModelIds().sort()).toEqual(
             VIDEO_FRAME_LIMITS.map(([model]) => model).sort(),
         );
 
-        for (const [model, maxFrames] of VIDEO_FRAME_LIMITS) {
+        for (const [
+            model,
+            maxFrames,
+            maxImages = maxFrames,
+        ] of VIDEO_FRAME_LIMITS) {
             const definition = IMAGE_SERVICES[model] as ModelDefinition;
             const capabilities = definition.videoCapabilities ?? [];
 
-            expect(definition.maxReferenceImages ?? 0, model).toBe(maxFrames);
+            expect(definition.maxReferenceImages ?? 0, model).toBe(maxImages);
             expect(capabilities.includes("start_frame"), model).toBe(
                 maxFrames >= 1,
             );

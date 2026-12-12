@@ -1,8 +1,10 @@
 import {
     createExecutionContext,
+    createMessageBatch,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { afterEach, expect, it, vi } from "vitest";
@@ -88,6 +90,7 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     env.REPLICATE_API_TOKEN = "workers-test-only";
     const tinybird = createMockTinybird();
     const provider = mockReplicate(true, tinybird);
+    const send = vi.spyOn(env.MEDIA_LIBRARY_RECEIPTS, "send");
     const prompt = `wave5-join-${crypto.randomUUID()}`;
 
     // Two identical ?stream=true requests racing while the provider is slow:
@@ -114,5 +117,96 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     // Consume the R2-backed bodies so no storage handle outlives the test.
     expect((await a.clone().arrayBuffer()).byteLength).toBeGreaterThan(0);
     expect((await b.clone().arrayBuffer()).byteLength).toBeGreaterThan(0);
+    const replay = await worker.fetch(
+        imageRequest(joiner.key, prompt, false),
+        env,
+        createExecutionContext(),
+    );
+    expect(replay.headers.get("X-Cache")).toBe("HIT");
+    await replay.arrayBuffer();
+    // On the internal account, the Legacy Image API key gets the file but
+    // writes no receipt; its other keys still do.
+    const legacy = await createTestApiKey({
+        user: { id: INTERNAL_AUTOMATION_USER_ID, packBalance: 100 },
+    });
+    await env.DB.prepare("UPDATE apikey SET id = ? WHERE id = ?")
+        .bind("lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz", legacy.id)
+        .run();
+    const bot = await createTestApiKey({ userId: INTERNAL_AUTOMATION_USER_ID });
+    for (const [key, added] of [
+        [legacy.key, 0],
+        [bot.key, 1],
+    ] as const) {
+        const before = send.mock.calls.length;
+        const ctx = createExecutionContext();
+        const hit = await worker.fetch(
+            imageRequest(key, prompt, false),
+            env,
+            ctx,
+        );
+        expect(hit.headers.get("X-Cache")).toBe("HIT");
+        await hit.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+        expect(send.mock.calls.length - before).toBe(added);
+    }
+    const receipts = send.mock.calls.map(([receipt]) => receipt);
+    expect(receipts.map((row) => row.user_id).sort()).toEqual(
+        [
+            owner.userId,
+            joiner.userId,
+            joiner.userId,
+            INTERNAL_AUTOMATION_USER_ID,
+        ].sort(),
+    );
+    expect(new Set(receipts.map((row) => row.id))).toEqual(
+        new Set([a.headers.get("X-Content-Id")]),
+    );
+    expect(new Set(receipts.map((row) => row.stored_at))).toEqual(
+        new Set([a.headers.get("X-Media-Stored-At")]),
+    );
+    // Fresh and cached deliveries record the model that made the file.
+    expect(
+        new Set(
+            receipts.map(({ model, content_type }) =>
+                [model, content_type].join(),
+            ),
+        ),
+    ).toEqual(new Set([[a.headers.get("x-model-used"), "image/png"].join()]));
+    expect(a.headers.get("x-model-used")).toBeTruthy();
     await provider.drain();
 }, 30_000);
+
+it("retries unconfirmed receipt batches and accepts rows held in Tinybird quarantine", async () => {
+    const body = {
+        user_id: "account",
+        app_id: "app",
+        id: "stored-image",
+        stored_at: new Date().toISOString(),
+        received_at: Math.floor(Date.now() / 1000),
+        model: "bytedance/seedream-4.0",
+        content_type: "image/png",
+    };
+    const batch = createMessageBatch("test-receipts", [
+        { id: "receipt-1", timestamp: Date.now(), attempts: 1, body },
+        { id: "receipt-2", timestamp: Date.now(), attempts: 1, body },
+    ]);
+    const post = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+            Response.json({ successful_rows: 0, quarantined_rows: 1 }),
+        )
+        .mockResolvedValueOnce(
+            Response.json({ successful_rows: 1, quarantined_rows: 1 }),
+        );
+    await expect(worker.queue(batch, env)).rejects.toThrow(
+        "complete media receipt batch",
+    );
+    await worker.queue(batch, env);
+    for (const [url, init] of post.mock.calls) {
+        expect(String(url)).toContain("name=media_library_receipts");
+        expect(String(url)).toContain("wait=true");
+        expect(String(init?.body)).toBe(
+            [body, body].map((row) => JSON.stringify(row)).join("\n"),
+        );
+    }
+});

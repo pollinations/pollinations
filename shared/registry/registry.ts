@@ -17,6 +17,7 @@ export {
 
 import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
 import { IMAGE_SERVICES, type ImageModelName } from "./image";
+import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
@@ -88,7 +89,7 @@ export type UsageCost = Usage & {
     totalCost: number;
 };
 
-// Pollen amounts per usage type, plus what the user is billed.
+// USD amounts per usage type, plus what the user is billed.
 export type UsagePrice = Usage & {
     totalPrice: number;
 };
@@ -96,7 +97,7 @@ export type UsagePrice = Usage & {
 // Provider cost rates in USD-equivalent per usage unit.
 export type CostDefinition = { [K in UsageType]?: number };
 
-// User-facing charge rates in Pollen per usage unit, derived from cost × multiplier.
+// User-facing charge rates in USD per usage unit, derived from cost × multiplier.
 export type PriceDefinition = CostDefinition;
 
 export type CostVariantMetadata = {
@@ -124,6 +125,21 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the media `aspectRatio` parameter accepts. */
+export const ASPECT_RATIOS = [
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "21:9",
+    "9:21",
+    "2:1",
+    "adaptive",
+] as const;
+
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
 export type BillingAdjustmentRule = BillingRateDefinition & {
     // Counts billable units from the response output (stream outputs carry a
     // `streamEvents` array). Returning 0 skips the rule for this request.
@@ -143,7 +159,12 @@ export type BillingAdjustmentRule = BillingRateDefinition & {
 export type BillingRules = {
     adjustments?: BillingAdjustmentRule[];
     /** Complete provider charge, including tools, when token details cannot reproduce it. */
-    resolveTotalCost?: (output: unknown) => number | undefined;
+    resolveTotalCost?: (
+        output: unknown,
+        input?: PricingInput,
+    ) => number | undefined;
+    /** Charge published token rates regardless of provider receipts. Supply fixed rates when the public quote differs from the serving route. */
+    priceFromUsage?: true | PriceDefinition;
 };
 
 // Per-rule billing breakdown, returned in parallel to the numeric usage maps.
@@ -170,6 +191,8 @@ export type ModelDefinition = {
     perUserRpm?: number | null;
     /** Ordered model ids to try when this model's upstream fails. */
     fallbacks?: string[];
+    /** Upstream statuses required before trying this fallback route. */
+    fallbackOnStatuses?: number[];
     /** Input safety features callers cannot disable for this model. */
     requiredSafetyFeatures?: SafetyFeature[];
     /** Human-readable model publisher, e.g. "OpenAI" or "Anthropic". */
@@ -194,7 +217,7 @@ export type ModelDefinition = {
     // undefined (or an unknown name — warned) bills at base rates. Selection
     // is code; money is data.
     selectCostVariant?: (context: CostVariantContext) => string | undefined;
-    // USD-cost to Pollen-price multiplier. Required on every model — there is
+    // Provider cost to customer price multiplier. Required on every model — there is
     // no implicit default. Typical values: 1 (sold at cost) or 1.5 (paid markup).
     priceMultiplier: number;
     // Override the multiplier for a named cost variant when customer tiers
@@ -211,6 +234,7 @@ export type ModelDefinition = {
     // prefix ("Title - description"). Prefer `title` for display names.
     description?: string;
     inputModalities?: ModelInputModality[];
+    outputFormats?: ModelInfo["output_formats"];
     outputModalities?: ModelOutputModality[];
     tools?: boolean;
     /** Controls honored by this model through `/v1/chat/completions`. */
@@ -221,7 +245,7 @@ export type ModelDefinition = {
     contextLength?: number;
     voices?: string[];
     isSpecialized?: boolean;
-    // True when callers may only spend Paid Pollen; false when Quest Pollen
+    // True when callers may only spend paid balance; false when Quest balance
     // also works. Required on every model — there is no implicit default.
     paidOnly: boolean;
     alpha?: boolean; // Experimental models with potential instability
@@ -234,15 +258,23 @@ export type ModelDefinition = {
     hidden?: boolean; // Hidden from /models endpoints and dashboard, but still usable via API
     /** Internal provider route: hidden from discovery and rejected when selected by a caller. */
     fallbackOnly?: boolean;
+    /** Reserved for one account: to every other caller the model doesn't exist, as with a private community endpoint. */
+    ownerUserId?: string;
     /** Change when the same request starts producing different media, so old cached results are not served. */
     cacheVersion?: string;
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
     // Supported output resolutions; first entry is the default.
     resolutions?: string[];
+    /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
+    aspectRatios?: readonly AspectRatio[];
+    /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
+    sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param
+    minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
+    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Models with image input: effective accepted reference images
@@ -254,11 +286,17 @@ export type ModelDefinition = {
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
     supportsJsonMode?: boolean;
+    /** False when the fallback cannot return requested log probabilities. */
+    supportsLogprobs?: boolean;
+    /** False when the fallback's Chat adapter cannot forward verbosity. */
+    supportsChatVerbosity?: boolean;
+    /** False when the fallback only supports automatic prompt caching. */
+    supportsExplicitPromptCache?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };
 
-// Helper: Convert usage counts to rated USD-equivalent cost or Pollen charge.
+// Helper: Convert usage counts to rated USD cost or customer charge.
 // When a usage type is reported by upstream but the registry has no rate for it,
 // log a warning (so we know which (model, usageType) pair needs adding) and bill
 // that line as 0. Throwing here drops the whole tracking event and creates a
@@ -268,6 +306,7 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
+    const rates = withImageInputRate(rateDefinition);
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];
@@ -275,8 +314,7 @@ function convertUsage(
                 usageType === "completionReasoningTokens"
                     ? "completionTextTokens"
                     : usageType;
-            const conversionRate =
-                rateDefinition[usageTypeWithFallback as UsageType];
+            const conversionRate = rates[usageTypeWithFallback as UsageType];
             if (conversionRate === undefined) {
                 console.warn(
                     `[registry] Missing conversion rate: model=${model.toString()} usageType=${usageType} amount=${amount} — billing 0 for this line`,
@@ -287,6 +325,16 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
+}
+
+// Image tokens without their own rate bill at the text input rate: the usage
+// parser carves them out of the provider's prompt tokens, which it charges as
+// input. An explicit image rate, including 0, wins.
+export function withImageInputRate(rates: CostDefinition): CostDefinition {
+    return rates.promptImageTokens === undefined &&
+        rates.promptTextTokens !== undefined
+        ? { ...rates, promptImageTokens: rates.promptTextTokens }
+        : rates;
 }
 
 export function derivePrice(
@@ -395,7 +443,7 @@ export type UsageBilling = {
     cost: UsageCost;
     price: UsagePrice;
     adjustments: BillingAdjustment[];
-    // Effective per-unit Pollen price sheet (cost variant × multiplier), not
+    // Effective per-unit USD price sheet (cost variant × multiplier), not
     // the request-time base sheet. Provider-reported billing units can differ
     // from public usage units, so this sheet alone may not reproduce totals
     // overridden by providerBilling; those use its units and unitCost.
@@ -477,14 +525,18 @@ function rateAgainst(
                   totalCost: usageCost.totalCost + adjustmentCost,
               };
 
-    const usagePrice = Object.fromEntries(
-        Object.entries(usageCost)
-            .filter(([usageType]) => usageType !== "totalCost")
-            .map(([usageType, usageTypeCost]) => [
-                usageType,
-                (usageTypeCost as number) * priceMultiplier,
-            ]),
-    ) as Usage;
+    const fixedPrices = svc.billing?.priceFromUsage;
+    const usagePrice =
+        typeof fixedPrices === "object"
+            ? convertUsage(usage, fixedPrices, model)
+            : (Object.fromEntries(
+                  Object.entries(usageCost)
+                      .filter(([usageType]) => usageType !== "totalCost")
+                      .map(([usageType, usageTypeCost]) => [
+                          usageType,
+                          (usageTypeCost as number) * priceMultiplier,
+                      ]),
+              ) as Usage);
     const tokenTotalPrice = Object.values(usagePrice).reduce(
         (total, price) => total + price,
         0,
@@ -495,12 +547,12 @@ function rateAgainst(
     };
 
     // Opt-in provider totals include search; adjustments remain an informational breakdown.
-    const reportedCost = svc.billing?.resolveTotalCost?.(output);
+    const reportedCost = svc.billing?.resolveTotalCost?.(output, input);
 
     return {
         cost: reportedCost === undefined ? cost : { totalCost: reportedCost },
         price:
-            reportedCost === undefined
+            reportedCost === undefined || svc.billing?.priceFromUsage
                 ? price
                 : {
                       totalPrice: roundPollenLedgerAmount(
@@ -508,7 +560,7 @@ function rateAgainst(
                       ),
                   },
         adjustments,
-        priceDefinition: derivePrice(effectiveCost, priceMultiplier),
+        priceDefinition: getPriceDefinitionForModel(svc, costVariant),
         costVariant,
         costVariantStatus: selection.status,
     };
@@ -641,6 +693,14 @@ function filterVisible<TModelName extends ModelName>(
     );
 }
 
+/** Receipt-only accounting doesn't add a charge when the price comes from token rates. */
+export function hasAdditionalBilling(definition: ModelDefinition): boolean {
+    const billing = definition.billing;
+    return Boolean(
+        billing && (!billing.priceFromUsage || billing.adjustments?.length),
+    );
+}
+
 /** The catalog's flat-rate rule: an explicit `flatRate`, or an image model with no prompt-token rate. */
 export const isFlatRateModel = (definition: ModelDefinition): boolean =>
     definition.flatRate ??
@@ -702,6 +762,8 @@ export function getPriceDefinitionForModel(
     svc: ModelDefinition,
     variant?: string,
 ): PriceDefinition {
+    const fixedPrices = svc.billing?.priceFromUsage;
+    if (typeof fixedPrices === "object") return fixedPrices;
     return derivePrice(
         variant ? { ...svc.cost, ...svc.costVariants?.[variant] } : svc.cost,
         getPriceMultiplier(svc, variant),
@@ -749,7 +811,7 @@ export function getCostDefinition(model: ModelName): CostDefinition | null {
 }
 
 /**
- * Get Pollen price definition for a public model name (cost × multiplier)
+ * Get the USD price definition for a public model name (cost × multiplier)
  */
 export function getPriceDefinition(model: ModelName): PriceDefinition | null {
     const svc = MODEL_REGISTRY[model];

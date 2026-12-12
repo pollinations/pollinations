@@ -52,6 +52,7 @@ import type {
     SiteFile,
     SitesResponse,
     SpeechWordTiming,
+    StemSeparationOptions,
     TextGenerateOptions,
     TranscribeOptions,
     TranscriptionResponse,
@@ -105,7 +106,6 @@ export function buildTextRequest(
             frequencyPenalty: options.frequencyPenalty,
             presencePenalty: options.presencePenalty,
             seed: options.seed,
-            private: options.private,
             responseFormat: options.json ? { type: "json_object" } : undefined,
             signal: options.signal,
         },
@@ -113,7 +113,7 @@ export function buildTextRequest(
 }
 
 // Helper to get env var (works in Node.js, Deno, Bun, and edge runtimes)
-function getEnvVar(name: string): string | undefined {
+export function getEnvVar(name: string): string | undefined {
     try {
         const g = globalThis as Record<string, unknown>;
         if (g.process && typeof g.process === "object") {
@@ -403,6 +403,9 @@ export class Pollinations {
             image: options.referenceImage,
             transparent: options.transparent,
             guidance_scale: options.guidanceScale,
+            output_format: options.outputFormat,
+            frame_count: options.frameCount,
+            frame_duration_ms: options.frameDurationMs,
             reasoning: options.reasoning,
         };
 
@@ -1053,7 +1056,6 @@ export class Pollinations {
             repetition_penalty: options.repetitionPenalty,
             stop: options.stop,
             seed: options.seed,
-            private: options.private,
             stream,
             stream_options: options.streamOptions,
             response_format: options.responseFormat,
@@ -1304,6 +1306,7 @@ export class Pollinations {
             duration: options.duration,
             seed: options.seed,
             reference_audio: options.referenceAudio,
+            reference_video: options.referenceVideo,
         };
 
         return fetchWithTimeout(
@@ -1428,7 +1431,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/v1/audio/${options.operation}`,
+            `${this.baseUrl}/v1/audio/${encodeURIComponent(options.operation)}`,
             {
                 method: "POST",
                 headers: this.getHeaders(),
@@ -1447,6 +1450,28 @@ export class Pollinations {
         );
     }
 
+    /** Separate an audio clip into MP3 stems and return the ZIP archive. */
+    async separateStems(
+        file: Blob,
+        options: StemSeparationOptions = {},
+    ): Promise<Blob> {
+        const body = new FormData();
+        body.set("file", file);
+        if (options.model) body.set("model", options.model);
+        if (options.stemVariationId)
+            body.set("stem_variation_id", options.stemVariationId);
+        return fetchWithTimeout(
+            `${this.baseUrl}/alpha/audio/stem-separation`,
+            { method: "POST", headers: this.getHeaders(), body },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                return response.blob();
+            },
+        );
+    }
+
     // ============================================================================
     // Model Discovery
     // ============================================================================
@@ -1461,7 +1486,7 @@ export class Pollinations {
      * ```
      */
     async models(kind?: ModelKind): Promise<ModelInfo[]> {
-        const path = kind ? `/${kind}/models` : "/models";
+        const path = kind ? `/${encodeURIComponent(kind)}/models` : "/models";
         return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
     }
 
@@ -1735,12 +1760,12 @@ export class Pollinations {
     }
 
     // ============================================================================
-    // BYOP (Bring Your Own Pollen)
+    // BYOP (Pollinations Pay)
     // ============================================================================
 
     /**
      * Build a BYOP authorization URL.
-     * Redirect users here to grant your app access to their Pollen balance.
+     * Redirect users here to grant your app access to their balance.
      *
      * @example
      * ```ts
@@ -1933,12 +1958,12 @@ export class Pollinations {
     }
 
     /**
-     * Get account pollen balance
+     * Get the account balance, in US dollars
      *
      * @example
      * ```ts
      * const { balance } = await pollinations.accountBalance();
-     * console.log(`Balance: ${balance} pollen`);
+     * console.log(`Balance: $${balance}`);
      * ```
      */
     async accountBalance(): Promise<AccountBalance> {
@@ -2245,6 +2270,9 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
+                // The delete response has a JSON body we ignore; release it so
+                // the connection can be reused instead of staying pinned.
+                await response.body?.cancel().catch(() => undefined);
             },
         );
     }
@@ -2276,6 +2304,9 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
+                // The revoke response has a JSON body we ignore; release it so
+                // the connection can be reused instead of staying pinned.
+                await response.body?.cancel().catch(() => undefined);
             },
         );
     }

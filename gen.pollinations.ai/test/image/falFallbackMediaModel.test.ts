@@ -10,6 +10,7 @@ import {
     callFalFallbackVideo,
     callMireloSfxAPI,
 } from "../../src/image/models/falFallbackMediaModel.ts";
+import { callFluxKleinAPI } from "../../src/image/models/fluxKleinModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const STATUS_URL = "https://queue.fal.run/requests/test/status";
@@ -225,6 +226,129 @@ describe("Fal fallback media models", () => {
             actualModel: "bytedance/seedream-5.0-lite:fal",
             usage: { completionImageTokens: 1 },
         });
+    });
+
+    it("bills a Seedream 5 edit per output image, not per reference", async () => {
+        const requests = mockFal({
+            images: [{ url: MEDIA_URL, content_type: "image/jpeg" }],
+        });
+        const image = [
+            "https://example.com/a.png",
+            "https://example.com/b.png",
+        ];
+        const resultPromise = callFalFallbackImage("make it snow", {
+            ...baseParams,
+            image,
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await resultPromise;
+
+        expect(requests[0]).toMatchObject({
+            url: "https://queue.fal.run/bytedance/seedream/v5/lite/edit",
+            body: { image_urls: image },
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "bytedance/seedream-5.0-lite:fal",
+            usage: { completionImageTokens: 1 },
+        });
+    });
+
+    it.each([
+        [[], "fal-ai/flux-2/klein/4b", {}],
+        [
+            ["https://example.com/a.png"],
+            "fal-ai/flux-2/klein/4b/edit",
+            { image_urls: ["https://example.com/a.png"] },
+        ],
+    ] as const)(
+        "sends Klein 4B with %j references to %s",
+        async (image, endpoint, extra) => {
+            const requests = mockFal({
+                images: [{ url: MEDIA_URL, content_type: "image/png" }],
+                has_nsfw_concepts: [false],
+            });
+            const resultPromise = callFalFallbackImage("a blue circle", {
+                ...baseParams,
+                model: "black-forest-labs/flux.2-klein-4b:fal",
+                image: [...image],
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(requests[0]).toEqual({
+                url: `https://queue.fal.run/${endpoint}`,
+                body: {
+                    prompt: "a blue circle",
+                    ...extra,
+                    image_size: { width: 1024, height: 1024 },
+                    num_images: 1,
+                    seed: 42,
+                },
+            });
+            expect(result.trackingData).toEqual({
+                actualModel: "black-forest-labs/flux.2-klein-4b:fal",
+                usage: { completionImageTokens: 1 },
+            });
+        },
+    );
+
+    it("serves Klein from fal when the Vast tunnel is unreachable", async () => {
+        syncImageEnv(
+            {
+                FAL_KEY: "test-fal-key",
+                KLEIN_URL: "https://klein.test",
+            } as CloudflareBindings,
+            ["FAL_KEY", "KLEIN_URL"],
+        );
+        mockFal({ images: [{ url: MEDIA_URL, content_type: "image/png" }] });
+        vi.mocked(fetch).mockImplementationOnce(async (url) => {
+            expect(url.toString()).toBe("https://klein.test/generate");
+            return new Response("ProxyError: destination_unavailable", {
+                status: 502,
+            });
+        });
+        const model = "black-forest-labs/flux.2-klein-4b";
+        const candidates = [model, ...IMAGE_SERVICES[model].fallbacks].map(
+            (id) => ({
+                id: id as ImageParams["model"],
+                definition: IMAGE_SERVICES[id as keyof typeof IMAGE_SERVICES],
+            }),
+        );
+        const pending = withModelFallback(candidates, ({ id }) =>
+            id === model
+                ? callFluxKleinAPI("a fox", { ...baseParams, model: id })
+                : callFalFallbackImage("a fox", { ...baseParams, model: id }),
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+        const { result, index, candidate } = await pending;
+
+        expect(index).toBe(1);
+        expect(candidate.id).toBe("black-forest-labs/flux.2-klein-4b:fal");
+        const billing = calculateUsageBilling({
+            model,
+            usage: result.trackingData.usage,
+            servedBy: candidate.definition,
+            quotedBy: IMAGE_SERVICES[model],
+        });
+        expect(billing.price.totalPrice).toBe(0.005);
+    });
+
+    it("rejects the black image fal returns for a flagged Klein output", async () => {
+        const requests = mockFal({
+            images: [{ url: MEDIA_URL, content_type: "image/png" }],
+            has_nsfw_concepts: [true],
+        });
+        const errorPromise = callFalFallbackImage("a blue circle", {
+            ...baseParams,
+            model: "black-forest-labs/flux.2-klein-4b:fal",
+        }).catch((error) => error);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(await errorPromise).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+        });
+        expect(requests.some(({ url }) => url === MEDIA_URL)).toBe(false);
     });
 
     it.each([

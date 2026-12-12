@@ -9,7 +9,7 @@ import type { AutoTopUpAttemptRow } from "./types.ts";
 
 /**
  * Verifies an auto top-up invoice actually carries the amount this attempt was
- * created for before crediting Pollen. Checks run top-to-bottom and the first
+ * created for before crediting the balance. Checks run top-to-bottom and the first
  * failure reason is returned verbatim, so ordering is load-bearing.
  */
 export async function verifyAutoTopUpInvoicePayment(
@@ -50,7 +50,7 @@ export async function verifyAutoTopUpInvoicePayment(
         (line) => line.metadata?.line_type === POLLEN_PACK_LINE_TYPE,
     );
     if (packLines.length !== 1) {
-        return { ok: false, reason: "wrong pollen pack line count" };
+        return { ok: false, reason: "wrong credit pack line count" };
     }
     if (getInvoiceLineAmountCents(packLines[0]) !== expectedPackAmountCents) {
         return { ok: false, reason: "pack line amount mismatch" };

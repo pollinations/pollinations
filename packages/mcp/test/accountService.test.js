@@ -30,6 +30,7 @@ const REQUESTS = [
     ],
     ["getEarnings", { days: 30 }, "GET", "/account/earnings?days=30"],
     ["listQuests", {}, "GET", "/account/quests"],
+    ["getProfile", {}, "GET", "/account/profile"],
     ["listKeys", {}, "GET", "/account/keys"],
     [
         "createKey",
@@ -105,7 +106,7 @@ for (const [name, args, method, path, body] of REQUESTS) {
 }
 
 test("getBalance preserves the paid balance needed to assess paid-only models", async (t) => {
-    // Paid-only models spend paid Pollen, not the total; pass through the
+    // Paid-only models spend paid credit, not the total; pass through the
     // gateway's breakdown while preserving the existing pollen and note fields.
     mockFetch(t, () =>
         Response.json({
@@ -122,7 +123,7 @@ test("getBalance preserves the paid balance needed to assess paid-only models", 
     assert.equal(balance.accountBalance.paid, 0);
     assert.equal(
         balance.note,
-        "Pollen balance for the authenticated key. Key-scoped when the key has its own budget, otherwise account-wide.",
+        "Balance in US dollars for the authenticated key. Key-scoped when the key has its own budget, otherwise account-wide.",
     );
 });
 

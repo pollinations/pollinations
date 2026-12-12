@@ -12,6 +12,27 @@ export type Model3dName = keyof typeof MODEL3D_SERVICES;
 // new UsageType, which would require new fields in
 // shared/schemas/generation-event.ts and a Tinybird schema change.
 const MODEL3D_BASE_SERVICES = {
+    "stability-ai/triposr": {
+        aliases: [],
+        publisher: "Stability AI",
+        provider: "inferenceport",
+        category: "3d",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.07 per
+            // completed generation.
+            completionImageTokens: 0.07,
+        },
+        title: "TripoSR",
+        description:
+            "Reconstruct a GLB mesh with vertex colors from one image.",
+        inputModalities: ["image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 1,
+    },
     "tripo3d/p2": {
         aliases: [],
         provider: "fal",
@@ -25,7 +46,7 @@ const MODEL3D_BASE_SERVICES = {
         cost: { completionImageTokens: 1.1 },
         title: "Tripo P2",
         description:
-            "Text-to-3D GLB meshes with a 10,000-face target and PBR textures",
+            "Describe an object to create a 3D mesh with materials that catch and reflect light.",
         inputModalities: ["text"],
         outputModalities: ["3d"],
     },
@@ -77,7 +98,8 @@ const MODEL3D_BASE_SERVICES = {
             ],
         ),
         title: "Trellis 2",
-        description: "Image-to-3D generation with selectable output detail",
+        description:
+            "Turn one image into a 3D model and choose how much detail to keep.",
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,
@@ -97,7 +119,28 @@ const MODEL3D_BASE_SERVICES = {
             completionImageTokens: 0.07,
         },
         title: "Asset Harvester",
-        description: "Image-to-3D Gaussian Splat (PLY)",
+        description:
+            "Turn one image into a 3D Gaussian splat, a scene made of soft, overlapping points.",
+        inputModalities: ["image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 1,
+    },
+    "stability-ai/sf3d": {
+        aliases: [],
+        publisher: "Stability AI",
+        provider: "inferenceport",
+        category: "3d",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.07 per
+            // completed generation.
+            completionImageTokens: 0.07,
+        },
+        title: "Stable Fast 3D",
+        description: "Turn one image into a textured 3D mesh in GLB format.",
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,
@@ -116,7 +159,8 @@ const MODEL3D_BASE_SERVICES = {
             completionImageTokens: 0.1, // per generation
         },
         title: "Rodin Gen-2.5",
-        description: "Textured 3D models from an image or a text prompt",
+        description:
+            "Create a textured 3D object from a written description or a reference image.",
         inputModalities: ["text", "image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,

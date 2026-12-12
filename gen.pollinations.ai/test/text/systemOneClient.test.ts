@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../../src/text/availableModels.js";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
 import { generateTextPortkey } from "../../src/text/generateTextPortkey.js";
-import { callSystemOne } from "../../src/text/systemOneClient.js";
+import {
+    callSystemOne,
+    requestDecision,
+} from "../../src/text/systemOneClient.js";
 
 const modelConfig = {
     authKey: "test-key",
@@ -69,6 +72,30 @@ afterEach(() => {
 });
 
 describe("System One adapter", () => {
+    it("rejects nested image parts before calling Microsoft Decision 1.1", async () => {
+        await expect(
+            requestDecision(
+                {
+                    state: {
+                        listing: [
+                            {
+                                type: "image_url",
+                                image_url: {
+                                    url: "data:image/png;base64,AA==",
+                                },
+                            },
+                        ],
+                    },
+                    questions: nativeQuestions,
+                },
+                { requestedModel: "microsoft/microsoft-decision-1.1:vercel" },
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            message: "Microsoft-Decision-1.1 supports text only.",
+        });
+    });
+
     it("forwards respan/span-01-lite's provider pin on the native wire", async () => {
         const config = findModelByName("respan/span-01-lite")?.config();
         const fetchSpy = vi
@@ -402,29 +429,48 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("routes liquid/d1 to the decisions endpoint with its own id", async () => {
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementationOnce(async (_input, init) => {
-                expect(JSON.parse(String(init?.body))).toMatchObject({
-                    model: "liquid/d1",
-                });
-                return Response.json({
-                    model: "liquid/d1-20260930",
-                    answers,
-                    usage: { input_tokens: 38, output_tokens: 0 },
-                });
+    it.each(["liquid/d1.2", "liquid/d1", "d1.2"])(
+        "routes %s to Liquid d1.2 through Vercel SystemOne",
+        async (model) => {
+            const config = findModelByName(model)?.config();
+            expect(config).toMatchObject({
+                provider: "openai",
+                directEndpoint:
+                    "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+                model: "liquid/d1.2",
             });
-        await generateTextPortkey(
-            [{ role: "user", content: nativeContent }],
-            {
-                model: "liquid/d1",
-                modelConfig: { ...modelConfig, model: "liquid/d1" },
-            },
-            vi.fn(),
-        );
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-    });
+            const fetchSpy = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementationOnce(async (url, init) => {
+                    expect(String(url)).toBe(
+                        "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+                    );
+                    expect(
+                        new Headers(init?.headers).get("authorization"),
+                    ).toBe("Bearer test-key");
+                    expect(JSON.parse(String(init?.body))).toEqual({
+                        model: "liquid/d1.2",
+                        providerOptions: { gateway: { only: ["liquid"] } },
+                        state: nativeState,
+                        questions: nativeQuestions,
+                    });
+                    return Response.json({
+                        model: "liquid/d1.2",
+                        answers,
+                        usage: { input_tokens: 95, output_tokens: 0 },
+                    });
+                });
+            const result = await callSystemOne(
+                [{ role: "user", content: nativeContent }],
+                { modelConfig: { ...config, authKey: "test-key" } },
+            );
+            expect(result.usage).toMatchObject({
+                prompt_tokens: 95,
+                completion_tokens: 0,
+            });
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+        },
+    );
 
     it.each([false, true])(
         "preserves native decisions through the Vercel D1 route (stream=%s)",
@@ -435,12 +481,12 @@ describe("System One adapter", () => {
                         "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
                     );
                     expect(JSON.parse(String(init?.body))).toEqual({
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         state: nativeState,
                         questions: nativeQuestions,
                     });
                     return Response.json({
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         answers,
                         usage: { input_tokens: 312, output_tokens: 0 },
                     });
@@ -449,11 +495,11 @@ describe("System One adapter", () => {
             const result = await generateTextPortkey(
                 [{ role: "user", content: nativeContent }],
                 {
-                    model: "liquid/d1",
+                    model: "liquid/d1.2",
                     stream,
                     modelConfig: {
                         ...modelConfig,
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         directEndpoint:
                             "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
                     },
@@ -517,16 +563,16 @@ describe("System One adapter", () => {
     });
 
     it.each([false, true])(
-        "translates direct OpenAI decisions without losing confidence or legends (stream=%s)",
+        "translates Foundry decisions without losing confidence or legends (stream=%s)",
         async (stream) => {
             vi.spyOn(globalThis, "fetch").mockImplementationOnce(
                 async (input, init) => {
                     expect(String(input)).toBe(
-                        "https://api.openai.com/v1/decisions",
+                        "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
                     );
-                    expect(
-                        new Headers(init?.headers).get("authorization"),
-                    ).toBe("Bearer test-key");
+                    expect(new Headers(init?.headers).get("api-key")).toBe(
+                        "test-key",
+                    );
                     const request = JSON.parse(String(init?.body));
                     expect(request.model).toBe("gpt-6-luna");
                     expect(request.input).toBe(JSON.stringify(nativeState));
@@ -807,7 +853,7 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it.each(["liquid/d1", "liquid/d1:openrouter"])(
+    it.each(["liquid/d1.2", "liquid/d1.2:openrouter"])(
         "forwards Liquid D1's configured native pin for %s",
         async (model) => {
             const config = findModelByName(model)?.config();
@@ -819,10 +865,10 @@ describe("System One adapter", () => {
                         ...(config?.defaultOptions as Record<string, unknown>),
                         state: nativeState,
                         questions: nativeQuestions,
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                     });
                     return Response.json({
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         answers,
                         usage: { input_tokens: 95, output_tokens: 3 },
                     });

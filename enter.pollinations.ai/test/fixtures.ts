@@ -18,6 +18,42 @@ import { createMockGithub } from "./mocks/github.ts";
 import { createMockGoogle } from "./mocks/google.ts";
 import { createMockStripe } from "./mocks/stripe.ts";
 
+export async function confirmDashboardAccount(
+    authorization: Response,
+    enterCookie: string,
+) {
+    const enterOrigin = "http://localhost:3000";
+    expect(authorization.status).toBe(302);
+    const signIn = new URL(
+        authorization.headers.get("Location") || "",
+        enterOrigin,
+    );
+    expect(signIn.pathname).toBe("/app/sign-in");
+    expect(signIn.searchParams.has("code")).toBe(false);
+    const confirmed = await SELF.fetch(
+        `${enterOrigin}/api/auth/oauth2/continue`,
+        {
+            method: "POST",
+            headers: {
+                Cookie: enterCookie,
+                Origin: enterOrigin,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                selected: true,
+                oauth_query: signIn.searchParams.toString(),
+            }),
+        },
+    );
+    expect(confirmed.status).toBe(200);
+    const result = (await confirmed.json()) as {
+        redirect: boolean;
+        url: string;
+    };
+    expect(result.redirect).toBe(true);
+    return new URL(result.url);
+}
+
 const createAuthClientInstance = () =>
     createAuthClient({
         baseURL: "http://localhost:3000",
@@ -51,15 +87,23 @@ type Fixtures = {
     pubApiKey: string;
     /** API key restricted to only ["openai/gpt-5-nano", "black-forest-labs/flux.1-schnell"] models */
     restrictedApiKey: string;
-    /** API key with zero pollen budget (should be rejected with 402) */
+    /** API key with zero credit budget (should be rejected with 402) */
     exhaustedBudgetApiKey: string;
-    /** API key with 100 pollen budget for testing decrement */
+    /** API key with $100 budget for testing decrement */
     budgetedApiKey: { key: string; id: string };
 };
 
 type SignupData = {
     url: string;
 };
+
+// Each test owns its D1 database. Advance just the key-creation cooldown
+// between setup requests that represent separate user actions.
+export async function expireKeyCreationCooldown() {
+    await env.DB.prepare(
+        "UPDATE account_action_cooldown SET next_at = 0 WHERE action = 'key-create'",
+    ).run();
+}
 
 /**
  * Creates an API key through the real POST /api/account/keys endpoint
@@ -76,6 +120,7 @@ export const createApiKeyViaApi = async (
         questPollenOnly?: boolean;
     },
 ) => {
+    await expireKeyCreationCooldown();
     const response = await SELF.fetch(
         "http://localhost:3000/api/account/keys",
         {
@@ -90,7 +135,9 @@ export const createApiKeyViaApi = async (
     if (!response.ok) {
         throw new Error(`Failed to create API key: ${await response.text()}`);
     }
-    return (await response.json()) as { id: string; key: string };
+    const key = (await response.json()) as { id: string; key: string };
+    await expireKeyCreationCooldown();
+    return key;
 };
 
 /** Mints the dashboard's short-lived account API token from a session cookie. */
@@ -216,7 +263,7 @@ export const test = base.extend<Fixtures>({
     },
     /**
      * API key for a user with pack balance, enabling paidOnly model access.
-     * Grants 100 pollen pack balance via direct DB update.
+     * Grants $100 in paid credit via direct DB update.
      */
     paidApiKey: async ({ accountToken }, use) => {
         // Each test has an isolated DB with exactly one user — update all users

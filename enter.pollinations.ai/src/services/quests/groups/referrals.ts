@@ -14,7 +14,7 @@ import { MIN_POLLEN_BOUGHT, pollenBoughtSql } from "./github-contributions.ts";
  * Referrals: `user.referred_by` names who brought a user, set once near signup
  * by an invite link (auth.ts) or a BYOP app login (attributeAppSignup). The
  * referrer earns the reward once per referred user, as soon as that user has
- * bought more than MIN_POLLEN_BOUGHT Pollen. A user who paid with a card the
+ * bought more than MIN_POLLEN_BOUGHT credits. A user who paid with a card the
  * referrer has used is the referrer's own second account and doesn't count.
  */
 
@@ -24,9 +24,11 @@ export const POLLINATIONS_AI_GITHUB_ID = 314960022;
 const inviteFriendsQuest: QuestDefinition = {
     id: "invite_friends",
     title: "Invite friends",
-    description: `Share your invite link from the bottom of this page, or let people sign up through your [app](https://gen.pollinations.ai/docs#tag/connect-user-wallets). You earn 2 Pollen for each new user who buys more than ${MIN_POLLEN_BOUGHT} Pollen.`,
-    category: "grow",
+    description: `Share your invite link below, or let people sign up through your [app](https://gen.pollinations.ai/docs/tag/pollinations-pay). Each friend who tops up more than $${MIN_POLLEN_BOUGHT} counts.`,
+    category: "community",
     scope: "perUser",
+    // One reward per friend, keyed on the friend's account.
+    repeatable: true,
     rewardAmount: 2,
     balanceBucket: "tier",
 };
@@ -57,7 +59,7 @@ export async function evaluateUser(
             userId: user.id,
             // Keyed on the referred account, not its GitHub or Google login,
             // which changes when the user links another one. A re-created
-            // account has to buy Pollen again before it pays again.
+            // account has to top up again before it pays again.
             idempotencyKey: `quest:${inviteFriendsQuest.id}:user:${id}`,
         })),
     };

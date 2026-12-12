@@ -123,6 +123,27 @@ describe("gen text output", () => {
         });
     });
 
+    it("rejects an empty --output before the request is sent", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetchSpy = vi.fn();
+        vi.stubGlobal("fetch", fetchSpy);
+
+        await expect(
+            createTextCommand().parseAsync(["hi", "--output", ""], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("empty output path");
+    });
+
     it("rejects an existing directory as --output before the request is sent", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-text-test-"));
         folders.push(folder);
@@ -137,7 +158,7 @@ describe("gen text output", () => {
             return true;
         });
         // The command must stop before fetchGen: generation is billed before the
-        // response is saved, so reaching the network would already cost Pollen.
+        // response is saved, so reaching the network would already cost credits.
         const fetchSpy = vi.fn();
         vi.stubGlobal("fetch", fetchSpy);
 
@@ -207,5 +228,39 @@ describe("gen text truncation warning", () => {
         });
         for (const { output } of [buffered, streamed])
             expect(JSON.parse(output).content).toBe(refusal);
+    });
+
+    it("fails when a completion finishes in error", async () => {
+        const failed = {
+            finish_reason: "error",
+            error: { message: "Provider failed" },
+        };
+        for (const [args, fixtures] of [
+            [
+                [],
+                {
+                    completion: {
+                        ...completion,
+                        choices: [
+                            { message: { content: "partial" }, ...failed },
+                        ],
+                    },
+                },
+            ],
+            [
+                ["--stream"],
+                {
+                    stream: sse([
+                        { choices: [{ delta: { content: "partial" } }] },
+                        { choices: [{ delta: {}, ...failed }] },
+                    ]),
+                },
+            ],
+        ] as const) {
+            await expect(
+                run([...args], false, true, fixtures),
+            ).rejects.toThrow();
+            vi.restoreAllMocks();
+        }
     });
 });

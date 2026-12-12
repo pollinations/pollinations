@@ -72,7 +72,7 @@ describe("Official app requests", () => {
     });
 });
 
-describe("Pollen spend by category", () => {
+describe("Credit spend by category", () => {
     const row = KPIS.find((item) => item.key === "pollenByCategory");
 
     it("graphs the top three regular categories by last completed week", () => {
@@ -478,10 +478,10 @@ const marginWeek = {
 };
 
 describe("revenue row", () => {
-    it("cycles between Pollen bought, Pollen spent, and ARPA", () => {
+    it("cycles between revenue, balance spent, and ARPA", () => {
         expect([0, 1, 2].map((i) => kpiView(revenue, i).name)).toEqual([
             "Revenue",
-            "Pollen spent",
+            "Balance spent",
             "ARPA",
         ]);
         expect(
@@ -517,7 +517,7 @@ describe("Google signups row", () => {
     });
 });
 
-describe("Paid Pollen share", () => {
+describe("Paid share of spend", () => {
     it("is a precise percent KPI available to the history graph", () => {
         expect(
             formatValue(
@@ -526,19 +526,19 @@ describe("Paid Pollen share", () => {
             ),
         ).toBe("33.90%");
         expect(kpiViewById("paidPollenPct:0")).toMatchObject({
-            name: "Paid Pollen share",
+            name: "Paid share of spend",
             category: "Revenue",
         });
     });
 });
 
 describe("gross margin row", () => {
-    it("measures Pollen revenue against cost, not Stripe cash", () => {
+    it("measures usage revenue against cost, not Stripe cash", () => {
         // Stripe cash that week was 2278 — using it would read −64%.
         expect(kpiValue(margin, marginWeek)).toBeCloseTo(-7.81, 1);
     });
 
-    it("blanks a week with no Pollen spent rather than reading zero", () => {
+    it("blanks a week with no credits spent rather than reading zero", () => {
         expect(kpiValue(margin, { pollenRevenue: 0, costUsd: 10 })).toBeNull();
     });
 });

@@ -687,19 +687,30 @@ test("charges nothing for a left response that reports zero usage", async () => 
     expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
 });
 
-test("does not reply to an abnormal Azure close", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "azure-realtime-abnormal-close-key",
-    });
-    const closeSpy = vi.spyOn(session.upstream.client, "close");
+test.each([false, true])(
+    "does not reply to an abnormal Azure close (client left first: %s)",
+    async (clientLeft) => {
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-abnormal-close-${clientLeft}-key`,
+        });
+        if (clientLeft) {
+            const forwarded = nextMessage(session.client);
+            session.upstream.server.send(responseCreated);
+            await forwarded;
+            const cancel = nextJsonMessage(session.upstream.server);
+            session.client.close(1000, "done");
+            await cancel;
+        }
+        const closeSpy = vi.spyOn(session.upstream.client, "close");
 
-    session.upstream.client.dispatchEvent(
-        new CloseEvent("close", { code: 1006, wasClean: false }),
-    );
+        session.upstream.client.dispatchEvent(
+            new CloseEvent("close", { code: 1006, wasClean: false }),
+        );
 
-    await waitOnExecutionContext(session.ctx);
-    expect(closeSpy).not.toHaveBeenCalled();
-});
+        await waitOnExecutionContext(session.ctx);
+        expect(closeSpy).not.toHaveBeenCalled();
+    },
+);
 
 test("routes the mini model through the working East US 2 deployment", async ({
     paidApiKey,

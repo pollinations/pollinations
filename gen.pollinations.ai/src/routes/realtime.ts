@@ -1222,19 +1222,23 @@ function closeAfterOpenResponses(
     c.executionCtx.waitUntil(
         new Promise<void>((resolve) => {
             let ended = false;
-            const end = () => {
-                if (ended) return;
+            const stop = () => {
+                if (ended) return false;
                 ended = true;
                 clearTimeout(timer);
-                close();
                 resolve();
+                return true;
+            };
+            const end = () => {
+                if (stop()) close();
             };
             const timer = setTimeout(end, CLIENT_CLOSE_DRAIN_MS);
             upstream.addEventListener("message", () => {
                 if (tracking.openResponses === 0) end();
             });
-            upstream.addEventListener("close", end);
-            upstream.addEventListener("error", end);
+            // The provider's own close is handled, and settled, by wireClose.
+            upstream.addEventListener("close", stop);
+            upstream.addEventListener("error", stop);
         }),
     );
     upstream.send(JSON.stringify({ type: "response.cancel" }));

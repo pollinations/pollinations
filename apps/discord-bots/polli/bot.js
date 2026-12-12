@@ -9,7 +9,13 @@
 //   DISCORD_TOKEN              Polli's bot token (Message Content intent on)
 //   POLLINATIONS_API_KEY       sk_ key of the account that pays for answers
 //   POLLINATIONS_BASE_URL      optional, default https://gen.pollinations.ai
-import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
+import {
+    Client,
+    Events,
+    GatewayIntentBits,
+    Partials,
+    SlashCommandBuilder,
+} from "discord.js";
 import {
     chatMessages,
     HISTORY_LIMIT,
@@ -20,6 +26,7 @@ import {
     withoutToolCalls,
     withTrigger,
 } from "./context.js";
+import { fetchStatus, statusText } from "./status.js";
 
 const MODEL = "community/pollinations-ai/polli";
 const BASE_URL = (
@@ -30,6 +37,30 @@ const ANSWERS_PER_HOUR = 10;
 const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 // Never ping anyone, whatever the agent writes.
 const NO_PINGS = { parse: [] };
+
+const STATUS_COMMAND = new SlashCommandBuilder()
+    .setName("polli")
+    .setDescription("Pollinations support")
+    .addSubcommand((subcommand) =>
+        subcommand
+            .setName("status")
+            .setDescription("Show an issue or PR's state, reviews and checks")
+            .addIntegerOption((option) =>
+                option
+                    .setName("number")
+                    .setDescription("Issue or pull request number")
+                    .setMinValue(1)
+                    .setRequired(true),
+            ),
+    )
+    .toJSON();
+
+async function registerStatusCommand(application) {
+    if (!application?.commands) return;
+    const existing = await application.commands.fetch();
+    if (existing.some((command) => command.name === "polli")) return;
+    await application.commands.create(STATUS_COMMAND);
+}
 
 async function ask(messages) {
     const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
@@ -184,12 +215,44 @@ export function start() {
         }
     });
 
+    client.on(Events.InteractionCreate, async (interaction) => {
+        if (
+            !interaction.isChatInputCommand() ||
+            interaction.commandName !== "polli" ||
+            interaction.options.getSubcommand() !== "status"
+        )
+            return;
+        try {
+            await interaction.deferReply();
+            const data = await fetchStatus(
+                interaction.options.getInteger("number", true),
+            );
+            await interaction.editReply({
+                content: statusText(data),
+                allowedMentions: NO_PINGS,
+            });
+        } catch (error) {
+            console.error("polli status failed:", error.message);
+            const content =
+                "Couldn't reach GitHub just now. Try again in a moment.";
+            if (interaction.deferred || interaction.replied)
+                await interaction.editReply(content).catch(() => {});
+            else
+                await interaction
+                    .reply({ content, ephemeral: true })
+                    .catch(() => {});
+        }
+    });
+
     // The sandbox deploy waits for this line in bot.log.
-    client.once(Events.ClientReady, (ready) =>
+    client.once(Events.ClientReady, (ready) => {
+        registerStatusCommand(ready.application).catch((error) =>
+            console.error("polli command registration failed:", error.message),
+        );
         console.log(
             `Polli online as ${ready.user.tag} in ${ready.guilds.cache.size} server(s)`,
-        ),
-    );
+        );
+    });
     return client.login(process.env.DISCORD_TOKEN);
 }
 

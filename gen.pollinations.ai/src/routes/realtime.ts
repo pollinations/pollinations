@@ -146,6 +146,12 @@ type RealtimeBillingContext = {
     deductionAttempted: boolean;
     walletHold?: WalletHold & { renewedAt: number };
     funding: boolean;
+    /** OpenAI responses created and not yet done. */
+    openResponses: number;
+    /** Set when the client leaves; a response still open then costs the hold. */
+    clientClosed?: boolean;
+    /** A response ended without usage after the client left. */
+    usageMissing?: boolean;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
@@ -864,7 +870,10 @@ async function settleRealtimeSession(
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
-    if (!hasPositiveUsage(usage)) {
+    const unreported =
+        tracking.clientClosed &&
+        (tracking.openResponses > 0 || tracking.usageMissing);
+    if (!hasPositiveUsage(usage) && !unreported) {
         if (!tracking.deductionAttempted) {
             try {
                 await handleBalanceDeduction({
@@ -885,7 +894,21 @@ async function settleRealtimeSession(
         return;
     }
 
-    const { cost, price, adjustments } = sessionBilling(tracking, usage);
+    const billing = sessionBilling(tracking, usage);
+    const { cost, adjustments } = billing;
+    // An unreported response costs the whole hold, which covers the reported
+    // usage plus the reserve set aside for usage not yet reported. Reported
+    // usage above the hold is still charged in full. The hold already
+    // includes any BYOP markup, so that charge adds none.
+    const price = unreported
+        ? {
+              ...billing.price,
+              totalPrice: Math.max(
+                  billing.price.totalPrice,
+                  tracking.walletHold?.amount ?? 0,
+              ),
+          }
+        : billing.price;
     if (price.totalPrice <= 0) {
         if (!tracking.deductionAttempted) {
             try {
@@ -923,7 +946,7 @@ async function settleRealtimeSession(
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
-            byopClientKeyId: tracking.byopClientKeyId,
+            byopClientKeyId: unreported ? null : tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
             ),
@@ -1047,7 +1070,21 @@ function collectBillingEvents(
     const log = c.get("log").getChild("realtime");
     upstream.addEventListener("message", (event) => {
         const eventData = parseEventData(event.data);
+        const type = asRecord(eventData).type;
+        if (type === "response.created") billing.openResponses += 1;
         const responseBilling = extractResponseBilling(eventData);
+        if (type === "response.done") {
+            billing.openResponses = Math.max(0, billing.openResponses - 1);
+            // Only billable counters or explicit zero totals count as usage.
+            const usage = asRecord(
+                asRecord(asRecord(eventData).response).usage,
+            );
+            const zero =
+                usage.total_tokens === 0 ||
+                (usage.input_tokens === 0 && usage.output_tokens === 0);
+            if (billing.clientClosed && !responseBilling && !zero)
+                billing.usageMissing = true;
+        }
         if (responseBilling) {
             billing.cacheUsage.audioTokens +=
                 responseBilling.cacheUsage.audioTokens;
@@ -1131,32 +1168,86 @@ function scheduleRealtimeSettlement(
     );
 }
 
+/** Calls `end` once, when `source` closes or fails, completing its close handshake. */
 function wireClose(
-    c: Context<Env>,
     source: WebSocket,
-    target: WebSocket,
-    tracking: RealtimeBillingContext,
+    end: (code?: number, reason?: string) => void,
 ): void {
+    let ended = false;
+    const endOnce = (code?: number, reason?: string) => {
+        if (ended) return;
+        ended = true;
+        end(code, reason);
+    };
     source.addEventListener("close", (event) => {
         try {
-            closeSocket(target, event.code, event.reason);
             if (event.wasClean && source.readyState !== WebSocket.CLOSED) {
                 const closeCode = normalizeCloseCode(event.code);
                 if (closeCode) source.close(closeCode, event.reason);
                 else source.close();
             }
         } finally {
-            scheduleRealtimeSettlement(c, tracking);
+            endOnce(event.code, event.reason);
         }
     });
     source.addEventListener("error", () => {
         try {
-            closeSocket(target, 1011, "Realtime proxy error");
             closeSocket(source, 1011, "Realtime proxy error");
         } finally {
-            scheduleRealtimeSettlement(c, tracking);
+            endOnce(1011, "Realtime proxy error");
         }
     });
+}
+
+// Leaves settlement time within the 30 s a Worker keeps running after the
+// client leaves.
+const CLIENT_CLOSE_DRAIN_MS = 20_000;
+
+/**
+ * The provider reports a response's usage only in its response.done. When the
+ * client leaves during a response, cancel it and keep the provider socket open
+ * until that event, so the response is billed. Settlement charges the hold for
+ * a response whose usage never arrives.
+ */
+function closeAfterOpenResponses(
+    c: Context<Env>,
+    upstream: WebSocket,
+    tracking: RealtimeBillingContext,
+    code?: number,
+    reason?: string,
+): void {
+    tracking.clientClosed = true;
+    const close = () => {
+        closeSocket(upstream, code, reason);
+        scheduleRealtimeSettlement(c, tracking);
+    };
+    if (tracking.openResponses === 0 || !isOpen(upstream)) {
+        close();
+        return;
+    }
+    c.executionCtx.waitUntil(
+        new Promise<void>((resolve) => {
+            let ended = false;
+            const stop = () => {
+                if (ended) return false;
+                ended = true;
+                clearTimeout(timer);
+                resolve();
+                return true;
+            };
+            const end = () => {
+                if (stop()) close();
+            };
+            const timer = setTimeout(end, CLIENT_CLOSE_DRAIN_MS);
+            upstream.addEventListener("message", () => {
+                if (tracking.openResponses === 0) end();
+            });
+            // The provider's own close is handled, and settled, by wireClose.
+            upstream.addEventListener("close", stop);
+            upstream.addEventListener("error", stop);
+        }),
+    );
+    upstream.send(JSON.stringify({ type: "response.cancel" }));
 }
 
 function proxyRealtimeWebSockets(
@@ -1202,8 +1293,13 @@ function proxyRealtimeWebSockets(
             : (data) =>
                   rewriteSessionModel(data, deployment, c.var.model.resolved),
     );
-    wireClose(c, downstream, upstream, tracking);
-    wireClose(c, upstream, downstream, tracking);
+    wireClose(downstream, (code, reason) =>
+        closeAfterOpenResponses(c, upstream, tracking, code, reason),
+    );
+    wireClose(upstream, (code, reason) => {
+        closeSocket(downstream, code, reason);
+        scheduleRealtimeSettlement(c, tracking);
+    });
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
     if (allowTranscription) {
@@ -1614,6 +1710,7 @@ async function createRealtimeBillingContext(
         settled: false,
         deductionAttempted: false,
         funding: false,
+        openResponses: 0,
     };
 }
 

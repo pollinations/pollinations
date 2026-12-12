@@ -346,6 +346,34 @@ async function openPaidScribeSession({
     return { client, ctx, upstream, userId, initialClientMessage };
 }
 
+/** An app key whose developer earns BYOP markup on its users' usage. */
+async function createMarkupApp(suffix: string) {
+    const devId = `dev-${suffix}`;
+    const pkId = `pk_markup_${suffix}`;
+    const db = drizzle(env.DB);
+    await db.insert(userTable).values({
+        id: devId,
+        email: `${devId}@test.local`,
+        name: devId,
+        tierBalance: 0,
+        packBalance: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+    });
+    await db.insert(apiKeyTable).values({
+        id: pkId,
+        referenceId: devId,
+        name: "markup-app",
+        prefix: "pk",
+        key: `hashed-${pkId}`,
+        enabled: true,
+        metadata: JSON.stringify({ earningsEnabled: true }),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+    });
+    return pkId;
+}
+
 type PaidRealtimeSession = Awaited<ReturnType<typeof openPaidRealtimeSession>>;
 type RealtimeSession = Pick<PaidRealtimeSession, "client" | "ctx" | "upstream">;
 
@@ -523,19 +551,188 @@ test("completes both sides of the Azure close handshake", async () => {
     expect(session.upstream.tinybirdRequests).toHaveLength(0);
 });
 
-test("does not reply to an abnormal Azure close", async () => {
+const responseCreated = JSON.stringify({ type: "response.created" });
+
+test("bills responses the client leaves before they finish", async () => {
     const session = await openPaidRealtimeSession({
-        name: "azure-realtime-abnormal-close-key",
+        name: "azure-realtime-early-close-key",
     });
-    const closeSpy = vi.spyOn(session.upstream.client, "close");
+    const forwarded = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await forwarded;
+    const second = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await second;
+    const cancel = nextJsonMessage(session.upstream.server);
+    const clientClose = nextClose(session.client);
 
-    session.upstream.client.dispatchEvent(
-        new CloseEvent("close", { code: 1006, wasClean: false }),
-    );
+    session.client.close(1000, "done");
 
+    // The client's close completes at once; only the provider waits.
+    await expect(clientClose).resolves.toMatchObject({ code: 1000 });
+    await expect(cancel).resolves.toEqual({ type: "response.cancel" });
+    const upstreamClose = nextClose(session.upstream.server);
+    // 500 output audio tokens each, $0.048 together. The provider stays open
+    // until both responses report.
+    const done = JSON.stringify({
+        type: "response.done",
+        response: {
+            status: "cancelled",
+            usage: {
+                output_tokens: 500,
+                output_token_details: { audio_tokens: 500 },
+            },
+        },
+    });
+    session.upstream.server.send(done);
+    session.upstream.server.send(done);
+    await expect(upstreamClose).resolves.toMatchObject({
+        code: 1000,
+        reason: "done",
+    });
     await waitOnExecutionContext(session.ctx);
-    expect(closeSpy).not.toHaveBeenCalled();
+
+    const user = await waitForPackBalanceBelow(session.userId, 1);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.048, 8);
 });
+
+test.each([false, true])(
+    "charges exactly the hold for a left response whose usage never arrives (BYOP markup: %s)",
+    async (byop) => {
+        const suffix = `unreported-${byop}-${Date.now()}`;
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-unreported-close-key-${suffix}`,
+            byopClientKeyId: byop ? await createMarkupApp(suffix) : undefined,
+        });
+        const [held] = await walletHoldAmounts(session.userId);
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        const cancel = nextJsonMessage(session.upstream.server);
+
+        session.client.close(1000, "done");
+
+        await cancel;
+        session.upstream.server.close(1000);
+        await waitOnExecutionContext(session.ctx);
+
+        const user = await waitForPackBalanceBelow(session.userId, 1);
+        expect(held).toBeGreaterThanOrEqual(0.25);
+        expect(user?.packBalance).toBeCloseTo(1 - held, 8);
+        expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+    },
+);
+
+test.each([
+    ["missing usage", { type: "response.done", response: {} }],
+    ["empty usage", { type: "response.done", response: { usage: {} } }],
+    ["drain timeout", undefined],
+] as const)(
+    "charges the hold for a left response on %s",
+    async (name, done) => {
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-drain-${name.replace(" ", "-")}-key`,
+        });
+        // A finished response of 10,000 output audio tokens ($0.48) grows the
+        // hold to $0.73 before the next one starts.
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: {
+                    usage: {
+                        output_tokens: 10_000,
+                        output_token_details: { audio_tokens: 10_000 },
+                    },
+                },
+            }),
+        );
+        expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([
+            0.73,
+        ]);
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        const cancel = nextJsonMessage(session.upstream.server);
+        const upstreamClose = nextClose(session.upstream.server);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            session.client.close(1000, "done");
+            await cancel;
+            if (done) session.upstream.server.send(JSON.stringify(done));
+            else {
+                vi.advanceTimersByTime(19_999);
+                expect(session.upstream.client.readyState).toBe(WebSocket.OPEN);
+                vi.advanceTimersByTime(1);
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+        await upstreamClose;
+        await waitOnExecutionContext(session.ctx);
+
+        const user = await waitForPackBalanceBelow(session.userId, 0.5);
+        expect(user?.packBalance).toBeCloseTo(1 - 0.73, 8);
+    },
+);
+
+test.each([{ input_tokens: 0, output_tokens: 0 }, { total_tokens: 0 }])(
+    "charges nothing for a left response that reports zero usage %o",
+    async (usage) => {
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-zero-usage-${Object.keys(usage).length}-key`,
+        });
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        const cancel = nextJsonMessage(session.upstream.server);
+        const upstreamClose = nextClose(session.upstream.server);
+
+        session.client.close(1000, "done");
+        await cancel;
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: { usage },
+            }),
+        );
+        await upstreamClose;
+        await waitOnExecutionContext(session.ctx);
+
+        expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+        expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+    },
+);
+
+test.each([false, true])(
+    "does not reply to an abnormal Azure close (client left first: %s)",
+    async (clientLeft) => {
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-abnormal-close-${clientLeft}-key`,
+        });
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        if (clientLeft) {
+            const cancel = nextJsonMessage(session.upstream.server);
+            session.client.close(1000, "done");
+            await cancel;
+        }
+        const closeSpy = vi.spyOn(session.upstream.client, "close");
+
+        session.upstream.client.dispatchEvent(
+            new CloseEvent("close", { code: 1006, wasClean: false }),
+        );
+
+        await waitOnExecutionContext(session.ctx);
+        expect(closeSpy).not.toHaveBeenCalled();
+        // A response the provider drops while the client stays costs nothing;
+        // one the client left costs the hold.
+        expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+        expect(
+            (await getUserBalances(session.userId))?.packBalance,
+        ).toBeCloseTo(clientLeft ? 1 - 0.25 : 1, 8);
+    },
+);
 
 test("routes the mini model through the working East US 2 deployment", async ({
     paidApiKey,
@@ -1974,34 +2171,9 @@ test("rejects realtime access for empty model permissions", async () => {
 
 test("Tinybird event total equals actual wallet debit with BYOP markup and ledger rounding", async () => {
     const suffix = `rounding-test-${Date.now()}`;
-    const devId = `dev-${suffix}`;
-    const pkId = `pk_rounding_${suffix}`;
-
-    const db = drizzle(env.DB);
-    await db.insert(userTable).values({
-        id: devId,
-        email: `${devId}@test.local`,
-        name: devId,
-        tierBalance: 0,
-        packBalance: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-    });
-    await db.insert(apiKeyTable).values({
-        id: pkId,
-        referenceId: devId,
-        name: "markup-app",
-        prefix: "pk",
-        key: `hashed-${pkId}`,
-        enabled: true,
-        metadata: JSON.stringify({ earningsEnabled: true }),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-    });
-
     const session = await openPaidRealtimeSession({
         name: `byop-rounding-realtime-key-${suffix}`,
-        byopClientKeyId: pkId,
+        byopClientKeyId: await createMarkupApp(suffix),
     });
 
     const usageEvent = JSON.stringify({

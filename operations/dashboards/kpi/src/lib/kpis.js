@@ -29,23 +29,6 @@ export const KPIS = [
             "Count of new user accounts created during the week. Source: D1 database (user.created_at)",
     },
     {
-        key: "totalAccounts",
-        category: "Acquisition",
-        views: [
-            {
-                name: "Total accounts",
-                tooltip:
-                    "Accounts created up to the end of the week, all time. Counts accounts that exist in the latest D1 snapshot (4-hourly), so deleted accounts are not included. Source: D1 (user) via Tinybird (kpi_registrations).",
-            },
-            {
-                key: "unbannedAccounts",
-                name: "Total accounts · excl. banned",
-                tooltip:
-                    "Total accounts minus those banned now. Bans apply to the week the account was created, so earlier weeks also drop when an old account is banned.",
-            },
-        ],
-    },
-    {
         key: "googleSignups",
         category: "Acquisition",
         views: [

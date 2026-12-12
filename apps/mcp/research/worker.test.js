@@ -1354,6 +1354,31 @@ test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", 
     assert.match(urls[0], /^https:\/\/openlibrary\.org\/search\.json\?q=/);
 });
 
+test("DataCite search finds a title with a colon and keeps field searches", async (t) => {
+    const queries = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const query = new URL(input).searchParams.get("query");
+        queries.push(query);
+        const found = query !== "Data from: soil";
+        return Response.json({
+            meta: { total: found ? 1 : 0 },
+            data: found ? [{ id: "10.5061/dryad.1", attributes: {} }] : [],
+        });
+    });
+    const c = await client(t);
+    const search = async (query) =>
+        value(await call(c, "datacite_search", { query }));
+    const title = await search("Data from: soil");
+    assert.equal(title.query, "Data from: soil");
+    assert.equal(title.total, 1);
+    await search("publisher: Zenodo");
+    assert.deepEqual(queries, [
+        "Data from: soil",
+        "Data from\\: soil",
+        "publisher: Zenodo",
+    ]);
+});
+
 test("DataCite search supports resource_type filtering and formats dataset and software DOI lookups", async (t) => {
     const requests = [];
     mock.method(globalThis, "fetch", async (input, init) => {

@@ -59,7 +59,8 @@ Three requests routed differently, with reasons: see [`demos/`](demos/).
 3. Edit `agent.ts` in your fork, push, then **Sync** in the dashboard (or enable the
    included GitHub Action with the `POLLINATIONS_SYNC_URL` repository
    variable set to
-   `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync`).
+   `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync` and the repository
+   secret `POLLINATIONS_API_KEY` to one of your API keys).
 
 ## Test
 

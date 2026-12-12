@@ -73,10 +73,13 @@ Create and manage managed agents and their callable `community/owner/name` model
 - **Prompt agent**: instructions, a base model, and optional MCP servers.
 - **Code agent**: a public GitHub repository with `agent.ts` at its root. Pollinations deploys the current default-branch revision; the repository name becomes the model ID and title. The bundled Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`) is importable; other dependencies are not installed. The callback receives `model(id)`, `mcp.tools(server)`, `respond(config)`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)`.
 
-`POST /account/agents/{id}/sync` redeploys a code agent's latest revision and bundled runtime. It needs no authentication, is limited to once every 30 seconds, and cannot change the stored repository. To deploy after every push, add a GitHub Action step (replace `AGENT_ID`):
+`POST /account/agents/{id}/sync` redeploys a code agent's latest revision and bundled runtime. It needs an API key of the agent's owner (no account permissions required), is limited to once every 30 seconds, and cannot change the stored repository. To deploy after every push, save a key as the repository secret `POLLINATIONS_API_KEY` and add a GitHub Action step (replace `AGENT_ID`):
 
 ```yaml
-- run: curl --fail --retry 2 --retry-delay 30 -X POST https://gen.pollinations.ai/account/agents/AGENT_ID/sync
+- run: |
+    curl --fail --retry 2 --retry-delay 30 -X POST \
+      -H "Authorization: Bearer ${{ secrets.POLLINATIONS_API_KEY }}" \
+      https://gen.pollinations.ai/account/agents/AGENT_ID/sync
 ```
 
 See [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) for dashboard, CLI, and API examples, or [fork a code agent example](https://github.com/orgs/pollinations/repositories?q=topic%3Apollinations-code-agent-example) to get started.

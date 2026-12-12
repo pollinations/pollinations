@@ -1,4 +1,5 @@
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
+import { atomicReserveApiKeyBalance } from "@shared/billing/deduction.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
@@ -978,7 +979,30 @@ async function fundSession(
                     .totalPrice,
                 Boolean(c.var.auth.apiKey?.byopMarkupApplies),
             );
+            const hasKeyBudget =
+                Boolean(tracking.identity.apiKeyId) &&
+                typeof tracking.apiKeyPollenBalance === "number";
+            const keyReserved = tracking.apiKeyReservedAmount ?? 0;
+            const keyTarget = hasKeyBudget ? roundPollenLedgerAmount(spent) : 0;
+            const needsKeyRaise = hasKeyBudget && keyTarget > keyReserved;
             const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
+            if (spent <= hold.amount && !renew && !needsKeyRaise) return;
+            if (needsKeyRaise && tracking.identity.apiKeyId) {
+                const delta = roundPollenLedgerAmount(keyTarget - keyReserved);
+                const keyRes = await atomicReserveApiKeyBalance(
+                    drizzle(c.env.DB),
+                    tracking.identity.apiKeyId,
+                    delta,
+                );
+                if (!keyRes.ok) return stopSession(tracking);
+                tracking.apiKeyReservedAmount = roundPollenLedgerAmount(
+                    keyReserved + keyRes.reserved,
+                );
+                if (c.var.balance.apiKeyReservation) {
+                    c.var.balance.apiKeyReservation.amount =
+                        tracking.apiKeyReservedAmount;
+                }
+            }
             if (spent <= hold.amount && !renew) return;
             const amount = Math.max(
                 hold.amount,

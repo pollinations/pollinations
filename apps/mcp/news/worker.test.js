@@ -286,6 +286,36 @@ test("feed_discover reads a declared link and never forwards caller credentials"
     await c.close();
 });
 
+test("feed_discover asks for HTML so a strict site answers instead of 406", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = String(input);
+        const accept = new Headers(init.headers).get("accept") ?? "";
+        if (!accept.includes("text/html"))
+            return new Response("Not Acceptable", { status: 406 });
+        if (url === "https://example.com/")
+            return new Response(
+                '<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Strict</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        { url: "https://example.com/feed.xml", type: "rss", title: "Strict" },
+    ]);
+    await c.close();
+});
+
 test("feed_discover resolves declared links against the document base", async (t) => {
     const requests = [];
     t.mock.method(globalThis, "fetch", async (input) => {
@@ -562,6 +592,94 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
             title: "Big",
         },
     ]);
+    await c.close();
+});
+
+test("feed XML keeps inline Atom XHTML content in document order", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Inline</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div>',
+    );
+});
+
+test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div></title><summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div></summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Body</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].title,
+        '<div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div>',
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div>',
+    );
+    const namespaced = parseFeed(
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>F</atom:title><atom:entry><atom:title>T</atom:title><atom:summary type="xhtml"><div><p>Ns sum</p></div></atom:summary></atom:entry></atom:feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(namespaced.entries[0].summary, "<div><p>Ns sum</p></div>");
+    const selfClosing = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><summary type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(selfClosing.entries[0].title, "Empty");
+    assert.equal(selfClosing.entries[1].title, "Next");
+    assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("a self-closing Atom XHTML content does not swallow the next entry", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].title, "Empty");
+    assert.equal(atom.entries[1].title, "Next");
+    assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("feed_discover reads a page built to make its patterns backtrack", async (t) => {
+    const pages = {
+        // Small enough that the old pattern finishes, but takes over 10 seconds.
+        "/doctype": "<!DOCTYPE ".repeat(900),
+        "/declaration": "<?xml ".repeat(80_000),
+        "/link": "<link ".repeat(80_000),
+        "/links": `<link ${"a".repeat(2040)}>`.repeat(250),
+        "/base": `<base ${"a".repeat(80_000)}>`,
+        "/prolog":
+            '<?xml version="1.0"?>\n<?xml-stylesheet href="a.xsl"?>\n<!DOCTYPE rss SYSTEM "https://[2001:db8::1]/rss.dtd" [<!ENTITY a "b">]>\n<rss version="2.0"></rss>',
+    };
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const page = pages[new URL(input).pathname];
+        return page
+            ? new Response(page)
+            : new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const discover = async (path) => {
+        const result = await c.callTool({
+            name: "feed_discover",
+            arguments: { url: `https://slow.example${path}` },
+        });
+        return JSON.parse(result.content[0].text).feeds;
+    };
+    const started = performance.now();
+    // The hostile pages declare no feed and no conventional path answers.
+    for (const path of ["/doctype", "/declaration", "/link", "/links", "/base"])
+        assert.deepEqual(await discover(path), []);
+    assert.ok(performance.now() - started < 5000);
+    // A real prolog is still skipped to reach the root element.
+    assert.equal((await discover("/prolog"))[0].type, "rss");
     await c.close();
 });
 

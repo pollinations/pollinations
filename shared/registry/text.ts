@@ -668,6 +668,62 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1050000,
         isSpecialized: false,
     },
+    "openai/gpt-6.3-astra": {
+        supportedParameters: CHAT_PARAMETERS.azureResponses,
+        aliases: [],
+        provider: "openai",
+        publisher: "OpenAI",
+        category: "text",
+        addedDate: new Date("2026-12-11").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            promptTextTokens: perMillion(8),
+            promptCachedTokens: perMillion(0.4),
+            promptCacheWriteTokens: perMillion(10),
+            completionTextTokens: perMillion(40),
+        },
+        ...defineCostVariants(
+            {
+                long_context: {
+                    promptTextTokens: perMillion(16),
+                    promptCachedTokens: perMillion(0.8),
+                    promptCacheWriteTokens: perMillion(20),
+                    completionTextTokens: perMillion(60),
+                },
+            },
+            longContextAbove(272_000),
+            {
+                long_context: {
+                    label: "Long context (>272K)",
+                    description:
+                        "More than 272,000 prompt tokens; the higher rates apply to the full request.",
+                },
+            },
+            "≤272K context",
+            [
+                {
+                    "key": "context",
+                    "label": "Context",
+                    "unit": "tokens",
+                    "values": {
+                        "": "≤272K",
+                        "long_context": ">272K",
+                    },
+                },
+            ],
+        ),
+        title: "GPT-6.3 Astra",
+        description:
+            "Solve long-running reasoning tasks with image inputs and tool calls.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        maxReferenceImages: 10,
+        tools: true,
+        reasoning: true,
+        contextLength: 1050000,
+        isSpecialized: false,
+    },
     "openai/gpt-6.2-astra": {
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
@@ -4489,24 +4545,25 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-06-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter triples all token rates from 256K prompt tokens. It
-        // folds image tokens into prompt tokens; the direct Alibaba fallback
-        // reports them separately at the same rate.
+        // OpenRouter's Alibaba endpoint, verified 2026-12-08. It raises all
+        // token rates at 256K prompt tokens. It folds image tokens into
+        // prompt tokens; the direct Alibaba fallback reports them separately
+        // at the same rate.
         cost: {
-            promptTextTokens: perMillion(0.32) * 1.055,
-            promptCachedTokens: perMillion(0.064) * 1.055,
-            promptCacheWriteTokens: perMillion(0.4) * 1.055,
-            promptImageTokens: perMillion(0.32) * 1.055,
-            completionTextTokens: perMillion(1.28) * 1.055,
+            promptTextTokens: perMillion(0.2208) * 1.055,
+            promptCachedTokens: perMillion(0.0448) * 1.055,
+            promptCacheWriteTokens: perMillion(0.2752) * 1.055,
+            promptImageTokens: perMillion(0.2208) * 1.055,
+            completionTextTokens: perMillion(0.8808) * 1.055,
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(0.96) * 1.055,
-                    promptCachedTokens: perMillion(0.192) * 1.055,
-                    promptCacheWriteTokens: perMillion(1.2) * 1.055,
-                    promptImageTokens: perMillion(0.96) * 1.055,
-                    completionTextTokens: perMillion(3.84) * 1.055,
+                    promptTextTokens: perMillion(0.6608) * 1.055,
+                    promptCachedTokens: perMillion(0.1328) * 1.055,
+                    promptCacheWriteTokens: perMillion(0.8256) * 1.055,
+                    promptImageTokens: perMillion(0.6608) * 1.055,
+                    completionTextTokens: perMillion(2.6408) * 1.055,
                 },
             },
             longContextAtLeast(256_000),

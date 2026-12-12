@@ -77,6 +77,14 @@ async function generateText(params, context) {
     try {
         const result = await postChatCompletion(requestBody, context);
 
+        if (result.error != null) {
+            throw new Error(
+                typeof result.error === "string"
+                    ? result.error
+                    : (result.error.message ?? "Chat completion failed"),
+            );
+        }
+
         const choice = result.choices?.[0];
         const assistantMessage = choice?.message;
 
@@ -195,6 +203,14 @@ const messageSchema = z.object({
         .describe(
             "Message content. String for text, or array for multimodal (images, audio, video). May be null or omitted for assistant tool calls",
         ),
+    refusal: z
+        .string()
+        .nullish()
+        .describe("Refusal text from an earlier assistant response"),
+    reasoning_content: z
+        .string()
+        .nullish()
+        .describe("Reasoning context returned by a previous assistant turn"),
     name: z
         .string()
         .optional()

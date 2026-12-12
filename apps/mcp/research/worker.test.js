@@ -1187,6 +1187,41 @@ test("UniProt search scopes organism and review status and keeps curated functio
     assert.equal(urls[1].searchParams.get("size"), "2");
 });
 
+test("UniProt cuts function text on code points, not UTF-16 units", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            results: [
+                {
+                    entryType: "UniProtKB reviewed (Swiss-Prot)",
+                    primaryAccession: "P04637",
+                    proteinDescription: {
+                        recommendedName: {
+                            fullName: { value: "Cellular tumor antigen p53" },
+                        },
+                    },
+                    comments: [
+                        {
+                            commentType: "FUNCTION",
+                            texts: [
+                                {
+                                    value: `${"a".repeat(1499)}\u{1F600}tail`,
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    const c = await client(t);
+    const result = await call(c, "uniprot_search", { query: "TP53" });
+    const protein = value(result).proteins[0];
+    assert.equal([...protein.function].length, 1500);
+    assert.equal([...protein.function].at(-1), "\u{1F600}");
+    assert.equal(protein.function.isWellFormed(), true);
+    assert.equal(protein.functionTruncated, true);
+});
+
 test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", async (t) => {
     const urls = [];
     mock.method(globalThis, "fetch", async (url) => {
@@ -1348,6 +1383,60 @@ test("DataCite search supports resource_type filtering and formats dataset and s
         });
     }
     assert.equal(requests.length, 3);
+});
+
+test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).hostname, "api.datacite.org");
+        return Response.json({
+            data: {
+                attributes: {
+                    titles: [{ title: "Long abstract" }],
+                    descriptions: [
+                        {
+                            descriptionType: "Abstract",
+                            description: "a".repeat(7999) + "\u{1F600}",
+                        },
+                    ],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "datacite_doi", {
+        doi: "10.5281/zenodo.1",
+    });
+    const description = value(result).description;
+    assert.equal([...description].length, 8000);
+    assert.equal([...description].at(-1), "\u{1F600}");
+});
+
+test("DataCite keeps comparison text in descriptions", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).hostname, "api.datacite.org");
+        return Response.json({
+            data: {
+                attributes: {
+                    titles: [{ title: "Comparison" }],
+                    descriptions: [
+                        {
+                            descriptionType: "Abstract",
+                            description:
+                                "Effect p<0.05 vs control p>0.01 and more.",
+                        },
+                    ],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "datacite_doi", {
+        doi: "10.5281/zenodo.1",
+    });
+    assert.equal(
+        value(result).description,
+        "Effect p<0.05 vs control p>0.01 and more.",
+    );
 });
 
 test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch", async (t) => {

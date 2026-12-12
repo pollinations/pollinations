@@ -42,7 +42,7 @@ import {
     priceToEventParams,
     usageToEventParams,
 } from "@shared/schemas/generation-event.ts";
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -1102,7 +1102,8 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 discordPublicKey: discordPublicKey?.toLowerCase() ?? null,
             };
             if (azure) await protectAzurePort(c.env, sandboxID, port);
-            wokenPorts.delete(`${port}-${sandboxID}`);
+            const key = `${port}-${sandboxID}`;
+            wokenPorts.delete(key);
             await drizzle(c.env.DB)
                 .insert(sandboxPort)
                 .values({ sandboxId: sandboxID, port, ...share })
@@ -1110,6 +1111,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     target: [sandboxPort.sandboxId, sandboxPort.port],
                     set: share,
                 });
+            portShares.delete(key);
             return c.json({
                 url: `https://${port}-${publicSandboxId(c.env, sandboxID)}.${domain}`,
             });
@@ -1292,12 +1294,37 @@ export type SharedPort = typeof sandboxPort.$inferSelect;
 type WokenPort = { origin: string; token?: string; until: number };
 
 // ponytail: a per-isolate cache of paid leases, so requests inside one make no
-// enter or E2B call; the share itself is read from D1 on every request. A
-// wake costs nothing more while the lease runs, but simultaneous first
-// requests to a paused sandbox each prepay a lease (a webhook sender with one
-// connection sends none). Move it to a Durable Object per sandbox if that
-// matters.
+// enter or E2B call. A wake costs nothing more while the lease runs, but
+// simultaneous first requests to a paused sandbox each prepay a lease (a
+// webhook sender with one connection sends none). Move it to a Durable Object
+// per sandbox if that matters.
 const wokenPorts = new Map<string, WokenPort>();
+
+// A port page reads its share, or its absence, from D1 at most once per
+// SHARE_CACHE_MS in each isolate. Sharing or unsharing updates the isolate
+// that handles it at once; other isolates, and a read already in flight here,
+// keep the old share, its secret and payer, for up to SHARE_CACHE_MS. The
+// Discord delivery path reads D1 itself, uncached.
+const SHARE_CACHE_MS = 30_000;
+const portShares = new Map<
+    string,
+    { share: SharedPort | undefined; until: number }
+>();
+
+async function cachedSharedPort(
+    env: CloudflareBindings,
+    sandboxID: string,
+    port: number,
+) {
+    const key = `${port}-${sandboxID}`;
+    const known = portShares.get(key);
+    if (known && known.until > Date.now()) return known.share;
+    const until = Date.now() + SHARE_CACHE_MS;
+    const share = await findSharedPort(env, sandboxID, port);
+    if (portShares.size > 10_000) portShares.clear();
+    portShares.set(key, { share, until });
+    return share;
+}
 
 export function findSharedPort(
     env: CloudflareBindings,
@@ -1320,16 +1347,25 @@ async function unsharePort(
     env: CloudflareBindings,
     sandboxID: string,
     port: number,
+    // Only the share this payer made; any share when left out.
+    apiKeyId?: string | null,
 ) {
-    wokenPorts.delete(`${port}-${sandboxID}`);
+    const key = `${port}-${sandboxID}`;
+    wokenPorts.delete(key);
     await drizzle(env.DB)
         .delete(sandboxPort)
         .where(
             and(
                 eq(sandboxPort.sandboxId, sandboxID),
                 eq(sandboxPort.port, port),
+                apiKeyId === undefined
+                    ? undefined
+                    : apiKeyId === null
+                      ? isNull(sandboxPort.apiKeyId)
+                      : eq(sandboxPort.apiKeyId, apiKeyId),
             ),
         );
+    portShares.delete(key);
 }
 
 const portRefusal = (status: number, message: string) =>
@@ -1455,7 +1491,8 @@ export async function wakePort(
         !payer ||
         (azure && !hasAccountPermission(payer.apiKey, "machines"))
     ) {
-        await unsharePort(env, sandboxID, port);
+        // A cached share may be older than D1's: a reshare by another payer stays.
+        await unsharePort(env, sandboxID, port, apiKeyId);
         return notShared();
     }
     if (azure && paidUntil - now >= WAKE_MARGIN_MS) {
@@ -1613,7 +1650,7 @@ async function forwardPort(
         }
         return response;
     }
-    const shared = await findSharedPort(env, sandboxID, port);
+    const shared = await cachedSharedPort(env, sandboxID, port);
     if (!shared && !(await madeByGen(env, sandboxID))) {
         await gate.unknown();
         return notGens();

@@ -1883,14 +1883,26 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         expect(elsewhere.status).toBe(404);
     }
 
-    // Unsharing ends the secret at once, also where an isolate served it.
+    // An unshare in another isolate ends the secret here within 30 seconds;
+    // until then the isolate reads no share from D1.
     await sharePort(owner.key, sandboxID, 4000);
     expect(await (await visit(host)).text()).toBe("port 4000 says hi");
-    expect((await visit(host, "/", noSecret)).status).toBe(403);
-    await db.delete(sandboxPort);
-    expect((await visit(host, "/", noSecret)).status).toBe(200);
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+        expect((await visit(host, "/", noSecret)).status).toBe(403);
+        await db.delete(sandboxPort);
+        vi.setSystemTime(now + 29_000);
+        expect((await visit(host, "/", noSecret)).status).toBe(403);
+        vi.setSystemTime(now + 31_000);
+        expect((await visit(host, "/", noSecret)).status).toBe(200);
+    } finally {
+        vi.useRealTimers();
+    }
 
+    // Sharing and unsharing take effect at once in the isolate that does it.
     await sharePort(owner.key, sandboxID, 4000);
+    expect((await visit(host, "/", noSecret)).status).toBe(403);
     const unshare = await call(
         owner.key,
         `/sandboxes/${sandboxID}/ports/4000`,
@@ -1899,11 +1911,13 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         },
     );
     expect(unshare.status).toBe(204);
+    expect((await visit(host, "/", noSecret)).status).toBe(200);
     expect(await db.select().from(sandboxPort)).toEqual([]);
     expect(e2b.portRequests.map((r) => [r.host, r.trafficToken])).toEqual([
         [`4000-${sandboxID}.e2b.app`, null],
         [`49983-${sandboxID}.e2b.app`, null],
         [`4000-${sandboxID}.e2b.app`, "traffic"],
+        [`4000-${sandboxID}.e2b.app`, null],
         [`4000-${sandboxID}.e2b.app`, null],
     ]);
 
@@ -1919,6 +1933,28 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         404,
     );
     expect(await db.select().from(sandboxPort)).toEqual([]);
+});
+
+test("a cached share whose payer is gone leaves a newer share in place", async () => {
+    stubE2b();
+    const db = drizzle(env.DB);
+    const owner = await sandboxKey();
+    const created = await createSandbox(owner.key);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const host = `4000-${sandboxID}.pollinations.app`;
+    await sharePort(owner.key, sandboxID, 4000);
+    const noSecret = { headers: { "x-pollinations-secret": "" } };
+    expect((await visit(host, "/", noSecret)).status).toBe(403);
+
+    // Another isolate reshares the port from the dashboard, then the key that
+    // paid for the cached share is deleted.
+    await db.update(sandboxPort).set({ apiKeyId: null });
+    await db.delete(apikey).where(eq(apikey.id, owner.id));
+    expect((await visit(host)).status).toBe(404);
+    expect(await (await visit(host)).text()).toBe("port 4000 says hi");
+    expect(
+        await db.select({ apiKeyId: sandboxPort.apiKeyId }).from(sandboxPort),
+    ).toEqual([{ apiKeyId: null }]);
 });
 
 test.each(

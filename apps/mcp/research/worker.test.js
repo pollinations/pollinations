@@ -1689,3 +1689,11 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
     assert.ok(crossMs < 2000, `crossref strip took ${crossMs} ms`);
     assert.ok(dataMs < 2000, `datacite strip took ${dataMs} ms`);
 });
+
+test("abstract entity decoding preserves unknown names from Object.prototype", () => {
+    assert.equal(
+        abstractToText("<p>A &constructor; &amp; &unknown; B</p>"),
+        "A &constructor; & &unknown; B",
+    );
+    assert.equal(abstractToText("&#65; &#x42; &lt;"), "A B <");
+});

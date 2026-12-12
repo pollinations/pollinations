@@ -2,6 +2,10 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
+import {
+    AGENT_RUN_TOKEN_PREFIX,
+    verifyAgentRunToken,
+} from "./auth/agent-run-token.ts";
 import { extractApiKey } from "./auth/api-key.ts";
 import { bytesToHex, getRealClientIp } from "./client-ip.ts";
 import { writeRateLimitRefusal } from "./rate-limit-metrics.ts";
@@ -11,6 +15,7 @@ type RateLimitEnv = {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
         ACTION_RATE_LIMITER?: RateLimit;
+        BETTER_AUTH_SECRET?: string;
     };
 };
 
@@ -26,6 +31,9 @@ type RateLimitEnv = {
  * or not, so public routes such as device codes, app lookup and sign-in
  * cannot be flooded into D1 with made-up keys. Cloudflare counts per
  * location, so this caps floods rather than enforcing an exact quota.
+ *
+ * A hosted agent's run token (`ag_`) is minted per run, so a genuine one
+ * counts against its parent key: a bucket per run token would never fill.
  */
 export function rateLimit({ byIp }: { byIp: boolean }) {
     return edgeLimit(byIp, "EDGE_RATE_LIMITER", 10);
@@ -47,8 +55,8 @@ function edgeLimit(
         const apiKey = extractApiKey(c.req.raw);
         const ip = `${prefix}ip:${getRealClientIp(c)}`;
         if (apiKey) {
-            const hash = await hashRateLimitKey(apiKey);
-            await limit(c, binding, `${prefix}key:${hash}`, period);
+            const key = await rateLimitKey(apiKey, c.env.BETTER_AUTH_SECRET);
+            await limit(c, binding, `${prefix}${key}`, period);
             if (byIp) await limit(c, "EDGE_IP_RATE_LIMITER", ip);
         } else if (byIp) {
             await limit(c, binding, ip, period);
@@ -58,6 +66,15 @@ function edgeLimit(
         }
         await next();
     });
+}
+
+/** A genuine run token's parent key; any other key, forged tokens included, as itself. */
+async function rateLimitKey(apiKey: string, secret: string | undefined) {
+    if (secret && apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
+        const run = await verifyAgentRunToken(apiKey, secret).catch(() => null);
+        if (run) return `agent-run:${run.parentApiKeyId}`;
+    }
+    return `key:${await hashRateLimitKey(apiKey)}`;
 }
 
 export async function hashRateLimitKey(value: string) {

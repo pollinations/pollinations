@@ -10,6 +10,7 @@ import {
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
+import { resolveModelDefinition } from "@/middleware/model.ts";
 import {
     callDirectResponses,
     type DirectResponsesTarget,
@@ -261,7 +262,7 @@ describe("direct Responses transport", () => {
 
     it("drops a caller's processing tier on unpinned native Responses routes", () => {
         const input = request({
-            model: "z-ai/glm-5.3-flash",
+            model: "minimax/minimax-m3",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);
@@ -853,5 +854,86 @@ it.each([
                 message: expect.stringContaining(message),
             },
         });
+    },
+);
+
+it.each([
+    ["z-ai/glm-5.3", "FW-GLM-5.3"],
+    ["z-ai/glm-5.3-flash", "FW-GLM-5.3-Flash"],
+    ["moonshotai/kimi-k3", "FW-Kimi-K3"],
+])(
+    "serves %s requests the Chat adapter cannot express on its native fallback",
+    async (model, deployment) => {
+        const upstream: { url: string; body: Record<string, unknown> }[] = [];
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input, init) => {
+                const request = new Request(input, init);
+                upstream.push({
+                    url: request.url,
+                    body: await request.json(),
+                });
+                const response = {
+                    id: "resp_test",
+                    object: "response",
+                    model: deployment,
+                    status: "completed",
+                    output: [],
+                    usage: {
+                        input_tokens: 3,
+                        output_tokens: 2,
+                        total_tokens: 5,
+                    },
+                };
+                // The Azure route always streams upstream.
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            });
+        try {
+            const resolved = await resolveModelDefinition(
+                model,
+                "generate.text",
+                env,
+                undefined,
+                "/v1/responses",
+            );
+            const app = new Hono<Env>();
+            app.use("*", async (c, next) => {
+                c.set("model", resolved);
+                await next();
+            });
+            app.post(
+                "/v1/responses",
+                validator("json", CreateResponseRequestSchema),
+                generateCreateResponse,
+            );
+            const response = await app.request(
+                "/v1/responses",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        input: "Hello",
+                        truncation: "auto",
+                    }),
+                },
+                env,
+            );
+            expect(response.status, await response.clone().text()).toBe(200);
+            expect(upstream).toEqual([
+                {
+                    url: "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    body: expect.objectContaining({
+                        model: deployment,
+                        truncation: "auto",
+                    }),
+                },
+            ]);
+        } finally {
+            fetchSpy.mockRestore();
+        }
     },
 );

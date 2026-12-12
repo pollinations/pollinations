@@ -2,12 +2,47 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.45] - 2026-12-07
+## [5.1.0-alpha.49] - 2026-12-11
 
 ### Fixed
 
-- Release the underlying response stream reader when the React Responses
-  chat transport finishes, fails, or is cancelled.
+- `deleteSite()` and `revokeKey()` cancel the successful response body they
+  ignore, so the fetch connection is released instead of staying pinned until
+  garbage collection.
+
+## [5.1.0-alpha.48] - 2026-12-10
+
+### Changed
+
+- Source comments use Pollinations Pay for the existing BYOP authorization flow.
+
+## [5.1.0-alpha.47] - 2026-12-10
+
+### Added
+
+- `ModelInfo.aspect_ratios` and `ModelInfo.sizes` list the only aspect ratios
+  and width×height values a media model accepts.
+
+## [5.1.0-alpha.46] - 2026-12-10
+
+### Fixed
+
+- `chat()` and `generateText(prompt, { raw: true })` return the refusal as
+  `text` for refusal-only completions, like `text()` already does.
+- `Retry-After` is read only as delay-seconds (digits) or an HTTP date.
+  Values such as `5e2`, `0x10`, `30.5` or `+9999` no longer set
+  `retryAfter`, and asctime dates are read as GMT instead of local time.
+- `connectRealtime()` rejects and closes the socket when the initial session
+  update cannot be sent, instead of never settling. JSON frames that are not
+  event objects are ignored.
+
+## [5.1.0-alpha.45] - 2026-12-10
+
+### Added
+
+- `ModelInfo.output_formats` lists an image model's default, native and
+  selectable output formats, the inputs each accepts, and suggested animation
+  parameters.
 
 ## [5.1.0-alpha.44] - 2026-12-07
 

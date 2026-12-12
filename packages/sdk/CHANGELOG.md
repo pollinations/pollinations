@@ -2,6 +2,18 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.50] - 2026-12-12
+
+### Fixed
+
+- `listKeys()` rejects a malformed account key-list response instead of
+  returning an empty list (#21547 by @csimplicio10).
+- The React Responses chat transport releases the response stream reader when
+  it finishes, fails or is cancelled (#21510 by @csimplicio10).
+- `authorizeDevice()` rejects a missing or invalid `expires_in`, and treats a
+  missing or invalid `interval` as the RFC 8628 default of 5 seconds instead of
+  polling without a delay (#20558 by @g33ky00).
+
 ## [5.1.0-alpha.49] - 2026-12-11
 
 ### Fixed

@@ -12,7 +12,6 @@ import {
     type MarkupResolution,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
-import { settleWalletHold } from "@shared/billing/wallet-holds.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -114,7 +113,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseRequestHold, type WalletHold } from "../utils/wallet-hold.ts";
+import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -132,6 +131,7 @@ type RequestTrackingData = {
     modelCostDefinition: CostDefinition;
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
+    disconnect?: { deadline: AbortSignal; held: number };
     referrerData: ReferrerData;
 };
 
@@ -191,6 +191,29 @@ export type TrackEnv = {
         ModelVariables &
         GenerationCacheVariables;
 };
+
+// Cloudflare stops a request's background work 30 s after the caller leaves.
+// A stream whose usage has not arrived by then pays its hold instead.
+const DISCONNECTED_USAGE_GRACE_MS = 25_000;
+const CLIENT_CLOSED_REQUEST = 499;
+
+function watchClientCancellation(
+    body: ReadableStream<Uint8Array>,
+    onCancel: () => void,
+) {
+    const reader = body.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            const { value, done } = await reader.read();
+            if (done) controller.close();
+            else controller.enqueue(value);
+        },
+        cancel(reason) {
+            onCancel();
+            return reader.cancel(reason);
+        },
+    });
+}
 
 export const track = (eventType: EventType) =>
     createMiddleware<TrackEnv>(async (c, next) => {
@@ -332,6 +355,8 @@ export const track = (eventType: EventType) =>
         // caller only receives that captured result and must not emit it again.
         if (c.var.track.detachedExecutionTracked) return;
 
+        let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+        let disconnectedAt: number | undefined;
         let billingStarted = false;
         c.executionCtx.waitUntil(
             (async () => {
@@ -355,6 +380,31 @@ export const track = (eventType: EventType) =>
                 const response = responseOverride
                     ? withFinalResponseHeaders(responseOverride, c.res)
                     : responseForTracking(c.res);
+                if (
+                    requestTracking.streamRequested &&
+                    c.var.walletHold &&
+                    c.res.body &&
+                    response.ok &&
+                    response.headers
+                        .get("content-type")
+                        ?.includes("text/event-stream") &&
+                    response.headers.get("x-cache") !== "HIT"
+                ) {
+                    const deadline = new AbortController();
+                    requestTracking.disconnect = {
+                        deadline: deadline.signal,
+                        held: c.var.walletHold.amount,
+                    };
+                    const client = watchClientCancellation(c.res.body, () => {
+                        if (billingStarted) return;
+                        disconnectedAt = Date.now();
+                        disconnectTimer = setTimeout(
+                            () => deadline.abort(),
+                            DISCONNECTED_USAGE_GRACE_MS,
+                        );
+                    });
+                    c.res = new Response(client, c.res);
+                }
                 // Catalog routes retain their listing's quote. A caller-listed
                 // alternate is charged at its own price and balance rules.
                 // Emitted only after the response above is captured: any
@@ -409,6 +459,19 @@ export const track = (eventType: EventType) =>
                     pricingInput,
                     c.get("error"),
                 );
+                // How long usage takes after the caller leaves decides whether
+                // the hold fallback is enough.
+                if (disconnectedAt) {
+                    log.info(
+                        "Stream settled {ms} ms after the caller left, estimated={estimated}",
+                        {
+                            ms: Date.now() - disconnectedAt,
+                            estimated:
+                                tracked.responseStatus ===
+                                CLIENT_CLOSED_REQUEST,
+                        },
+                    );
+                }
                 // No provider was called: one of our own steps (balance check,
                 // wallet hold, generation coordination) failed first. Record
                 // it as ours, not as a failure of the model's primary provider.
@@ -468,7 +531,11 @@ export const track = (eventType: EventType) =>
                             : c.var.auth?.apiKey?.pollenBalance,
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
-                        byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
+                        byopClientKeyId:
+                            responseTracking.responseStatus ===
+                            CLIENT_CLOSED_REQUEST
+                                ? undefined
+                                : c.var.auth?.apiKey?.byopClientKeyId,
                         // Without a hold (a free model, an agent's own
                         // price) the usual Quest-then-Paid order applies.
                         modelPaidOnly: requiresPaidBalance(
@@ -626,65 +693,12 @@ export const track = (eventType: EventType) =>
                     }
                     throw error;
                 })
-                .finally(() => releaseRequestHold(c)),
+                .finally(() => {
+                    clearTimeout(disconnectTimer);
+                    return releaseRequestHold(c);
+                }),
         );
-
-        // Cloudflare stops the billing above about 30 s after the caller
-        // disconnects, before a long stream's usage arrives, and its hold would
-        // only expire. So a caller who leaves pays the hold, unless the usage
-        // settles it first.
-        const hold = c.var.walletHold;
-        const userId = c.var.auth?.user?.id;
-        if (hold && userId && c.var.track.streamRequested && c.res.body) {
-            c.res = new Response(
-                onCancel(c.res.body, () =>
-                    c.executionCtx.waitUntil(
-                        chargeHoldLater(c.env, userId, hold),
-                    ),
-                ),
-                c.res,
-            );
-        }
     });
-
-/** Time a caller's stream has after a disconnect to settle from its usage. */
-export const CALLER_GONE_GRACE_MS = 20_000;
-
-/** Passes a body through and calls `cancelled` when the caller stops reading. */
-function onCancel(body: ReadableStream<Uint8Array>, cancelled: () => void) {
-    const reader = body.getReader();
-    return new ReadableStream<Uint8Array>({
-        async pull(controller) {
-            const { done, value } = await reader.read();
-            if (done) controller.close();
-            else controller.enqueue(value);
-        },
-        cancel(reason) {
-            cancelled();
-            return reader.cancel(reason);
-        },
-    });
-}
-
-/** Charges a hold its request has not settled or released by then. */
-async function chargeHoldLater(
-    env: CloudflareBindings,
-    userId: string,
-    hold: WalletHold,
-) {
-    await new Promise((resolve) => setTimeout(resolve, CALLER_GONE_GRACE_MS));
-    const charged = await settleWalletHold(
-        drizzle(env.DB),
-        userId,
-        hold.id,
-        hold.amount,
-    );
-    if (charged)
-        getLogger(["hono", "track"]).warn(
-            "Charged wallet hold {holdId} of {amount}: the caller left before the stream's usage arrived",
-            { holdId: hold.id, amount: hold.amount },
-        );
-}
 
 async function isAutoTopUpConfigured(
     db: DrizzleD1Database,
@@ -993,6 +1007,19 @@ export async function trackResponse(
         };
     }
     if (!modelUsage) {
+        if (requestTracking.disconnect?.deadline.aborted) {
+            return {
+                responseStatus: CLIENT_CLOSED_REQUEST,
+                cacheHit,
+                isBilledUsage: true,
+                fallbackUsed,
+                modelUsed,
+                modelProviderUsed,
+                price: { totalPrice: requestTracking.disconnect.held },
+                servedPrice: 0,
+                errorTracking: { errorResponseCode: "client_disconnected" },
+            };
+        }
         log.error("Failed to extract model usage for model {model}", {
             model: resolvedModelRequested,
         });
@@ -1326,6 +1353,7 @@ const STREAM_DONE = Symbol("stream-done");
 
 async function* extractResponseStream(
     response: Response,
+    deadline?: AbortSignal,
 ): AsyncGenerator<unknown> {
     if (!response.body) return;
 
@@ -1341,7 +1369,7 @@ async function* extractResponseStream(
         .pipeThrough(closeLastEvent)
         .pipeThrough(sseParser);
 
-    for await (const event of asyncIteratorStream(eventStream)) {
+    for await (const event of asyncIteratorStream(eventStream, deadline)) {
         if (event.data === "[DONE]") {
             yield STREAM_DONE;
             return;
@@ -1359,8 +1387,12 @@ async function* extractResponseStream(
 
 async function* asyncIteratorStream<T>(
     stream: ReadableStream<T>,
+    deadline?: AbortSignal,
 ): AsyncGenerator<T> {
     const reader = stream.getReader();
+    const stop = () => void reader.cancel().catch(() => {});
+    if (deadline?.aborted) stop();
+    else deadline?.addEventListener("abort", stop);
     try {
         while (true) {
             const { done, value } = await reader.read();
@@ -1368,6 +1400,7 @@ async function* asyncIteratorStream<T>(
             yield value;
         }
     } finally {
+        deadline?.removeEventListener("abort", stop);
         reader.releaseLock();
     }
 }
@@ -1696,8 +1729,8 @@ async function extractUsageAndContentFilterResultsHeaders(
 }
 
 async function extractUsageAndContentFilterResultsStream(
-    events: AsyncIterable<unknown>,
-    servedModelId?: string,
+    response: Response,
+    deadline?: AbortSignal,
 ): Promise<{
     modelUsage: ModelUsage | null;
     output?: unknown;
@@ -1737,8 +1770,9 @@ async function extractUsageAndContentFilterResultsStream(
     // metadata can sit on any chunk); only the error log is trimmed.
     const streamEvents: unknown[] = [];
     let doneSeen = false;
+    let responsesTerminalSeen = false;
 
-    for await (const event of events) {
+    for await (const event of extractResponseStream(response, deadline)) {
         if (event === STREAM_DONE) {
             doneSeen = true;
             continue;
@@ -1780,6 +1814,7 @@ async function extractUsageAndContentFilterResultsStream(
 
         const responsesUsage = getResponsesEventUsage(event);
         if (responsesUsage) {
+            responsesTerminalSeen = true;
             if (usage) {
                 log.warn("Multiple usage objects found in event stream");
             }
@@ -1797,9 +1832,12 @@ async function extractUsageAndContentFilterResultsStream(
     // Our id wins over the name the provider puts in its chunks: for a
     // community endpoint that name is its upstream's, and after a rescue it
     // belongs to a different owner's model than the one that served.
-    const servedModel = servedModelId || model;
+    const servedModel = response.headers.get(MODEL_USED_HEADER) || model;
     const output =
         streamEvents.length > 0 ? { streamEvents, doneSeen } : undefined;
+    if (deadline?.aborted && !doneSeen && !responsesTerminalSeen) {
+        return { modelUsage: null, output, contentFilterResults };
+    }
     if (!servedModel || !usage) {
         log.error("No usage object found in event stream");
         return { modelUsage: null, output, contentFilterResults };
@@ -1833,10 +1871,9 @@ async function extractUsageAndContentFilterResults(
         response.body instanceof ReadableStream &&
         contentType.includes("text/event-stream")
     ) {
-        const eventStream = extractResponseStream(response);
         return await extractUsageAndContentFilterResultsStream(
-            eventStream,
-            response.headers.get(MODEL_USED_HEADER) ?? undefined,
+            response,
+            requestTracking.disconnect?.deadline,
         );
     }
     return await extractUsageAndContentFilterResultsHeaders(response);

@@ -20,6 +20,7 @@ import {
 } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import {
+    getPriceDefinitionForModel,
     getRegistryModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -30,7 +31,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
-import { CALLER_GONE_GRACE_MS } from "../src/middleware/track.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -506,7 +506,7 @@ describe("text requests through the gateway", () => {
     const wholeLimit = (body: Record<string, number>) =>
         completion(body.max_completion_tokens ?? body.max_tokens);
 
-    async function chat(
+    async function startChat(
         key: string,
         body: Record<string, unknown>,
         bindings = holdEnv(),
@@ -524,6 +524,11 @@ describe("text requests through the gateway", () => {
             bindings,
             ctx,
         );
+        return { response, ctx };
+    }
+
+    async function chat(...args: Parameters<typeof startChat>) {
+        const { response, ctx } = await startChat(...args);
         const text = await response.text();
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
@@ -1135,17 +1140,18 @@ describe("text requests through the gateway", () => {
         });
     });
 
+    const chunk = (data: Record<string, unknown>) =>
+        `data: ${JSON.stringify({
+            id: "held",
+            object: "chat.completion.chunk",
+            model: TEXT_MODEL,
+            ...data,
+        })}\n\n`;
+
     it("settles a streamed answer from its final usage", async () => {
         const body = request({ stream: true });
         const tier = holdFor(body) * 1.5;
         const { key, userId } = await account({ tier });
-        const chunk = (data: Record<string, unknown>) =>
-            `data: ${JSON.stringify({
-                id: "held",
-                object: "chat.completion.chunk",
-                model: TEXT_MODEL,
-                ...data,
-            })}\n\n`;
         mockProvider(
             async () =>
                 new Response(
@@ -1172,111 +1178,88 @@ describe("text requests through the gateway", () => {
         expect(tierBalance).toBeGreaterThan(0);
     });
 
-    describe("when the caller leaves a stream", () => {
-        const encoder = new TextEncoder();
-        const chunk = (data: Record<string, unknown>) =>
-            encoder.encode(
-                `data: ${JSON.stringify({
-                    id: "held",
-                    object: "chat.completion.chunk",
-                    model: TEXT_MODEL,
-                    ...data,
-                })}\n\n`,
-            );
-
-        /** Starts a stream whose usage arrives when `finish` is called, and leaves it. */
-        async function leaveStream() {
-            const body = request({ stream: true });
-            const tier = holdFor(body) * 1.5;
-            const { key, userId } = await account({ tier });
-            let finish!: () => void;
-            const finished = new Promise<void>((resolve) => {
-                finish = resolve;
+    it.each(["usage", "timeout", "failure", "provisional usage"] as const)(
+        "settles a cancelled stream once: %s after disconnect",
+        async (outcome) => {
+            const { key, userId, id } = await createTestApiKey({
+                user: { packBalance: 1 },
+                pollenBudget: 1,
+            });
+            const stream = new TextEncoderStream();
+            const provider = stream.writable.getWriter();
+            const delta = { content: "partial" };
+            const first = chunk({
+                choices: [{ index: 0, delta, finish_reason: null }],
             });
             mockProvider(
                 async () =>
-                    new Response(
-                        new ReadableStream({
-                            async start(controller) {
-                                controller.enqueue(
-                                    chunk({
-                                        choices: [
-                                            {
-                                                index: 0,
-                                                delta: { content: "ok" },
-                                                finish_reason: null,
-                                            },
-                                        ],
-                                    }),
-                                );
-                                await finished;
-                                controller.enqueue(
-                                    chunk({ choices: [], usage: usage(100) }),
-                                );
-                                controller.close();
-                            },
-                        }),
-                        { headers: { "content-type": "text/event-stream" } },
-                    ),
+                    new Response(stream.readable, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
             );
-            const response = await worker.fetch(
-                new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                    method: "POST",
-                    headers: {
-                        authorization: `Bearer ${key}`,
-                        "content-type": "application/json",
-                    },
-                    body: JSON.stringify(body),
-                }),
-                holdEnv(),
-                createExecutionContext(),
-            );
-            if (!response.body) throw new Error("The stream has no body");
+            const chatResponse = startChat(key, request({ stream: true }));
+            await provider.write(first);
+            const { response, ctx } = await chatResponse;
+            if (!response.body) throw new Error("Missing stream");
             const reader = response.body.getReader();
-            await reader.read();
-            vi.useFakeTimers({ toFake: ["setTimeout"] });
-            await reader.cancel();
-            const paid = async () =>
-                tier - (await getUserBalance(db, userId)).tierBalance;
-            // The execution context never drains after a cancel in this
-            // pool, so wait for the request's usage event instead.
-            const tracked = () =>
-                vi.waitFor(() =>
-                    expect(
-                        vi
-                            .mocked(globalThis.fetch)
-                            .mock.calls.some(
-                                ([input]) =>
-                                    String(input) === env.TINYBIRD_INGEST_URL,
-                            ),
-                    ).toBe(true),
-                );
-            return { finish, hold: holdFor(body), userId, paid, tracked };
-        }
-
-        it("pays the hold when the usage does not arrive in time, and only once", async () => {
-            const { finish, hold, userId, paid, tracked } = await leaveStream();
-            await vi.advanceTimersByTimeAsync(CALLER_GONE_GRACE_MS);
-            vi.useRealTimers();
-            await vi.waitFor(async () =>
-                expect(await heldTotal(userId)).toBe(0),
+            expect(
+                new TextDecoder().decode((await reader.read()).value),
+            ).toContain("partial");
+            const held = await heldTotal(userId);
+            expect(held).toBeGreaterThan(0);
+            const expires =
+                outcome === "timeout" || outcome === "provisional usage";
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            try {
+                const cancelled = reader.cancel();
+                if (outcome === "provisional usage") {
+                    await provider.write(
+                        chunk({ choices: [], usage: usage(1) }),
+                    );
+                }
+                await vi.advanceTimersByTimeAsync(5_000);
+                expect(await heldTotal(userId)).toBe(held);
+                if (outcome === "usage") {
+                    await provider.write(
+                        chunk({ choices: [], usage: usage(100) }) +
+                            "data: [DONE]\n\n",
+                    );
+                }
+                if (expires) await vi.advanceTimersByTimeAsync(20_000);
+                else await provider.close();
+                await cancelled;
+                await waitOnExecutionContext(ctx);
+                await vi.advanceTimersByTimeAsync(30_000);
+            } finally {
+                vi.useRealTimers();
+            }
+            const rates = getPriceDefinitionForModel(definition);
+            const actual =
+                10 * (rates.promptTextTokens ?? 0) +
+                100 * (rates.completionTextTokens ?? 0);
+            const charge = expires ? held : outcome === "usage" ? actual : 0;
+            expect(await heldTotal(userId)).toBe(0);
+            expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+                1 - charge,
+                8,
             );
-            expect(await paid()).toBeCloseTo(hold, 5);
-            // The usage arrives after all: the settled hold is not charged again.
-            finish();
-            await tracked();
-            expect(await paid()).toBeCloseTo(hold, 5);
-        });
-
-        it("pays its usage, not the hold, when the usage arrives in time", async () => {
-            const { finish, hold, paid, tracked } = await leaveStream();
-            vi.useRealTimers();
-            finish();
-            await tracked();
-            expect(await paid()).toBeGreaterThan(0);
-            expect(await paid()).toBeLessThan(hold);
-        });
-    });
+            const budget = await db.get<{ remaining: number }>(sql`
+                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+            expect(budget?.remaining).toBeCloseTo(1 - charge, 8);
+            const events = vi
+                .mocked(fetch)
+                .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL);
+            expect(events).toHaveLength(1);
+            const event = JSON.parse(String(events[0][1]?.body));
+            expect(event.totalPrice).toBeCloseTo(charge, 8);
+            if (expires)
+                expect(event).toMatchObject({
+                    responseStatus: 499,
+                    errorResponseCode: "client_disconnected",
+                    isBilledUsage: true,
+                });
+        },
+    );
 
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({

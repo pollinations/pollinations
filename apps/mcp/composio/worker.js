@@ -246,27 +246,33 @@ function routerUsage(payload, status) {
     };
 }
 
-/**
- * The tool names the platform's Composio surface defines. The hosted tool
- * router answers other names too (REMOTE_BASH, REMOTE_WORKBENCH, per-app
- * tools once an app is connected), and those execute under the platform's
- * Composio key — so anything outside this set is refused before proxying
- * instead of settled at zero. Only MULTI_EXECUTE executes connected apps,
- * and it keeps its per-tool billing as it is.
- */
-const PROXIED_TOOLS = new Set([
-    "COMPOSIO_MULTI_EXECUTE_TOOL",
+// The hosted router also runs tools it doesn't list (remote bash, the
+// workbench, each connected app's tools) on the platform's Composio account.
+// Only calls to these are proxied.
+const ROUTER_TOOLS = new Set([
     "COMPOSIO_SEARCH_TOOLS",
     "COMPOSIO_GET_TOOL_SCHEMAS",
     "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
 ]);
 
 async function proxyRouter(request, userId, payload, env, fetchImpl) {
-    if (payload?.method === "tools/call") {
-        const name = payload.params?.name;
-        if (typeof name !== "string" || !PROXIED_TOOLS.has(name)) {
-            throw new ComposioFailure(400, "Unknown Composio tool");
-        }
+    // A POST carries one JSON-RPC message (possibly a response, which has no
+    // method); GET, HEAD and DELETE carry none. Batches are refused.
+    const isPost = request.method === "POST";
+    if (
+        isPost &&
+        (typeof payload !== "object" ||
+            payload === null ||
+            Array.isArray(payload))
+    ) {
+        throw new ComposioFailure(400, "Invalid MCP request");
+    }
+    if (
+        payload?.method === "tools/call" &&
+        !ROUTER_TOOLS.has(payload.params?.name)
+    ) {
+        throw new ComposioFailure(400, "Unknown Composio tool");
     }
     const incomingSession = request.headers.get("mcp-session-id");
     let session;
@@ -304,10 +310,8 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
         response = await fetchImpl(session.mcp.url, {
             method: request.method,
             headers,
-            body:
-                request.method === "GET" || request.method === "HEAD"
-                    ? undefined
-                    : request.body,
+            // The body as sent: re-encoding would round large numbers.
+            body: isPost ? request.body : undefined,
             redirect: "manual",
         });
     } catch {

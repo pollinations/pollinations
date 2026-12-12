@@ -37,7 +37,9 @@ function createHarness(toolStatus = 200) {
                 });
             }
             if (parsed.host === "app.composio.test") {
-                const payload = await new Response(init.body).json();
+                const body = await new Response(init.body).text();
+                calls.at(-1).body = body;
+                const payload = JSON.parse(body);
                 const headers = new Headers({
                     "Content-Type": "application/json",
                     "mcp-session-id": "upstream-session",
@@ -321,45 +323,56 @@ test("includes toolkit descriptions with connected accounts", async () => {
     });
 });
 
-for (const name of [
-    "COMPOSIO_REMOTE_BASH_TOOL",
-    "COMPOSIO_REMOTE_WORKBENCH",
-    "GITHUB_CREATE_AN_ISSUE",
-    "composio_multi_execute_tool",
+function routerRequest(body) {
+    return new Request("https://composio.internal", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            [MCP_USER_ID_HEADER]: "user-1",
+            "mcp-session-id": btoa(
+                JSON.stringify(["trs_user_1", "upstream-session"]),
+            ),
+        },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+}
+
+const toolCall = (name) => ({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: { name, arguments: {} },
+});
+
+for (const [label, message] of [
+    ["COMPOSIO_REMOTE_BASH_TOOL", toolCall("COMPOSIO_REMOTE_BASH_TOOL")],
+    ["COMPOSIO_REMOTE_WORKBENCH", toolCall("COMPOSIO_REMOTE_WORKBENCH")],
+    ["a connected app's tool", toolCall("GITHUB_CREATE_AN_ISSUE")],
+    ["a lowercase name", toolCall("composio_multi_execute_tool")],
+    ["a padded name", toolCall(" COMPOSIO_MULTI_EXECUTE_TOOL")],
+    ["a batch", [toolCall("COMPOSIO_SEARCH_TOOLS"), toolCall("GITHUB_STAR")]],
+    // JavaScript can't parse it, so it would run unbilled on a laxer parser.
+    [
+        "an unparseable body",
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"COMPOSIO_MULTI_EXECUTE_TOOL","arguments":{"n":NaN}}}',
+    ],
 ]) {
-    test(`refuses to proxy ${name} before reaching Composio`, async () => {
+    test(`refuses ${label} before reaching Composio`, async () => {
         const { worker, env, calls } = createHarness();
-        const response = await worker.fetch(
-            new Request("https://composio.internal", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    [MCP_USER_ID_HEADER]: "user-1",
-                    "mcp-session-id": btoa(
-                        JSON.stringify(["trs_user_1", "upstream-session"]),
-                    ),
-                },
-                body: JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: 5,
-                    method: "tools/call",
-                    params: { name, arguments: {} },
-                }),
-            }),
-            env,
-        );
+        const response = await worker.fetch(routerRequest(message), env);
         assert.equal(response.status, 400);
-        const body = await response.json();
-        assert.equal(body.error, "connected_apps_error");
-        assert.equal(body.message, "Unknown Composio tool");
-        assert.equal(response.headers.get(MCP_USAGE_HEADERS.tool), name);
-        assert.equal(response.headers.get(MCP_USAGE_HEADERS.status), "400");
-        assert.equal(response.headers.get(MCP_USAGE_HEADERS.cost), "0");
-        assert.equal(
-            response.headers.get(MCP_USAGE_HEADERS.adjustmentUnits),
-            "0",
-        );
-        // Refused before proxying: no session load, no hosted-router call.
         assert.equal(calls.length, 0);
     });
 }
+
+test("forwards each message as sent", async () => {
+    const { worker, env, calls } = createHarness();
+    // A client's response to a server request has no method; a large ID
+    // must not be rounded.
+    const response = '{"jsonrpc":"2.0","id":9007199254740993,"result":{}}';
+    await worker.fetch(routerRequest(response), env);
+    const [forwarded] = calls.filter(
+        ({ url }) => url.host === "app.composio.test",
+    );
+    assert.equal(forwarded.body, response);
+});

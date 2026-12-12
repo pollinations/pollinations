@@ -3133,6 +3133,23 @@ test("levenshtein rejects input past the string cap", async (t) => {
     assert.equal(result.isError, true);
 });
 
+test("levenshtein rejects quadratic cell products past the DP cell cap", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "levenshtein",
+        arguments: { a: "a".repeat(5000), b: "b".repeat(5000) },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /cell limit/i);
+
+    // Asymmetric inputs within the 2,000,000 cell budget still succeed.
+    const ok = await call(client, "levenshtein", {
+        a: "a".repeat(10000),
+        b: "b".repeat(100),
+    });
+    assert.equal(ok.distance, 10000);
+});
+
 test("levenshtein counts code points, not UTF-16 units", async (t) => {
     const client = await clientFor(t);
     // Each emoji is two UTF-16 units but one character.

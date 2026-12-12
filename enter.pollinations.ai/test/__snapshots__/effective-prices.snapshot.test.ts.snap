@@ -6256,6 +6256,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000013926,
     },
   },
+  "tencent/hy4": {
+    "cost": {
+      "completionTextTokens": 0.0000013192775,
+      "promptCachedTokens": 0.000000022155,
+      "promptTextTokens": 0.000000439935,
+    },
+    "price": {
+      "completionTextTokens": 0.0000013192775,
+      "promptCachedTokens": 0.000000022155,
+      "promptTextTokens": 0.000000439935,
+    },
+  },
   "tencent/hy4-flash": {
     "cost": {
       "completionTextTokens": 0.000000281,
@@ -6280,16 +6292,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000007,
     },
   },
-  "tencent/hy4-preview": {
+  "tencent/hy4:deepinfra": {
     "cost": {
-      "completionTextTokens": 0.000002638555,
-      "promptCachedTokens": 0.00000004431,
-      "promptTextTokens": 0.00000087987,
+      "completionTextTokens": 0.000002501,
+      "promptCachedTokens": 0.000000042,
+      "promptTextTokens": 0.000000834,
     },
     "price": {
-      "completionTextTokens": 0.000002638555,
-      "promptCachedTokens": 0.00000004431,
-      "promptTextTokens": 0.00000087987,
+      "completionTextTokens": 0.000002501,
+      "promptCachedTokens": 0.000000042,
+      "promptTextTokens": 0.000000834,
     },
   },
   "thinkingmachines/inkling-2-mini": {

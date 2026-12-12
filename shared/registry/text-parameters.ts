@@ -451,10 +451,10 @@ export const CHAT_PARAMETERS = {
         "include_reasoning",
         "reasoning_effort",
     ],
-    // Tencent's only OpenRouter endpoint (2026-09-12): no top_p, penalties,
-    // seed or logprobs in supported_parameters. Forced tool_choice isn't
-    // supported (only "auto"/"none"), so "tools" is declared alone.
-    openRouterHy4Preview: [
+    // Tencent's OpenRouter endpoint (2026-12-11): no top_p, penalties, seed
+    // or logprobs in supported_parameters. Forced tool_choice isn't supported
+    // (only "auto"/"none"), so "tools" is declared alone.
+    openRouterHy4: [
         ...CHAT,
         "tools",
         "response_format",

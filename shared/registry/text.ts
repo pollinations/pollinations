@@ -3235,27 +3235,28 @@ const TEXT_BASE_SERVICES = {
         contextLength: 524288,
         isSpecialized: false,
     },
-    "tencent/hy4-preview": {
-        supportedParameters: CHAT_PARAMETERS.openRouterHy4Preview,
-        aliases: [],
+    "tencent/hy4": {
+        supportedParameters: CHAT_PARAMETERS.openRouterHy4,
+        // OpenRouter removed Hy4 Preview; keep its ID callable.
+        aliases: ["tencent/hy4-preview"],
         provider: "openrouter",
         publisher: "Tencent",
         category: "text",
-        addedDate: new Date("2026-09-12").getTime(),
+        addedDate: new Date("2026-12-11").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Tencent (fp8) route rates (2026-09-12), including
-            // the mandatory 5.5% OpenRouter credit fee (#14895, merged
-            // 2026-09-15, after this branch was created).
-            promptTextTokens: perMillion(0.834) * 1.055,
-            promptCachedTokens: perMillion(0.042) * 1.055,
-            completionTextTokens: perMillion(2.501) * 1.055,
+            // OpenRouter Tencent (fp4) rates at Tencent's 50% launch discount
+            // (2026-12-11), plus the 5.5% OpenRouter credit fee. The discount
+            // ends 2026-12-31 23:59:59 Beijing time (15:59:59 UTC).
+            promptTextTokens: perMillion(0.417) * 1.055,
+            promptCachedTokens: perMillion(0.021) * 1.055,
+            completionTextTokens: perMillion(1.2505) * 1.055,
         },
-        title: "Hy4 Preview",
+        title: "Hy4",
         description:
-            "Plan software changes and call tools at each stage of a coding task.",
-        inputModalities: ["text"],
+            "Plan software changes and call tools at each stage of a coding task, with screenshots and diagrams as input.",
+        inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,
         reasoning: true,

@@ -17,13 +17,19 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     componentDidUpdate(prevProps: Props) {
-        if (prevProps.resetKey !== this.props.resetKey && this.state.error) {
+        if (
+            prevProps.resetKey !== this.props.resetKey &&
+            this.state.error !== null
+        ) {
             this.setState({ error: null });
         }
     }
 
     render() {
-        if (this.state.error) {
+        // Test against null, not truthiness: `new Error()` has an empty
+        // message, and rendering the crashed children again would escalate the
+        // throw past this boundary.
+        if (this.state.error !== null) {
             return (
                 <Alert intent="warning" title="Tab failed to render">
                     {this.state.error}

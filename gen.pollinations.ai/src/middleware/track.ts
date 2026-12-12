@@ -6,6 +6,7 @@ import {
 } from "@shared/billing/auto-top-up.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
+import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
@@ -381,10 +382,8 @@ export const track = (eventType: EventType) =>
                     ? withFinalResponseHeaders(responseOverride, c.res)
                     : responseForTracking(c.res);
                 if (
-                    requestTracking.streamRequested &&
                     c.var.walletHold &&
                     c.res.body &&
-                    response.ok &&
                     response.headers
                         .get("content-type")
                         ?.includes("text/event-stream") &&
@@ -393,7 +392,13 @@ export const track = (eventType: EventType) =>
                     const deadline = new AbortController();
                     requestTracking.disconnect = {
                         deadline: deadline.signal,
-                        held: c.var.walletHold.amount,
+                        // The hold includes an app's markup, which
+                        // settlement adds back for the app's owner.
+                        held:
+                            c.var.walletHold.amount /
+                            (c.var.auth?.apiKey?.byopMarkupApplies
+                                ? 1 + MARKUP_PCT
+                                : 1),
                     };
                     const client = watchClientCancellation(c.res.body, () => {
                         if (billingStarted) return;
@@ -463,7 +468,7 @@ export const track = (eventType: EventType) =>
                 // the hold fallback is enough.
                 if (disconnectedAt) {
                     log.info(
-                        "Stream settled {ms} ms after the caller left, estimated={estimated}",
+                        "Stream usage resolved {ms} ms after the caller left, estimated={estimated}",
                         {
                             ms: Date.now() - disconnectedAt,
                             estimated:
@@ -531,11 +536,7 @@ export const track = (eventType: EventType) =>
                             : c.var.auth?.apiKey?.pollenBalance,
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
-                        byopClientKeyId:
-                            responseTracking.responseStatus ===
-                            CLIENT_CLOSED_REQUEST
-                                ? undefined
-                                : c.var.auth?.apiKey?.byopClientKeyId,
+                        byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
                         // Without a hold (a free model, an agent's own
                         // price) the usual Quest-then-Paid order applies.
                         modelPaidOnly: requiresPaidBalance(
@@ -1016,7 +1017,6 @@ export async function trackResponse(
                 modelUsed,
                 modelProviderUsed,
                 price: { totalPrice: requestTracking.disconnect.held },
-                servedPrice: 0,
                 errorTracking: { errorResponseCode: "client_disconnected" },
             };
         }
@@ -1370,7 +1370,7 @@ async function* extractResponseStream(
         .pipeThrough(sseParser);
 
     for await (const event of asyncIteratorStream(eventStream, deadline)) {
-        if (event.data === "[DONE]") {
+        if (event.data.trim() === "[DONE]") {
             yield STREAM_DONE;
             return;
         }
@@ -1401,6 +1401,8 @@ async function* asyncIteratorStream<T>(
         }
     } finally {
         deadline?.removeEventListener("abort", stop);
+        // Stops the tracking branch if the loop ended before the stream did.
+        stop();
         reader.releaseLock();
     }
 }
@@ -1770,7 +1772,6 @@ async function extractUsageAndContentFilterResultsStream(
     // metadata can sit on any chunk); only the error log is trimmed.
     const streamEvents: unknown[] = [];
     let doneSeen = false;
-    let responsesTerminalSeen = false;
 
     for await (const event of extractResponseStream(response, deadline)) {
         if (event === STREAM_DONE) {
@@ -1814,13 +1815,15 @@ async function extractUsageAndContentFilterResultsStream(
 
         const responsesUsage = getResponsesEventUsage(event);
         if (responsesUsage) {
-            responsesTerminalSeen = true;
             if (usage) {
                 log.warn("Multiple usage objects found in event stream");
             }
             usage = responsesUsage.usage;
             hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
             model = responsesUsage.model ?? model;
+            // A Responses stream ends with its usage event, not [DONE].
+            doneSeen = true;
+            break;
         }
     }
 
@@ -1835,7 +1838,7 @@ async function extractUsageAndContentFilterResultsStream(
     const servedModel = response.headers.get(MODEL_USED_HEADER) || model;
     const output =
         streamEvents.length > 0 ? { streamEvents, doneSeen } : undefined;
-    if (deadline?.aborted && !doneSeen && !responsesTerminalSeen) {
+    if (deadline?.aborted && !doneSeen) {
         return { modelUsage: null, output, contentFilterResults };
     }
     if (!servedModel || !usage) {

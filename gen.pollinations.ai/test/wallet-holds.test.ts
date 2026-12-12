@@ -1178,7 +1178,13 @@ describe("text requests through the gateway", () => {
         expect(tierBalance).toBeGreaterThan(0);
     });
 
-    it.each(["usage", "timeout", "failure", "provisional usage"] as const)(
+    it.each([
+        "usage",
+        "Responses usage",
+        "timeout",
+        "failure",
+        "provisional usage",
+    ] as const)(
         "settles a cancelled stream once: %s after disconnect",
         async (outcome) => {
             const { key, userId, id } = await createTestApiKey({
@@ -1225,8 +1231,32 @@ describe("text requests through the gateway", () => {
                             "data: [DONE]\n\n",
                     );
                 }
-                if (expires) await vi.advanceTimersByTimeAsync(20_000);
-                else await provider.close();
+                // A Responses stream ends with this event, not [DONE], and
+                // bills it even while the connection stays open.
+                if (outcome === "Responses usage") {
+                    await provider.write(
+                        `event: response.completed\ndata: ${JSON.stringify({
+                            type: "response.completed",
+                            response: {
+                                model: TEXT_MODEL,
+                                usage: {
+                                    input_tokens: 10,
+                                    output_tokens: 100,
+                                    total_tokens: 110,
+                                },
+                            },
+                        })}\n\n`,
+                    );
+                    await vi.advanceTimersByTimeAsync(20_000);
+                }
+                if (expires) {
+                    await vi.advanceTimersByTimeAsync(20_000);
+                    // The provider is no longer read once the hold is billed.
+                    await expect(provider.write(first)).rejects.toThrow();
+                    // Billing a Responses usage event already stopped the read.
+                } else if (outcome !== "Responses usage") {
+                    await provider.close();
+                }
                 await cancelled;
                 await waitOnExecutionContext(ctx);
                 await vi.advanceTimersByTimeAsync(30_000);
@@ -1237,7 +1267,7 @@ describe("text requests through the gateway", () => {
             const actual =
                 10 * (rates.promptTextTokens ?? 0) +
                 100 * (rates.completionTextTokens ?? 0);
-            const charge = expires ? held : outcome === "usage" ? actual : 0;
+            const charge = expires ? held : outcome === "failure" ? 0 : actual;
             expect(await heldTotal(userId)).toBe(0);
             expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
                 1 - charge,

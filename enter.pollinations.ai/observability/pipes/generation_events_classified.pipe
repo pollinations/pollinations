@@ -1,8 +1,7 @@
 DESCRIPTION >
     Reporting categories: regular, legacy, operations (bots, monitors,
     automation), dev (staff development and tests) and abuse (attack
-    accounts kept out of growth KPIs; all-traffic totals still count their
-    cost). Staff personal accounts are dev as a whole. The pollinationsagent
+    accounts kept out of every KPI). Staff personal accounts are dev as a whole. The pollinationsagent
     account mixes legacy bridges, operations, the x402 buyer aggregate and
     first-party app keys, so its keys
     are classified by exact ID and anything unlisted counts as regular. Add new
@@ -59,7 +58,22 @@ SQL >
                 '67xSX9dVsl7p7kmRQyJwlzHUm3JsKq8E',
                 'cplb8T5H0Xr0QaGVYKyW97ZX27HlfSDI',
                 'JYkulHOv80ZDbYhKmdzB3unDUwTCRRlF',
-                'LdUgvt9WfLG0cis2L5kHgU9x6M76WLZp'
+                'LdUgvt9WfLG0cis2L5kHgU9x6M76WLZp',
+                'zZZ8wtpd0MYSW7lKTdzWXqrwN2a3Wroa',
+                -- banned request floods, 1-4 Dec 2026: ~600K rejected
+                -- requests and ~10K server errors, no spend
+                'XOliOcbp9MMmShYqsHmiKfSixQZNIJI9',
+                'aJP6IEPNMWiTCNKWZVZlk5wyIEeeBO4Q',
+                '9F8NZajDsmWPxkj2oYruuJzxTJov2noL',
+                'lJ8aaNmdVAkBnyXuLxQ2CRAh7rkbETgs',
+                'WbGqpjIM4QYadnLrsbYwKQdC23VP5rvR',
+                'YX5pw2z1pMglB0Vsl1sod5kOrz95Vkv1',
+                '2LUfB8KfWgFXDKnr7HelBK21mWP7KA31',
+                'zhyrOtjQW07CPXu64gISOntnIu6M9rLN',
+                'PSns8bKzzJMe57QjoNepiF0YWmrtovZT',
+                'VBCj4YSBdlbzY0VcTV0Zxb0iWk0h6JWP',
+                'HhdLLICCRU5sKpX1zyQeBDDGuHCOFq6j',
+                'nQ3fBd6YqjmGDakniYRb5oK4eZk0OFiY'
             ), 'abuse',
             api_key_id IN (
                 'mjOXmaf8SPr1qF934NlXciCqRVOfL9Ut', -- DEV_ELLIOT

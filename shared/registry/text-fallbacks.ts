@@ -476,14 +476,18 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-6.1-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6.2-astra": {
-        "openai/gpt-6.2-astra:aws": { provider: "aws" },
+        // Cash-route legs: AWS Bedrock bills the sheet's face value, so both
+        // must not inherit the Azure parent's 0.75 (the gpt-6.1-sol:aws pin
+        // convention; issue 181).
+        "openai/gpt-6.2-astra:aws": { provider: "aws", priceMultiplier: 1 },
         "openai/gpt-6.2-astra:openai": {
             provider: "openai",
             priceMultiplier: 1,
         },
     },
     "openai/gpt-6.2-sol": {
-        "openai/gpt-6.2-sol:aws": { provider: "aws" },
+        // Cash-route legs, as above (issue 181).
+        "openai/gpt-6.2-sol:aws": { provider: "aws", priceMultiplier: 1 },
         "openai/gpt-6.2-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-luna": {
@@ -544,6 +548,9 @@ export const TEXT_FALLBACKS = {
         // Last resort: direct xAI is paid in cash, not Azure credits.
         "x-ai/grok-4.7:xai": {
             provider: "xai",
+            // Cash list rates: no Azure-credit discount rides along with the
+            // 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             addedDate: new Date("2026-10-12").getTime(),
             // Direct xAI retains its own 200K+ provider cost tier.
             cost: {
@@ -823,6 +830,9 @@ export const TEXT_FALLBACKS = {
     "mistralai/mistral-large-4": {
         "mistralai/mistral-large-4:mistral": {
             provider: "mistral",
+            // Cash list rates: no Azure-credit discount rides along with the
+            // 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             addedDate: new Date("2026-11-12").getTime(),
             // Mistral direct API standard rates.
             cost: {

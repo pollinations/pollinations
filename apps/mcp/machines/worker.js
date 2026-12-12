@@ -11,13 +11,47 @@ const DEFAULT_BASE_URL = "https://gen.pollinations.ai";
 const DEFAULT_TEMPLATE = "pollinations";
 const KEEP_SECONDS = 2 ** 31 - 1;
 const OUTPUT_LIMIT = 100_000;
+const READ_FILE_MAX_BYTES = OUTPUT_LIMIT * 4 + 4;
+export const DEFAULT_COMMAND_TIMEOUT_MS = 60_000;
+export const MAX_COMMAND_TIMEOUT_MS = 300_000;
 
 export const cut = (text) => {
-    const characters = [...text];
-    return characters.length > OUTPUT_LIMIT
-        ? `${characters.slice(0, OUTPUT_LIMIT).join("")}\n[cut at ${OUTPUT_LIMIT} characters]`
+    if (text.length <= OUTPUT_LIMIT) return text;
+    let count = 0;
+    let index = 0;
+    while (index < text.length && count < OUTPUT_LIMIT) {
+        index += text.codePointAt(index) > 0xffff ? 2 : 1;
+        count += 1;
+    }
+    return index < text.length
+        ? `${text.slice(0, index)}\n[cut at ${OUTPUT_LIMIT} characters]`
         : text;
 };
+
+export async function readBoundedTextStream(stream) {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let text = "";
+    let bytesRead = 0;
+    let truncated = false;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytesRead += value.byteLength;
+            text += decoder.decode(value, { stream: true });
+            if (bytesRead > READ_FILE_MAX_BYTES || text.length > OUTPUT_LIMIT * 2) {
+                truncated = true;
+                await reader.cancel();
+                break;
+            }
+        }
+        if (!truncated) text += decoder.decode();
+    } finally {
+        reader.releaseLock();
+    }
+    return cut(text);
+}
 
 function resolveApiUrl(env) {
     const baseUrl = (
@@ -249,10 +283,11 @@ function buildServer(token, env) {
                 timeoutMs: z
                     .number()
                     .int()
-                    .min(0)
+                    .min(1_000)
+                    .max(MAX_COMMAND_TIMEOUT_MS)
                     .optional()
                     .describe(
-                        "Command timeout in milliseconds (0 disables the timeout).",
+                        `Command timeout in milliseconds (1000-${MAX_COMMAND_TIMEOUT_MS}, default ${DEFAULT_COMMAND_TIMEOUT_MS}).`,
                     ),
             }),
         },
@@ -263,7 +298,7 @@ function buildServer(token, env) {
                     cwd,
                     user,
                     envs,
-                    timeoutMs,
+                    timeoutMs: timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
                 });
                 return jsonResult({
                     exitCode: result.exitCode,
@@ -338,12 +373,12 @@ function buildServer(token, env) {
         },
         async ({ sandboxId, path, user }) => {
             const sandbox = await Sandbox.connect(sandboxId, apiOpts);
-            const content = await sandbox.files.read(path, {
-                format: "text",
+            const stream = await sandbox.files.read(path, {
+                format: "stream",
                 user,
             });
             return {
-                content: [{ type: "text", text: cut(content) }],
+                content: [{ type: "text", text: await readBoundedTextStream(stream) }],
             };
         },
     );

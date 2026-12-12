@@ -627,3 +627,48 @@ test("output cutting counts characters and never splits a surrogate pair", () =>
     assert.ok(result.startsWith("😀".repeat(100_000)));
     assert.ok(result.endsWith("\n[cut at 100000 characters]"));
 });
+
+test("readBoundedTextStream stops pulling and cancels oversized streams", async () => {
+    const { readBoundedTextStream } = await import("./worker.js");
+    let chunksPulled = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(64 * 1024).fill(0x78); // 64 KiB of 'x'
+    const stream = new ReadableStream({
+        pull(controller) {
+            chunksPulled += 1;
+            if (chunksPulled > 1000) {
+                controller.close();
+                return;
+            }
+            controller.enqueue(chunk);
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+    const out = await readBoundedTextStream(stream);
+    assert.equal(cancelled, true);
+    assert.ok(chunksPulled <= 8, `expected early stop, pulled ${chunksPulled} chunks`);
+    assert.equal(out, `${"x".repeat(100_000)}\n[cut at 100000 characters]`);
+});
+
+test("run_command rejects timeoutMs=0 and values above MAX_COMMAND_TIMEOUT_MS", async (t) => {
+    let fetchCalls = 0;
+    mock.method(globalThis, "fetch", async () => {
+        fetchCalls += 1;
+        return new Response("unexpected", { status: 500 });
+    });
+    const client = await connectClient(t);
+    for (const badTimeout of [0, 999, 300_001]) {
+        const result = await client.callTool({
+            name: "run_command",
+            arguments: {
+                sandboxId: "sbx_1",
+                command: "echo hi",
+                timeoutMs: badTimeout,
+            },
+        });
+        assert.equal(result.isError, true, `expected validation error for timeoutMs=${badTimeout}`);
+    }
+    assert.equal(fetchCalls, 0);
+});

@@ -24,6 +24,34 @@ import {
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
 
+describe("Cloudflare Clef 2 decision route", () => {
+    it("registers a paid OpenRouter decision model without aliases", () => {
+        const model = TEXT_SERVICES["cloudflare/clef-2"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "openrouter",
+            paidOnly: true,
+            contextLength: 65536,
+            inputModalities: ["text", "image"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        const route = findModelByName("cloudflare/clef-2");
+        expect(route?.useSystemOneApi).toBe(true);
+        expect(route?.config()).toMatchObject({
+            model: "cloudflare/clef-2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["cloudflare"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+});
+
 describe("Liquid d1.3 Ultra decision routes", () => {
     it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
         const model = TEXT_SERVICES["liquid/d1.3-ultra"];

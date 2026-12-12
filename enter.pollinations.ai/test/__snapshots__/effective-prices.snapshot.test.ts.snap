@@ -1136,6 +1136,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.09,
     },
   },
+  "cloudflare/clef-2": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.0000002532,
+      "promptImageTokens": 0.0000002532,
+      "promptTextTokens": 0.0000002532,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.0000002532,
+      "promptImageTokens": 0.0000002532,
+      "promptTextTokens": 0.0000002532,
+    },
+  },
   "cohere/command-a-plus": {
     "cost": {
       "completionTextTokens": 0.0000015825,

@@ -139,7 +139,7 @@ const get = new Command("get")
         const key = requireKey();
         try {
             const agent = await gen<Agent>(
-                `/account/agents/${encodeURIComponent(id)}`,
+                `/account/agents/${encodePathSegment(id, "agent id")}`,
                 { apiKey: key },
             );
             if (getOutputMode() === "json") printResult(agent);
@@ -216,7 +216,7 @@ const update = new Command("update")
         const body = agentBody(opts.config, opts);
         try {
             const agent = await gen<Agent>(
-                `/account/agents/${encodeURIComponent(id)}`,
+                `/account/agents/${encodePathSegment(id, "agent id")}`,
                 {
                     apiKey: key,
                     method: "PATCH",
@@ -246,7 +246,7 @@ const remove = new Command("delete")
         const key = requireKey();
         try {
             await gen<{ id: string }>(
-                `/account/agents/${encodeURIComponent(id)}`,
+                `/account/agents/${encodePathSegment(id, "agent id")}`,
                 { apiKey: key, method: "DELETE" },
             );
             printSuccess(`Agent deleted: ${id}`);
@@ -268,7 +268,7 @@ const sync = new Command("sync")
             const result = await gen<{
                 updated: boolean;
                 deployedCommitSha: string;
-            }>(`/account/agents/${encodeURIComponent(id)}/sync`, {
+            }>(`/account/agents/${encodePathSegment(id, "agent id")}/sync`, {
                 apiKey: key,
                 method: "POST",
             });

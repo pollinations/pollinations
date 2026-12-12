@@ -98,7 +98,10 @@ export async function verifySiteFiles(
     retryDelayMs = 5_000,
 ) {
     for (const file of files) {
-        const path = file.path.split("/").map(encodeURIComponent).join("/");
+        const path = file.path
+            .split("/")
+            .map((seg) => encodePathSegment(seg, "file path segment"))
+            .join("/");
         for (let attempt = 0; ; attempt++) {
             try {
                 const response = await fetch(new URL(path, siteUrl), {
@@ -193,7 +196,7 @@ const deploy = new Command("deploy")
                     { hash: file.hash, size: file.size },
                 ]),
             );
-            const path = `/account/sites/${encodeURIComponent(opts.name)}`;
+            const path = `/account/sites/${encodePathSegment(opts.name, "site name")}`;
             const session = await gen<UploadSession>(`${path}/upload`, {
                 method: "POST",
                 body: { manifest },
@@ -261,10 +264,13 @@ const remove = new Command("delete")
     .action(async (name: string) => {
         const key = requireKey();
         try {
-            await gen(`/account/sites/${encodeURIComponent(name)}`, {
-                method: "DELETE",
-                apiKey: key,
-            });
+            await gen(
+                `/account/sites/${encodePathSegment(name, "site name")}`,
+                {
+                    method: "DELETE",
+                    apiKey: key,
+                },
+            );
             printSuccess(`Site deleted: ${name}`);
             if (getOutputMode() === "json") printResult({ name });
         } catch (error) {

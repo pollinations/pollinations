@@ -12,12 +12,84 @@ const DEFAULT_TEMPLATE = "pollinations";
 const KEEP_SECONDS = 2 ** 31 - 1;
 const OUTPUT_LIMIT = 100_000;
 
+function sliceByCodePoints(text, maxCodePoints) {
+    let count = 0;
+    let index = 0;
+    while (index < text.length && count < maxCodePoints) {
+        const code = text.codePointAt(index);
+        index += code > 0xffff ? 2 : 1;
+        count += 1;
+    }
+    return {
+        slice: index === text.length ? text : text.slice(0, index),
+        count,
+        truncated: index < text.length,
+    };
+}
+
 export const cut = (text) => {
-    const characters = [...text];
-    return characters.length > OUTPUT_LIMIT
-        ? `${characters.slice(0, OUTPUT_LIMIT).join("")}\n[cut at ${OUTPUT_LIMIT} characters]`
+    if (text.length <= OUTPUT_LIMIT) return text;
+    const { slice, truncated } = sliceByCodePoints(text, OUTPUT_LIMIT);
+    return truncated
+        ? `${slice}\n[cut at ${OUTPUT_LIMIT} characters]`
         : text;
 };
+
+function createBoundedOutput(limit = OUTPUT_LIMIT) {
+    const chunks = [];
+    let count = 0;
+    let truncated = false;
+
+    return {
+        push(chunk) {
+            if (!chunk || truncated) return;
+            const remaining = limit - count;
+            if (remaining <= 0) {
+                truncated = true;
+                return;
+            }
+            const { slice, count: added, truncated: over } = sliceByCodePoints(
+                chunk,
+                remaining,
+            );
+            if (slice) chunks.push(slice);
+            count += added;
+            if (over) truncated = true;
+        },
+        isTruncated() {
+            return truncated;
+        },
+        finish() {
+            const text = chunks.join("");
+            return truncated
+                ? `${text}\n[cut at ${limit} characters]`
+                : text;
+        },
+    };
+}
+
+async function readCappedTextStream(stream, limit = OUTPUT_LIMIT) {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder("utf-8");
+    const out = createBoundedOutput(limit);
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value?.byteLength) {
+                out.push(decoder.decode(value, { stream: true }));
+                if (out.isTruncated()) {
+                    await reader.cancel().catch(() => {});
+                    return out.finish();
+                }
+            }
+        }
+        out.push(decoder.decode());
+        return out.finish();
+    } finally {
+        reader.releaseLock();
+    }
+}
 
 function resolveApiUrl(env) {
     const baseUrl = (
@@ -258,17 +330,22 @@ function buildServer(token, env) {
         },
         async ({ sandboxId, command, cwd, user, envs, timeoutMs }) => {
             const sandbox = await Sandbox.connect(sandboxId, apiOpts);
+            const stdout = createBoundedOutput();
+            const stderr = createBoundedOutput();
             try {
                 const result = await sandbox.commands.run(command, {
                     cwd,
                     user,
                     envs,
                     timeoutMs,
+                    retainOutput: false,
+                    onStdout: (chunk) => stdout.push(chunk),
+                    onStderr: (chunk) => stderr.push(chunk),
                 });
                 return jsonResult({
                     exitCode: result.exitCode,
-                    stdout: cut(result.stdout),
-                    stderr: cut(result.stderr),
+                    stdout: stdout.finish(),
+                    stderr: stderr.finish(),
                     ...(result.error ? { error: result.error } : {}),
                 });
             } catch (error) {
@@ -276,8 +353,8 @@ function buildServer(token, env) {
                     return jsonResult(
                         {
                             exitCode: error.exitCode,
-                            stdout: cut(error.stdout),
-                            stderr: cut(error.stderr),
+                            stdout: stdout.finish(),
+                            stderr: stderr.finish(),
                             ...(error.error ? { error: error.error } : {}),
                         },
                         true,
@@ -338,12 +415,13 @@ function buildServer(token, env) {
         },
         async ({ sandboxId, path, user }) => {
             const sandbox = await Sandbox.connect(sandboxId, apiOpts);
-            const content = await sandbox.files.read(path, {
-                format: "text",
+            const stream = await sandbox.files.read(path, {
+                format: "stream",
                 user,
             });
+            const content = await readCappedTextStream(stream);
             return {
-                content: [{ type: "text", text: cut(content) }],
+                content: [{ type: "text", text: content }],
             };
         },
     );

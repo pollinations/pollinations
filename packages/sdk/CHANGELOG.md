@@ -13,6 +13,9 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
 - `authorizeDevice()` rejects a missing or invalid `expires_in`, and treats a
   missing or invalid `interval` as the RFC 8628 default of 5 seconds instead of
   polling without a delay (#20558 by @g33ky00).
+- An asynchronous media submission whose 202 response body is `null` gets the
+  typed invalid-response error instead of a `TypeError` (#21552 by
+  @csimplicio10).
 
 ## [5.1.0-alpha.49] - 2026-12-11
 

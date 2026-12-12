@@ -77,7 +77,6 @@ export type MockGithubState = {
         ghsa_id: string;
         state: "published" | "triage" | "closed";
         severity: string | null;
-        withdrawn_at?: string | null;
         credits: { id: number; type: string; state: string }[];
     }>;
     requests: Array<{ method: string; path: string; url: string }>;
@@ -180,7 +179,6 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                         ...advisory,
                         summary: `Advisory ${advisory.ghsa_id}`,
                         html_url: `https://github.com/${REPO}/security/advisories/${advisory.ghsa_id}`,
-                        withdrawn_at: advisory.withdrawn_at ?? null,
                         credits_detailed: credits.map(({ id, ...credit }) => ({
                             ...credit,
                             user: { id },

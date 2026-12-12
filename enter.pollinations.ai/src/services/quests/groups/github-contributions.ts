@@ -141,7 +141,7 @@ const reportedIssueQuest: QuestDefinition = {
 const securityReportQuest: QuestDefinition = {
     id: "security_report",
     title: "Report a security vulnerability",
-    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Once it is fixed and the advisory is published, each credited finder earns $${ADVISORY_REWARDS.medium}, or $${ADVISORY_REWARDS.critical} for high or critical severity.`,
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Each accepted finder or reporter credit on a published advisory earns $${ADVISORY_REWARDS.medium} for low or medium severity, or $${ADVISORY_REWARDS.critical} for high or critical.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).
@@ -741,16 +741,16 @@ type PublishedAdvisory = {
     summary: string;
     html_url: string;
     severity: string | null;
-    withdrawn_at: string | null;
     credits_detailed:
         | { user: { id: number } | null; type: string; state: string }[]
         | null;
 };
 
 // Published advisories are public, so the app token reads them without an
-// advisory permission. Rejected and duplicate reports are never published.
+// advisory permission. Rejected, duplicate and withdrawn ones are not listed.
 // ponytail: one page of 100; page when the repository has more.
 async function advisoryProposals(token: string, user: QuestUser) {
+    if (user.githubId === null) return [];
     const advisories = await rest<PublishedAdvisory[]>(
         token,
         `/repos/${REPO}/security-advisories?state=published&per_page=100`,
@@ -763,7 +763,7 @@ async function advisoryProposals(token: string, user: QuestUser) {
                 credit.state === "accepted" &&
                 (credit.type === "finder" || credit.type === "reporter"),
         );
-        if (!rewardAmount || advisory.withdrawn_at || !credited) return [];
+        if (!rewardAmount || !credited) return [];
         return [
             {
                 quest: {

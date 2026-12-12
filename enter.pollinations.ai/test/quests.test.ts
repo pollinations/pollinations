@@ -2590,7 +2590,7 @@ test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or be
 });
 
 // The user's PR and quest bounty rewards after a quest check.
-async function checkPrRewards(userId: string) {
+async function checkPrRewards(userId: string, prefix?: string) {
     await checkQuestsForUser(env, userId);
     const rewards = await drizzle(env.DB, { schema })
         .select({
@@ -2600,10 +2600,11 @@ async function checkPrRewards(userId: string) {
         .from(schema.rewards)
         .where(eq(schema.rewards.userId, userId));
     return rewards
-        .filter(
-            (reward) =>
-                reward.questId.includes("merged_pr") ||
-                reward.questId.startsWith("github:issue:"),
+        .filter((reward) =>
+            prefix
+                ? reward.questId.startsWith(prefix)
+                : reward.questId.includes("merged_pr") ||
+                  reward.questId.startsWith("github:issue:"),
         )
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
@@ -2779,13 +2780,9 @@ test("a published security advisory pays each credited finder by its severity, o
                 { id: user.githubId, type: "reporter", state: "accepted" },
             ],
         }),
-        // Unpublished, withdrawn, unrated, someone else's, a pending credit,
+        // Unpublished, unrated, someone else's, a pending credit,
         // or a credit for fixing it: nothing.
         advisory("GHSA-cccc-cccc-cccc", "high", { state: "triage" }),
-        advisory("GHSA-dddd-dddd-dddd", "high", { state: "closed" }),
-        advisory("GHSA-eeee-eeee-eeee", "high", {
-            withdrawn_at: "2026-12-01T00:00:00Z",
-        }),
         advisory("GHSA-ffff-ffff-ffff", null),
         advisory("GHSA-gggg-gggg-gggg", "high", {
             credits: [{ id: 888, type: "finder", state: "accepted" }],
@@ -2804,19 +2801,7 @@ test("a published security advisory pays each credited finder by its severity, o
         }),
     );
 
-    const advisoryRewards = async () => {
-        await checkQuestsForUser(env, user.id);
-        const rewards = await drizzle(env.DB, { schema })
-            .select({
-                questId: schema.rewards.questId,
-                pollenAmount: schema.rewards.pollenAmount,
-            })
-            .from(schema.rewards)
-            .where(eq(schema.rewards.userId, user.id));
-        return rewards
-            .filter((reward) => reward.questId.startsWith("github:advisory:"))
-            .sort((a, b) => a.questId.localeCompare(b.questId));
-    };
+    const advisoryRewards = () => checkPrRewards(user.id, "github:advisory:");
     const paid = [
         { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 10 },
         { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 25 },

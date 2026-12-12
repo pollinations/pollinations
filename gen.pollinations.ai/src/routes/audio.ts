@@ -25,7 +25,7 @@ import {
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
-import { SafeSchema } from "@shared/schemas/safety.ts";
+import { type SafeValue, SafeSchema } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
@@ -3944,6 +3944,105 @@ export function resolveAudioDuration(
     return duration;
 }
 
+
+const MAX_COMPOSITION_PLAN_DEPTH = 16;
+const MAX_COMPOSITION_PLAN_STRINGS = 256;
+
+function collectNestedStrings(
+    value: unknown,
+    out: string[],
+    depth = 0,
+): void {
+    if (depth > MAX_COMPOSITION_PLAN_DEPTH) {
+        throw new HTTPException(400, {
+            message: "composition_plan exceeds maximum nesting depth",
+        });
+    }
+    if (typeof value === "string") {
+        if (out.length >= MAX_COMPOSITION_PLAN_STRINGS) {
+            throw new HTTPException(400, {
+                message: "composition_plan exceeds maximum string count",
+            });
+        }
+        out.push(value);
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            collectNestedStrings(item, out, depth + 1);
+        }
+        return;
+    }
+    if (value && typeof value === "object") {
+        for (const entry of Object.values(value as Record<string, unknown>)) {
+            collectNestedStrings(entry, out, depth + 1);
+        }
+    }
+}
+
+function replaceNestedStrings(
+    value: unknown,
+    replacements: string[],
+    cursor: { index: number },
+): unknown {
+    if (typeof value === "string") {
+        return replacements[cursor.index++];
+    }
+    if (Array.isArray(value)) {
+        return value.map((item) =>
+            replaceNestedStrings(item, replacements, cursor),
+        );
+    }
+    if (value && typeof value === "object") {
+        const result: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+            result[k] = replaceNestedStrings(v, replacements, cursor);
+        }
+        return result;
+    }
+    return value;
+}
+
+async function applySafetyToAudioFields(
+    c: Context<Env>,
+    fields: {
+        input: string;
+        instructions?: string;
+        negativePrompt?: string;
+        compositionPlan?: unknown;
+    },
+    safe?: SafeValue,
+): Promise<{
+    text: string;
+    instructions?: string;
+    negativePrompt?: string;
+    compositionPlan?: unknown;
+}> {
+    const texts: string[] = [fields.input];
+    const hasInstructions = typeof fields.instructions === "string";
+    if (hasInstructions) texts.push(fields.instructions as string);
+    const hasNegativePrompt = typeof fields.negativePrompt === "string";
+    if (hasNegativePrompt) texts.push(fields.negativePrompt as string);
+    const planStart = texts.length;
+    if (fields.compositionPlan !== undefined) {
+        collectNestedStrings(fields.compositionPlan, texts);
+    }
+    const safeTexts = await applySafetyToInput(c, texts, safe);
+    let idx = 0;
+    const text = safeTexts[idx++];
+    const instructions = hasInstructions ? safeTexts[idx++] : fields.instructions;
+    const negativePrompt = hasNegativePrompt
+        ? safeTexts[idx++]
+        : fields.negativePrompt;
+    const compositionPlan =
+        fields.compositionPlan !== undefined
+            ? replaceNestedStrings(fields.compositionPlan, safeTexts, {
+                  index: planStart,
+              })
+            : undefined;
+    return { text, instructions, negativePrompt, compositionPlan };
+}
+
 async function generateAudioFromSpeechRequest(
     c: AudioContext,
     request: CreateSpeechRequest,
@@ -3969,7 +4068,14 @@ async function generateAudioFromSpeechRequest(
         loop,
         prompt_influence,
     } = request;
-    let safeInput: Promise<string> | undefined;
+    let safeAudioFields:
+        | Promise<{
+              text: string;
+              instructions?: string;
+              negativePrompt?: string;
+              compositionPlan?: unknown;
+          }>
+        | undefined;
     let safeDialogueInputs:
         | Promise<{ text: string; voice: string }[]>
         | undefined;
@@ -4058,8 +4164,22 @@ async function generateAudioFromSpeechRequest(
             );
         }
 
-        safeInput ??= applySafetyToInput(c, input, safe);
-        const text = await safeInput;
+        safeAudioFields ??= applySafetyToAudioFields(
+            c,
+            {
+                input,
+                instructions,
+                negativePrompt: negative_prompt,
+                compositionPlan: composition_plan,
+            },
+            safe,
+        );
+        const {
+            text,
+            instructions: safeInstructions,
+            negativePrompt: safeNegativePrompt,
+            compositionPlan: safeCompositionPlan,
+        } = await safeAudioFields;
         if (reference_audio) {
             referenceAudio ??= fetchReferenceAudio(reference_audio);
         }
@@ -4071,15 +4191,15 @@ async function generateAudioFromSpeechRequest(
             seed,
             duration,
             steps,
-            negativePrompt: negative_prompt,
+            negativePrompt: safeNegativePrompt,
             instrumental,
             storeForInpainting: store_for_inpainting,
             conditioningRef: conditioning_ref,
-            compositionPlan: composition_plan,
+            compositionPlan: safeCompositionPlan,
             referenceAudio: await referenceAudio,
             referenceVideo: reference_video,
             strength,
-            instructions,
+            instructions: safeInstructions,
             speed,
             loop,
             promptInfluence: prompt_influence,

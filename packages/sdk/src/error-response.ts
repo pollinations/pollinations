@@ -26,8 +26,7 @@ function parseRetryAfter(response: Response): number | undefined {
         cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50);
         const suffix = Number(shortYear[1]);
         const year =
-            Math.floor((cutoff.getUTCFullYear() - suffix) / 100) * 100 +
-            suffix;
+            Math.floor((cutoff.getUTCFullYear() - suffix) / 100) * 100 + suffix;
         const withYear = (value: number) =>
             dateText.replace(
                 shortYear[0],

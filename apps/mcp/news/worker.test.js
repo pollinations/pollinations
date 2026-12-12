@@ -1391,3 +1391,33 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /10 searches a minute/);
 });
+
+test("earthquake_search excludes midnight of the day after end_date", async (t) => {
+    const features = [
+        ["last-ms", "2026-01-02T23:59:59.999Z"],
+        ["next-day", "2026-01-03T00:00:00.000Z"],
+    ].map(([id, time]) => ({
+        id,
+        geometry: { coordinates: [0, 0, 10] },
+        properties: { time: Date.parse(time), mag: 5 },
+    }));
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const end = Date.parse(url.searchParams.get("endtime"));
+        // USGS includes events exactly at endtime.
+        return Response.json({
+            features: features.filter((event) => event.properties.time <= end),
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_search",
+        arguments: { start_date: "2026-01-02", end_date: "2026-01-02" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(
+        JSON.parse(result.content[0].text).map((event) => event.id),
+        ["last-ms"],
+    );
+});

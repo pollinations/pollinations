@@ -1104,3 +1104,34 @@ test("subnet_ops works over MCP and rejects invalid/missing parameters cleanly",
         assert.equal(err.isError, true, JSON.stringify(args));
     }
 });
+
+test("DNS lookup accepts the root name without accepting empty labels", async (t) => {
+    const answer = {
+        Status: 0,
+        Question: [{ name: ".", type: 2 }],
+        Answer: [{ name: ".", type: 2, TTL: 3600, data: "a.root-servers.net." }],
+    };
+    const stub = t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "cloudflare-dns.com");
+        assert.equal(url.searchParams.get("name"), ".");
+        assert.equal(url.searchParams.get("type"), "NS");
+        assert.equal(new Headers(init.headers).has("authorization"), false);
+        return Response.json(answer);
+    });
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "dns_lookup",
+        arguments: { name: ".", type: "NS" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text), answer);
+    for (const name of ["", "..", "example..com", ".example.com"]) {
+        const invalid = await client.callTool({
+            name: "dns_lookup",
+            arguments: { name, type: "NS" },
+        });
+        assert.equal(invalid.isError, true);
+    }
+    assert.equal(stub.mock.callCount(), 1);
+});

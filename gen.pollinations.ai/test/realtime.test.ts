@@ -2041,7 +2041,7 @@ test("Tinybird event total equals actual wallet debit with BYOP markup and ledge
 test("ends a realtime session when usage exceeds the API key budget even if pack balance is high", async () => {
     const { key, id: apiKeyId, userId } = await createTestApiKey({
         name: "realtime-key-budget-cap",
-        pollenBalance: 0.5,
+        pollenBudget: 0.5,
         user: { tierBalance: 0, packBalance: 10 },
     });
     const upstream = mockRealtimeProvider();

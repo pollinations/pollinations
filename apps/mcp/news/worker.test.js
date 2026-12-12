@@ -637,6 +637,50 @@ test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
     assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
 });
 
+test("feed XML keeps its own title and description beside media and iTunes ones", () => {
+    const entry = (item) =>
+        parseFeed(
+            `<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>T</title><item>${item}</item></channel></rss>`,
+            "https://example.com/feed",
+            10,
+        ).entries[0];
+    const both = entry(
+        "<media:description>Photo</media:description><itunes:title>Short</itunes:title><title>Episode</title><description>Story</description>",
+    );
+    assert.equal(both.title, "Episode");
+    assert.equal(both.summary, "Story");
+    const extensionOnly = entry(
+        "<itunes:title>Short</itunes:title><itunes:summary>Notes</itunes:summary>",
+    );
+    assert.equal(extensionOnly.title, "Short");
+    assert.equal(extensionOnly.summary, "Notes");
+});
+
+test("feed XML reads an RSS link that carries a namespace declaration", () => {
+    const feed = parseFeed(
+        '<rss version="2.0"><channel><title>T</title><link xmlns="">https://example.com/</link><item><title>E</title><link xmlns:q="q">https://example.com/1</link></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(feed.link, "https://example.com/");
+    assert.equal(feed.entries[0].link, "https://example.com/1");
+});
+
+test("feed XML skips an empty summary element", () => {
+    const rss = parseFeed(
+        '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>T</title><item><title>E</title><description/><content:encoded><![CDATA[Full content]]></content:encoded></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(rss.entries[0].summary, "Full content");
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><entry><title>E</title><summary type="xhtml"/><content type="text">Full content</content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].summary, "Full content");
+});
+
 test("a self-closing Atom XHTML content does not swallow the next entry", () => {
     const atom = parseFeed(
         '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',

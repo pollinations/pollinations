@@ -13,6 +13,12 @@ GitHub OIDC; no stored publishing secret is needed. Published versions are
 immutable: use a new version for changes, including after a partially successful
 batch. Check the workflow output and registry before retrying.
 
+Pushes to `main` that change the server catalog (`shared/registry/mcp.ts`,
+`shared/registry/mcp-server-json.ts`, or `operations/infrastructure/mcp-registry/**`)
+publish automatically with a unique version per run (`YYYY.M.<run number>`, e.g.
+`2026.12.123`). After a partially successful batch, re-dispatch manually with a
+new version, as above.
+
 Local preview (Node 24, no dependencies or login):
 
 ```sh

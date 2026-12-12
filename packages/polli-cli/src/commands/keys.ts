@@ -81,7 +81,7 @@ export const keyLimits = (opts: {
     if (opts.models) limits.allowedModels = opts.models;
     if (opts.budget !== undefined) {
         const budget = Number(opts.budget);
-        if (!Number.isFinite(budget) || budget < 0) {
+        if (!opts.budget.trim() || !Number.isFinite(budget) || budget < 0) {
             fail("--budget must be a non-negative number");
         }
         limits.pollenBudget = budget;

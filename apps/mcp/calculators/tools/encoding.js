@@ -95,7 +95,10 @@ function fromBase64(input, urlSafe) {
     if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) {
         throw new Error("Invalid base64 input");
     }
-    const padded = b64.padEnd(Math.ceil(b64.length / 4) * 4, "=");
+    // Accept unpadded input, but do not silently repair explicit bad padding.
+    const padded = b64.includes("=")
+        ? b64
+        : b64.padEnd(Math.ceil(b64.length / 4) * 4, "=");
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {

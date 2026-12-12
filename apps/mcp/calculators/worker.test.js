@@ -3234,6 +3234,25 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         assert.equal((await decode(text, "html")).output, text, text);
 });
 
+test("transform_encoding rejects incomplete explicit base64 padding", async (t) => {
+    const client = await clientFor(t);
+    for (const format of ["base64", "base64url"]) {
+        const malformed = await client.callTool({
+            name: "transform_encoding",
+            arguments: { text: "TQ=", format, direction: "decode" },
+        });
+        assert.equal(malformed.isError, true);
+        for (const text of ["TQ", "TQ==", "TQ= ="]) {
+            const result = await call(client, "transform_encoding", {
+                text,
+                format,
+                direction: "decode",
+            });
+            assert.equal(result.output, "M");
+        }
+    }
+});
+
 test("text stats counts characters, words, lines and sentences", async (t) => {
     const client = await clientFor(t);
     assert.deepEqual(

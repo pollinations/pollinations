@@ -250,6 +250,62 @@ binding = "LIBRARY_RECEIPTS"
 service = "pollinations-enter"
 entrypoint = "LibraryReceipts"
 
+# Test environment (for vitest-pool-workers)
+[env.test]
+
+[[env.test.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "test-media-edge-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "test-media-edge-ip-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "LIST_RATE_LIMITER"
+namespace_id = "test-media-list-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "test-media-invalid-key-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "UPLOAD_RATE_LIMITER"
+namespace_id = "test-media-upload-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "test-media-private-1"
+simple = { limit = 999999, period = 60 }
+
+[env.test.vars]
+MAX_FILE_SIZE = "419430400"
+ENVIRONMENT = "test"
+
+[[env.test.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "pollinations-media"
+
+[[env.test.d1_databases]]
+binding = "DB"
+database_name = "development-pollinations-enter-db"
+database_id = "2b844596-9890-4a2e-9da9-6c65681fa24d"
+migrations_dir = "../enter.pollinations.ai/drizzle"
+
+[[env.test.services]]
+binding = "ENTER"
+service = "pollinations-enter"
+
+[[env.test.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
+
 # Dev server settings
 [dev]
 port = 8790

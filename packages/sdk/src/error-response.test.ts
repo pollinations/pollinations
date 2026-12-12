@@ -100,6 +100,26 @@ describe("pollinationsErrorFromResponse Retry-After", () => {
         expect(err.retryAfter).toBeUndefined();
     });
 
+    it("resolves obsolete two-digit years relative to the current date", async () => {
+        vi.useFakeTimers({ now: Date.UTC(2050, 0, 1) });
+        expect(
+            (
+                await pollinationsErrorFromResponse(
+                    errorWith("Saturday, 01-Jan-50 00:01:00 GMT"),
+                )
+            ).retryAfter,
+        ).toBe(60);
+
+        vi.setSystemTime(Date.UTC(2026, 0, 1));
+        expect(
+            (
+                await pollinationsErrorFromResponse(
+                    errorWith("Friday, 02-Jan-76 00:00:00 GMT"),
+                )
+            ).retryAfter,
+        ).toBeUndefined();
+    });
+
     it("reads a future HTTP date", async () => {
         const date = new Date(Date.now() + 90_000).toUTCString();
         const err = await pollinationsErrorFromResponse(errorWith(date));

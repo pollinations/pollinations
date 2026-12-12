@@ -29,6 +29,8 @@
  */
 
 import { parseArgs } from "node:util";
+import { pathToFileURL } from "node:url";
+import { MAX_ERROR_BYTES, fetchWithTimeout, readBoundedText } from "./http-utils.mjs";
 import { trafficPages } from "../../shared/product-pages.ts";
 
 const SITE = "sc-domain:pollinations.ai";
@@ -75,8 +77,10 @@ const toDateTime = (d) => d.toISOString().slice(0, 19).replace("T", " ");
 const daysAgo = (n) =>
     new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
+const MAX_GSC_PAGES = 200;
+
 async function searchAnalytics(request) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
         `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(SITE)}/searchAnalytics/query?prettyPrint=false`,
         {
             method: "POST",
@@ -92,8 +96,11 @@ async function searchAnalytics(request) {
             }),
         },
     );
-    const body = await res.text();
-    if (!res.ok) throw new Error(`Search Console HTTP ${res.status} ${body}`);
+    if (!res.ok) {
+        const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+        throw new Error(`Search Console HTTP ${res.status} ${body}`);
+    }
+    const body = await readBoundedText(res);
     return { body, rows: JSON.parse(body).rows ?? [] };
 }
 
@@ -111,22 +118,27 @@ async function finalDays(days) {
         .slice(-days);
 }
 
-async function report(date, request) {
+export async function report(
+    date,
+    request,
+    { fetchPage = searchAnalytics, rowLimit = ROW_LIMIT, maxPages = MAX_GSC_PAGES } = {},
+) {
     const pages = [];
-    for (let start_row = 0; ; start_row += ROW_LIMIT) {
-        const page = await searchAnalytics({
+    for (let pageIdx = 0, start_row = 0; pageIdx < maxPages; pageIdx++, start_row += rowLimit) {
+        const page = await fetchPage({
             startDate: date,
             endDate: date,
             startRow: start_row,
             ...request,
         });
         pages.push({ start_row, ...page });
-        if (page.rows.length < ROW_LIMIT) return pages;
+        if (page.rows.length < rowLimit) return pages;
     }
+    throw new Error(`Search Console pagination exceeded ${maxPages} pages for ${date}`);
 }
 
 async function append(rows) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
         `${TINYBIRD_BASE}/v0/events?name=${DATASOURCE}&wait=true`,
         {
             method: "POST",
@@ -136,8 +148,11 @@ async function append(rows) {
             body: rows.map((row) => JSON.stringify(row)).join("\n"),
         },
     );
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Tinybird HTTP ${res.status} ${text}`);
+    if (!res.ok) {
+        const text = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+        throw new Error(`Tinybird HTTP ${res.status} ${text}`);
+    }
+    const text = await readBoundedText(res);
     const { successful_rows, quarantined_rows } = JSON.parse(text);
     if (successful_rows !== rows.length || quarantined_rows > 0) {
         throw new Error(
@@ -189,7 +204,9 @@ async function main() {
     );
 }
 
-main().catch((err) => {
-    console.error("Sync failed:", err.message);
-    process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main().catch((err) => {
+        console.error("Sync failed:", err.message);
+        process.exit(1);
+    });
+}

@@ -1356,6 +1356,19 @@ test("summarize_numbers stays accurate at extreme magnitudes", async (t) => {
     assert.equal(result.isError, true);
 });
 
+test("summarize_numbers preserves small spreads around a large offset", async (t) => {
+    const client = await clientFor(t);
+    for (const offset of [0, 1e16, -1e16]) {
+        const result = await call(client, "summarize_numbers", {
+            numbers: [offset, offset + 2],
+        });
+        assert.equal(result.standard_deviation, 1.41421356237);
+        assert.equal(result.standard_deviation_population, 1);
+        assert.equal(result.variance, 2);
+        assert.equal(result.variance_population, 1);
+    }
+});
+
 test("summarize_numbers reports mode and variance", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "summarize_numbers", {

@@ -86,10 +86,55 @@ function parseJson(text: string): unknown {
 }
 
 /** Replay assistant output unchanged so later turns retain server tool results. */
+/** Keep only safe assistant messages and paired server-run MCP tool items. */
+export function sanitizeAssistantOutput(output: unknown): unknown[] {
+    if (!Array.isArray(output)) return [];
+    const allowedCallIds = new Set<string>();
+    for (const item of output) {
+        if (
+            item &&
+            typeof item === "object" &&
+            (item as { type?: unknown }).type === "function_call" &&
+            typeof (item as { name?: unknown }).name === "string" &&
+            ((item as { name: string }).name).startsWith("mcp__") &&
+            typeof (item as { call_id?: unknown }).call_id === "string"
+        ) {
+            allowedCallIds.add((item as { call_id: string }).call_id);
+        }
+    }
+    return output.filter((item) => {
+        if (!item || typeof item !== "object") return false;
+        const record = item as {
+            type?: unknown;
+            role?: unknown;
+            name?: unknown;
+            call_id?: unknown;
+        };
+        if (record.type === "message") {
+            return record.role === "assistant";
+        }
+        if (record.type === "function_call") {
+            return (
+                typeof record.name === "string" &&
+                record.name.startsWith("mcp__")
+            );
+        }
+        if (record.type === "function_call_output") {
+            return (
+                typeof record.call_id === "string" &&
+                allowedCallIds.has(record.call_id)
+            );
+        }
+        return false;
+    });
+}
+
 function toResponsesInput(messages: ChatMessage[]): unknown[] {
     return messages.flatMap(({ role, parts, metadata }): unknown[] => {
-        const output = (metadata as { output?: unknown[] } | undefined)?.output;
-        if (role === "assistant" && output?.length) return output;
+        const rawOutput = (metadata as { output?: unknown[] } | undefined)
+            ?.output;
+        const output = sanitizeAssistantOutput(rawOutput);
+        if (role === "assistant" && output.length) return output;
         const content = parts
             .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
             .join("");
@@ -195,7 +240,9 @@ function responseEventChunks(
                         finishReason,
                         messageMetadata: {
                             usage: event.response?.usage ?? null,
-                            output: event.response?.output,
+                            output: sanitizeAssistantOutput(
+                                event.response?.output,
+                            ),
                         },
                     },
                 ],

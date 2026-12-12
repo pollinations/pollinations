@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "epoch-lens",
+    "url": null,
+    "description": "An Agent Skills skill that locks one camera on a scene and chains image edits across eras (1920 to 2126), vector-verifies the framing, and builds an offline curtain-slider comparison page.",
+    "language": "en",
+    "category": "image",
+    "platform": "desktop",
+    "githubUsername": "nicohoshi",
+    "githubUserId": "365502979",
+    "repositoryUrl": "https://github.com/nicohoshi/epoch-lens",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22028",
+    "approvedDate": "2026-12-12",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/49493e21-d066-4198-b812-2567f70ca56e"
+  },
+  {
+    "emoji": "🖼️",
     "name": "pollinations-comic",
     "url": null,
     "description": "One sentence in, a finished 4-panel comic strip out. A text model writes the script and an image model draws the panels via the polli CLI. About $0.01 per strip.",

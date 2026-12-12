@@ -14,9 +14,10 @@ import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type Stripe from "stripe";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import { type AuthEnv, auth } from "../middleware/auth.ts";
 import { getCohortFromCountry } from "../utils/currency-router.ts";
 import {
     captureFromRequest,
@@ -325,7 +326,7 @@ type CheckoutUiMode = "hosted" | "elements";
  * Pricing may localize the regular checkout. CF-IPCountry → CohortId for analytics.
  */
 async function createPackCheckoutSession(
-    c: Context<Env>,
+    c: Context<Env & AuthEnv>,
     uiMode: CheckoutUiMode,
 ): Promise<Response | Stripe.Checkout.Session> {
     const pack = getPollenPackByKey(c.req.param("packKey") ?? "");
@@ -519,7 +520,7 @@ async function createPackCheckoutSession(
  * started there, else the Credits page. Both paths are fixed here, so the
  * return URL is always on this origin.
  */
-function walletReturnUrl(c: Context<Env>): URL {
+function walletReturnUrl(c: Context<Env & AuthEnv>): URL {
     const url = new URL(
         c.req.query("return") === "top-up" ? "/top-up" : "/pollen",
         c.env.STRIPE_SUCCESS_URL || PUBLIC_URLS.enter.production,
@@ -530,7 +531,10 @@ function walletReturnUrl(c: Context<Env>): URL {
 }
 
 /** All ways of opening Stripe share the buyer's session-creation allowance. */
-async function limitStripeSession(c: Context<Env>, userId: string) {
+async function limitStripeSession(
+    c: Context<Env & AuthEnv>,
+    userId: string,
+) {
     const limiter = c.env.ACTION_RATE_LIMITER;
     if (
         limiter &&

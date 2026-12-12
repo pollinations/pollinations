@@ -46,7 +46,8 @@ export async function receiveDiscordInteraction(
     if (
         !/^\d{10}$/.test(timestamp) ||
         Math.abs(Date.now() - Number(timestamp) * 1000) > SIGNATURE_WINDOW_MS ||
-        !/^[a-f0-9]{128}$/i.test(signature)
+        !/^[a-f0-9]{128}$/i.test(signature) ||
+        !/^[a-f0-9]{64}$/i.test(publicKey)
     ) {
         return new Response(null, { status: 401 });
     }
@@ -89,7 +90,9 @@ export async function receiveDiscordInteraction(
         typeof interaction.application_id !== "string" ||
         !/^\d{16,22}$/.test(interaction.application_id) ||
         typeof interaction.token !== "string" ||
-        !/^[a-zA-Z0-9_.-]{1,512}$/.test(interaction.token)
+        !/^[a-zA-Z0-9_.-]{1,512}$/.test(interaction.token) ||
+        interaction.token === "." ||
+        interaction.token === ".."
     ) {
         return new Response(null, { status: 400 });
     }
@@ -104,6 +107,14 @@ export async function receiveDiscordInteraction(
 }
 
 export async function reportDiscordWakeFailure(job: DiscordJob) {
+    if (
+        !/^\d{16,22}$/.test(job.applicationId) ||
+        !/^[a-zA-Z0-9_.-]{1,512}$/.test(job.token) ||
+        job.token === "." ||
+        job.token === ".."
+    ) {
+        return;
+    }
     const response = await fetch(
         `https://discord.com/api/v10/webhooks/${job.applicationId}/${job.token}/messages/@original`,
         {
@@ -113,9 +124,13 @@ export async function reportDiscordWakeFailure(job: DiscordJob) {
                     "The sandbox could not handle this command. Please try again.",
             }),
             headers: { "content-type": "application/json" },
-            redirect: "manual",
+            redirect: "error",
             signal: AbortSignal.timeout(5000),
         },
     );
-    await response.body?.cancel();
+    try {
+        // Consume/cancel response body so the Worker subrequest socket is freed.
+    } finally {
+        await response.body?.cancel().catch(() => {});
+    }
 }

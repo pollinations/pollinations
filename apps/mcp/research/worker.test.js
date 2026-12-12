@@ -188,6 +188,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                 "labels|descriptions|aliases|sitelinks/urls",
             );
             assert.equal(q.get("languages"), "de|en");
+            assert.equal(q.get("sitefilter"), "dewiki|enwiki");
             return Response.json({
                 entities: {
                     Q42: {
@@ -304,6 +305,101 @@ test("Wikidata counts only valued statements toward the per-property cap", async
         P31: [{ value: { id: "Q5" }, rank: "normal" }],
     });
     assert.equal(value(result).returned_properties, 1);
+});
+
+test("Wikidata uses the base language for labels and sitelinks on variants", async (t) => {
+    let sitefilter;
+    let languages;
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            sitefilter = url.searchParams.get("sitefilter");
+            languages = url.searchParams.get("languages");
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: {
+                            zh: { value: "\u5b87\u5b99" },
+                            en: { value: "Universe" },
+                        },
+                        aliases: {
+                            "zh-hans": [],
+                            zh: [{ value: "\u5927\u5b87\u5b99" }],
+                        },
+                        sitelinks: {
+                            zhwiki: {
+                                title: "宇宙",
+                                url: "https://zh.wikipedia.org/wiki/宇宙",
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        language: "zh-hans",
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(sitefilter, "zh-hanswiki|zhwiki|enwiki");
+    assert.equal(languages, "zh-hans|zh|en");
+    assert.equal(value(result).label, "\u5b87\u5b99");
+    assert.deepEqual(value(result).aliases, ["\u5927\u5b87\u5b99"]);
+    assert.equal(
+        value(result).wikipedia.url,
+        "https://zh.wikipedia.org/wiki/宇宙",
+    );
+});
+
+test("Wikidata accepts numeric region variants such as es-419", async (t) => {
+    let sitefilter;
+    let languages;
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            sitefilter = url.searchParams.get("sitefilter");
+            languages = url.searchParams.get("languages");
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: {
+                            "es-419": { value: "Universo (Latinoamérica)" },
+                            es: { value: "Universo" },
+                        },
+                        sitelinks: {
+                            eswiki: {
+                                title: "Universo",
+                                url: "https://es.wikipedia.org/wiki/Universo",
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        language: "es-419",
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(sitefilter, "es-419wiki|eswiki|enwiki");
+    assert.equal(languages, "es-419|es|en");
+    assert.equal(value(result).label, "Universo (Latinoamérica)");
+    assert.equal(
+        value(result).wikipedia.url,
+        "https://es.wikipedia.org/wiki/Universo",
+    );
 });
 
 test("Europe PMC keeps core journal titles, PMID source, abstract text and search filters", async (t) => {

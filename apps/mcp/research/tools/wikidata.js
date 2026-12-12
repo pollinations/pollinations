@@ -91,6 +91,24 @@ async function fetchLabels(ids, language) {
     }
 }
 
+// Wikidata marks the best value, usually the current one, as preferred, but
+// returns statements in storage order, where it is often the last of dozens.
+const rankOrder = ({ rank }) => ({ preferred: 0, deprecated: 2 })[rank] ?? 1;
+
+// A value such as a population means little without its date.
+const TIME_QUALIFIERS = {
+    point_in_time: "P585",
+    start_time: "P580",
+    end_time: "P582",
+};
+const statementDates = (qualifiers = {}) =>
+    Object.fromEntries(
+        Object.entries(TIME_QUALIFIERS).flatMap(([name, property]) => {
+            const snak = qualifiers[property]?.[0];
+            return snak?.datavalue ? [[name, simplifyValue(snak)]] : [];
+        }),
+    );
+
 export const wikidataTools = [
     [
         "search_entities",
@@ -144,7 +162,7 @@ export const wikidataTools = [
     ],
     [
         "get_entity",
-        "Read one Wikidata entity: label, description, aliases, Wikipedia link, and claims. Optionally restrict claims to up to five property ids and cap statements per property. Large unfiltered entities may require a narrower property selection.",
+        "Read one Wikidata entity: label, description, aliases, Wikipedia link, and claims. Optionally restrict claims to up to five property ids and cap statements per property; Wikidata's preferred values, usually the current ones, come first. Claims include their dates when Wikidata has them. Large unfiltered entities may require a narrower property selection.",
         {
             id: z
                 .string()
@@ -248,10 +266,15 @@ export const wikidataTools = [
                 // returned claim, so they must not consume the caller's cap.
                 for (const statement of statements
                     .filter((statement) => statement.mainsnak?.datavalue)
+                    .sort((a, b) => rankOrder(a) - rankOrder(b))
                     .slice(0, max_claims_per_property)) {
                     const value = simplifyValue(statement.mainsnak);
                     if (value?.id) referencedIds.add(value.id);
-                    values.push({ value, rank: statement.rank });
+                    values.push({
+                        value,
+                        rank: statement.rank,
+                        ...statementDates(statement.qualifiers),
+                    });
                 }
                 if (values.length > 0) claims[property] = values;
             }

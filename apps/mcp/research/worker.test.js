@@ -307,6 +307,73 @@ test("Wikidata counts only valued statements toward the per-property cap", async
     assert.equal(value(result).returned_properties, 1);
 });
 
+test("Wikidata keeps the preferred statement and dates when it caps claims", async (t) => {
+    const population = (amount, rank, time) => ({
+        rank,
+        mainsnak: {
+            datatype: "quantity",
+            datavalue: { value: { amount, unit: "1" } },
+        },
+        qualifiers: {
+            P585: [
+                {
+                    datatype: "time",
+                    datavalue: {
+                        value: {
+                            time,
+                            precision: 9,
+                            calendarmodel:
+                                "http://www.wikidata.org/entity/Q1985727",
+                        },
+                    },
+                },
+            ],
+        },
+    });
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.searchParams.get("action") === "wbgetentities")
+            return Response.json({ entities: { Q30: { type: "item" } } });
+        return Response.json({
+            claims: {
+                P1082: [
+                    population("+1", "deprecated", "+1780-00-00T00:00:00Z"),
+                    population("+3929214", "normal", "+1790-00-00T00:00:00Z"),
+                    population("+5308483", "normal", "+1800-00-00T00:00:00Z"),
+                    population("+340", "preferred", "+2024-00-00T00:00:00Z"),
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q30",
+        properties: ["P1082"],
+        max_claims_per_property: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).claims.P1082, [
+        {
+            value: { amount: "+340", unit: null },
+            rank: "preferred",
+            point_in_time: {
+                time: "+2024-00-00T00:00:00Z",
+                precision: 9,
+                calendar: "http://www.wikidata.org/entity/Q1985727",
+            },
+        },
+        {
+            value: { amount: "+3929214", unit: null },
+            rank: "normal",
+            point_in_time: {
+                time: "+1790-00-00T00:00:00Z",
+                precision: 9,
+                calendar: "http://www.wikidata.org/entity/Q1985727",
+            },
+        },
+    ]);
+});
+
 test("Wikidata uses the base language for labels and sitelinks on variants", async (t) => {
     let sitefilter;
     let languages;

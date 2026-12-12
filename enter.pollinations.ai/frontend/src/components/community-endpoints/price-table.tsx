@@ -185,7 +185,6 @@ function PriceInputCell({
             : field.priceUnit === "second" || field.priceUnit === "video_second"
               ? "/sec"
               : "/1M";
-    const maximum = field.max;
 
     return (
         <TableCell align="right" className="w-40 align-top">
@@ -197,7 +196,7 @@ function PriceInputCell({
                         type="number"
                         step="any"
                         min="0"
-                        max={String(maximum)}
+                        max={String(field.max)}
                         inputMode="decimal"
                         hideNumberSteppers
                         value={value}
@@ -219,8 +218,8 @@ function PriceInputCell({
                         {field.priceUnit === "image" ||
                         field.priceUnit === "second" ||
                         field.priceUnit === "video_second"
-                            ? `Enter 0–${maximum} ${unitLabel}.`
-                            : `Enter 0 or up to ${maximum} ${unitLabel}.`}
+                            ? `Enter 0–${field.max} ${unitLabel}.`
+                            : `Enter 0 or up to ${field.max} ${unitLabel}.`}
                     </p>
                 )}
             </div>

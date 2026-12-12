@@ -250,6 +250,62 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     assert.equal(actions.length, 3);
 });
 
+test("Wikidata counts only valued statements toward the per-property cap", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: { en: { value: "Universe" } },
+                        sitelinks: {},
+                    },
+                },
+            });
+        }
+        assert.equal(action, "wbgetclaims");
+        assert.equal(url.searchParams.get("property"), "P31");
+        return Response.json({
+            claims: {
+                P31: [
+                    {
+                        rank: "normal",
+                        mainsnak: { snaktype: "novalue" },
+                    },
+                    {
+                        rank: "normal",
+                        mainsnak: {
+                            datatype: "wikibase-item",
+                            datavalue: { value: { id: "Q5" } },
+                        },
+                    },
+                    {
+                        rank: "normal",
+                        mainsnak: {
+                            datatype: "wikibase-item",
+                            datavalue: { value: { id: "Q6" } },
+                        },
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        properties: ["P31"],
+        max_claims_per_property: 1,
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).claims, {
+        P31: [{ value: { id: "Q5" }, rank: "normal" }],
+    });
+    assert.equal(value(result).returned_properties, 1);
+});
+
 test("Europe PMC keeps core journal titles, PMID source, abstract text and search filters", async (t) => {
     const queries = [];
     mock.method(globalThis, "fetch", async (input) => {

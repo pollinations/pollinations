@@ -1,8 +1,13 @@
 /** Generation request identity and cache policy; Media owns file storage. */
 
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { BASELINE_SAFETY_CACHE_VERSION } from "@shared/schemas/baseline-safety.ts";
 import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
+import {
+    resolveBaselineModerationConfig,
+    shouldRunBaselineModerationForModel,
+} from "@/utils/baseline-moderation.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { recordMediaDelivery } from "../media/library-receipts.ts";
 import type { AuthVariables } from "./auth.ts";
@@ -77,11 +82,22 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             ) {
                 cacheUrl.searchParams.append("__flux_png", "1");
             }
+            const baselineConfig = resolveBaselineModerationConfig(c.env);
+            const baselineSafetyVersion =
+                config.mediaTypes.includes("image/") &&
+                baselineConfig?.mode === "enforce" &&
+                shouldRunBaselineModerationForModel(
+                    baselineConfig,
+                    variables.model,
+                )
+                    ? BASELINE_SAFETY_CACHE_VERSION
+                    : undefined;
             return generateCacheKey(
                 cacheUrl,
                 c.req.header(SAFETY_HEADER_NAME),
                 getRequiredSafetyFeatures(variables.model),
                 variables.model?.definition.cacheVersion,
+                baselineSafetyVersion,
             );
         },
         async get(c, cacheKey) {

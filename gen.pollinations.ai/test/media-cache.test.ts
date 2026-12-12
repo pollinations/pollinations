@@ -500,4 +500,101 @@ describe("media cache", () => {
         expect(media.originHits).toBe(1);
         expect(bucket.putCount).toBe(2);
     });
+
+    it("isolates vast image cache keys only when baseline moderation is enforced", async () => {
+        const url = new URL(
+            "https://gen.pollinations.ai/image/sunset?model=flux&seed=1",
+        );
+        const offKey = await generateCacheKey(url);
+        expect(
+            await generateCacheKey(url, undefined, [], undefined, undefined),
+        ).toBe(offKey);
+        const enforcedKey = await generateCacheKey(
+            url,
+            undefined,
+            [],
+            undefined,
+            "baseline-v1",
+        );
+        expect(enforcedKey).not.toBe(offKey);
+
+        const makeModelApp = (provider: string) => {
+            let hits = 0;
+            const app = new Hono<TestEnv>()
+                .use("*", async (c, next) => {
+                    c.set("log", testLog);
+                    c.set("requestId", "test-request");
+                    c.set("model", {
+                        requested: "test",
+                        resolved: "test",
+                        definition: {
+                            provider,
+                        } as ModelVariables["model"]["definition"],
+                    });
+                    await next();
+                })
+                .get("/image/:prompt", imageCache, () => {
+                    hits += 1;
+                    return new Response(`origin:${hits}`, {
+                        headers: { "Content-Type": "image/jpeg" },
+                    });
+                });
+            return {
+                app,
+                get hits() {
+                    return hits;
+                },
+            };
+        };
+
+        const baseEnv = createMediaCacheEnv();
+        const vastModel = makeModelApp("vast");
+        await consumeAndWait(
+            await dispatch(vastModel.app, "/image/sunset?seed=1", undefined, {
+                ...baseEnv,
+                BASELINE_MODERATION_MODE: "off",
+                BASELINE_MODERATION_SCOPE: "self_hosted",
+            } as CloudflareBindings),
+        );
+        expect(vastModel.hits).toBe(1);
+
+        // Shadow mode shares the unmoderated cache key.
+        await consumeAndWait(
+            await dispatch(vastModel.app, "/image/sunset?seed=1", undefined, {
+                ...baseEnv,
+                BASELINE_MODERATION_MODE: "shadow",
+                BASELINE_MODERATION_SCOPE: "self_hosted",
+            } as CloudflareBindings),
+        );
+        expect(vastModel.hits).toBe(1);
+
+        // Enforce mode on vast orphans unmoderated cache entries.
+        await consumeAndWait(
+            await dispatch(vastModel.app, "/image/sunset?seed=1", undefined, {
+                ...baseEnv,
+                BASELINE_MODERATION_MODE: "enforce",
+                BASELINE_MODERATION_SCOPE: "self_hosted",
+            } as CloudflareBindings),
+        );
+        expect(vastModel.hits).toBe(2);
+
+        // External providers stay on the unmoderated key under self_hosted scope.
+        const googleEnv = createMediaCacheEnv();
+        const googleModel = makeModelApp("google");
+        await consumeAndWait(
+            await dispatch(googleModel.app, "/image/sunset?seed=1", undefined, {
+                ...googleEnv,
+                BASELINE_MODERATION_MODE: "off",
+                BASELINE_MODERATION_SCOPE: "self_hosted",
+            } as CloudflareBindings),
+        );
+        await consumeAndWait(
+            await dispatch(googleModel.app, "/image/sunset?seed=1", undefined, {
+                ...googleEnv,
+                BASELINE_MODERATION_MODE: "enforce",
+                BASELINE_MODERATION_SCOPE: "self_hosted",
+            } as CloudflareBindings),
+        );
+        expect(googleModel.hits).toBe(1);
+    });
 });

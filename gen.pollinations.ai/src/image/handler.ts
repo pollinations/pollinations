@@ -6,7 +6,15 @@ import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
+import {
+    enforceImageBaselinePostCheck,
+    enforceImageBaselinePreCheck,
+} from "@/middleware/baseline-safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
+import {
+    resolveBaselineModerationConfig,
+    shouldRunBaselineModerationForModel,
+} from "@/utils/baseline-moderation.ts";
 import {
     type FallbackCandidate,
     fallbackCandidates,
@@ -325,6 +333,7 @@ async function generateMediaWithFallback(
         | StreamedVideoGenerationResult;
     params: RuntimeImageParams;
     servedIndex: number;
+    servedProvider: string | undefined;
 }> {
     const shouldFallback = (error: unknown, candidate: FallbackCandidate) => {
         if (
@@ -380,18 +389,30 @@ async function generateMediaWithFallback(
                         ? "Community video endpoint"
                         : "Community image endpoint",
                 );
-                return { result: generated, params };
+                return {
+                    result: generated,
+                    params,
+                    servedProvider: attempt.definition?.provider,
+                };
             }
             if (isVideoModel(params.model)) {
                 const generated = await generateVideoResult(prompt, params);
                 if ("buffer" in generated) {
                     assertNonEmptyMedia(generated.buffer, "Video provider");
                 }
-                return { result: generated, params };
+                return {
+                    result: generated,
+                    params,
+                    servedProvider: attempt.definition?.provider,
+                };
             }
             const generated = await generateImageResult(c, prompt, params);
             assertNonEmptyMedia(generated.buffer, "Image provider");
-            return { result: generated, params };
+            return {
+                result: generated,
+                params,
+                servedProvider: attempt.definition?.provider,
+            };
         },
         c.var.track?.attempts,
         (attempt) => requireModelAttemptAccess(c, attempt),
@@ -410,6 +431,29 @@ async function generateVideoResult(
     return createAndReturnVideo(originalPrompt, safeParams as ImageParams);
 }
 
+type DownloadedImage = { buffer: Buffer; mimeType: string };
+
+async function downloadReferenceImagesOnce(
+    imageUrls: string[] | undefined,
+    cache: Map<string, DownloadedImage>,
+): Promise<DownloadedImage[]> {
+    if (!imageUrls?.length) return [];
+    const uniqueUrls = [...new Set(imageUrls)];
+    await Promise.all(
+        uniqueUrls.map(async (url) => {
+            if (!cache.has(url)) {
+                cache.set(url, await downloadUserImage(url));
+            }
+        }),
+    );
+    const downloaded: DownloadedImage[] = [];
+    for (const url of imageUrls) {
+        const entry = cache.get(url);
+        if (entry) downloaded.push(entry);
+    }
+    return downloaded;
+}
+
 /**
  * Edit requests that omit `size` should preserve the source image's aspect
  * ratio instead of silently defaulting to the model's square default (e.g.
@@ -419,15 +463,18 @@ async function generateVideoResult(
  */
 export async function resolveEditDimensionsForImage(
     safeParams: RuntimeImageParams,
+    downloadedImages?: Map<string, DownloadedImage>,
 ): Promise<RuntimeImageParams> {
     if (safeParams.dimensionsExplicit) return safeParams;
     const imageUrls = safeParams.image;
     if (!imageUrls?.length) return safeParams;
     try {
-        const { buffer, mimeType } = await downloadUserImage(
+        const downloaded = await downloadUserImage(
             imageUrls[0],
             AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS),
         );
+        downloadedImages?.set(imageUrls[0], downloaded);
+        const { buffer, mimeType } = downloaded;
         const source = readImageDimensions(buffer, mimeType);
         if (!source) return safeParams;
 
@@ -458,19 +505,39 @@ export async function generateImageOrVideoResponse(
     const originalPrompt = prompt || "random_prompt";
     const parsedParams = parseImageParams(c, body);
     const definition = c.var.model.definition;
+    const downloadedImages = new Map<string, DownloadedImage>();
     const safeParams =
         definition.category === "image" &&
         definition.inputModalities?.includes("image")
-            ? await resolveEditDimensionsForImage(parsedParams)
+            ? await resolveEditDimensionsForImage(
+                  parsedParams,
+                  downloadedImages,
+              )
             : parsedParams;
 
     try {
-        const { result, params, servedIndex } = await generateMediaWithFallback(
-            c,
-            originalPrompt,
-            safeParams,
-            body,
-        );
+        const baselineConfig = resolveBaselineModerationConfig(c.env);
+        let promptBucket: string | undefined;
+        if (shouldRunBaselineModerationForModel(baselineConfig, c.var.model)) {
+            const referenceImages = await downloadReferenceImagesOnce(
+                safeParams.image,
+                downloadedImages,
+            );
+            const preCheck = await enforceImageBaselinePreCheck(
+                c,
+                originalPrompt,
+                referenceImages,
+            );
+            promptBucket = preCheck.promptBucket;
+        }
+
+        const { result, params, servedIndex, servedProvider } =
+            await generateMediaWithFallback(
+                c,
+                originalPrompt,
+                safeParams,
+                body,
+            );
         if (result.trackingData.pricingInput) {
             c.var.track.setPricingInput(result.trackingData.pricingInput);
         }
@@ -478,6 +545,20 @@ export async function generateImageOrVideoResponse(
             "stream" in result
                 ? result.mimeType
                 : result.mimeType || detectMimeType(result.buffer);
+        if (
+            "buffer" in result &&
+            contentType.startsWith("image/") &&
+            contentType !== "image/svg+xml"
+        ) {
+            await enforceImageBaselinePostCheck(
+                c,
+                originalPrompt,
+                promptBucket,
+                result.buffer,
+                contentType,
+                servedProvider,
+            );
+        }
         const headers = mediaHeaders(
             originalPrompt,
             params,

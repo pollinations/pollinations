@@ -627,3 +627,75 @@ test("output cutting counts characters and never splits a surrogate pair", () =>
     assert.ok(result.startsWith("😀".repeat(100_000)));
     assert.ok(result.endsWith("\n[cut at 100000 characters]"));
 });
+
+test("read_file streams and cancels upstream body once OUTPUT_LIMIT is exceeded", async (t) => {
+    let chunksPulled = 0;
+    let streamCancelled = false;
+
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (
+            url.pathname === "/alpha/e2b/v2/sandboxes/sbx_stream/connect" &&
+            request.method === "POST"
+        ) {
+            return Response.json({
+                sandboxID: "sbx_stream",
+                envdVersion: "0.5.7",
+                envdAccessToken: "envd_tok",
+                domain: "e2b.app",
+            });
+        }
+        if (url.pathname === "/files" && request.method === "GET") {
+            const chunk = new TextEncoder().encode("a".repeat(65_536));
+            const stream = new ReadableStream({
+                pull(controller) {
+                    chunksPulled += 1;
+                    if (chunksPulled > 200) {
+                        controller.close();
+                        return;
+                    }
+                    controller.enqueue(chunk);
+                },
+                cancel() {
+                    streamCancelled = true;
+                },
+            });
+            return new Response(stream, {
+                status: 200,
+                headers: { "content-type": "text/plain; charset=utf-8" },
+            });
+        }
+        throw new Error(`Unexpected fetch: ${request.method} ${url}`);
+    });
+
+    const client = await connectClient();
+    t.after(async () => {
+        await client.close();
+    });
+
+    const read = await client.callTool({
+        name: "read_file",
+        arguments: { sandboxId: "sbx_stream", path: "/tmp/huge.log" },
+    });
+    assert.notEqual(read.isError, true);
+    assert.equal(
+        read.content[0].text,
+        `${"a".repeat(100_000)}\n[cut at 100000 characters]`,
+    );
+    assert.equal(
+        streamCancelled,
+        true,
+        "expected upstream file stream to be cancelled early",
+    );
+    assert.ok(
+        chunksPulled <= 4,
+        `expected read_file to stop after <= 4 chunks, pulled ${chunksPulled}`,
+    );
+});
+
+test("cut handles multi-megabyte strings without O(N) spread amplification", () => {
+    const huge = "x".repeat(5_000_000);
+    const out = cut(huge);
+    assert.equal(out, `${"x".repeat(100_000)}\n[cut at 100000 characters]`);
+});

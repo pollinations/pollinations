@@ -639,12 +639,7 @@ export const track = (eventType: EventType) =>
             c.res = new Response(
                 onCancel(c.res.body, () =>
                     c.executionCtx.waitUntil(
-                        chargeHoldAfter(
-                            c.env,
-                            userId,
-                            hold,
-                            CALLER_GONE_GRACE_MS,
-                        ),
+                        chargeHoldLater(c.env, userId, hold),
                     ),
                 ),
                 c.res,
@@ -672,13 +667,12 @@ function onCancel(body: ReadableStream<Uint8Array>, cancelled: () => void) {
 }
 
 /** Charges a hold its request has not settled or released by then. */
-async function chargeHoldAfter(
+async function chargeHoldLater(
     env: CloudflareBindings,
     userId: string,
     hold: WalletHold,
-    ms: number,
 ) {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await new Promise((resolve) => setTimeout(resolve, CALLER_GONE_GRACE_MS));
     const charged = await settleWalletHold(
         drizzle(env.DB),
         userId,

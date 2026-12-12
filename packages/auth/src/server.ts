@@ -60,6 +60,8 @@ type Flow = {
     state: string;
     verifier: string;
     returnTo: string;
+    aud: string;
+    exp: number;
 };
 
 export type PollinationsAuthConfig = {
@@ -271,6 +273,8 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                 requestUrl.searchParams.get("return_to"),
                 requestUrl.origin,
             ),
+            aud: requestUrl.origin,
+            exp: Math.floor(Date.now() / 1000) + FLOW_MAX_AGE_SECONDS,
         };
         const redirectUri = `${requestUrl.origin}${CALLBACK_PATH}`;
         const loginUrl = new URL(authorizeUrl);
@@ -285,11 +289,13 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         loginUrl.searchParams.set("code_challenge_method", "S256");
         loginUrl.searchParams.set("scope", "openid profile email");
 
+        const flowPayload = encodeJson(flow);
+        const signedFlow = `${flowPayload}.${await sign(flowPayload)}`;
         return redirect(loginUrl.toString(), [
             cookie(
                 request,
                 requestCookieName(request, FLOW_COOKIE),
-                encodeJson(flow),
+                signedFlow,
                 FLOW_MAX_AGE_SECONDS,
                 CALLBACK_PATH,
             ),
@@ -322,13 +328,29 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         const state = requestUrl.searchParams.get("state");
         const error = requestUrl.searchParams.get("error");
         const storedFlow = cookieValue(request, flowCookie);
+        const [flowPayload, flowSignature, flowExtra] = storedFlow.split(".");
+        if (
+            !flowPayload ||
+            !flowSignature ||
+            flowExtra ||
+            !(await verify(flowPayload, flowSignature))
+        ) {
+            return authError("Invalid OAuth state", 400, clearFlow);
+        }
         let flow: Flow;
         try {
-            flow = decodeJson<Flow>(storedFlow);
+            flow = decodeJson<Flow>(flowPayload);
         } catch {
             return authError("Invalid OAuth state", 400, clearFlow);
         }
-        if (!state || state !== flow.state || !flow.verifier) {
+        if (
+            !state ||
+            state !== flow.state ||
+            !flow.verifier ||
+            flow.aud !== requestUrl.origin ||
+            !Number.isInteger(flow.exp) ||
+            flow.exp <= Math.floor(Date.now() / 1000)
+        ) {
             return authError("Invalid OAuth state", 400, clearFlow);
         }
         if (error) {
@@ -343,17 +365,23 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         if (!code) return authError("Invalid OAuth state", 400, clearFlow);
 
         const redirectUri = `${requestUrl.origin}${CALLBACK_PATH}`;
-        const tokenResponse = await requestFetch(tokenUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-                grant_type: "authorization_code",
-                code,
-                client_id: config.clientId,
-                redirect_uri: redirectUri,
-                code_verifier: flow.verifier,
-            }),
-        });
+        let tokenResponse: Response;
+        try {
+            tokenResponse = await requestFetch(tokenUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({
+                    grant_type: "authorization_code",
+                    code,
+                    client_id: config.clientId,
+                    redirect_uri: redirectUri,
+                    code_verifier: flow.verifier,
+                }),
+                signal: AbortSignal.timeout(10_000),
+            });
+        } catch {
+            return authError("OAuth token exchange failed", 502, clearFlow);
+        }
         const token = (await tokenResponse.json().catch(() => null)) as {
             access_token?: string;
             expires_in?: number;

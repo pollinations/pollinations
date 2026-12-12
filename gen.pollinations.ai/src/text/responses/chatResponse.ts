@@ -636,6 +636,30 @@ export function responsesToChatStream(
                         );
                         return;
                     }
+                    // A terminal event name must not override a provider error
+                    // or a contradictory status in its response payload.
+                    if (response.error || response.status === "failed") {
+                        fail(
+                            controller,
+                            response.error?.message ??
+                                "The model request failed",
+                        );
+                        return;
+                    }
+                    const expectedStatus =
+                        type === "response.completed"
+                            ? "completed"
+                            : "incomplete";
+                    if (
+                        response.status !== undefined &&
+                        response.status !== expectedStatus
+                    ) {
+                        fail(
+                            controller,
+                            "Responses provider returned a contradictory terminal status",
+                        );
+                        return;
+                    }
                     id = response.id ?? id;
                     created = response.created_at ?? created;
                     model = response.model ?? model;

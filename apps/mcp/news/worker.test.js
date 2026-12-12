@@ -25,13 +25,14 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes thirteen tools using the MCP transport", async () => {
+test("private worker exposes fourteen tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
         "earthquake_search",
         "feed_discover",
         "feed_read",
+        "github_trending",
         "history_on_this_day",
         "hn_item",
         "hn_search",
@@ -64,7 +65,7 @@ test("private worker exposes thirteen tools using the MCP transport", async () =
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 13);
+    assert.equal((await c.listTools()).tools.length, 14);
     await c.close();
 });
 
@@ -285,6 +286,99 @@ test("feed_discover reads a declared link and never forwards caller credentials"
     await c.close();
 });
 
+test("feed_discover asks for HTML so a strict site answers instead of 406", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = String(input);
+        const accept = new Headers(init.headers).get("accept") ?? "";
+        if (!accept.includes("text/html"))
+            return new Response("Not Acceptable", { status: 406 });
+        if (url === "https://example.com/")
+            return new Response(
+                '<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Strict</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        { url: "https://example.com/feed.xml", type: "rss", title: "Strict" },
+    ]);
+    await c.close();
+});
+
+test("feed_discover resolves declared links against the document base", async (t) => {
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base href="/blog/"><link rel="alternate" type="application/rss+xml" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Base</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const data = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_discover",
+                arguments: { url: "https://example.com/post" },
+            })
+        ).content[0].text,
+    );
+    assert.deepEqual(data.feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Base",
+        },
+    ]);
+    // The declared link is read before the conventional paths, which still
+    // probe the site root.
+    assert.ok(
+        requests.indexOf("https://example.com/blog/feed.xml") <
+            requests.indexOf("https://example.com/feed.xml"),
+    );
+    await c.close();
+});
+
+test("feed_discover does not rescan a page of unclosed base markers", async (t) => {
+    // A marker with no closing > must not make every later marker scan to the
+    // end of the page, which is quadratic.
+    const page = "<base ".repeat(80_000);
+    t.mock.method(globalThis, "fetch", async (input) => {
+        if (String(input) === "https://base-flood.example/")
+            return new Response(page);
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const started = performance.now();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://base-flood.example/" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, []);
+    assert.ok(performance.now() - started < 1000);
+    await c.close();
+});
+
 test("feed_discover falls back to conventional paths and collapses one feed listed twice", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);
@@ -501,6 +595,94 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
     await c.close();
 });
 
+test("feed XML keeps inline Atom XHTML content in document order", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Inline</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div>',
+    );
+});
+
+test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div></title><summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div></summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Body</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].title,
+        '<div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div>',
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div>',
+    );
+    const namespaced = parseFeed(
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>F</atom:title><atom:entry><atom:title>T</atom:title><atom:summary type="xhtml"><div><p>Ns sum</p></div></atom:summary></atom:entry></atom:feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(namespaced.entries[0].summary, "<div><p>Ns sum</p></div>");
+    const selfClosing = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><summary type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(selfClosing.entries[0].title, "Empty");
+    assert.equal(selfClosing.entries[1].title, "Next");
+    assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("a self-closing Atom XHTML content does not swallow the next entry", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].title, "Empty");
+    assert.equal(atom.entries[1].title, "Next");
+    assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("feed_discover reads a page built to make its patterns backtrack", async (t) => {
+    const pages = {
+        // Small enough that the old pattern finishes, but takes over 10 seconds.
+        "/doctype": "<!DOCTYPE ".repeat(900),
+        "/declaration": "<?xml ".repeat(80_000),
+        "/link": "<link ".repeat(80_000),
+        "/links": `<link ${"a".repeat(2040)}>`.repeat(250),
+        "/base": `<base ${"a".repeat(80_000)}>`,
+        "/prolog":
+            '<?xml version="1.0"?>\n<?xml-stylesheet href="a.xsl"?>\n<!DOCTYPE rss SYSTEM "https://[2001:db8::1]/rss.dtd" [<!ENTITY a "b">]>\n<rss version="2.0"></rss>',
+    };
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const page = pages[new URL(input).pathname];
+        return page
+            ? new Response(page)
+            : new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const discover = async (path) => {
+        const result = await c.callTool({
+            name: "feed_discover",
+            arguments: { url: `https://slow.example${path}` },
+        });
+        return JSON.parse(result.content[0].text).feeds;
+    };
+    const started = performance.now();
+    // The hostile pages declare no feed and no conventional path answers.
+    for (const path of ["/doctype", "/declaration", "/link", "/links", "/base"])
+        assert.deepEqual(await discover(path), []);
+    assert.ok(performance.now() - started < 5000);
+    // A real prolog is still skipped to reach the root element.
+    assert.equal((await discover("/prolog"))[0].type, "rss");
+    await c.close();
+});
+
 test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate links", () => {
     const rss = parseFeed(
         '<rss version="2.0"><channel><title>News &amp; More&#8217;s</title><link>https://example.com</link><item id="one"><title><![CDATA[A < B]]></title><link>/story</link><description><![CDATA[<p>text</p>]]></description></item></channel></rss>',
@@ -533,6 +715,17 @@ test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate l
         ).entries,
         [],
     );
+});
+
+test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
+    const summary = `${"a".repeat(1999)}😀`;
+    const parsed = parseFeed(
+        `<rss><channel><title>t</title><item><description><![CDATA[${summary}]]></description></item></channel></rss>`,
+        "https://example.com",
+        10,
+    );
+    assert.equal(parsed.entries[0].summary, summary);
+    assert.equal(parsed.entries[0].summary.isWellFormed(), true);
 });
 
 test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
@@ -665,6 +858,76 @@ test("Atom xml:base applies through feed, entry and link", () => {
         result.entries[0].link,
         "https://example.net/base/posts/2026/hello",
     );
+});
+
+const RDF_FEED = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel rdf:about="https://example.com/feed">
+<title>Example</title>
+<link>https://example.com/</link>
+<description>Example feed</description>
+<items><rdf:Seq><rdf:li rdf:resource="https://example.com/post"/></rdf:Seq></items>
+</channel>
+<item rdf:about="https://example.com/post">
+<title>Post</title>
+<link>https://example.com/post</link>
+<description>Post body</description>
+<dc:date>2026-12-05T12:00:00Z</dc:date>
+</item>
+</rdf:RDF>`;
+
+test("reads an RSS 1.0 RDF feed that feed_discover reports", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(RDF_FEED, {
+                headers: { "content-type": "application/rdf+xml" },
+            }),
+    );
+    const c = await client();
+    const discovered = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_discover",
+                arguments: { url: "https://example.com/feed" },
+            })
+        ).content[0].text,
+    );
+    assert.deepEqual(discovered.feeds, [
+        {
+            url: "https://example.com/feed",
+            type: "rdf",
+            title: "Example",
+        },
+    ]);
+    const read = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_read",
+                arguments: { url: "https://example.com/feed" },
+            })
+        ).content[0].text,
+    );
+    assert.equal(read.title, "Example");
+    assert.deepEqual(read.entries, [
+        {
+            title: "Post",
+            link: "https://example.com/post",
+            published: "2026-12-05T12:00:00Z",
+            summary: "Post body",
+        },
+    ]);
+    await c.close();
+});
+
+test("RSS 1.0 links resolve against the RDF root xml:base", () => {
+    const result = parseFeed(
+        `<rdf:RDF xml:base="https://example.com/base/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/"><channel><title>Example</title></channel><item><title>Post</title><link>post</link></item></rdf:RDF>`,
+        "https://fallback.test/feed",
+        1,
+    );
+    assert.equal(result.entries[0].link, "https://example.com/base/post");
 });
 
 test("history_on_this_day reads each offered type under its own key", async (t) => {
@@ -1002,6 +1265,25 @@ test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread",
     });
 });
 
+test("wikipedia_most_read accepts the simple Wikipedia edition", async (t) => {
+    let seenUrl;
+    t.mock.method(globalThis, "fetch", async (input) => {
+        seenUrl = new URL(input);
+        return Response.json({});
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "wikipedia_most_read",
+        arguments: { date: "2026-02-28", language: "simple" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(
+        seenUrl.pathname,
+        "/feed/v1/wikipedia/simple/featured/2026/03/01",
+    );
+});
+
 test("wikipedia_most_read rejects invalid date, language, and limit before fetch", async (t) => {
     const stub = t.mock.method(globalThis, "fetch", () =>
         assert.fail("must not fetch"),
@@ -1026,4 +1308,55 @@ test("wikipedia_most_read rejects invalid date, language, and limit before fetch
         assert.equal(result.isError, true, JSON.stringify(args));
     }
     assert.equal(stub.mock.callCount(), 0);
+});
+
+test("github_trending quotes the language and sends no credentials", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        seen = { url: new URL(input), headers: new Headers(init.headers) };
+        return Response.json({
+            items: [
+                {
+                    full_name: "octo/notebooks",
+                    description: "Demo",
+                    html_url: "https://github.com/octo/notebooks",
+                    stargazers_count: 42,
+                    forks_count: 3,
+                    language: "Jupyter Notebook",
+                    created_at: "2026-12-01T00:00:00Z",
+                },
+            ],
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "github_trending",
+        arguments: { language: "Jupyter Notebook", days: 3, sort: "forks" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(seen.url.pathname, "/search/repositories");
+    assert.match(
+        seen.url.searchParams.get("q"),
+        /^created:>\d{4}-\d{2}-\d{2} language:"Jupyter Notebook"$/,
+    );
+    assert.equal(seen.url.searchParams.get("sort"), "forks");
+    assert.equal(seen.headers.get("authorization"), null);
+    const data = JSON.parse(result.content[0].text);
+    assert.equal(data.count, 1);
+    assert.equal(data.repositories[0].full_name, "octo/notebooks");
+    assert.equal(data.repositories[0].stars, 42);
+});
+
+test("github_trending explains GitHub's keyless rate limit", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("rate limited", { status: 403 }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({ name: "github_trending", arguments: {} });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /10 searches a minute/);
 });

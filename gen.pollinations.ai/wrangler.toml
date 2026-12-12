@@ -23,6 +23,7 @@ services = [
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
+    { binding = "POLLINATIONS_CODE_MCP", service = "pollinations-mcp-code-local" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
     { binding = "FFMPEG_MCP", service = "pollinations-ffmpeg-mcp" },
     { binding = "EXA_MCP", service = "pollinations-exa-mcp" },
@@ -32,6 +33,18 @@ services = [
     { binding = "CALCULATORS_MCP", service = "pollinations-calculators-mcp" },
     { binding = "MEDIA", service = "pollinations-media", entrypoint = "MediaUpload" }
 ]
+
+[[queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-dev"
+
+[[queues.consumers]]
+queue = "pollinations-media-receipts-dev"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dev-dlq"
 
 [images]
 binding = "IMAGES"
@@ -64,7 +77,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -98,6 +111,16 @@ new_sqlite_classes = ["SandboxCapacity"]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
 
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
+
 [vars]
 ENVIRONMENT = "development"
 LOG_LEVEL = "trace"
@@ -127,6 +150,18 @@ run_worker_first = true
 
 # Production routes
 [env.production]
+
+[[env.production.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts"
+
+[[env.production.queues.consumers]]
+queue = "pollinations-media-receipts"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dlq"
 
 [env.production.images]
 binding = "IMAGES"
@@ -165,6 +200,10 @@ binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
 
 [[env.production.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code"
+
+[[env.production.services]]
 binding = "ASK_JEV_MCP"
 service = "ask-jev-mcp"
 
@@ -197,7 +236,8 @@ binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-production"
 
 [env.production.dispatch_namespaces.outbound]
-service = "pollinations-enter-production"
+# With Enter as the outbound Worker, every Gen deploy unplugged the account API (#20954).
+service = "pollinations-code-agent-outbound-production"
 parameters = ["CODE_AGENT_CONTEXT"]
 
 # User sites (src/sites.ts): enter uploads them, gen serves their hosts.
@@ -288,7 +328,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[env.production.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -321,6 +361,16 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[env.production.migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.production.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.production.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -358,6 +408,18 @@ AZURE_SANDBOX_IMAGE = "bfc9e318-3cb1-4a00-8c3c-eafb1b671ee8"
 # Staging routes
 [env.staging]
 
+[[env.staging.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-staging"
+
+[[env.staging.queues.consumers]]
+queue = "pollinations-media-receipts-staging"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-staging-dlq"
+
 [env.staging.images]
 binding = "IMAGES"
 
@@ -387,6 +449,10 @@ service = "pollinations-enter-staging"
 [[env.staging.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp-staging"
+
+[[env.staging.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-staging"
 
 [[env.staging.services]]
 binding = "ASK_JEV_MCP"
@@ -501,7 +567,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[env.staging.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -545,6 +611,16 @@ deleted_classes = ["GenerationAuthAdmission"]
 tag = "v9"
 new_sqlite_classes = ["CommunityCatalog"]
 
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.staging.migrations]]
+tag = "v10"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.staging.migrations]]
+tag = "v11"
+deleted_classes = ["GenerationCoordinator"]
+
 [[env.staging.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals_staging"
@@ -573,8 +649,12 @@ AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
 # Staging OAuth lockdown — must match enter.pollinations.ai staging allowlist.
 # Request-time gate in shared/auth/api-key.ts fails closed without it. Issue #11137.
 STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
 [env.test]
+
+[[env.test.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-test"
 
 [env.test.images]
 binding = "IMAGES"
@@ -586,6 +666,10 @@ service = "pollinations-enter"
 [[env.test.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.test.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-local"
 
 [[env.test.services]]
 binding = "ASK_JEV_MCP"
@@ -672,7 +756,7 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
 
 [[env.test.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
@@ -705,6 +789,16 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[env.test.migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.test.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.test.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

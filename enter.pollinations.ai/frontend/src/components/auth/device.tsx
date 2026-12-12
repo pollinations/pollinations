@@ -65,6 +65,9 @@ export function Device({ prefilledCode }: DeviceProps) {
                     status: string;
                     scope?: string;
                     clientId?: string | null;
+                    models?: string[] | null;
+                    budget?: number | null;
+                    expiry?: number | null;
                 };
                 if (data.status !== "pending") {
                     setError(
@@ -83,6 +86,11 @@ export function Device({ prefilledCode }: DeviceProps) {
                             scope: data.scope.split(" ").filter(Boolean),
                         }),
                         ...(data.clientId && { app_key: data.clientId }),
+                        // Key defaults the device asked for, like /authorize's
+                        // models, budget and expiry query parameters.
+                        ...(data.models?.length && { models: data.models }),
+                        ...(data.budget != null && { budget: data.budget }),
+                        ...(data.expiry != null && { expiry: data.expiry }),
                     },
                 });
             } catch {
@@ -139,7 +147,7 @@ export function Device({ prefilledCode }: DeviceProps) {
                     form="device-code-form"
                     icon={<ArrowRightIcon />}
                     disabled={!canContinue}
-                    aria-busy={checking}
+                    loading={checking}
                 >
                     {checking ? "Checking code…" : "Continue"}
                 </Button>

@@ -158,6 +158,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+        ["POST", "/api/referral?ref=image", "/api/referral"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {
@@ -178,6 +179,45 @@ describe("Device Authorization Flow", () => {
             expect(prepare).not.toHaveBeenCalled();
         },
     );
+
+    test("one visitor over its share of a public route leaves the total to others", async () => {
+        const flooder = "/api/app-lookup:ip:2001:0db8:0001:0002";
+        const ipLimit = vi.fn(async ({ key }: { key: string }) => ({
+            success: key !== flooder,
+        }));
+        const totalLimit = vi.fn(async () => ({ success: true }));
+        const lookup = (headers: Record<string, string>) =>
+            worker.fetch(
+                new Request(`${BASE}/api/app-lookup?client_id=pk_example`, {
+                    headers,
+                }),
+                {
+                    ...env,
+                    PUBLIC_ROUTE_IP_RATE_LIMITER: { limit: ipLimit },
+                    PUBLIC_ROUTE_RATE_LIMITER: { limit: totalLimit },
+                },
+                createExecutionContext(),
+            );
+
+        // Every address in one IPv6 /64 is one visitor, refused before the
+        // total counts it.
+        for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:ffff::2"])
+            expect((await lookup({ "CF-Connecting-IP": ip })).status).toBe(429);
+        expect(totalLimit).not.toHaveBeenCalled();
+
+        // Another visitor, and gen's internal calls without an address, still
+        // get through.
+        expect(
+            (await lookup({ "CF-Connecting-IP": "203.0.113.7" })).status,
+        ).toBe(200);
+        expect((await lookup({})).status).toBe(200);
+        expect(ipLimit.mock.calls.map(([call]) => call.key)).toEqual([
+            flooder,
+            flooder,
+            "/api/app-lookup:ip:203.0.113.7",
+        ]);
+        expect(totalLimit).toHaveBeenCalledTimes(2);
+    });
 
     test("one session has one allowance however its cookie is written", async ({
         sessionToken,
@@ -375,6 +415,101 @@ describe("Device Authorization Flow", () => {
         }
     });
 
+    test("POST /api/device/code stores the models, budget and expiry to pre-fill", async () => {
+        type Info = {
+            models: string[] | null;
+            budget: number | null;
+            expiry: number | null;
+        };
+        const issue = async (init: RequestInit) => {
+            const res = await SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                ...init,
+            });
+            expect(res.status, await res.clone().text()).toBe(200);
+            const { user_code } = (await res.json()) as { user_code: string };
+            const info = await SELF.fetch(
+                `${BASE}/api/device/info?user_code=${user_code}`,
+            );
+            return (await info.json()) as Info;
+        };
+
+        // JSON clients send numbers and arrays.
+        expect(
+            await issue({
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    models: ["image", "text"],
+                    budget: 2.5,
+                    expiry: 30,
+                }),
+            }),
+        ).toMatchObject({ models: ["image", "text"], budget: 2.5, expiry: 30 });
+
+        // Forms send strings, like the /authorize query parameters.
+        expect(
+            await issue({
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body: new URLSearchParams({
+                    models: "black-forest-labs/flux.1-schnell, text",
+                    budget: "0",
+                    expiry: "0.5",
+                }).toString(),
+            }),
+        ).toMatchObject({
+            models: ["black-forest-labs/flux.1-schnell", "text"],
+            budget: 0,
+            expiry: 0.5,
+        });
+
+        // Without them, the consent page keeps its own defaults.
+        expect(
+            await issue({
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+            }),
+        ).toMatchObject({ models: null, budget: null, expiry: null });
+    });
+
+    test("POST /api/device/code rejects invalid models, budget or expiry", async () => {
+        for (const [field, value] of [
+            ["budget", -1],
+            ["budget", "ten"],
+            ["budget", false],
+            ["budget", []],
+            ["expiry", [null]],
+            ["expiry", { toString: null }],
+            ["expiry", 0],
+            ["expiry", "soon"],
+            ["expiry", {}],
+            // Key creation rejects these lifetimes (0 s, past year 275760).
+            ["expiry", 0.000001],
+            ["expiry", 1e308],
+            ["models", "text image"],
+            ["models", Array(51).fill("text").join(",")],
+            // Other JSON types arrive as their JSON text, which names no model.
+            ["models", { model: "text" }],
+            ["models", [["text"]]],
+            ["models", ["text", 42]],
+            ["models", []],
+        ] as const) {
+            const res = await SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ [field]: value }),
+            });
+            expect(res.status, `${field}=${JSON.stringify(value)}`).toBe(400);
+            const body = (await res.json()) as {
+                error: string;
+                error_description: string;
+            };
+            expect(body.error).toBe("invalid_request");
+            expect(body.error_description).toContain(field);
+        }
+    });
+
     test("POST /api/device/code rejects an unknown client_id", async () => {
         const res = await SELF.fetch(`${BASE}/api/device/code`, {
             method: "POST",
@@ -415,6 +550,14 @@ describe("Device Authorization Flow", () => {
     }) => {
         await mocks.enable("tinybird", "github");
         const device = await insertDeviceCode();
+
+        // Only the signed-in user who sees the code may deny it.
+        const anonymous = await SELF.fetch(`${BASE}/api/device/deny`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userCode: device.userCode }),
+        });
+        expect(anonymous.status).toBe(401);
 
         const denyRes = await SELF.fetch(`${BASE}/api/device/deny`, {
             method: "POST",

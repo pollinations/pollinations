@@ -37,7 +37,7 @@ function opTransactionUsd(row: OpTransactionRow): number {
 // Vendors funded by prepaid balance top-ups: cash precedes usage by more
 // than a month, so monthly cash matching is meaningless — coverage holds as
 // long as cumulative cash keeps up with cumulative paid burn.
-// Pollen activity below this is noise, not a funding question.
+// Credit usage below this is noise, not a funding question.
 const POLLEN_ACTIVE_USD = 1;
 
 // Provider paid amounts at or below this never raise funding warnings.
@@ -67,7 +67,11 @@ type CashCoverage =
     | "missing cash"
     | null;
 
-type MeterCoverage = "complete" | "missing cloud" | "missing pollen" | null;
+type MeterCoverage =
+    | "complete"
+    | "missing cloud"
+    | "missing credit usage"
+    | null;
 
 export type DataQualityStatus =
     | "ok"
@@ -76,7 +80,7 @@ export type DataQualityStatus =
     | "timing"
     | "missing cash"
     | "missing cloud"
-    | "missing pollen"
+    | "missing credit usage"
     | "variance"
     | "drift";
 
@@ -200,7 +204,7 @@ function meterCoverageFor({
     // If both ledgers contain a non-zero value, coverage is complete even when
     // one side is below $1 (for example a low-volume model or calibration gap).
     if (meterCloudPresent && pollenPresent) return "complete";
-    // These providers are intentionally priced from the Pollen ledger itself;
+    // These providers are intentionally priced from the credit usage ledger itself;
     // there is no separate external provider bill to witness.
     if (pollenPriced && pollenPresent) return "complete";
     if (
@@ -212,7 +216,7 @@ function meterCoverageFor({
                 cashCoverage !== "prepaid"))
     )
         return "missing cloud";
-    if (meterCloudActive && !pollenPresent) return "missing pollen";
+    if (meterCloudActive && !pollenPresent) return "missing credit usage";
     return null;
 }
 
@@ -239,7 +243,7 @@ function dataQualityStatus({
 }): DataQualityStatus {
     if (cashCoverage === "missing cash") return "missing cash";
     if (meterCoverage === "missing cloud") return "missing cloud";
-    if (meterCoverage === "missing pollen") return "missing pollen";
+    if (meterCoverage === "missing credit usage") return "missing credit usage";
     if (hasCalibDrift({ calibX, meterCloudUsd, pollenCostUsd })) {
         return meteringBasis === "direct" ? "drift" : "variance";
     }
@@ -257,7 +261,7 @@ function dataQualityStatus({
 }
 
 // One cloud spend, three OP witnesses: transactions (Wise cash), cloud
-// (vendor/provider billing), and pollen (our product meter). A missing
+// (vendor/provider billing), and credit usage (our product meter). A missing
 // witness stays null, never zero.
 export function vendorPlanes(data: Data): VendorPlanes[] {
     const cash = new Map<string, number>();
@@ -278,7 +282,7 @@ export function vendorPlanes(data: Data): VendorPlanes[] {
     const cloud = new Map<string, VendorLedgerWitness>();
     for (const row of data.vendorLedger ?? []) {
         // Community rows are publisher rewards, not an external provider bill.
-        // Their OP Pollen provider cost is deliberately normalized to zero.
+        // Their metered provider cost is deliberately normalized to zero.
         if (row.vendor === "community") continue;
         const month = vendorLedgerMonth(row);
         if (!MONTH_KEY_RE.test(month)) continue;
@@ -424,7 +428,7 @@ export function vendorPlanes(data: Data): VendorPlanes[] {
             pollenCostUsd,
         });
         const reconciliationExplanation =
-            rawStatus === "missing pollen"
+            rawStatus === "missing credit usage"
                 ? (pollenWitnessExplanation(
                       month,
                       vendor,
@@ -457,9 +461,9 @@ export function vendorPlanes(data: Data): VendorPlanes[] {
 
 // ------------------------------------------------------------- economics
 
-// Vendors priced from our own pollen records rather than an external bill.
+// Vendors priced from our own usage records rather than an external bill.
 // Their calib is 1.00 by construction, a definition rather than a measurement.
-// Community has no provider cost; the Pollen usage endpoint normalizes it to 0.
+// Community has no provider cost; the credit usage endpoint normalizes it to 0.
 // |calib − 1| beyond this marks a registry mispricing worth fixing.
 export const CALIB_DRIFT_ALARM = 0.25;
 export const CALIB_DRIFT_ABS_ALARM_USD = 100;

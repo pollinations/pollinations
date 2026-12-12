@@ -52,11 +52,27 @@ export type AuthOptions = {
     allowSessionCookie: boolean;
     allowApiKey: boolean;
     /**
-     * Requests that may reuse a key lookup from the last 2 seconds. Only
+     * Requests that may reuse a key lookup from the last 10 seconds. Only
      * reads qualify: a revoked key must fail anything that writes at once.
      */
     rememberValidKey?: (c: Context) => boolean;
 };
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * The browser attaches Enter's session cookie to requests that any other page
+ * sends, and pages on other pollinations.ai hosts count as the same site, so
+ * SameSite=Lax does not stop them. Only Enter's own pages may change anything
+ * with the cookie. Browsers without Sec-Fetch-Site still send Origin.
+ */
+function sentByAnotherOrigin(request: Request): boolean {
+    if (SAFE_METHODS.has(request.method)) return false;
+    const site = request.headers.get("sec-fetch-site");
+    if (site) return site !== "same-origin" && site !== "none";
+    const origin = request.headers.get("origin");
+    return origin !== null && origin !== new URL(request.url).origin;
+}
 
 interface AuthResult {
     user?: RequestUser;
@@ -72,6 +88,7 @@ export const auth = (options: AuthOptions) =>
 
         const authenticateSession = async (): Promise<AuthResult | null> => {
             if (!options.allowSessionCookie) return null;
+            if (sentByAnotherOrigin(c.req.raw)) return null;
             const result = await client.api.getSession({
                 headers: c.req.raw.headers,
             });

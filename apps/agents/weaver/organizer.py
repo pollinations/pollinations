@@ -93,6 +93,28 @@ def area_names() -> list:
     return re.findall(r"^### (.+)$", section, re.MULTILINE)
 
 
+def bad_request_diagnostics(response: requests.Response) -> str:
+    """Log only known error codes and UUID request IDs, never arbitrary response text."""
+    fields = []
+    try:
+        body = response.json()
+        error = body.get("error") if isinstance(body, dict) else None
+        code = error.get("code") if isinstance(error, dict) else None
+        if code in (
+            "BAD_REQUEST", "content_blocked", "content_policy_violation",
+            "failed_to_download_image", "invalid_image_url", "image_too_large",
+            "unsupported_image_media_type", "output_token_limit_exceeded",
+            "unsupported_parameter", "invalid_request_error",
+        ):
+            fields.append(code)
+    except ValueError:
+        pass
+    request_id = response.headers.get("x-request-id", "")
+    if re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", request_id):
+        fields.append(f"request_id={request_id}")
+    return f" ({', '.join(fields)})" if fields else ""
+
+
 def ask_ai(user_prompt: str) -> Optional[dict]:
     """Return Weaver's object, or None when inference is temporarily unavailable.
 
@@ -116,7 +138,8 @@ def ask_ai(user_prompt: str) -> Optional[dict]:
         else:
             status = response.status_code
             if 400 <= status < 500 and status != 429:
-                raise SystemExit(f"AI rejected request: HTTP {status}")
+                details = bad_request_diagnostics(response) if status == 400 else ""
+                raise SystemExit(f"AI rejected request: HTTP {status}{details}")
             if status == 200:
                 try:
                     data = response.json()
@@ -260,7 +283,7 @@ def item_source(labels: set) -> str:
 
 @cache
 def paying_customers() -> Optional[set]:
-    """GitHub IDs of people who have paid for Pollen, or None when the list can't be read."""
+    """GitHub IDs of people who have bought credits, or None when the list can't be read."""
     token = os.getenv("TINYBIRD_READ_TOKEN")
     if not token:
         return None

@@ -8,7 +8,7 @@ export const POLLEN_BILLING_PRECISION = 8;
 
 export function roundPollenLedgerAmount(amount: number): number {
     if (!Number.isFinite(amount)) {
-        throw new RangeError("Pollen ledger amount must be finite");
+        throw new RangeError("Credit ledger amount must be finite");
     }
     const factor = 10 ** POLLEN_BILLING_PRECISION;
     const rounded = Math.round(amount * factor) / factor;

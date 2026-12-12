@@ -34,8 +34,10 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { accountClient, apiClient } from "../../api.ts";
 import { genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
+import { formatUsd } from "../pollen/format-usd.ts";
 import {
     QUEST_STATUS_UPDATED_EVENT,
+    questClaimableAmount,
     questNavLabel,
 } from "../quests/quest-nav-status.ts";
 import {
@@ -107,7 +109,10 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         (location.search as { view?: unknown }).view,
     );
     const activePage = activeNavItem?.id;
-    const pollenHash = activePage === "pollen" ? location.hash : "";
+    const sectionHash =
+        activePage === "pollen" || activePage === "account"
+            ? location.hash
+            : "";
     const questStatus = useQuestNavStatus(showQuestStatus);
 
     useDashboardShellBodyClass();
@@ -146,8 +151,8 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         const scrollElement = mainScrollRef.current;
         if (!scrollElement) return;
 
-        if (pollenHash === "buy-pollen") {
-            const target = scrollElement.querySelector("#buy-pollen");
+        if (sectionHash === "buy-pollen" || sectionHash === "connectors") {
+            const target = scrollElement.querySelector(`#${sectionHash}`);
             if (target instanceof HTMLElement) {
                 const scrollRect = scrollElement.getBoundingClientRect();
                 const targetRect = target.getBoundingClientRect();
@@ -163,7 +168,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         }
 
         scrollElement.scrollTo({ top: 0, behavior: "auto" });
-    }, [activePage, pollenHash]);
+    }, [activePage, sectionHash]);
 
     const rail = (
         <DashboardRail
@@ -245,12 +250,14 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     );
 };
 
-function useQuestNavStatus(enabled: boolean): string | null {
-    const [label, setLabel] = useState<string | null>(null);
+type QuestNavStatus = { label: string | null; claimable: number };
+
+function useQuestNavStatus(enabled: boolean): QuestNavStatus | null {
+    const [status, setStatus] = useState<QuestNavStatus | null>(null);
 
     useEffect(() => {
         if (!enabled) {
-            setLabel(null);
+            setStatus(null);
             return;
         }
 
@@ -271,10 +278,13 @@ function useQuestNavStatus(enabled: boolean): string | null {
                     rewardsResponse.json(),
                 ]);
                 if (!cancelled && currentRequest === requestId) {
-                    setLabel(questNavLabel(catalog.quests, rewards.rewards));
+                    setStatus({
+                        label: questNavLabel(catalog.quests, rewards.rewards),
+                        claimable: questClaimableAmount(rewards.rewards),
+                    });
                 }
             } catch {
-                if (!cancelled && currentRequest === requestId) setLabel(null);
+                if (!cancelled && currentRequest === requestId) setStatus(null);
             }
         };
         const handleUpdate = () => void refresh();
@@ -290,7 +300,7 @@ function useQuestNavStatus(enabled: boolean): string | null {
         };
     }, [enabled]);
 
-    return label;
+    return status;
 }
 
 function useDashboardShellBodyClass(): void {
@@ -312,7 +322,7 @@ type DashboardRailProps = {
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     accountArea?: ReactNode;
-    questStatus: string | null;
+    questStatus: QuestNavStatus | null;
     onNavigate: () => void;
 };
 
@@ -433,13 +443,13 @@ const MobileMenuButton: FC<{
 );
 
 /** "49 claimable" → "49"; nothing for other quest statuses. */
-const claimableCount = (status: string | null) =>
+const claimableCount = (status: string | null | undefined) =>
     status?.match(/^(\d+) claimable/)?.[1] ?? null;
 
 const NavRow: FC<{
     item: DashboardNavItem;
     active: boolean;
-    questStatus: string | null;
+    questStatus: QuestNavStatus | null;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     onNavigate: () => void;
 }> = ({ item, active, questStatus, rowStatus, onNavigate }) => (
@@ -460,15 +470,31 @@ const NavRow: FC<{
         {/* Quests waiting to be claimed: their count in the "New!" badge
             green, right by the label, on the card colour so it reads on the
             selected row too. */}
-        {item.id === "quests" && claimableCount(questStatus) && (
+        {item.id === "quests" && claimableCount(questStatus?.label) && (
             <Chip
                 intent="news"
                 size="sm"
-                title={questStatus ?? undefined}
+                title={questStatus?.label ?? undefined}
                 className="!bg-surface-opaque"
             >
-                {claimableCount(questStatus)}
+                {claimableCount(questStatus?.label)}
                 <span className="sr-only"> claimable</span>
+            </Chip>
+        )}
+        {/* What those rewards add up to, paid and Quest together: the same
+            chip as My listings' earnings. */}
+        {item.id === "quests" && (questStatus?.claimable ?? 0) > 0 && (
+            <Chip
+                intent="neutral"
+                size="sm"
+                title="Ready to claim"
+                className={cn(
+                    "ml-auto bg-transparent tabular-nums text-theme-text-soft",
+                    active && "text-current!",
+                )}
+            >
+                +{formatUsd(questStatus?.claimable ?? 0)}
+                <span className="sr-only"> ready to claim</span>
             </Chip>
         )}
         {/* A row's balance keeps its paid/Quest colours on the desk; on the
@@ -477,7 +503,7 @@ const NavRow: FC<{
         {rowStatus?.[item.id] && (
             <span
                 className={cn(
-                    "ml-auto inline-flex items-center",
+                    "ml-auto inline-flex min-w-0 items-center",
                     active && "[&_*]:text-current!",
                 )}
             >
@@ -563,7 +589,7 @@ const DocGuides: FC = () => (
         {DOC_GUIDES.map(({ label, tag, icon: Icon, show }) => (
             <a
                 key={tag}
-                href={genDocsUrl(`#tag/${tag}`)}
+                href={genDocsUrl(`/tag/${tag}`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(

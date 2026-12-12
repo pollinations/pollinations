@@ -1767,6 +1767,9 @@ describe("community endpoint helpers", () => {
                 expect(formData.get("size")).toBe("1024x1024");
                 expect(formData.get("quality")).toBe("medium");
                 expect(formData.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(formData.get("n")).toBeNull();
 
                 return Response.json({
                     data: [{ b64_json: TEST_PNG_BASE64 }],
@@ -4587,25 +4590,28 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        expect(uploads).toHaveLength(4);
-        const [firstUrl, secondUrl, videoUrl, fileUrl] = uploads.map(
+        // Gen hands every inline file to Media, which stores each one once
+        // and only records it in the library again.
+        const stored = [...new Set(uploads)];
+        expect(stored).toHaveLength(4);
+        const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
             (id) => `https://media.pollinations.ai/${id}`,
         );
         expect(upstreamMediaUrls).toEqual([
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
         ]);
-        const stored = await media.get(uploads[0]);
-        expect(stored?.headers.get("content-type")).toBe("image/png");
+        const firstFile = await media.get(stored[0]);
+        expect(firstFile?.headers.get("content-type")).toBe("image/png");
         const storedBytes = Buffer.from(
-            await (stored as Response).arrayBuffer(),
+            await (firstFile as Response).arrayBuffer(),
         );
         expect(storedBytes.equals(first)).toBe(true);
         for (const [index, contentType] of [
             "video/mp4",
             "application/pdf",
         ].entries()) {
-            const response = await media.get(uploads[index + 2]);
+            const response = await media.get(stored[index + 2]);
             expect(response?.headers.get("content-type")).toBe(contentType);
             await response?.arrayBuffer();
         }
@@ -6094,6 +6100,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6103,6 +6117,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -6940,7 +6955,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");
@@ -10415,13 +10430,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",

@@ -1,10 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { assetType, collectSiteFiles, verifySiteFiles } from "./sites.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setKeyOverride } from "../lib/config.js";
+import { setOutputMode } from "../lib/output.js";
+import {
+    assetType,
+    collectSiteFiles,
+    sitesCommand,
+    verifySiteFiles,
+} from "./sites.js";
 
 describe("collectSiteFiles", () => {
     let dir: string;
@@ -45,6 +58,26 @@ describe("collectSiteFiles", () => {
         const hashes = new Set(collectSiteFiles(dir).map((file) => file.hash));
 
         expect(hashes.size).toBe(3);
+    });
+
+    it("warns about each symlink it skips", () => {
+        dir = mkdtempSync(join(tmpdir(), "polli-site-"));
+        write("index.html", "<h1>hi</h1>");
+        write("shared/logo.svg", "<svg/>");
+        symlinkSync(join(dir, "shared/logo.svg"), join(dir, "logo.svg"));
+        symlinkSync(join(dir, "shared"), join(dir, "assets"));
+        const stderr = vi
+            .spyOn(process.stderr, "write")
+            .mockImplementation(() => true);
+
+        const paths = collectSiteFiles(dir).map((file) => file.path);
+        const warnings = stderr.mock.calls.map(([chunk]) => String(chunk));
+        stderr.mockRestore();
+
+        expect(paths.sort()).toEqual(["/index.html", "/shared/logo.svg"]);
+        expect(warnings).toHaveLength(2);
+        expect(warnings.join("")).toContain("logo.svg");
+        expect(warnings.join("")).toContain("assets");
     });
 });
 
@@ -141,4 +174,35 @@ describe("verifySiteFiles", () => {
             }
         },
     );
+});
+
+describe("sites delete", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        setKeyOverride(undefined);
+        setOutputMode("human");
+    });
+
+    it("emits the deleted site name as JSON", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+            Response.json({ name: "demo" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+
+        await sitesCommand.parseAsync(["delete", "demo"], { from: "user" });
+
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toMatch(/\/account\/sites\/demo$/);
+        expect(init.method).toBe("DELETE");
+        expect(JSON.parse(stdout)).toEqual({ name: "demo" });
+    });
 });

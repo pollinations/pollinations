@@ -98,7 +98,7 @@ export function OpPollenTab({
                             Model
                         </TableHeaderCell>
                         <TableHeaderCell colSpan={2} align="center">
-                            Pollen used
+                            Credits used
                         </TableHeaderCell>
                         <TableHeaderCell colSpan={2} align="center">
                             Metered cost

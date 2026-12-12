@@ -1299,10 +1299,11 @@ type WokenPort = { origin: string; token?: string; until: number };
 // per sandbox if that matters.
 const wokenPorts = new Map<string, WokenPort>();
 
-// A port page reads its share from D1 at most once per SHARE_CACHE_MS in each
-// isolate. Sharing or unsharing updates the isolate that handles it at once;
-// other isolates keep the old share, its secret and payer, for up to
-// SHARE_CACHE_MS.
+// A port page reads its share, or its absence, from D1 at most once per
+// SHARE_CACHE_MS in each isolate. Sharing or unsharing updates the isolate
+// that handles it at once; other isolates, and a read already in flight here,
+// keep the old share, its secret and payer, for up to SHARE_CACHE_MS. The
+// Discord delivery path reads D1 itself, uncached.
 const SHARE_CACHE_MS = 30_000;
 const portShares = new Map<
     string,

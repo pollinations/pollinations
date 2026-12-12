@@ -1050,6 +1050,52 @@ test("rejects an empty questions map", async ({ apiKey }) => {
     await wait();
 });
 
+test("rejects choice criteria outside one to 255 options before upstream", async ({
+    apiKey,
+    mocks,
+}) => {
+    const tooMany = Object.fromEntries(
+        Array.from({ length: 256 }, (_, index) => [`option${index}`, "x"]),
+    );
+    for (const criteria of [{}, tooMany]) {
+        const { response, wait } = await post("/alpha/decisions", apiKey, {
+            state: "Anything",
+            questions: {
+                pick: {
+                    type: "choice",
+                    instructions: "Pick one.",
+                    criteria,
+                },
+            },
+        });
+        expect(response.status).toBe(400);
+        await wait();
+    }
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+});
+
+test("rejects more than ten score levels before upstream", async ({
+    apiKey,
+    mocks,
+}) => {
+    const { response, wait } = await post("/alpha/decisions", apiKey, {
+        state: "Anything",
+        questions: {
+            rate: {
+                type: "score",
+                instructions: "Rate it.",
+                criteria: Array.from(
+                    { length: 11 },
+                    (_, index) => `level ${index}`,
+                ),
+            },
+        },
+    });
+    expect(response.status).toBe(400);
+    await wait();
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+});
+
 test("a chat model cannot be used on the decisions route", async ({
     apiKey,
     mocks,

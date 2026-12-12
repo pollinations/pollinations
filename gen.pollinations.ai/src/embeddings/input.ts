@@ -43,8 +43,15 @@ function toUserMediaError(error: unknown): unknown {
 }
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
-    const [meta, payload] = dataUrl.split(",", 2);
-    if (!meta?.startsWith("data:") || !payload) {
+    // Only the first comma separates the media type from the payload; a
+    // non-base64 payload may contain more of them.
+    const comma = dataUrl.indexOf(",");
+    if (!dataUrl.startsWith("data:") || comma === -1) {
+        badRequest("Invalid data URL");
+    }
+    const meta = dataUrl.slice(0, comma);
+    const payload = dataUrl.slice(comma + 1);
+    if (!payload) {
         badRequest("Invalid data URL");
     }
     const mimeType =

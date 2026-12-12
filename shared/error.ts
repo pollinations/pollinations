@@ -111,9 +111,11 @@ export function collectUpstreamHeaders(
     return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
+/** `billedUsage` is what the provider already charged for this request, if anything. */
 export async function ensureUpstreamOk(
     response: Response,
     requestUrl: string | URL,
+    billedUsage?: Usage,
 ): Promise<Response> {
     if (response.ok) return response;
     let responseBody: string | undefined;
@@ -135,6 +137,7 @@ export async function ensureUpstreamOk(
         responseBody,
         cause,
         upstreamHeaders: collectUpstreamHeaders(response.headers),
+        billedUsage,
     });
 }
 

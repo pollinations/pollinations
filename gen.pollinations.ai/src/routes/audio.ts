@@ -68,6 +68,7 @@ import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
 import {
     type FallbackCandidate,
+    isRetryableFallbackError,
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
@@ -217,6 +218,11 @@ async function withAudioFallback(
         attempt,
         c.var.track?.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
+        // Only the attempt that ends the request is billed, so an attempt the
+        // provider already charged for (a paid music reference upload) ends it.
+        (error) =>
+            !(error instanceof UpstreamError && error.billedUsage) &&
+            isRetryableFallbackError(error),
     );
 }
 type AudioRefChunk = {
@@ -1781,6 +1787,16 @@ export async function generateMusic(
     let conditioningRef = opts.conditioningRef;
 
     if (referenceAudio) {
+        // The compose body embeds these caller fields after the paid upload,
+        // so a value that cannot be serialized must fail before it.
+        try {
+            JSON.stringify([compositionPlan, conditioningRef]);
+        } catch {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message:
+                    "composition_plan or conditioning_ref is nested too deeply",
+            });
+        }
         const upload = await uploadMusicReference({
             file: referenceAudio,
             modelId,
@@ -1860,7 +1876,15 @@ export async function generateMusic(
         },
         body: JSON.stringify(elevenLabsBody),
     });
-    const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
+    // The reference upload is already paid, so a failed compose still bills
+    // the reference seconds ElevenLabs reported.
+    const response = await ensureUpstreamOk(
+        rawResponse,
+        elevenLabsUrl,
+        uploadedReferenceDuration === undefined
+            ? undefined
+            : createAudioSecondsUsage(uploadedReferenceDuration),
+    );
 
     const contentType = response.headers.get("content-type") || "audio/mpeg";
 

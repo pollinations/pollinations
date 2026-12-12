@@ -90,6 +90,34 @@ describe("callZImageFalAPI", () => {
         });
     });
 
+    it("rejects sizes above the Z-Image pixel cap before calling fal", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+
+        await expect(
+            callZImageFalAPI("a red apple", {
+                ...params,
+                width: 4096,
+                height: 4096,
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("forwards a size exactly at the Z-Image pixel cap", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ images: [] }));
+
+        await expect(
+            callZImageFalAPI("a red apple", {
+                ...params,
+                width: 2048,
+                height: 1152,
+            }),
+        ).rejects.toMatchObject({ status: 502 });
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
     it("rejects a response without fal billable units", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
             Response.json({ images: [{ url: IMAGE_URL }] }),

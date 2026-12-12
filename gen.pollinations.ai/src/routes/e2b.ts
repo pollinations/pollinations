@@ -1102,7 +1102,8 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 discordPublicKey: discordPublicKey?.toLowerCase() ?? null,
             };
             if (azure) await protectAzurePort(c.env, sandboxID, port);
-            wokenPorts.delete(`${port}-${sandboxID}`);
+            const key = `${port}-${sandboxID}`;
+            wokenPorts.delete(key);
             await drizzle(c.env.DB)
                 .insert(sandboxPort)
                 .values({ sandboxId: sandboxID, port, ...share })
@@ -1110,7 +1111,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     target: [sandboxPort.sandboxId, sandboxPort.port],
                     set: share,
                 });
-            portShares.delete(`${port}-${sandboxID}`);
+            portShares.delete(key);
             return c.json({
                 url: `https://${port}-${publicSandboxId(c.env, sandboxID)}.${domain}`,
             });
@@ -1346,7 +1347,8 @@ async function unsharePort(
     sandboxID: string,
     port: number,
 ) {
-    wokenPorts.delete(`${port}-${sandboxID}`);
+    const key = `${port}-${sandboxID}`;
+    wokenPorts.delete(key);
     await drizzle(env.DB)
         .delete(sandboxPort)
         .where(
@@ -1355,7 +1357,7 @@ async function unsharePort(
                 eq(sandboxPort.port, port),
             ),
         );
-    portShares.delete(`${port}-${sandboxID}`);
+    portShares.delete(key);
 }
 
 const portRefusal = (status: number, message: string) =>

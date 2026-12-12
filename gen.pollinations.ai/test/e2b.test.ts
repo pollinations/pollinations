@@ -1888,8 +1888,7 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
     await sharePort(owner.key, sandboxID, 4000);
     expect(await (await visit(host)).text()).toBe("port 4000 says hi");
     const now = Date.now();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
+    vi.useFakeTimers({ toFake: ["Date"], now });
     try {
         expect((await visit(host, "/", noSecret)).status).toBe(403);
         await db.delete(sandboxPort);

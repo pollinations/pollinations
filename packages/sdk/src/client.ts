@@ -1739,7 +1739,9 @@ export class Pollinations {
         // has none, so a File keeps its own name.
         formData.append(
             "file",
-            blob,
+            options.contentType && blob.type !== options.contentType
+                ? blob.slice(0, blob.size, options.contentType)
+                : blob,
             options.name || (blob as Partial<File>).name || "upload",
         );
         if (options.tags?.length) {

@@ -7,20 +7,30 @@ const MAX_RESOLVED_LABELS = 40;
 // The caller's Pollinations key authenticates the proxy. Wikidata is public,
 // so the key is never forwarded upstream.
 
+// BCP 47 variants can carry digits, such as es-419 for Latin American
+// Spanish, and Wikidata stores labels and descriptions under them.
 const languageSchema = z
     .string()
     .min(2)
     .max(16)
-    .regex(/^[a-z-]+$/)
-    .describe("Wikidata language code, for example en, de, or zh-hans.");
+    .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
+    .describe(
+        "Wikidata language code, for example en, de, zh-hans, or es-419.",
+    );
+
+// Wikidata stores many labels under the base language (zh) while its site
+// language is a variant (zh-hans), so try the exact code, the base language,
+// and English before settling for whatever single label came back.
+function languageChain(language) {
+    return [...new Set([language, language.split("-")[0], "en"])];
+}
 
 function pickLanguage(labels, language) {
-    return (
-        labels?.[language]?.value ??
-        labels?.en?.value ??
-        Object.values(labels ?? {})[0]?.value ??
-        null
-    );
+    for (const code of languageChain(language)) {
+        const value = labels?.[code]?.value;
+        if (value) return value;
+    }
+    return Object.values(labels ?? {})[0]?.value ?? null;
 }
 
 function simplifyValue(snak) {
@@ -64,7 +74,7 @@ async function fetchLabels(ids, language) {
             action: "wbgetentities",
             ids: ids.join("|"),
             props: "labels",
-            languages: `${language}|en`,
+            languages: languageChain(language).join("|"),
             format: "json",
             origin: "*",
         }).toString();
@@ -173,13 +183,25 @@ export const wikidataTools = [
             resolve_labels,
         }) => {
             const entityId = id.toUpperCase();
+            // Wikidata sitelinks use the base language, not a variant such as
+            // zh-hans or pt-br, so ask for the base language as well. Without
+            // it the response omits zhwiki entirely and the fallback below can
+            // only reach enwiki.
+            const baseLanguage = language.split("-")[0];
+            const sitefilter = [
+                ...new Set([
+                    `${language}wiki`,
+                    `${baseLanguage}wiki`,
+                    "enwiki",
+                ]),
+            ].join("|");
             const metadataUrl = new URL(`${API_ROOT}/w/api.php`);
             metadataUrl.search = new URLSearchParams({
                 action: "wbgetentities",
                 ids: entityId,
                 props: "labels|descriptions|aliases|sitelinks/urls",
-                languages: `${language}|en`,
-                sitefilter: `${language}wiki|enwiki`,
+                languages: languageChain(language).join("|"),
+                sitefilter,
                 format: "json",
                 origin: "*",
             });
@@ -222,11 +244,11 @@ export const wikidataTools = [
             )) {
                 if (wanted && !wanted.has(property)) continue;
                 const values = [];
-                for (const statement of statements.slice(
-                    0,
-                    max_claims_per_property,
-                )) {
-                    if (!statement.mainsnak?.datavalue) continue;
+                // Snaks without a datavalue (novalue/somevalue) produce no
+                // returned claim, so they must not consume the caller's cap.
+                for (const statement of statements
+                    .filter((statement) => statement.mainsnak?.datavalue)
+                    .slice(0, max_claims_per_property)) {
                     const value = simplifyValue(statement.mainsnak);
                     if (value?.id) referencedIds.add(value.id);
                     values.push({ value, rank: statement.rank });
@@ -236,6 +258,7 @@ export const wikidataTools = [
 
             const sitelink =
                 entity.sitelinks?.[`${language}wiki`] ??
+                entity.sitelinks?.[`${baseLanguage}wiki`] ??
                 entity.sitelinks?.enwiki;
             const referenced_labels = resolve_labels
                 ? await fetchLabels(
@@ -250,9 +273,10 @@ export const wikidataTools = [
                 label: pickLanguage(entity.labels, language),
                 description: pickLanguage(entity.descriptions, language),
                 aliases: (
-                    entity.aliases?.[language] ??
-                    entity.aliases?.en ??
-                    []
+                    languageChain(language)
+                        .map((code) => entity.aliases?.[code])
+                        // An empty variant list must not hide the base language.
+                        .find((list) => list?.length) ?? []
                 ).map((alias) => alias.value),
                 url: `${API_ROOT}/wiki/${entityId}`,
                 wikipedia: sitelink

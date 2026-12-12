@@ -232,12 +232,21 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
     for (const args of [
         { start: "2026-01-01" },
         { start: "2026-01-01", changes: {}, end: "2026-01-02" },
+        { start: "2026-01-31", changes: { months: 1, days: -1 } },
     ])
         assert.equal(
             (await client.callTool({ name: "time_math", arguments: args }))
                 .isError,
             true,
         );
+    const mixedSigns = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-31",
+            changes: { months: 1, days: -1 },
+        },
+    });
+    assert.match(mixedSigns.content[0].text, /same sign/);
     // An empty changes object must name the argument instead of surfacing
     // Temporal's "No valid fields: days,hours,microseconds,..." TypeError.
     const emptyChanges = await client.callTool({
@@ -613,6 +622,22 @@ test("currency tools use fixed public rates without forwarding caller credential
         });
         assert.equal(rejected.isError, true, date);
         assert.match(rejected.content[0].text, /not a calendar date/);
+    }
+    // Frankfurter answers a future day with the latest available rate; that is
+    // not the requested day's rate, so both tools must reject it.
+    for (const [name, args] of [
+        [
+            "currency_convert",
+            { amount: 1, from: "EUR", to: "USD", date: "2999-01-01" },
+        ],
+        [
+            "currency_rates",
+            { base: "EUR", symbols: ["USD"], date: "2999-01-01" },
+        ],
+    ]) {
+        const rejected = await client.callTool({ name, arguments: args });
+        assert.equal(rejected.isError, true, name);
+        assert.match(rejected.content[0].text, /No ECB rates/);
     }
     assert.equal(requests.length, 2);
     assert.equal((await call(client, "currency_list")).EUR, "Euro");
@@ -1072,6 +1097,29 @@ test("check_digit validates published test numbers", async (t) => {
             })
         ).valid,
         true,
+    );
+});
+
+test("check_digit omits expected when the check digit is correct", async (t) => {
+    const client = await clientFor(t);
+    for (const [scheme, value] of [
+        ["isbn10", "080442957X"],
+        ["isbn13", "9780306406157"],
+        ["ean13", "4006381333931"],
+    ]) {
+        assert.deepEqual(
+            await call(client, "check_digit", { scheme, value }),
+            { valid: true, expected: null },
+            `${scheme} ${value}`,
+        );
+    }
+    assert.deepEqual(
+        await call(client, "check_digit", {
+            scheme: "ean13",
+            value: "4006381333932",
+        }),
+        { valid: false, expected: "1" },
+        "ean13 4006381333932",
     );
 });
 
@@ -2590,6 +2638,30 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
             "2011-12-31T19:00:00Z",
         ],
     );
+    // The same skip deep in the COUNT budget must not consume a COUNT slot:
+    // Apia's 3650-run series ends on local 2021-12-17, one day later than an
+    // identical series without the skip, so both the 3649th and the 3650th
+    // occurrence are still after 2021-12-15T00:00:00Z.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-15T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-15T17:00:00Z", "2021-12-16T17:00:00Z"],
+    );
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-16T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-16T17:00:00Z"],
+    );
 });
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {
@@ -2977,7 +3049,10 @@ test("url_parse keeps query keys that collide with object properties", async (t)
         url: "https://example.com/?toString=x&__proto__=y&constructor=z",
     });
     assert.deepEqual(result.query.toString, ["x"]);
-    assert.deepEqual(result.query.__proto__, ["y"]);
+    assert.deepEqual(
+        Object.getOwnPropertyDescriptor(result.query, "__proto__")?.value,
+        ["y"],
+    );
     assert.deepEqual(result.query.constructor, ["z"]);
     // An unknown scheme named like an object property has no default port.
     assert.equal(

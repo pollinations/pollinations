@@ -595,6 +595,59 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
     await c.close();
 });
 
+test("feed XML keeps inline Atom XHTML content in document order", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Inline</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div>',
+    );
+});
+
+test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div></title><summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div></summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Body</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].title,
+        '<div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div>',
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div>',
+    );
+    const namespaced = parseFeed(
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>F</atom:title><atom:entry><atom:title>T</atom:title><atom:summary type="xhtml"><div><p>Ns sum</p></div></atom:summary></atom:entry></atom:feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(namespaced.entries[0].summary, "<div><p>Ns sum</p></div>");
+    const selfClosing = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><summary type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(selfClosing.entries[0].title, "Empty");
+    assert.equal(selfClosing.entries[1].title, "Next");
+    assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("a self-closing Atom XHTML content does not swallow the next entry", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].title, "Empty");
+    assert.equal(atom.entries[1].title, "Next");
+    assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
 test("feed_discover reads a page built to make its patterns backtrack", async (t) => {
     const pages = {
         // Small enough that the old pattern finishes, but takes over 10 seconds.
@@ -1182,15 +1235,36 @@ test("wikipedia_most_read fetches featured feed with explicit date, language, an
     });
 });
 
-test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread", async (t) => {
+test("wikipedia_most_read falls back when today's feed has no mostread", async (t) => {
+    const today = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 86_400_000)
         .toISOString()
         .slice(0, 10);
-    const [year, month, day] = new Date().toISOString().slice(0, 10).split("-");
-    let seenUrl;
+    const pathFor = (iso) => {
+        const [year, month, day] = iso.split("-");
+        return `/feed/v1/wikipedia/en/featured/${year}/${month}/${day}`;
+    };
+    const seenPaths = [];
     t.mock.method(globalThis, "fetch", async (input) => {
-        seenUrl = new URL(input);
-        return Response.json({});
+        seenPaths.push(new URL(input).pathname);
+        if (seenPaths.length === 1) return Response.json({});
+        return Response.json({
+            mostread: {
+                date: "2026-12-05Z",
+                articles: [
+                    {
+                        title: "Fallback",
+                        views: 1234,
+                        description: "A fallback article",
+                        content_urls: {
+                            desktop: {
+                                page: "https://en.wikipedia.org/wiki/Fallback",
+                            },
+                        },
+                    },
+                ],
+            },
+        });
     });
 
     const c = await client();
@@ -1200,15 +1274,21 @@ test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread",
         arguments: {},
     });
     assert.notEqual(result.isError, true, JSON.stringify(result));
-    assert.equal(
-        seenUrl.pathname,
-        `/feed/v1/wikipedia/en/featured/${year}/${month}/${day}`,
-    );
+    assert.deepEqual(seenPaths, [pathFor(today), pathFor(yesterday)]);
     assert.deepEqual(JSON.parse(result.content[0].text), {
-        date: yesterday,
+        date: "2026-12-05",
         language: "en",
-        totalAvailable: 0,
-        articles: [],
+        totalAvailable: 1,
+        articles: [
+            {
+                rank: 1,
+                title: "Fallback",
+                views: 1234,
+                description: "A fallback article",
+                extract: null,
+                url: "https://en.wikipedia.org/wiki/Fallback",
+            },
+        ],
     });
 });
 
@@ -1241,6 +1321,10 @@ test("wikipedia_most_read rejects invalid date, language, and limit before fetch
         { date: "2026-02-30" },
         { date: "2026/03/15" },
         { date: "not-a-date" },
+        { date: new Date().toISOString().slice(0, 10) },
+        {
+            date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+        },
         { language: "../en" },
         { language: "english" },
         { language: "12" },

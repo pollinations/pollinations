@@ -16,8 +16,8 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type Stripe from "stripe";
-import { createAuth } from "../auth.ts";
 import type { Env } from "../env.ts";
+import { type AuthEnv, auth } from "../middleware/auth.ts";
 import { getCohortFromCountry } from "../utils/currency-router.ts";
 import {
     captureFromRequest,
@@ -46,13 +46,15 @@ import { expireOpenStripeCheckoutSessions } from "../utils/stripe-fraud-ban.ts";
  * Checkout keeps pack pricing USD-native and lets Stripe Adaptive Pricing
  * localize buyer presentment where supported.
  */
+const sessionAuth = auth({ allowSessionCookie: true, allowApiKey: false });
+
 export const stripeRoutes = new Hono<Env>()
     /**
      * GET /api/stripe/checkout/:packKey
      * Redirect to hosted Stripe Checkout for a pack: first card payments,
      * new cards and every method the pay modal doesn't show.
      */
-    .get("/checkout/:packKey", async (c) => {
+    .get("/checkout/:packKey", sessionAuth, async (c) => {
         // A server error is reported like any other, then the buyer is sent
         // back below.
         const session = await createPackCheckoutSession(c, "hosted").catch(
@@ -82,7 +84,7 @@ export const stripeRoutes = new Hono<Env>()
      * The same Checkout Session for the wallet's pay modal: our own screen,
      * with Stripe.js paying through the buyer's saved card.
      */
-    .post("/checkout/:packKey/session", async (c) => {
+    .post("/checkout/:packKey/session", sessionAuth, async (c) => {
         const session = await createPackCheckoutSession(c, "elements");
         if (session instanceof Response) return session;
         return c.json({
@@ -97,8 +99,8 @@ export const stripeRoutes = new Hono<Env>()
      * Where the signed-in buyer's own pack purchase stands, so the wallet can
      * say "added" only once the webhook credited it.
      */
-    .get("/checkout/sessions/:sessionId", async (c) => {
-        const user = await requireSessionUser(c);
+    .get("/checkout/sessions/:sessionId", sessionAuth, async (c) => {
+        const user = c.var.auth.requireUser();
         const sessionId = c.req.param("sessionId");
 
         const credit = await c.env.DB.prepare(
@@ -172,8 +174,8 @@ export const stripeRoutes = new Hono<Env>()
      * GET /api/stripe/billing
      * Return Stripe Portal-backed billing and auto top-up state.
      */
-    .get("/billing", async (c) => {
-        const user = await requireSessionUser(c);
+    .get("/billing", sessionAuth, async (c) => {
+        const user = c.var.auth.requireUser();
         return c.json({
             ...(await getBillingOverview(c.env, user.id)),
             ipCountry: c.req.header("cf-ipcountry") ?? null,
@@ -187,8 +189,8 @@ export const stripeRoutes = new Hono<Env>()
      * "details"` the billing details; either returns once it is done.
      * Without it, the portal's home page.
      */
-    .post("/billing/portal", async (c) => {
-        const user = await requireSessionUser(c);
+    .post("/billing/portal", sessionAuth, async (c) => {
+        const user = c.var.auth.requireUser();
         const limited = await limitStripeSession(c, user.id);
         if (limited) return limited;
 
@@ -244,8 +246,8 @@ export const stripeRoutes = new Hono<Env>()
      * Save current user's auto top-up preferences. Charging is triggered by
      * the internal usage flow after future billing deductions, not on enable.
      */
-    .patch("/auto-top-up", async (c) => {
-        const user = await requireSessionUser(c);
+    .patch("/auto-top-up", sessionAuth, async (c) => {
+        const user = c.var.auth.requireUser();
         const body = (await c.req.json().catch(() => null)) as {
             enabled?: boolean;
             packAmountUsd?: number;
@@ -324,7 +326,7 @@ type CheckoutUiMode = "hosted" | "elements";
  * Pricing may localize the regular checkout. CF-IPCountry → CohortId for analytics.
  */
 async function createPackCheckoutSession(
-    c: Context<Env>,
+    c: Context<Env & AuthEnv>,
     uiMode: CheckoutUiMode,
 ): Promise<Response | Stripe.Checkout.Session> {
     const pack = getPollenPackByKey(c.req.param("packKey") ?? "");
@@ -335,17 +337,12 @@ async function createPackCheckoutSession(
         return c.json({ error: "Invalid pack" }, 400);
     }
 
-    // Get authenticated user
-    const auth = createAuth(c.env, c.executionCtx);
-    const session = await auth.api.getSession({
-        headers: c.req.raw.headers,
-    });
-
-    if (!session?.user?.id) {
+    const sessionUser = c.var.auth.user;
+    if (!sessionUser?.id) {
         return c.json({ error: "Authentication required" }, 401);
     }
 
-    const userId = session.user.id;
+    const userId = sessionUser.id;
     const limited = await limitStripeSession(c, userId);
     if (limited) return limited;
 
@@ -523,7 +520,7 @@ async function createPackCheckoutSession(
  * started there, else the Credits page. Both paths are fixed here, so the
  * return URL is always on this origin.
  */
-function walletReturnUrl(c: Context<Env>): URL {
+function walletReturnUrl(c: Context<Env & AuthEnv>): URL {
     const url = new URL(
         c.req.query("return") === "top-up" ? "/top-up" : "/pollen",
         c.env.STRIPE_SUCCESS_URL || PUBLIC_URLS.enter.production,
@@ -534,7 +531,10 @@ function walletReturnUrl(c: Context<Env>): URL {
 }
 
 /** All ways of opening Stripe share the buyer's session-creation allowance. */
-async function limitStripeSession(c: Context<Env>, userId: string) {
+async function limitStripeSession(
+    c: Context<Env & AuthEnv>,
+    userId: string,
+) {
     const limiter = c.env.ACTION_RATE_LIMITER;
     if (
         limiter &&
@@ -548,21 +548,6 @@ async function limitStripeSession(c: Context<Env>, userId: string) {
         );
     }
     return null;
-}
-
-async function requireSessionUser(c: Context<Env>) {
-    const auth = createAuth(c.env, c.executionCtx);
-    const session = await auth.api.getSession({
-        headers: c.req.raw.headers,
-    });
-
-    if (!session?.user?.id) {
-        throw new HTTPException(401, {
-            message: "Authentication required",
-        });
-    }
-
-    return session.user;
 }
 
 async function isInternalRequest(

@@ -630,7 +630,11 @@ test.each([
         session.client.close(1000, "done");
         await cancel;
         if (done) session.upstream.server.send(JSON.stringify(done));
-        else vi.advanceTimersByTime(20_000);
+        else {
+            vi.advanceTimersByTime(19_999);
+            expect(session.upstream.client.readyState).toBe(WebSocket.OPEN);
+            vi.advanceTimersByTime(1);
+        }
     } finally {
         vi.useRealTimers();
     }
@@ -639,6 +643,31 @@ test.each([
 
     const user = await waitForPackBalanceBelow(session.userId, 1);
     expect(user?.packBalance).toBeCloseTo(1 - 0.25, 8);
+});
+
+test("charges nothing for a left response that reports zero usage", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "azure-realtime-zero-usage-close-key",
+    });
+    const forwarded = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await forwarded;
+    const cancel = nextJsonMessage(session.upstream.server);
+    const upstreamClose = nextClose(session.upstream.server);
+
+    session.client.close(1000, "done");
+    await cancel;
+    session.upstream.server.send(
+        JSON.stringify({
+            type: "response.done",
+            response: { usage: { input_tokens: 0, output_tokens: 0 } },
+        }),
+    );
+    await upstreamClose;
+    await waitOnExecutionContext(session.ctx);
+
+    expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
 });
 
 test("does not reply to an abnormal Azure close", async () => {

@@ -896,8 +896,9 @@ async function settleRealtimeSession(
 
     const billing = sessionBilling(tracking, usage);
     const { cost, adjustments } = billing;
-    // An unreported response costs the whole hold: the reported usage plus
-    // the reserve set aside for usage not yet reported. The hold already
+    // An unreported response costs the whole hold, which covers the reported
+    // usage plus the reserve set aside for usage not yet reported. Reported
+    // usage above the hold is still charged in full. The hold already
     // includes any BYOP markup, so that charge adds none.
     const price = unreported
         ? {
@@ -1074,7 +1075,8 @@ function collectBillingEvents(
         const responseBilling = extractResponseBilling(eventData);
         if (type === "response.done") {
             billing.openResponses = Math.max(0, billing.openResponses - 1);
-            if (billing.clientClosed && !responseBilling)
+            const response = asRecord(asRecord(eventData).response);
+            if (billing.clientClosed && response.usage == null)
                 billing.usageMissing = true;
         }
         if (responseBilling) {

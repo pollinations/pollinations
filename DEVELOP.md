@@ -1,5 +1,22 @@
 # Setup the development environment
 
+## Start here: no secrets needed
+
+You do not need SOPS keys to contribute. The pull-request checks run without any secrets, so you can run the same checks locally:
+
+```bash
+npm ci                                      # install workspace dependencies
+npm test --workspace @pollinations/sdk      # SDK tests
+npm test --workspace @pollinations/ui       # UI package tests
+npm test --workspace pollinations-gen       # gen.pollinations.ai tests
+npm run typecheck --workspace pollinations-gen
+cd enter.pollinations.ai && npm test && npm run typecheck
+```
+
+Before opening a PR, format and lint the files you changed with `npm run format:changed` (Biome).
+
+The SOPS section below is for maintainers who need to run the services against real providers. If your change needs secrets to test, say so in the issue or PR and a maintainer will help.
+
 
 ##### SOPS
 We use [sops](https://github.com/getsops/sops) with [age](https://github.com/FiloSottile/age) encryption for secrets management.

@@ -2525,6 +2525,50 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    it("bills a failed video at the resolution the provider reported", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const failedPrice = async (resolution?: string) => {
+            const ctx = createExecutionContext();
+            await createTrackedResponseApp(
+                "generate.image",
+                UpstreamError.fromProvider(502, {
+                    message: "The upscaled video could not be downloaded",
+                    billedUsage: { completionVideoSeconds: 4 },
+                    billedPricingInput: resolution ? { resolution } : undefined,
+                }),
+                "prunaai/p-video-upscale",
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream"),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            const event = (await tinybirdRequests.at(-1)?.json()) as {
+                totalPrice: number;
+            };
+            return event.totalPrice;
+        };
+        // The request asked for the default 1080p; Replicate rendered 4K.
+        const requested = await failedPrice();
+        expect(requested).toBeGreaterThan(0);
+        expect(await failedPrice("4k")).toBeCloseTo(requested * 4);
+    });
+
     it("does not bill ordinary TTS when a provider returns JSON with HTTP 200", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -3072,7 +3116,10 @@ describe("tracking observability", () => {
             });
             if (usageKind === "recovered") {
                 bindings.GENERATION_COORDINATOR = {
-                    getByName: () => ({ startAndWait }),
+                    getByName: () => ({
+                        startAndWait,
+                        join: async () => null,
+                    }),
                 } as unknown as CloudflareBindings["GENERATION_COORDINATOR"];
             }
             const ctx = createExecutionContext();

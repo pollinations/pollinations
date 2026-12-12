@@ -151,6 +151,46 @@ test("time conversion handles DST, fractional offsets and invalid dates", async 
         "2026-10-25T00:30:00Z",
     );
 });
+test("time conversion keeps Morocco's Ramadan offset between the two 2019 changes", async (t) => {
+    const client = await clientFor(t);
+    const ramadan = await call(client, "time_convert", {
+        time: "2019-05-10T12:00:00Z",
+        to_timezones: ["Africa/Casablanca"],
+    });
+    assert.equal(
+        ramadan.zones["Africa/Casablanca"],
+        "2019-05-10T12:00:00+00:00[Africa/Casablanca]",
+    );
+    const after = await call(client, "time_convert", {
+        time: "2019-06-10T12:00:00Z",
+        to_timezones: ["Africa/Casablanca"],
+    });
+    assert.equal(
+        after.zones["Africa/Casablanca"],
+        "2019-06-10T13:00:00+01:00[Africa/Casablanca]",
+    );
+    assert.equal(
+        (
+            await call(client, "time_convert", {
+                time: "2019-05-10T12:00:00",
+                from_timezone: "Africa/Casablanca",
+            })
+        ).utc,
+        "2019-05-10T12:00:00Z",
+    );
+    assert.equal(
+        (
+            await client.callTool({
+                name: "time_convert",
+                arguments: {
+                    time: "2019-05-05T02:30:00",
+                    from_timezone: "Africa/Casablanca",
+                },
+            })
+        ).isError,
+        true,
+    );
+});
 test("date math clamps month ends, supports reverse intervals and rejects conflicting inputs", async (t) => {
     const client = await clientFor(t);
     assert.equal(
@@ -192,12 +232,21 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
     for (const args of [
         { start: "2026-01-01" },
         { start: "2026-01-01", changes: {}, end: "2026-01-02" },
+        { start: "2026-01-31", changes: { months: 1, days: -1 } },
     ])
         assert.equal(
             (await client.callTool({ name: "time_math", arguments: args }))
                 .isError,
             true,
         );
+    const mixedSigns = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-31",
+            changes: { months: 1, days: -1 },
+        },
+    });
+    assert.match(mixedSigns.content[0].text, /same sign/);
     // An empty changes object must name the argument instead of surfacing
     // Temporal's "No valid fields: days,hours,microseconds,..." TypeError.
     const emptyChanges = await client.callTool({
@@ -307,6 +356,18 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(zero.total_paid, 1000);
     assert.equal(zero.total_interest, 0);
 
+    // A half-cent payment (120.60 / 120 months) must round up to 1.01.
+    // 1.005 * 100 is stored just below 100.5, so Math.round alone took it down.
+    const halfCent = await call(client, "loan_payment", {
+        principal: 120.6,
+        annual_rate_percent: 0,
+        years: 10,
+        payments_per_year: 12,
+    });
+    assert.equal(halfCent.payment, 1.01);
+    assert.equal(halfCent.total_paid, 120.6);
+    assert.equal(halfCent.total_interest, 0);
+
     // Tiny rates must stay finite and close to principal/periods; cancellation
     // in 1 - exp(-x) used to return Infinity here.
     for (const annual_rate_percent of [1e-12, 1e-15]) {
@@ -329,6 +390,35 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(high.total_paid, 1066.19);
     assert.equal(high.total_interest, 66.19);
 
+    // Large totals keep their cents: the exact total is 172165138083.1048...
+    const large = await call(client, "loan_payment", {
+        principal: 1e11,
+        annual_rate_percent: 12,
+        years: 10,
+    });
+    assert.equal(large.total_paid, 172165138083.1);
+
+    // 8.2 × 15 is 123 payments, but binary multiplication yields
+    // 122.99999999999999; the period count is still a whole number.
+    const oddPeriods = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 5,
+        years: 8.2,
+        payments_per_year: 15,
+    });
+    assert.equal(oddPeriods.periods, 123);
+
+    // The binary product can also land just above the integer: 16.6 × 15 is
+    // 249.00000000000003.
+    const oddPeriodsUp = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 5,
+        years: 16.6,
+        payments_per_year: 15,
+    });
+    assert.equal(oddPeriodsUp.periods, 249);
+
+    // The same rounding must not turn 2.5 payments into 3.
     for (const args of [
         { principal: 0, annual_rate_percent: 6, years: 30 },
         { principal: 1000, annual_rate_percent: -1, years: 1 },
@@ -337,6 +427,12 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
             principal: 1000,
             annual_rate_percent: 6,
             years: 2.5,
+            payments_per_year: 1,
+        },
+        {
+            principal: 1000,
+            annual_rate_percent: 6,
+            years: 1e-300,
             payments_per_year: 1,
         },
     ]) {
@@ -526,6 +622,22 @@ test("currency tools use fixed public rates without forwarding caller credential
         });
         assert.equal(rejected.isError, true, date);
         assert.match(rejected.content[0].text, /not a calendar date/);
+    }
+    // Frankfurter answers a future day with the latest available rate; that is
+    // not the requested day's rate, so both tools must reject it.
+    for (const [name, args] of [
+        [
+            "currency_convert",
+            { amount: 1, from: "EUR", to: "USD", date: "2999-01-01" },
+        ],
+        [
+            "currency_rates",
+            { base: "EUR", symbols: ["USD"], date: "2999-01-01" },
+        ],
+    ]) {
+        const rejected = await client.callTool({ name, arguments: args });
+        assert.equal(rejected.isError, true, name);
+        assert.match(rejected.content[0].text, /No ECB rates/);
     }
     assert.equal(requests.length, 2);
     assert.equal((await call(client, "currency_list")).EUR, "Euro");
@@ -988,6 +1100,29 @@ test("check_digit validates published test numbers", async (t) => {
     );
 });
 
+test("check_digit omits expected when the check digit is correct", async (t) => {
+    const client = await clientFor(t);
+    for (const [scheme, value] of [
+        ["isbn10", "080442957X"],
+        ["isbn13", "9780306406157"],
+        ["ean13", "4006381333931"],
+    ]) {
+        assert.deepEqual(
+            await call(client, "check_digit", { scheme, value }),
+            { valid: true, expected: null },
+            `${scheme} ${value}`,
+        );
+    }
+    assert.deepEqual(
+        await call(client, "check_digit", {
+            scheme: "ean13",
+            value: "4006381333932",
+        }),
+        { valid: false, expected: "1" },
+        "ean13 4006381333932",
+    );
+});
+
 test("check_digit rejects values that are not the shape of their scheme", async (t) => {
     const client = await clientFor(t);
     for (const args of [
@@ -1106,6 +1241,34 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("integer_math uses the whole digit budget for a power", async (t) => {
+    const client = await clientFor(t);
+    // 10**50001 has 50002 digits, but counting the base's digits (2) times
+    // the exponent overestimates it at 100002 and refused a result that fits.
+    const belowCap = await call(client, "integer_math", {
+        a: "10",
+        operator: "power",
+        b: "50001",
+    });
+    assert.equal(belowCap.result.length, 50002);
+    assert.match(belowCap.result, /^1(?:0+)$/);
+
+    // 2**332192 is exactly 100000 digits, the largest accepted result;
+    // 2**332193 is one digit over.
+    const atCap = await call(client, "integer_math", {
+        a: "2",
+        operator: "power",
+        b: "332192",
+    });
+    assert.equal(atCap.result.length, 100000);
+    const overCap = await client.callTool({
+        name: "integer_math",
+        arguments: { a: "2", operator: "power", b: "332193" },
+    });
+    assert.equal(overCap.isError, true);
+    assert.match(overCap.content[0].text, /100001 digits/);
 });
 
 test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
@@ -2475,6 +2638,30 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
             "2011-12-31T19:00:00Z",
         ],
     );
+    // The same skip deep in the COUNT budget must not consume a COUNT slot:
+    // Apia's 3650-run series ends on local 2021-12-17, one day later than an
+    // identical series without the skip, so both the 3649th and the 3650th
+    // occurrence are still after 2021-12-15T00:00:00Z.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-15T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-15T17:00:00Z", "2021-12-16T17:00:00Z"],
+    );
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-16T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-16T17:00:00Z"],
+    );
 });
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {
@@ -2862,7 +3049,10 @@ test("url_parse keeps query keys that collide with object properties", async (t)
         url: "https://example.com/?toString=x&__proto__=y&constructor=z",
     });
     assert.deepEqual(result.query.toString, ["x"]);
-    assert.deepEqual(result.query.__proto__, ["y"]);
+    assert.deepEqual(
+        Object.getOwnPropertyDescriptor(result.query, "__proto__")?.value,
+        ["y"],
+    );
     assert.deepEqual(result.query.constructor, ["z"]);
     // An unknown scheme named like an object property has no default port.
     assert.equal(

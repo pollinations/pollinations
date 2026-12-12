@@ -246,7 +246,34 @@ function routerUsage(payload, status) {
     };
 }
 
+// The hosted router also runs tools it doesn't list (remote bash, the
+// workbench, each connected app's tools) on the platform's Composio account.
+// Only calls to these are proxied.
+const ROUTER_TOOLS = new Set([
+    "COMPOSIO_SEARCH_TOOLS",
+    "COMPOSIO_GET_TOOL_SCHEMAS",
+    "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
+]);
+
 async function proxyRouter(request, userId, payload, env, fetchImpl) {
+    // A POST carries one JSON-RPC message (possibly a response, which has no
+    // method); GET, HEAD and DELETE carry none. Batches are refused.
+    const isPost = request.method === "POST";
+    if (
+        isPost &&
+        (typeof payload !== "object" ||
+            payload === null ||
+            Array.isArray(payload))
+    ) {
+        throw new ComposioFailure(400, "Invalid MCP request");
+    }
+    if (
+        payload?.method === "tools/call" &&
+        !ROUTER_TOOLS.has(payload.params?.name)
+    ) {
+        throw new ComposioFailure(400, "Unknown Composio tool");
+    }
     const incomingSession = request.headers.get("mcp-session-id");
     let session;
     let transportSessionId;
@@ -283,10 +310,8 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
         response = await fetchImpl(session.mcp.url, {
             method: request.method,
             headers,
-            body:
-                request.method === "GET" || request.method === "HEAD"
-                    ? undefined
-                    : request.body,
+            // The body as sent: re-encoding would round large numbers.
+            body: isPost ? request.body : undefined,
             redirect: "manual",
         });
     } catch {

@@ -126,8 +126,8 @@ export const accountTools = [
     [
         "getBalance",
         "Get the current balance for the authenticated API key. " +
-            "Returns key-scoped balance if the key has its own budget, otherwise account-wide. " +
-            "Requires an API key with 'account:usage' permission.",
+            "A key with its own budget sees that budget and needs no extra permission; " +
+            "otherwise this requires 'account:usage' and returns the account-wide balance.",
         {},
         getBalance,
     ],

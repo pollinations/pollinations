@@ -234,6 +234,10 @@ describe("runReplicatePrediction", () => {
             "malformed image input",
             "cannot identify image file '/tmp/tmpuv5xc__efile.jpg'",
         ],
+        [
+            "lip sync source without a face",
+            "Async prediction failed: ValueError: no face found in the video",
+        ],
     ])("classifies %s as 400 (user input error)", async (_, errorMessage) => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(

@@ -1,3 +1,4 @@
+import { completedFunctionCalls } from "@shared/schemas/response-function-items.ts";
 import { createParser } from "eventsource-parser";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import {
@@ -6,8 +7,14 @@ import {
     RESPONSE_TERMINAL_EVENT_TYPES,
 } from "./tracking.js";
 
-export class ResponsesUsageError extends Error {
-    override readonly name = "ResponsesUsageError";
+export class ResponsesStreamError extends Error {
+    override readonly name = "ResponsesStreamError";
+    constructor(
+        message: string,
+        readonly code = "usage_missing",
+    ) {
+        super(message);
+    }
 }
 
 function eventType(value: unknown): string | undefined {
@@ -20,7 +27,8 @@ export function createResponsesStreamUsageValidator() {
     const decoder = new TextDecoder();
     let terminalSeen = false;
     let sequenceNumber = -1;
-    let validationError: ResponsesUsageError | undefined;
+    let validationError: ResponsesStreamError | undefined;
+    const items: Record<string, unknown>[] = [];
 
     const parser = createParser({
         onEvent(message) {
@@ -32,7 +40,7 @@ export function createResponsesStreamUsageValidator() {
                     message.event &&
                     RESPONSE_TERMINAL_EVENT_TYPES.has(message.event)
                 ) {
-                    validationError = new ResponsesUsageError(
+                    validationError = new ResponsesStreamError(
                         "Responses provider returned a malformed terminal event",
                     );
                 }
@@ -50,6 +58,22 @@ export function createResponsesStreamUsageValidator() {
                 }
             }
             const type = eventType(event) ?? message.event;
+            if (type === "response.output_item.done") {
+                // Clients send these items back as history, so one gen
+                // would reject there must not reach them at all.
+                const item = (event as { item?: unknown }).item;
+                try {
+                    if (!item || typeof item !== "object") throw new Error();
+                    items.push(item as Record<string, unknown>);
+                    completedFunctionCalls(items);
+                } catch {
+                    validationError = new ResponsesStreamError(
+                        "Responses provider returned an invalid output item",
+                        "invalid_output_item",
+                    );
+                }
+                return;
+            }
             if (type === "error" || type === "response.failed") {
                 terminalSeen = true;
                 return;
@@ -62,7 +86,7 @@ export function createResponsesStreamUsageValidator() {
                 message.event,
             );
             if (!getResponsesEventUsage(normalizedEvent)) {
-                validationError = new ResponsesUsageError(
+                validationError = new ResponsesStreamError(
                     "Responses provider omitted valid terminal usage",
                 );
             }
@@ -84,7 +108,7 @@ export function createResponsesStreamUsageValidator() {
             parser.reset({ consume: true });
             if (validationError) throw validationError;
             if (!terminalSeen) {
-                throw new ResponsesUsageError(
+                throw new ResponsesStreamError(
                     "Responses provider ended without a terminal usage event",
                 );
             }
@@ -94,16 +118,16 @@ export function createResponsesStreamUsageValidator() {
 
 /**
  * Preserve valid upstream SSE bytes and end invalid streams with a Responses
- * error event when the provider omits terminal usage.
+ * error event when the provider omits terminal usage or sends a bad item.
  */
-function responsesUsageErrorEvent(
-    error: ResponsesUsageError,
+function responsesStreamErrorEvent(
+    error: ResponsesStreamError,
     sequenceNumber: number,
 ): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(
         `event: error\ndata: ${JSON.stringify({
             type: "error",
-            code: "usage_missing",
+            code: error.code,
             message: error.message,
             param: null,
             sequence_number: sequenceNumber,
@@ -117,7 +141,7 @@ export function requireResponsesStreamUsage(
     const validator = createResponsesStreamUsageValidator();
 
     return validatedSSEStream(body, validator, (error) => {
-        if (!(error instanceof ResponsesUsageError)) throw error;
-        return responsesUsageErrorEvent(error, validator.nextSequenceNumber);
+        if (!(error instanceof ResponsesStreamError)) throw error;
+        return responsesStreamErrorEvent(error, validator.nextSequenceNumber);
     });
 }

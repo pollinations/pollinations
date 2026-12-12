@@ -757,6 +757,45 @@ describe("direct Responses transport", () => {
         expect(output).not.toContain("[DONE]");
     });
 
+    it("ends a stream at an output item gen would reject as history", async () => {
+        const done = (item: unknown) =>
+            `event: response.output_item.done\ndata: ${JSON.stringify({
+                type: "response.output_item.done",
+                item,
+            })}\n\n`;
+        const call = {
+            type: "function_call",
+            call_id: "call_1",
+            name: "web_search",
+            arguments: "{}",
+        };
+        const result = {
+            type: "function_call_output",
+            call_id: "call_1",
+            output: "found",
+        };
+        for (const bad of [
+            // An MCP tool result passed through as an object, not text.
+            {
+                ...result,
+                output: { isError: true, content: [{ type: "text" }] },
+            },
+            // A second result for a call that already has one.
+            result,
+        ]) {
+            const source = new Response(done(call) + done(result) + done(bad))
+                .body as ReadableStream<Uint8Array<ArrayBuffer>>;
+            const output = await new Response(
+                requireResponsesStreamUsage(source),
+            ).text();
+            expect(output.split("response.output_item.done")).toHaveLength(
+                // Two valid items, each named in its event and data lines.
+                5,
+            );
+            expect(output).toContain('"code":"invalid_output_item"');
+        }
+    });
+
     it("accepts response.failed with null usage as an unbillable outcome", () => {
         const validator = createResponsesStreamUsageValidator();
         const failed = {

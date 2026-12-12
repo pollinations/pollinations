@@ -707,13 +707,14 @@ export class Watch extends DurableObject {
         }
     }
 
-    // How old each analytics feed's newest row is, from Tinybird, and each
-    // gen cron's last finished run, from the heartbeat gen writes to its KV;
-    // read every check, null when a read failed. A job that never wrote a
-    // heartbeat is skipped.
+    // How old each analytics feed's newest row is, from Tinybird, the
+    // newest weekly eval run, and each gen cron's last finished run, from
+    // the heartbeat gen writes to its KV; read every check, null when a read
+    // failed. A job that never wrote a heartbeat, or evals that can't be
+    // read, is skipped.
     async freshness(now) {
         try {
-            const [feeds, ...beats] = await Promise.all([
+            const [feeds, runs, ...beats] = await Promise.all([
                 pipe(
                     "infra_watch_freshness",
                     {},
@@ -722,12 +723,17 @@ export class Watch extends DurableObject {
                         fetchImpl: fetch,
                     },
                 ),
+                evalRuns(),
                 ...GEN_HEARTBEATS.map((job) =>
                     this.env.GEN_KV.get(`heartbeat:${job}`),
                 ),
             ]);
             return [
                 ...feeds,
+                ...runs.slice(0, 1).map((run) => ({
+                    source: "model-evals",
+                    age_seconds: (now - Date.parse(run.date)) / 1000,
+                })),
                 ...GEN_HEARTBEATS.flatMap((job, i) =>
                     beats[i] === null
                         ? []

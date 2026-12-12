@@ -147,7 +147,8 @@ const securityReportQuest: QuestDefinition = {
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).
     repeatable: true,
-    rewardAmount: ADVISORY_REWARDS.medium,
+    // Severity sets the amount, so the card shows none.
+    rewardAmount: 0,
     balanceBucket: "tier",
     url: `https://github.com/${REPO}/security/advisories/new`,
 };

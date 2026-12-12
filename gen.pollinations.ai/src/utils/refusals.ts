@@ -1,5 +1,6 @@
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import type { AuthenticatedApiKey } from "@shared/auth/api-key.ts";
+import { isPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import type { UserBalance } from "@shared/billing/balance.ts";
 import { canCoverEstimatedCharge } from "@shared/billing/bucket-selection.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
@@ -50,6 +51,8 @@ function usd(amount: number, ...compared: number[]): string {
         : `$${rounded}`;
 }
 
+const X402_DOCS_URL = "https://gen.pollinations.ai/docs/tag/x402-prepaid-keys";
+
 function keyBudgetLink(c: RefusalContext): string {
     return fixLink(c, "/edit-key", {
         id: c.var.auth?.apiKey?.id,
@@ -95,11 +98,15 @@ function keyBudgetRefusal(
     options: FundsOptions,
     running = false,
 ): PaymentRequiredError {
-    const url = keyBudgetLink(c);
+    // A prepaid key's budget can't be raised; its buyer buys a new key.
+    const prepaid = isPrepaidKey(c.var.auth?.apiKey);
+    const url = prepaid ? fixLink(c, "/api/x402/keys", {}) : keyBudgetLink(c);
     return new PaymentRequiredError(
         "KEY_BUDGET_EXHAUSTED",
         (link, isApiResponse) => {
-            const raise = link("Raise the key budget", url);
+            const raise = prepaid
+                ? `${link("Buy a new prepaid key", url)}, see ${X402_DOCS_URL}`
+                : link("Raise the key budget", url);
             if (options.free)
                 return `Free requests need a key budget of zero or more. ${raise}.`;
             const left =

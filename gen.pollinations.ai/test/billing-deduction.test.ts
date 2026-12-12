@@ -169,6 +169,31 @@ describe("billing deduction", () => {
         });
     });
 
+    it("sends a spent prepaid key to buy a new one", async () => {
+        const c = {
+            env,
+            var: {
+                auth: {
+                    apiKey: {
+                        id: "prepaid-key",
+                        pollenBalance: 0,
+                        metadata: { createdVia: "x402" },
+                    },
+                },
+            },
+        } as Parameters<typeof requireFunds>[0];
+        await expect(
+            requireFunds(c, 0.01, async () => ({
+                tierBalance: 0,
+                packBalance: 1,
+            })),
+        ).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+            fixUrl: expect.stringContaining("/api/x402/keys"),
+            message: expect.stringContaining("Buy a new prepaid key ("),
+        });
+    });
+
     it("explains which balance a free request needs", async () => {
         const budgetedKey = { id: "test-key", pollenBalance: -0.01 };
         const c = { env, var: { auth: { apiKey: budgetedKey } } } as Parameters<

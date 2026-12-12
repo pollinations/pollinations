@@ -12,8 +12,31 @@
  * the one non-obvious bit; everything else is a standard JWT.
  */
 
+import { readResponseText } from "../response-bytes.ts";
+
 const GITHUB_API = "https://api.github.com";
 const USER_AGENT = "pollinations-enter";
+// A stalled api.github.com must never pin the calling isolate; 10 s is the
+// house deadline for GitHub API fetches.
+const GITHUB_API_TIMEOUT_MS = 10_000;
+// Error bodies are logged, never parsed: cap what a hostile or broken peer
+// can make us buffer into the thrown message.
+const MAX_ERROR_BODY_BYTES = 4 * 1024;
+
+/** A bounded error-body snippet; large or unreadable bodies yield a marker. */
+async function errorSnippet(res: Response): Promise<string> {
+    try {
+        return await readResponseText(
+            res,
+            MAX_ERROR_BODY_BYTES,
+            (total) => new Error(`error body ${total} bytes exceeds cap`),
+        );
+    } catch {
+        // Drop the rest of an oversized body instead of pinning it.
+        await res.body?.cancel().catch(() => undefined);
+        return "<error body unavailable>";
+    }
+}
 
 export type GithubAppCredentials = {
     appId: string;
@@ -156,10 +179,13 @@ async function appJsonGet<T>(path: string, jwt: string): Promise<T> {
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": USER_AGENT,
         },
+        // 3xx is a failure here, not a redirect to follow with the JWT.
+        redirect: "manual",
+        signal: AbortSignal.timeout(GITHUB_API_TIMEOUT_MS),
     });
     if (!res.ok) {
         throw new Error(
-            `GitHub App GET ${path} -> ${res.status}: ${await res.text()}`,
+            `GitHub App GET ${path} -> ${res.status}: ${await errorSnippet(res)}`,
         );
     }
     return (await res.json()) as T;
@@ -220,11 +246,14 @@ export async function getInstallationToken(
                 "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": USER_AGENT,
             },
+            // 3xx is a failure here, not a redirect to follow with the JWT.
+            redirect: "manual",
+            signal: AbortSignal.timeout(GITHUB_API_TIMEOUT_MS),
         },
     );
     if (res.status !== 201) {
         throw new Error(
-            `GitHub installation token mint -> ${res.status}: ${await res.text()}`,
+            `GitHub installation token mint -> ${res.status}: ${await errorSnippet(res)}`,
         );
     }
     const body = (await res.json()) as { token: string; expires_at: string };

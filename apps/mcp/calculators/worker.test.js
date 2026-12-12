@@ -232,12 +232,21 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
     for (const args of [
         { start: "2026-01-01" },
         { start: "2026-01-01", changes: {}, end: "2026-01-02" },
+        { start: "2026-01-31", changes: { months: 1, days: -1 } },
     ])
         assert.equal(
             (await client.callTool({ name: "time_math", arguments: args }))
                 .isError,
             true,
         );
+    const mixedSigns = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-31",
+            changes: { months: 1, days: -1 },
+        },
+    });
+    assert.match(mixedSigns.content[0].text, /same sign/);
     // An empty changes object must name the argument instead of surfacing
     // Temporal's "No valid fields: days,hours,microseconds,..." TypeError.
     const emptyChanges = await client.callTool({

@@ -10,6 +10,17 @@ name = "PRIVATE_LIBRARY_RATE_LIMITER"
 namespace_id = "1058"
 simple = { limit = 60, period = 60 }
 
+# Default rate limiters for local development and tests (high limits)
+[[ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "default-edge-1"
+simple = { limit = 999999, period = 60 }
+
+[[ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "default-edge-ip-1"
+simple = { limit = 999999, period = 60 }
+
 # Local development server
 [env.development]
 name = "pollinations-media-dev"

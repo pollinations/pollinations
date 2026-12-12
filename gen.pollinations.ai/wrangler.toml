@@ -652,6 +652,37 @@ STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118
 STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
 [env.test]
 
+# Test environment rate limiters (never actually limit in tests)
+[[env.test.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "test-gen-edge-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "test-gen-edge-ip-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "test-gen-action-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "test-gen-invalid-key-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "test-gen-sandbox-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "test-gen-repo-search-1"
+simple = { limit = 999999, period = 60 }
+
 [[env.test.queues.producers]]
 binding = "MEDIA_LIBRARY_RECEIPTS"
 queue = "pollinations-media-receipts-test"

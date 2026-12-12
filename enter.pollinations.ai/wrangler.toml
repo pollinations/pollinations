@@ -475,6 +475,52 @@ STRIPE_PMC = "pmc_1SrYT96O03AauPe8ijLy6sZU"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUGgUdV2Rl8YPNW25UOy4Oj7I3tMnHqwZmncIu9vSMKa3V00munj0lUE"
 [env.test]
 
+# Test environment rate limiters (never actually limit in tests)
+[[env.test.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "test-edge-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "test-edge-ip-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "test-account-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "test-invalid-key-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "test-action-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "test-device-code-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "test-public-route-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "PUBLIC_ROUTE_IP_RATE_LIMITER"
+namespace_id = "test-public-route-ip-1"
+simple = { limit = 999999, period = 60 }
+
+[[env.test.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "test-session-cookie-1"
+simple = { limit = 999999, period = 60 }
+
 [[env.test.services]]
 binding = "MEDIA_LIBRARY"
 service = "pollinations-media-dev"

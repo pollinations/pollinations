@@ -1,5 +1,8 @@
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { getRedirectUris } from "@shared/auth/api-key-metadata.ts";
+import { findPublishableClientKey } from "@shared/auth/api-key-creation.ts";
+import { getRedirectUris, parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import * as schema from "@shared/db/better-auth.ts";
+import { drizzle } from "drizzle-orm/d1";
 import {
     isClientMetadataUrl,
     PKCE_S256_CHALLENGE_REGEX,
@@ -113,11 +116,15 @@ export const oauthRoutes = new Hono<Env>()
                     allowlist = (await fetchClientMetadata(body.clientId))
                         ?.redirectUris;
                 } else {
-                    const result = await c.var.auth.client.api.verifyApiKey({
-                        body: { key: body.clientId },
-                    });
-                    if (result.valid && result.key) {
-                        allowlist = getRedirectUris(result.key.metadata ?? {});
+                    const clientKey = await findPublishableClientKey(
+                        c.var.auth.client,
+                        drizzle(c.env.DB, { schema }),
+                        body.clientId,
+                    );
+                    if (clientKey) {
+                        allowlist = getRedirectUris(
+                            parseMetadata(clientKey.metadata),
+                        );
                     }
                 }
                 if (!allowlist) {

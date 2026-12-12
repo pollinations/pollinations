@@ -1,4 +1,5 @@
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
@@ -494,6 +495,19 @@ async function resolveVisibleModelEntry(
 export const proxyRoutes = new Hono<Env>()
     // Edge rate limiter: first line of defense (10 req/s per IP)
     .use("*", edgeRateLimit)
+    // Editing accepts multipart uploads; cap the raw body before any
+    // parsing or model resolution happens (issue: unbounded pre-parse body).
+    .use(
+        "/v1/images/edits",
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Image edit payload must be 50 MB or smaller.",
+                });
+            },
+        }) as MiddlewareHandler<Env>,
+    )
     // Optional auth for models endpoints - doesn't require auth but uses it if provided
     .use("/v1/models", auth())
     // Canonical IDs contain slashes (`openai/gpt-5-nano`), so match the rest
@@ -1390,14 +1404,6 @@ export const proxyRoutes = new Hono<Env>()
         }),
         // Editing defaults to a cheap model that reads the source image; the
         // generation default (schnell) is text-only and would drop it.
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Image edit payload must be 50 MB or smaller.",
-                });
-            },
-        }),
         resolveModel("generate.image", {
             defaultModel: "openai/gpt-image-1-mini",
         }),

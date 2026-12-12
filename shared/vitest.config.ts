@@ -15,6 +15,7 @@ export default defineConfig({
             "shared/mcp-usage.test.ts",
             "shared/registry/model-info.test.ts",
             "shared/model-health.test.ts",
+            "shared/ipai3-vision-input-rate.test.ts",
         ],
     },
 });

@@ -68,3 +68,158 @@ describe("gen video request", () => {
         }
     });
 });
+
+describe("gen video duration", () => {
+    const veo = {
+        name: "google/veo-3.1-fast",
+        min_duration: 4,
+        max_duration: 8,
+        allowed_durations: [4, 6, 8],
+        pricing: { currency: "pollen" },
+    };
+    const happywan = {
+        name: "alibaba/happywan",
+        min_duration: 2,
+        max_duration: 15,
+        pricing: { currency: "pollen" },
+    };
+
+    const captureErrors = () => {
+        const lines: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            lines.push(String(value));
+            return true;
+        });
+        return lines;
+    };
+
+    // The catalog comes back first, anything else is the generation request.
+    const stubCatalog = (models: unknown[]) => {
+        const requests: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+            requests.push(url);
+            if (url.includes("/image/models"))
+                return new Response(JSON.stringify(models));
+            return new Response(new Uint8Array([1, 2, 3]));
+        });
+        return requests;
+    };
+
+    it("rejects a duration outside the API schema before any request", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--duration", "999"], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain(
+            "--duration must be an integer between 1 and 120",
+        );
+    });
+
+    it("rejects a fractional duration before any request", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--duration", "3.5"], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain(
+            "--duration must be an integer between 1 and 120",
+        );
+    });
+
+    it("refuses a duration outside the model's allowed values", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const requests = stubCatalog([veo]);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--duration", "5"], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toContain("/image/models");
+        expect(errors.join("")).toContain(
+            "--duration 5 is not one of google/veo-3.1-fast's allowed values: 4, 6, 8",
+        );
+    });
+
+    it("refuses a duration below the model's minimum", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        stubCatalog([happywan]);
+
+        await expect(
+            createVideoCommand().parseAsync(
+                ["waves", "--model", "alibaba/happywan", "--duration", "1"],
+                { from: "user" },
+            ),
+        ).rejects.toThrow();
+
+        expect(errors.join("")).toContain(
+            "--duration 1 is below alibaba/happywan's minimum of 2",
+        );
+    });
+
+    it("--estimate refuses a duration above the model's maximum", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const requests = stubCatalog([happywan]);
+
+        await expect(
+            createVideoCommand().parseAsync(
+                [
+                    "waves",
+                    "--model",
+                    "alibaba/happywan",
+                    "--duration",
+                    "99",
+                    "--estimate",
+                ],
+                { from: "user" },
+            ),
+        ).rejects.toThrow();
+
+        // Only the catalog was read: no price is printed for a doomed request.
+        expect(requests).toHaveLength(1);
+        expect(errors.join("")).toContain(
+            "--duration 99 is above alibaba/happywan's maximum of 15",
+        );
+    });
+
+    it("sends a duration the model accepts", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-video-duration-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        const requests = stubCatalog([veo]);
+        try {
+            await createVideoCommand().parseAsync(
+                ["waves", "--duration", "6"],
+                { from: "user" },
+            );
+            const generation = requests.find((url) => url.includes("/video/"));
+            expect(generation).toBeDefined();
+            expect(
+                new URLSearchParams(generation?.split("?")[1]).get("duration"),
+            ).toBe("6");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+});

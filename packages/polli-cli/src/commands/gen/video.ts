@@ -1,7 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
-import { printEstimate } from "../../lib/estimate.js";
+import {
+    durationRejection,
+    printEstimate,
+    resolveMediaModel,
+} from "../../lib/estimate.js";
+import { numberOption } from "../../lib/number-option.js";
 import {
     ExitSignal,
     getOutputMode,
@@ -21,7 +26,10 @@ export function createVideoCommand() {
         .option("--model <model>", "Video model (default: API default)")
         .option("--width <n>", "Video width")
         .option("--height <n>", "Video height")
-        .option("--duration <n>", "Duration in seconds (1-30)")
+        .option(
+            "--duration <n>",
+            "Duration in seconds (the model's own range or allowed values)",
+        )
         .option("--aspect-ratio <ratio>", "16:9 or 9:16")
         .option("--audio", "Include AI soundtrack")
         .option("--seed <n>", "Random seed")
@@ -37,11 +45,19 @@ export function createVideoCommand() {
         .action(async (prompt, opts) => {
             const isHuman = getOutputMode() === "human";
 
+            // The API schema accepts integer seconds 1-120; refuse anything
+            // else here instead of letting the server dump its validation.
+            const duration =
+                opts.duration === undefined
+                    ? undefined
+                    : numberOption("--duration", opts.duration, 1, 120, true);
+
             const params = new URLSearchParams();
             if (opts.model) params.set("model", opts.model);
             if (opts.width) params.set("width", opts.width);
             if (opts.height) params.set("height", opts.height);
-            if (opts.duration) params.set("duration", opts.duration);
+            if (duration !== undefined)
+                params.set("duration", String(duration));
             if (opts.aspectRatio) params.set("aspectRatio", opts.aspectRatio);
             if (opts.audio) params.set("audio", "true");
             if (opts.seed) params.set("seed", opts.seed);
@@ -58,15 +74,34 @@ export function createVideoCommand() {
                 params.set("image", opts.image.join("|"));
             }
 
+            const modelName = opts.model ?? DEFAULT_VIDEO_MODEL;
+            // The catalog narrows the schema per model, so a duration it only
+            // looks valid has to be checked before anything is priced or sent.
+            const model =
+                duration === undefined
+                    ? undefined
+                    : await resolveMediaModel(modelName);
+            if (duration !== undefined && model) {
+                const rejected = durationRejection(model, duration);
+                if (rejected) {
+                    printError(rejected);
+                    throw new ExitSignal(1);
+                }
+            }
+
             if (opts.estimate)
-                return printEstimate(opts.model ?? DEFAULT_VIDEO_MODEL, {
-                    kind: "video",
-                    width: Number(opts.width),
-                    height: Number(opts.height),
-                    references: opts.image?.length ?? 0,
-                    duration: opts.duration ? Number(opts.duration) : undefined,
-                    audio: !!opts.audio,
-                });
+                return printEstimate(
+                    modelName,
+                    {
+                        kind: "video",
+                        width: Number(opts.width),
+                        height: Number(opts.height),
+                        references: opts.image?.length ?? 0,
+                        duration,
+                        audio: !!opts.audio,
+                    },
+                    model,
+                );
 
             const encodedPrompt = encodeURIComponent(prompt);
             const path = `/video/${encodedPrompt}?${params}`;

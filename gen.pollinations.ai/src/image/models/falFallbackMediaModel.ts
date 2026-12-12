@@ -93,8 +93,6 @@ type FalImageFallback = {
     label: string;
     textEndpoint: string;
     editEndpoint: string;
-    // Seedream bills each reference image; Klein's price is per output image.
-    billsReferenceImages?: boolean;
 };
 
 const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
@@ -102,7 +100,6 @@ const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
         label: "Seedream 5 Lite",
         textEndpoint: "bytedance/seedream/v5/lite/text-to-image",
         editEndpoint: "bytedance/seedream/v5/lite/edit",
-        billsReferenceImages: true,
     },
     "black-forest-labs/flux.2-klein-4b:fal": {
         label: "fal FLUX.2 Klein 4B",
@@ -164,12 +161,8 @@ export async function callFalFallbackImage(
             mimeType,
             trackingData: {
                 actualModel: params.model,
-                usage: {
-                    ...(editing && config.billsReferenceImages
-                        ? { promptImageTokens: params.image.length }
-                        : {}),
-                    completionImageTokens: 1,
-                },
+                // fal prices Seedream edits per output image; references are free.
+                usage: { completionImageTokens: 1 },
             },
         };
     } catch (error) {

@@ -3,8 +3,8 @@ import { dirname } from "node:path";
 import { fail } from "./output.js";
 
 /**
- * Fail with a CLI error if `path` is an existing directory, then make sure its
- * parent exists. The output-side twin of `requireFile`.
+ * Fail with a CLI error if `path` is empty or an existing directory, then make
+ * sure its parent exists. The output-side twin of `requireFile`.
  *
  * Call this before a paid request runs: generation is billed before the
  * response is saved, so a destination that cannot hold a file has to be
@@ -13,8 +13,13 @@ import { fail } from "./output.js";
  * slipped through and failed only after the request had been paid for.
  */
 export const prepareOutputPath = (path: string): void => {
-    const stats = statSync(path, { throwIfNoEntry: false });
-    if (stats?.isDirectory())
-        fail(`Cannot write to ${path}: it is a directory, not a file`);
-    mkdirSync(dirname(path), { recursive: true });
+    if (!path.trim()) fail("Cannot write to an empty output path");
+    try {
+        const stats = statSync(path, { throwIfNoEntry: false });
+        if (stats?.isDirectory())
+            fail(`Cannot write to ${path}: it is a directory, not a file`);
+        mkdirSync(dirname(path), { recursive: true });
+    } catch (error) {
+        fail(`Cannot prepare output path ${path}`, error);
+    }
 };

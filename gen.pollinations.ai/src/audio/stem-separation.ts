@@ -29,7 +29,11 @@ export type StemVariation = (typeof STEM_VARIATIONS)[number];
 export const stemRequestCost = createMiddleware<Env>(async (c, next) => {
     const form = c.get("formData");
     const file = form?.get("file");
-    const variation = form?.get("stem_variation_id") ?? "six_stems_v1";
+    const variationField = form?.get("stem_variation_id");
+    const variation =
+        typeof variationField === "string" && variationField
+            ? variationField
+            : "six_stems_v1";
     let seconds: number | undefined;
     if (
         file instanceof File &&
@@ -166,7 +170,11 @@ export async function handleStemSeparation(c: Context<Env>): Promise<Response> {
             message: "Source audio must not be empty.",
         });
     }
-    const variation = form?.get("stem_variation_id") ?? "six_stems_v1";
+    const variationField = form?.get("stem_variation_id");
+    const variation =
+        typeof variationField === "string" && variationField
+            ? variationField
+            : "six_stems_v1";
     if (!STEM_VARIATIONS.includes(variation as StemVariation)) {
         throw new UpstreamError(400, {
             message: "stem_variation_id must be two_stems_v1 or six_stems_v1.",

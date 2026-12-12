@@ -198,24 +198,6 @@ export type TrackEnv = {
 const DISCONNECTED_USAGE_GRACE_MS = 25_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
-function watchClientCancellation(
-    body: ReadableStream<Uint8Array>,
-    onCancel: () => void,
-) {
-    const reader = body.getReader();
-    return new ReadableStream<Uint8Array>({
-        async pull(controller) {
-            const { value, done } = await reader.read();
-            if (done) controller.close();
-            else controller.enqueue(value);
-        },
-        cancel(reason) {
-            onCancel();
-            return reader.cancel(reason);
-        },
-    });
-}
-
 export const track = (eventType: EventType) =>
     createMiddleware<TrackEnv>(async (c, next) => {
         const log = getLogger(["hono", "track"]);
@@ -400,14 +382,20 @@ export const track = (eventType: EventType) =>
                                 ? 1 + MARKUP_PCT
                                 : 1),
                     };
-                    const client = watchClientCancellation(c.res.body, () => {
-                        if (billingStarted) return;
-                        disconnectedAt = Date.now();
-                        disconnectTimer = setTimeout(
-                            () => deadline.abort(),
-                            DISCONNECTED_USAGE_GRACE_MS,
-                        );
-                    });
+                    // An upstream failure also cancels, but then tracking
+                    // fails first and clears the timer.
+                    const client = c.res.body.pipeThrough(
+                        new TransformStream<Uint8Array, Uint8Array>({
+                            cancel() {
+                                if (billingStarted) return;
+                                disconnectedAt = Date.now();
+                                disconnectTimer = setTimeout(
+                                    () => deadline.abort(),
+                                    DISCONNECTED_USAGE_GRACE_MS,
+                                );
+                            },
+                        }),
+                    );
                     c.res = new Response(client, c.res);
                 }
                 // Catalog routes retain their listing's quote. A caller-listed
@@ -423,38 +411,41 @@ export const track = (eventType: EventType) =>
                     if (attempt.settled) continue;
                     const model = attempt.candidate.id;
                     const status = failedAttemptStatus(attempt.error);
-                    await emitRow({
-                        startTime: attempt.startedAt,
-                        endTime: attempt.endedAt,
-                        attemptStartTime: attempt.startedAt,
-                        balanceTracking: balanceTracking(),
-                        responseTracking: {
-                            ...trackJsonErrorUsage(
-                                eventType,
-                                requestTracking,
-                                attempt.candidate,
-                                attempt.error,
-                                pricingInput,
+                    // Not awaited: reading usage must not wait on these.
+                    c.executionCtx.waitUntil(
+                        emitRow({
+                            startTime: attempt.startedAt,
+                            endTime: attempt.endedAt,
+                            attemptStartTime: attempt.startedAt,
+                            balanceTracking: balanceTracking(),
+                            responseTracking: {
+                                ...trackJsonErrorUsage(
+                                    eventType,
+                                    requestTracking,
+                                    attempt.candidate,
+                                    attempt.error,
+                                    pricingInput,
+                                ),
+                                responseStatus: status,
+                                cacheHit: false,
+                                isBilledUsage: false,
+                                isFinal: false,
+                                fallbackUsed:
+                                    model !==
+                                    requestTracking.resolvedModelRequested,
+                                modelUsed: model,
+                                modelProviderUsed:
+                                    attempt.candidate.definition?.provider ??
+                                    requestTracking.modelProvider,
+                            },
+                            errorTracking: collectErrorData(
+                                status,
+                                attempt.error instanceof Error
+                                    ? attempt.error
+                                    : undefined,
                             ),
-                            responseStatus: status,
-                            cacheHit: false,
-                            isBilledUsage: false,
-                            isFinal: false,
-                            fallbackUsed:
-                                model !==
-                                requestTracking.resolvedModelRequested,
-                            modelUsed: model,
-                            modelProviderUsed:
-                                attempt.candidate.definition?.provider ??
-                                requestTracking.modelProvider,
-                        },
-                        errorTracking: collectErrorData(
-                            status,
-                            attempt.error instanceof Error
-                                ? attempt.error
-                                : undefined,
-                        ),
-                    });
+                        }),
+                    );
                 }
                 const tracked = await trackResponse(
                     eventType,

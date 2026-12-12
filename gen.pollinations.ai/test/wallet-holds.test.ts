@@ -1183,6 +1183,7 @@ describe("text requests through the gateway", () => {
         "Responses usage",
         "timeout",
         "failure",
+        "abort",
         "provisional usage",
     ] as const)(
         "settles a cancelled stream once: %s after disconnect",
@@ -1247,18 +1248,27 @@ describe("text requests through the gateway", () => {
                             },
                         })}\n\n`,
                     );
-                    await vi.advanceTimersByTimeAsync(20_000);
                 }
                 if (expires) {
                     await vi.advanceTimersByTimeAsync(20_000);
                     // The provider is no longer read once the hold is billed.
                     await expect(provider.write(first)).rejects.toThrow();
-                    // Billing a Responses usage event already stopped the read.
+                } else if (outcome === "abort") {
+                    // The provider's connection resets mid-answer.
+                    await provider
+                        .abort(new Error("upstream reset"))
+                        .catch(() => {});
                 } else if (outcome !== "Responses usage") {
+                    // A Responses usage event already ended the read.
                     await provider.close();
                 }
                 await cancelled;
-                await waitOnExecutionContext(ctx);
+                // A provider failure fails tracking: nothing is billed.
+                if (outcome === "abort")
+                    await expect(waitOnExecutionContext(ctx)).rejects.toThrow(
+                        "upstream reset",
+                    );
+                else await waitOnExecutionContext(ctx);
                 await vi.advanceTimersByTimeAsync(30_000);
             } finally {
                 vi.useRealTimers();
@@ -1267,7 +1277,8 @@ describe("text requests through the gateway", () => {
             const actual =
                 10 * (rates.promptTextTokens ?? 0) +
                 100 * (rates.completionTextTokens ?? 0);
-            const charge = expires ? held : outcome === "failure" ? 0 : actual;
+            const unbilled = outcome === "failure" || outcome === "abort";
+            const charge = expires ? held : unbilled ? 0 : actual;
             expect(await heldTotal(userId)).toBe(0);
             expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
                 1 - charge,
@@ -1279,7 +1290,8 @@ describe("text requests through the gateway", () => {
             const events = vi
                 .mocked(fetch)
                 .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL);
-            expect(events).toHaveLength(1);
+            expect(events).toHaveLength(outcome === "abort" ? 0 : 1);
+            if (outcome === "abort") return;
             const event = JSON.parse(String(events[0][1]?.body));
             expect(event.totalPrice).toBeCloseTo(charge, 8);
             if (expires)

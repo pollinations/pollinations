@@ -6,6 +6,7 @@ import { decodeEntities } from "./europe-pmc.js";
 // seconds, so each tool call makes exactly one upstream request.
 const API = "https://export.arxiv.org/api/query";
 const ID = /^(?:\d{4}\.\d{4,5}|[A-Za-z][A-Za-z0-9.-]*\/\d{7})(?:v\d+)?$/;
+const VERSIONED = /v\d+$/i;
 const SORTS = {
     relevance: "relevance",
     submitted: "submittedDate",
@@ -17,7 +18,10 @@ const text = (xml, tag) => {
     return match ? decodeEntities(match[1]).replace(/\s+/g, " ").trim() : null;
 };
 
-function parse(xml) {
+// arXiv's own ids always carry a version, which makes an unversioned link
+// resolve to the latest revision. Keep the version in the links only when the
+// caller asked for that exact revision.
+function parse(xml, { pinVersion = false } = {}) {
     const papers = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(
         ([, entry]) => {
             const match = text(entry, "id")?.match(/abs\/(.+?)(?:v(\d+))?$/);
@@ -27,6 +31,7 @@ function parse(xml) {
                     `arXiv: ${text(entry, "summary") ?? "unrecognised entry"}`,
                 );
             const [, id, version] = match;
+            const suffix = pinVersion && version ? `v${version}` : "";
             return {
                 id,
                 version: version ? Number(version) : null,
@@ -47,20 +52,21 @@ function parse(xml) {
                 comment: text(entry, "arxiv:comment"),
                 journal_ref: text(entry, "arxiv:journal_ref"),
                 doi: text(entry, "arxiv:doi"),
-                url: `https://arxiv.org/abs/${id}`,
-                pdf_url: `https://arxiv.org/pdf/${id}`,
+                url: `https://arxiv.org/abs/${id}${suffix}`,
+                pdf_url: `https://arxiv.org/pdf/${id}${suffix}`,
             };
         },
     );
     return { total: Number(text(xml, "opensearch:totalResults") ?? 0), papers };
 }
 
-const query = async (params) =>
+const query = async (params, options) =>
     parse(
         await fetchText(
             `${API}?${new URLSearchParams(params)}`,
             "application/atom+xml",
         ),
+        options,
     );
 
 export const arxivTools = [
@@ -106,7 +112,9 @@ export const arxivTools = [
                 throw new Error(
                     "Use an arXiv ID such as 1706.03762, 1706.03762v5 or hep-th/9901001.",
                 );
-            const [paper] = (await query({ id_list: clean })).papers;
+            const [paper] = (
+                await query({ id_list: clean }, { pinVersion: VERSIONED.test(clean) })
+            ).papers;
             if (!paper) throw new Error(`No arXiv paper found for ${clean}.`);
             return paper;
         },

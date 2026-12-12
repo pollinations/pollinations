@@ -131,12 +131,45 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-## Audio (one-shot TTS)
+## Audio
+
+### Speech (one-shot TTS)
 
 ```bash
 curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o speech.mp3
 ```
+
+### Music and sound effects
+
+The same `GET /audio/{prompt}` route generates music and sound effects when
+`model` names a music or sound-effect model. Without `model` you get speech.
+List the models first; the list needs no key and gives each model's allowed
+`duration` range:
+
+```bash
+curl "https://gen.pollinations.ai/audio/models"
+```
+
+```bash
+# 30-second music clip
+curl "https://gen.pollinations.ai/audio/calm%20piano%20over%20rain?model=google/lyria-3-clip-preview" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o music.mp3
+
+# 5-second sound effect
+curl "https://gen.pollinations.ai/audio/glass%20breaking?model=elevenlabs/eleven-text-to-sound-v2&duration=5" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o effect.mp3
+```
+
+- `duration` (seconds): when `/audio/models` lists a range for the model, stay
+  inside it. Some models, including the SFX example above, publish no range;
+  there, treat `duration=5` as a starting value, not a documented limit.
+- `instrumental=true` removes vocals (`elevenlabs/music-v2` and `elevenlabs/music-v2.5` only).
+- These models need a paid balance. A `402` means either the key's own budget
+  is used up or the account's paid balance is too low. Check the key's budget
+  first; top up at [enter.pollinations.ai](https://enter.pollinations.ai/top-up)
+  only if the balance is the cause.
+- Music and sound-effect output is MP3.
 
 ## Model IDs
 

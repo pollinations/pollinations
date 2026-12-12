@@ -285,3 +285,73 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
     );
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
 });
+
+test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds response bytes, and checks frame lengths", async () => {
+    const { runInBox, MAX_ENVD_RESPONSE_BYTES } = await import("./envd.ts");
+    const origFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    let lastInit: RequestInit | undefined;
+
+    try {
+        globalThis.fetch = (async (_input, init) => {
+            fetchCalls++;
+            lastInit = init;
+            return new Response("ok", { status: 200 });
+        }) as typeof fetch;
+
+        await assert.rejects(
+            runInBox(
+                { sandboxID: "abc.evil.com#", domain: "e2b.app", envdAccessToken: "tok" },
+                "echo hi",
+                {},
+            ),
+            /invalid sandboxID/,
+        );
+        await assert.rejects(
+            runInBox(
+                { sandboxID: "sbx_123", domain: "evil.com/path#", envdAccessToken: "tok" },
+                "echo hi",
+                {},
+            ),
+            /invalid sandbox domain/,
+        );
+        assert.equal(fetchCalls, 0);
+
+        // Oversized streaming response cancels early before OOMing the DO
+        let cancelled = false;
+        globalThis.fetch = (async (_input, init) => {
+            fetchCalls++;
+            lastInit = init;
+            const stream = new ReadableStream({
+                pull(controller) {
+                    controller.enqueue(new Uint8Array(1024 * 1024));
+                },
+                cancel() {
+                    cancelled = true;
+                },
+            });
+            return new Response(stream, { status: 200 });
+        }) as typeof fetch;
+
+        await assert.rejects(
+            runInBox({ sandboxID: "sbx_123", domain: "e2b.app" }, "echo hi", {}),
+            new RegExp(`exceeded ${MAX_ENVD_RESPONSE_BYTES} bytes`),
+        );
+        assert.equal(cancelled, true);
+        assert.equal(lastInit?.redirect, "error");
+        assert.ok(lastInit?.signal instanceof AbortSignal);
+
+        // Truncated Connect-RPC frame fails closed
+        globalThis.fetch = (async () => {
+            const badFrame = Buffer.alloc(10);
+            badFrame.writeUInt32BE(500, 1);
+            return new Response(badFrame, { status: 200 });
+        }) as typeof fetch;
+        await assert.rejects(
+            runInBox({ sandboxID: "sbx_123", domain: "e2b.app" }, "echo hi", {}),
+            /truncated Connect-RPC frame/,
+        );
+    } finally {
+        globalThis.fetch = origFetch;
+    }
+});

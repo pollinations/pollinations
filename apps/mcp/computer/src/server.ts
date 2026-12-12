@@ -40,7 +40,11 @@ const TMP_DIR = "/tmp";
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT_MS = 60_000;
 
-export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
+/** `onExec` runs once per call whose command started: the billable fact. */
+export function createComputerMcpServer(
+    workspace: WorkspaceClient,
+    onExec: () => void,
+): McpServer {
     const server = new McpServer(
         { name: "computer", version: "0.1.0" },
         { instructions: SERVER_INSTRUCTIONS },
@@ -62,7 +66,7 @@ export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
             },
         },
         ({ command, stdin, cwd = HOME }, context) =>
-            run(workspace, command, { cwd, stdin }, context.signal),
+            run(workspace, command, { cwd, stdin }, context.signal, onExec),
     );
     server.registerTool(
         "javascript",
@@ -82,6 +86,7 @@ export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
                 code,
                 { cwd, backend: JAVASCRIPT_BACKEND },
                 context.signal,
+                onExec,
             ),
     );
     return server;
@@ -93,6 +98,7 @@ async function run(
     source: string,
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
+    onExec: () => void,
 ): Promise<CallToolResult> {
     try {
         await workspace.fs
@@ -104,6 +110,9 @@ async function run(
             encoding: "utf8",
             timeoutMs: COMMAND_TIMEOUT_MS,
         });
+        // The command started, so it is billed even if it exits non-zero:
+        // the caller chooses the exit code.
+        onExec();
         const onAbort = () => void handle.kill().catch(() => undefined);
         signal.addEventListener("abort", onAbort, { once: true });
         try {

@@ -32,7 +32,7 @@ async function redeem(token: string, code: string) {
     });
 }
 
-test("an event code credits Quest Pollen once per account", async ({
+test("an event code grants quest credit once per account", async ({
     accountToken,
 }) => {
     const db = drizzle(env.DB, { schema });

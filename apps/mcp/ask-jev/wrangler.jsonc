@@ -7,13 +7,8 @@
     "nodejs_compat",
     "global_fetch_strictly_public"
   ],
-  "routes": [
-    {
-      "pattern": "ask-jev-mcp.pollinations.ai",
-      "zone_name": "pollinations.ai",
-      "custom_domain": true
-    }
-  ],
+  // Reached only through gen's ASK_JEV_MCP binding (gen.pollinations.ai/mcp/ask-jev)
+  "workers_dev": false,
   "observability": {
     "enabled": true
   },

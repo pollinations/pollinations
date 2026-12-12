@@ -208,6 +208,7 @@ describe("text cache", () => {
                             mode === "session"
                                 ? { id: c.req.header("x-test-caller") }
                                 : undefined,
+                        requireModelAccess: () => {},
                     } as AuthVariables["auth"]);
                     await next();
                 })

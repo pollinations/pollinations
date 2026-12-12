@@ -15,7 +15,6 @@ support. The catalog lists each job’s cadence, scope and runbook.
 | [`dashboards/kpi`](dashboards/kpi/) | kpi.pollinations.ai: growth numbers, plus the daily GitHub stars snapshot |
 | [`dashboards/model-monitor`](dashboards/model-monitor/) | model-monitor.pollinations.ai: public model health and the Trust tab |
 | [`dashboards/observability`](dashboards/observability/) | observability.pollinations.ai: Grafana dashboards |
-| [`dashboards/quest-dashboard`](dashboards/quest-dashboard/) | Quest payouts dashboard (Worker `quest-dash-live`) |
 
 ## Monitoring
 

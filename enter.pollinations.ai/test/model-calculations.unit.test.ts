@@ -19,8 +19,8 @@ function model(overrides: Partial<ModelPrice> = {}): ModelPrice {
     };
 }
 
-describe("model per-pollen calculations", () => {
-    it("shows a free model as unlimited generations per pollen", () => {
+describe("model per-dollar calculations", () => {
+    it("shows a free model as unlimited generations per dollar", () => {
         const freeModel = model({ free: true });
 
         expect(calculatePerPollen(freeModel)).toBe("∞");
@@ -102,7 +102,7 @@ describe("model per-pollen calculations", () => {
     );
 });
 
-it("does not promise a whole request when one costs more than a Pollen", () => {
+it("does not promise a whole request when one costs more than a dollar", () => {
     expect(calculatePerPollen(model({ realAvgCost: 2 }))).toBe("<1");
 });
 

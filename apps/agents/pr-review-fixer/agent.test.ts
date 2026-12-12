@@ -299,7 +299,7 @@ test("pushes one commit on the PR head to a new fork branch without leaking the 
     assert.equal(writes[2].body.ref, "refs/heads/pr-fixer/acme-app-42-c0ffee1");
     assert.match(report, /`src\/add\.js:2` uses - instead of \+/);
     assert.match(report, /\+ {4}return a \+ b;/);
-    assert.match(report, /about 0\.0030 Pollen/);
+    assert.match(report, /about \$0\.0030/);
 });
 
 test("without a token it returns the diff and writes nothing; ok pushes nothing", async () => {

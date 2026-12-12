@@ -17,7 +17,7 @@ const row = (overrides: Partial<EarningsRow> = {}): EarningsRow => ({
 });
 
 describe("totalPollenEarned", () => {
-    it("sums pollen across entities", () => {
+    it("sums credits across entities", () => {
         const perEntity = [
             row({ pollen_earned: 0.1 }),
             row({ pollen_earned: 2.5 }),

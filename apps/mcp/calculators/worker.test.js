@@ -2197,6 +2197,26 @@ test("distance_between returns zero for the same point and rejects bad latitudes
     assert.match(invalid.content[0].text, /latitude|90/i);
 });
 
+test("distance_between treats equivalent spherical coordinates as the same point", async (t) => {
+    const c = await clientFor(t);
+    for (const [latitude, from, to] of [
+        [0, 180, -180],
+        [45, -180, 180],
+        [90, 0, 120],
+        [-90, 120, -40],
+    ]) {
+        const data = await call(c, "distance_between", {
+            from_latitude: latitude,
+            from_longitude: from,
+            to_latitude: latitude,
+            to_longitude: to,
+        });
+        assert.equal(data.kilometers, 0);
+        assert.equal(data.initial_bearing_degrees, 0);
+        assert.equal(data.compass, "N");
+    }
+});
+
 test("color conversion round-trips hex, RGB and HSL", async (t) => {
     const client = await clientFor(t);
     const red = await call(client, "convert_color", { color: "#f00" });

@@ -621,7 +621,9 @@ describe("genericOpenAIClient", () => {
         vi.spyOn(globalThis, "fetch").mockImplementationOnce(
             async (input, init) => {
                 expect(input).toBe("https://portkey.test/chat");
-                expect(init?.signal).toBeUndefined();
+                // No caller signal reaches the transport; the only signal is
+                // the internal fetch deadline.
+                expect(init?.signal).toBeInstanceOf(AbortSignal);
                 expect(new Headers(init?.headers).get("authorization")).toBe(
                     "Bearer secret",
                 );

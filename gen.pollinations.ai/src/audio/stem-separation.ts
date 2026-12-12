@@ -1,4 +1,8 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import { readResponseBytes } from "@shared/response-bytes.ts";
+
+const STEM_FETCH_TIMEOUT_MS = 300_000;
+const MAX_STEM_RESPONSE_BYTES = 128 * 1024 * 1024;
 import {
     calculateUsageBilling,
     isFreeModel,
@@ -191,6 +195,7 @@ export async function handleStemSeparation(c: Context<Env>): Promise<Response> {
                         Accept: "application/zip",
                     },
                     body,
+                    signal: AbortSignal.timeout(STEM_FETCH_TIMEOUT_MS),
                 }),
                 endpoint,
             );
@@ -210,13 +215,13 @@ export async function handleStemSeparation(c: Context<Env>): Promise<Response> {
             // matches workspace analytics. Upload headers (MP3 Xing, FLAC, Ogg, M4A)
             // can under-report it, so never bill less than the output: one 128 kbps
             // MP3 per stem, 16,000 bytes a second plus under 1 KB of headers.
-            const stems = variation === "two_stems_v1" ? 2 : 6;
-            const outputSeconds =
-                (Number(response.headers.get("content-length")) -
-                    stems * 1000) /
-                (stems * 16_000);
-            const billedSeconds = Math.max(inputSeconds, outputSeconds || 0);
-            return new Response(response.body, {
+            const { body: responseBody, billedSeconds } =
+                await resolveStemResponseBilling(
+                    response,
+                    inputSeconds,
+                    variation,
+                );
+            return new Response(responseBody, {
                 headers: {
                     "Content-Type": "application/zip",
                     "Content-Disposition": 'attachment; filename="stems.zip"',
@@ -230,4 +235,38 @@ export async function handleStemSeparation(c: Context<Env>): Promise<Response> {
         c.var.track.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
     );
+}
+
+export async function resolveStemResponseBilling(
+    response: Response,
+    inputSeconds: number,
+    variation: string,
+): Promise<{ body: BodyInit | null; billedSeconds: number }> {
+    const stems = variation === "two_stems_v1" ? 2 : 6;
+    const rawContentLength = response.headers.get("content-length");
+    const declaredBytes =
+        rawContentLength !== null ? Number(rawContentLength) : Number.NaN;
+
+    let responseBody: BodyInit | null = response.body;
+    let totalBytes = declaredBytes;
+
+    if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
+        const bytes = await readResponseBytes(
+            response,
+            MAX_STEM_RESPONSE_BYTES,
+            (size) =>
+                new UpstreamError(502, {
+                    message: `Stem separation archive exceeded size limit (${size} bytes).`,
+                }),
+        );
+        totalBytes = bytes.byteLength;
+        responseBody = bytes;
+    }
+
+    const outputSeconds = (totalBytes - stems * 1000) / (stems * 16_000);
+    const billedSeconds = Math.max(
+        inputSeconds,
+        Number.isFinite(outputSeconds) && outputSeconds > 0 ? outputSeconds : 0,
+    );
+    return { body: responseBody, billedSeconds };
 }

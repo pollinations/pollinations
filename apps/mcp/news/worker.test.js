@@ -1395,7 +1395,7 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
 test("earthquake_event accepts longer historical catalogue identifiers", async (t) => {
     const id = "iscgemsup16957820";
     const feature = {
-        id,
+        id: "iscgem16957820",
         geometry: { coordinates: [160, 52, 35] },
         properties: {
             time: Date.parse("1904-06-25T14:45:39Z"),
@@ -1416,7 +1416,7 @@ test("earthquake_event accepts longer historical catalogue identifiers", async (
         arguments: { id },
     });
     assert.notEqual(result.isError, true, JSON.stringify(result));
-    assert.equal(JSON.parse(result.content[0].text).id, id);
+    assert.equal(JSON.parse(result.content[0].text).id, feature.id);
     for (const invalid of ["us12345", "us123456&x=1", "us" + "a".repeat(31)]) {
         const rejected = await c.callTool({
             name: "earthquake_event",

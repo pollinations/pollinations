@@ -762,16 +762,18 @@ export const TEXT_FALLBACKS = {
         "qwen/qwen3.8-flash:openrouter:alibaba": {
             provider: "openrouter",
             supportedParameters: CHAT_PARAMETERS.qwen38Max,
-            // OpenRouter Alibaba route rates, equal to the Alibaba Singapore list
-            // price with a single 0-1M context tier (2026-09-05). OpenRouter
+            // OpenRouter `alibaba` endpoint rates, verified 2026-12-11
+            // (discount 0, single 0-1M context tier). The route ignores
+            // alibaba/us-east-1, which still quotes 0.15/0.47. Callers keep
+            // the direct primary's price; this is the route's cost. OpenRouter
             // publishes one prompt rate and no separate image/video rates.
             cost: {
-                promptTextTokens: perMillion(0.15) * 1.055,
-                promptCachedTokens: perMillion(0.016) * 1.055,
-                promptCacheWriteTokens: perMillion(0.2) * 1.055,
-                promptImageTokens: perMillion(0.15) * 1.055,
-                promptVideoTokens: perMillion(0.15) * 1.055,
-                completionTextTokens: perMillion(0.47) * 1.055,
+                promptTextTokens: perMillion(0.113) * 1.055,
+                promptCachedTokens: perMillion(0.014) * 1.055,
+                promptCacheWriteTokens: perMillion(0.177) * 1.055,
+                promptImageTokens: perMillion(0.113) * 1.055,
+                promptVideoTokens: perMillion(0.113) * 1.055,
+                completionTextTokens: perMillion(0.382) * 1.055,
             },
         },
     },

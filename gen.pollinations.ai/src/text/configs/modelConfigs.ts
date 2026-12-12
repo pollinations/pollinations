@@ -911,8 +911,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "qwen/qwen3.8-flash",
             defaultOptions: {
                 max_tokens: 64000,
+                // The base slug also matches alibaba/us-east-1, which costs
+                // more than the quoted Alibaba rates.
                 provider: {
                     only: ["Alibaba"],
+                    ignore: ["alibaba/us-east-1"],
                     allow_fallbacks: false,
                 },
             },

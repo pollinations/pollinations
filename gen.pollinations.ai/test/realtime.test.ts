@@ -553,13 +553,16 @@ test("completes both sides of the Azure close handshake", async () => {
 
 const responseCreated = JSON.stringify({ type: "response.created" });
 
-test("bills a response the client leaves before it finishes", async () => {
+test("bills responses the client leaves before they finish", async () => {
     const session = await openPaidRealtimeSession({
         name: "azure-realtime-early-close-key",
     });
     const forwarded = nextMessage(session.client);
     session.upstream.server.send(responseCreated);
     await forwarded;
+    const second = nextMessage(session.client);
+    session.upstream.server.send(responseCreated);
+    await second;
     const cancel = nextJsonMessage(session.upstream.server);
     const clientClose = nextClose(session.client);
 
@@ -569,19 +572,20 @@ test("bills a response the client leaves before it finishes", async () => {
     await expect(clientClose).resolves.toMatchObject({ code: 1000 });
     await expect(cancel).resolves.toEqual({ type: "response.cancel" });
     const upstreamClose = nextClose(session.upstream.server);
-    // 1,000 output audio tokens: $0.048 price.
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: {
-                status: "cancelled",
-                usage: {
-                    output_tokens: 1_000,
-                    output_token_details: { audio_tokens: 1_000 },
-                },
+    // 500 output audio tokens each, $0.048 together. The provider stays open
+    // until both responses report.
+    const done = JSON.stringify({
+        type: "response.done",
+        response: {
+            status: "cancelled",
+            usage: {
+                output_tokens: 500,
+                output_token_details: { audio_tokens: 500 },
             },
-        }),
-    );
+        },
+    });
+    session.upstream.server.send(done);
+    session.upstream.server.send(done);
     await expect(upstreamClose).resolves.toMatchObject({
         code: 1000,
         reason: "done",
@@ -621,49 +625,55 @@ test.each([false, true])(
 
 test.each([
     ["missing usage", { type: "response.done", response: {} }],
+    ["empty usage", { type: "response.done", response: { usage: {} } }],
     ["drain timeout", undefined],
-] as const)("charges the hold for a left response on %s", async (_, done) => {
-    const session = await openPaidRealtimeSession({
-        name: `azure-realtime-drain-${done ? "missing" : "timeout"}-key`,
-    });
-    // A finished response of 10,000 output audio tokens ($0.48) grows the
-    // hold to $0.73 before the next one starts.
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: {
-                usage: {
-                    output_tokens: 10_000,
-                    output_token_details: { audio_tokens: 10_000 },
+] as const)(
+    "charges the hold for a left response on %s",
+    async (name, done) => {
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-drain-${name.replace(" ", "-")}-key`,
+        });
+        // A finished response of 10,000 output audio tokens ($0.48) grows the
+        // hold to $0.73 before the next one starts.
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: {
+                    usage: {
+                        output_tokens: 10_000,
+                        output_token_details: { audio_tokens: 10_000 },
+                    },
                 },
-            },
-        }),
-    );
-    expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([0.73]);
-    const forwarded = nextMessage(session.client);
-    session.upstream.server.send(responseCreated);
-    await forwarded;
-    const cancel = nextJsonMessage(session.upstream.server);
-    const upstreamClose = nextClose(session.upstream.server);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-        session.client.close(1000, "done");
-        await cancel;
-        if (done) session.upstream.server.send(JSON.stringify(done));
-        else {
-            vi.advanceTimersByTime(19_999);
-            expect(session.upstream.client.readyState).toBe(WebSocket.OPEN);
-            vi.advanceTimersByTime(1);
+            }),
+        );
+        expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([
+            0.73,
+        ]);
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        const cancel = nextJsonMessage(session.upstream.server);
+        const upstreamClose = nextClose(session.upstream.server);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            session.client.close(1000, "done");
+            await cancel;
+            if (done) session.upstream.server.send(JSON.stringify(done));
+            else {
+                vi.advanceTimersByTime(19_999);
+                expect(session.upstream.client.readyState).toBe(WebSocket.OPEN);
+                vi.advanceTimersByTime(1);
+            }
+        } finally {
+            vi.useRealTimers();
         }
-    } finally {
-        vi.useRealTimers();
-    }
-    await upstreamClose;
-    await waitOnExecutionContext(session.ctx);
+        await upstreamClose;
+        await waitOnExecutionContext(session.ctx);
 
-    const user = await waitForPackBalanceBelow(session.userId, 0.5);
-    expect(user?.packBalance).toBeCloseTo(1 - 0.73, 8);
-});
+        const user = await waitForPackBalanceBelow(session.userId, 0.5);
+        expect(user?.packBalance).toBeCloseTo(1 - 0.73, 8);
+    },
+);
 
 test("charges nothing for a left response that reports zero usage", async () => {
     const session = await openPaidRealtimeSession({

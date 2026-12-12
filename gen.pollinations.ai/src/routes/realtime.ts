@@ -1075,8 +1075,12 @@ function collectBillingEvents(
         const responseBilling = extractResponseBilling(eventData);
         if (type === "response.done") {
             billing.openResponses = Math.max(0, billing.openResponses - 1);
-            const response = asRecord(asRecord(eventData).response);
-            if (billing.clientClosed && response.usage == null)
+            // Only billable counters or explicit zero totals count as usage.
+            const usage = asRecord(
+                asRecord(asRecord(eventData).response).usage,
+            );
+            const zero = usage.input_tokens === 0 && usage.output_tokens === 0;
+            if (billing.clientClosed && !responseBilling && !zero)
                 billing.usageMissing = true;
         }
         if (responseBilling) {

@@ -525,7 +525,10 @@ test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
     assert.equal(value(result).id, "math.GT/0309136");
     assert.equal(value(result).version, 2);
     assert.equal(value(result).url, "https://arxiv.org/abs/math.GT/0309136v2");
-    assert.equal(value(result).pdf_url, "https://arxiv.org/pdf/math.GT/0309136v2");
+    assert.equal(
+        value(result).pdf_url,
+        "https://arxiv.org/pdf/math.GT/0309136v2",
+    );
 });
 
 test("arXiv error entries pass on arXiv's message", async (t) => {

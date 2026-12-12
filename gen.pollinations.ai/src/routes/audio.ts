@@ -25,7 +25,7 @@ import {
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
-import { SafeSchema } from "@shared/schemas/safety.ts";
+import { type SafeValue, SafeSchema } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
@@ -4011,7 +4011,7 @@ async function applySafetyToAudioFields(
         negativePrompt?: string;
         compositionPlan?: unknown;
     },
-    safe?: Parameters<typeof applySafetyToInput>[2],
+    safe?: SafeValue,
 ): Promise<{
     text: string;
     instructions?: string;

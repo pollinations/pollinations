@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { rateLimit } from "@shared/rate-limit.ts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -67,6 +68,65 @@ describe("edge rate limit", () => {
         } finally {
             prepare.mockRestore();
         }
+    });
+
+    it("records the matched endpoint and colo without caller data, even before auth", async () => {
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            EDGE_RATE_LIMITER: limiter(0),
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "gen",
+        };
+        const app = new Hono()
+            .use(edgeRateLimit)
+            .get("/text/:prompt", (c) => c.text("ok"));
+        const request = new Request(
+            "https://gen.example/text/private-prompt?key=sk_private",
+            { cf: { colo: "BER" } },
+        );
+        expect((await app.fetch(request, bindings)).status).toBe(429);
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
+            indexes: ["gen:EDGE_RATE_LIMITER"],
+            blobs: ["gen", "/text/:prompt", "EDGE_RATE_LIMITER", "BER"],
+        });
+
+        writeDataPoint.mockImplementationOnce(() => {
+            throw new Error("metrics unavailable");
+        });
+        expect((await app.fetch(request, bindings)).status).toBe(429);
+    });
+
+    it("records the first IP refusal even during a burst of key refusals", async ({
+        onTestFinished,
+    }) => {
+        const clock = vi.spyOn(Date, "now").mockReturnValue(20_000);
+        const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+        onTestFinished(() => {
+            clock.mockRestore();
+            random.mockRestore();
+        });
+        const writeDataPoint = vi.fn();
+        const env = {
+            EDGE_RATE_LIMITER: limiter(1),
+            EDGE_IP_RATE_LIMITER: limiter(1),
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "gen",
+        };
+
+        expect((await send(env, { key: "sk_first" })).status).toBe(200);
+        for (let i = 0; i < 9; i++) {
+            expect((await send(env, { key: "sk_first" })).status).toBe(429);
+        }
+        expect(writeDataPoint).toHaveBeenCalledTimes(8);
+        expect((await send(env, { key: "sk_second" })).status).toBe(429);
+        expect(writeDataPoint).toHaveBeenCalledTimes(9);
+        expect(writeDataPoint).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                indexes: ["gen:EDGE_IP_RATE_LIMITER"],
+                doubles: [1],
+            }),
+        );
     });
 
     it("caps rotating keys from one IP at the IP limit", async () => {
@@ -150,5 +210,84 @@ describe("enter rate limit", () => {
             );
         }
         expect(statuses).toEqual(Array(10).fill(200));
+    });
+});
+
+// A hosted agent run mints a fresh `ag_` run token per run, and its model and
+// MCP hops bill to the parent key, so they count against the parent key rather
+// than a new bucket per run token.
+describe("hosted agent run tokens", () => {
+    const secret = "rate-limit-test-secret";
+    const runBindings = () => ({ ...bindings(), BETTER_AUTH_SECRET: secret });
+
+    /** A genuinely signed run token, a distinct one per call like the runtime mints. */
+    const runToken = (parentKeyId: string) =>
+        signAgentRunToken({
+            secret,
+            parentApiKeyId: parentKeyId,
+            parentRequestId: crypto.randomUUID(),
+        });
+
+    /** An `ag_` bearer that claims `parentKeyId` but whose signature no secret verifies. */
+    function forgedToken(parentKeyId: string) {
+        const b64url = (value: object) =>
+            btoa(JSON.stringify(value))
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_")
+                .replace(/=+$/, "");
+        return `ag_${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({
+            sub: parentKeyId,
+            jti: crypto.randomUUID(),
+            parentRequestId: "forged",
+            iat: 1,
+            exp: 9999999999,
+            iss: "gen.pollinations.ai",
+            aud: "pollinations-api",
+        })}.forged`;
+    }
+
+    it("counts every run against the parent key, not a fresh bucket per run token", async () => {
+        const env = runBindings();
+        const statuses = [];
+        for (let run = 0; run < 4; run++) {
+            const key = await runToken("parent-1");
+            statuses.push(
+                (await send(env, { key, ip: `203.0.113.${run}` })).status,
+            );
+        }
+        // The fourth run for the same parent key is over the key limit (3)...
+        expect(statuses).toEqual([200, 200, 200, 429]);
+        // ...while another parent key still has its own budget.
+        const other = await runToken("parent-2");
+        expect((await send(env, { key: other })).status).toBe(200);
+    });
+
+    it("limits a forged run token as its own key, not the parent it names", async () => {
+        const env = runBindings();
+        for (let i = 0; i < 3; i++) {
+            const key = forgedToken("parent-1");
+            expect(
+                (await send(env, { key, ip: `203.0.113.${i}` })).status,
+            ).toBe(200);
+        }
+        // parent-1's genuine runs still have their full budget.
+        for (let i = 0; i < 3; i++) {
+            const key = await runToken("parent-1");
+            expect(
+                (await send(env, { key, ip: `198.51.100.${i}` })).status,
+            ).toBe(200);
+        }
+    });
+
+    it("counts run tokens as plain keys without a signing secret", async () => {
+        const env = bindings();
+        const statuses = [];
+        for (let run = 0; run < 4; run++) {
+            const key = await runToken("parent-1");
+            statuses.push(
+                (await send(env, { key, ip: `203.0.113.${run}` })).status,
+            );
+        }
+        expect(statuses).toEqual([200, 200, 200, 200]);
     });
 });

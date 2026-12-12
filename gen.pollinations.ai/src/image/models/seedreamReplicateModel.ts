@@ -28,6 +28,9 @@ import {
 
 const logOps = debug("pollinations:seedream-legacy:ops");
 const logError = debug("pollinations:seedream-legacy:error");
+// Replicate's bytedance/seedream-4 custom mode accepts these sides only.
+const SEEDREAM4_CUSTOM_MIN = 1024;
+const SEEDREAM4_CUSTOM_MAX = 4096;
 
 const SEEDREAM_ASPECT_RATIOS = [
     "match_input_image",
@@ -129,6 +132,41 @@ const SEEDREAM_VARIANTS: Record<SeedreamVariantKey, SeedreamVariantConfig> = {
     },
 };
 
+const SEEDREAM_GATEWAY_RATIOS = [
+    "1:1",
+    "1:2",
+    "2:1",
+    "2:3",
+    "3:2",
+    "3:4",
+    "4:3",
+    "4:5",
+    "5:4",
+    "9:16",
+    "16:9",
+    "9:19.5",
+    "19.5:9",
+    "9:20",
+    "20:9",
+    "9:21",
+    "21:9",
+] as const;
+
+export function resolveSeedreamGatewayRatio(
+    params: ImageParams,
+    matchReference: boolean,
+): string {
+    if (params.aspectRatio === "adaptive") return "auto";
+    if (params.aspectRatio) return params.aspectRatio;
+    if (matchReference && params.image.length && !params.dimensionsExplicit)
+        return "auto";
+    return closestRatioLogSpace(
+        params.width,
+        params.height,
+        SEEDREAM_GATEWAY_RATIOS,
+    );
+}
+
 /**
  * Map our ImageParams.aspectRatio to Replicate's enum. A requested ratio goes
  * through as-is (Replicate rejects unsupported ones). "adaptive" maps to
@@ -199,6 +237,15 @@ function buildCustomInput(
     };
 }
 
+function canUseCustomSize(safeParams: ImageParams): boolean {
+    return (
+        safeParams.width >= SEEDREAM4_CUSTOM_MIN &&
+        safeParams.width <= SEEDREAM4_CUSTOM_MAX &&
+        safeParams.height >= SEEDREAM4_CUSTOM_MIN &&
+        safeParams.height <= SEEDREAM4_CUSTOM_MAX
+    );
+}
+
 async function callSeedreamReplicateAPI(
     variantKey: SeedreamVariantKey,
     prompt: string,
@@ -216,9 +263,12 @@ async function callSeedreamReplicateAPI(
     // height instead of a preset+aspect_ratio pair. When the caller actually
     // passed dimensions (OpenAI `size:"1792x1024"`, GET `?width=…&height=…`),
     // use that mode so we produce exact pixels instead of rounding to the
-    // nearest preset.
+    // nearest preset. Outside Replicate's 1024-4096 range, fall back to the
+    // preset path instead of forwarding values that deterministically 422.
     const input: SeedreamReplicateInput =
-        variant.supportsCustom && safeParams.dimensionsExplicit
+        variant.supportsCustom &&
+        safeParams.dimensionsExplicit &&
+        canUseCustomSize(safeParams)
             ? buildCustomInput(prompt, safeParams, imageInput)
             : buildPresetInput(prompt, safeParams, imageInput, variant);
 

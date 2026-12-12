@@ -6,7 +6,8 @@ description: Call the Pollinations API directly via REST without installing anyt
 # pollinations-api — Pollinations REST API
 
 Direct REST access to `https://gen.pollinations.ai` without installing the CLI.
-The image URL works keyless; authenticated calls use `POLLINATIONS_API_KEY`.
+A keyless image URL only returns an image that is already cached; a fresh
+generation needs `POLLINATIONS_API_KEY`.
 If no key is available, the user can approve a device authorization in their own browser.
 With no user to approve, an agent can buy a prepaid key over x402 (below).
 
@@ -14,9 +15,13 @@ Use the `polli` CLI skill when the CLI is already installed. Use this skill
 when it is not (sandboxes, Codex cloud, Cursor chat, fresh containers)
 or when you only need one quick call.
 
+When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
+
 ## Auth
 
-- Keyless (no header): `GET /image/{prompt}`.
+- Keyless (no header): `GET /image/{prompt}` returns an image only when that
+  exact URL (prompt and parameters) is cached; any uncached URL answers
+  `401 UNAUTHORIZED`.
 - Authenticated: header `Authorization: Bearer $POLLINATIONS_API_KEY`
   (an existing key, or a user-approved device authorization below).
 - Same key permissions, billing and caching as the CLI path.
@@ -83,7 +88,7 @@ Do not run this under shell tracing (`set -x`). Keep that file out of projects;
 its permissions are `0600`. The user can revoke the issued key on the
 [Pollinations keys page](https://enter.pollinations.ai/keys). For all grant
 options and the browser consent details, see
-[Bring Your Own Pollen](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
+[Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
 
 ## No one to approve: buy a prepaid key with x402
 
@@ -98,14 +103,17 @@ only with the user's permission.
 
 Each payment creates a new key; store it like the device authorization key above.
 
-## First call (keyless image, no code)
+## First call (image, no code)
 
 ```plaintext
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=flux
 ```
 
-Open the URL or `curl -o out.png "<url>"`. If it returns an image,
-discovery works.
+Open the URL or `curl -o out.png "<url>"`. Without a key it returns an image
+only when that exact URL is cached; any uncached URL answers
+`401 UNAUTHORIZED`: get a key with the device flow above, then repeat the call
+with
+`-H "Authorization: Bearer $POLLINATIONS_API_KEY"`.
 
 ## Text (OpenAI-compatible)
 

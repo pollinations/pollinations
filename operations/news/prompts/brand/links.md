@@ -20,14 +20,14 @@
 - **Contributor Guide:** https://github.com/pollinations/pollinations/blob/master/CONTRIBUTING.md
 - **React SDK:** https://github.com/pollinations/pollinations/tree/main/packages/sdk#react-auth-provider
 - **React UI:** https://github.com/pollinations/pollinations/tree/main/packages/ui
-- **Pollinations Pay:** https://gen.pollinations.ai/docs#tag/pollinations-pay
-- **MCP Servers Docs:** https://gen.pollinations.ai/docs#tag/mcp-servers
+- **Pollinations Pay:** https://gen.pollinations.ai/docs/tag/pollinations-pay
+- **MCP Servers Docs:** https://gen.pollinations.ai/docs/tag/mcp-servers
 - **MCP Protocol (contribute):** https://mcp.sequa.ai/v1/pollinations/contribute
 
 ## Apps & Community
 - **Community App Showcase:** https://pollinations.ai
 - **Model Monitor:** https://model-monitor.pollinations.ai
-- **Open WebUI Chat:** https://openwebui.pollinations.ai
+- **Open WebUI Chat:** https://openwebui.pollinations.app
 
 ## GitHub
 - **Main Repository:** https://github.com/pollinations/pollinations

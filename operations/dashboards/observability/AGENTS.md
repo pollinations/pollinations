@@ -66,7 +66,7 @@ Summing daily percentages produces meaningless numbers (e.g., "4922%").
   "displayMode": "table"
 }
 ```
-- **sum**: Good for cumulative values (Pollen consumed)
+- **sum**: Good for cumulative values (credits used)
 - **mean**: Good for percentages and ratios
 
 ---
@@ -94,7 +94,7 @@ Grafana doesn't render escaped newlines in tooltips—they appear as literal `\n
 
 ### ✅ Do: Keep descriptions concise and single-line
 ```json
-"description": "Daily Pollen: Paid (green) vs Quest (orange)."
+"description": "Daily paid credit (green) and quest credit (orange) used."
 ```
 
 ---
@@ -111,7 +111,7 @@ BYOP and BYOM are independent dimensions: BYOP is end-user-authenticated consump
 
 ### Active users and apps: funded requests only
 
-The `users` and `apps` states in `generation_usage_hourly` and `byop_app_daily` count every request, including requests rejected with a 402 for lack of Pollen. Count active users and apps with `funding_source != 'unfunded'`, for example `uniqMergeIf(users, funding_source != 'unfunded')` or `uniqIfMergeIf(apps, funding_source != 'unfunded')`. Without the filter, WAU runs about 24% above the KPI app's WAU.
+The `users` and `apps` states in `generation_usage_hourly` and `byop_app_daily` count every request, including requests rejected with a 402 for insufficient credit. Count active users and apps with `funding_source != 'unfunded'`, for example `uniqMergeIf(users, funding_source != 'unfunded')` or `uniqIfMergeIf(apps, funding_source != 'unfunded')`. Without the filter, WAU runs about 24% above the KPI app's WAU.
 
 ### ❌ Don't: Guess field values
 A wrong value returns zero rows. Check the live values before filtering on a column.
@@ -171,7 +171,7 @@ Columns like `developer_total` used only for percentage calculation clutter the 
 ## Stacking
 
 ### ❌ Don't: Stack percentage lines with absolute values
-Percentages on a different scale shouldn't be stacked with Pollen values.
+Percentages on a different scale shouldn't be stacked with credit amounts.
 
 ### ✅ Do: Disable stacking for overlay lines
 ```json
@@ -182,14 +182,8 @@ Percentages on a different scale shouldn't be stacked with Pollen values.
 
 ## Conversion & Business Logic Metrics
 
-### ❌ Don't: Design metrics that are structurally always zero
-Example: "Paid-only users" in a system where free tier is consumed before paid pack.
-
-**Business rule**: Everyone gets free Pollen → Tier consumed first → Pack consumed second.
-**Result**: "Paid-only users" = 0 always (impossible to use pack without first touching tier).
-
-### ✅ Do: Model the actual user journey
-Use cohort-based conversion: measure time from **first tier use** to **first pack use**.
+### Measure conversion from quest credit to paid credit
+Users can spend paid credit without first spending quest credit. For this conversion metric, start with users who spent quest credit and measure the time until they first spent paid credit.
 
 ```sql
 -- Cohort conversion: users who converted within 7 days
@@ -224,7 +218,7 @@ If you need to add variables in the future, edit the `templating.list` array in 
 ## Workflow
 
 1. **Edit the dashboard JSON** in `provisioning/dashboards/` (Grafana refuses UI saves of provisioned dashboards)
-2. **Run `npm test`** in `operations/observability`
+2. **Run `npm test`** in `operations/dashboards/observability`
 3. **Deploy** through `.github/workflows/deploy-applications.yml` from `production`; Grafana loads the files on start
 
 ---

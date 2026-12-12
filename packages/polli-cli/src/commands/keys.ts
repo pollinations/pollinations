@@ -8,6 +8,7 @@ import {
     printResult,
     printSuccess,
     printTable,
+    printWarn,
 } from "../lib/output.js";
 
 interface KeyInfo {
@@ -52,6 +53,42 @@ interface SingleKeyInfo {
 const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
+/** Key limits shared by `keys create` and `harness <id> on`. */
+export const addKeyLimitOptions = (command: Command) =>
+    command
+        .option("--expires-in <seconds>", "Expiry in seconds")
+        .option("--models <models...>", MODELS_HELP)
+        .option("--budget <dollars>", "Budget cap in US dollars");
+
+/** Validate the key limit flags into key creation body fields. */
+export const keyLimits = (opts: {
+    expiresIn?: string;
+    models?: string[];
+    budget?: string;
+}) => {
+    const limits: {
+        expiresIn?: number;
+        allowedModels?: string[];
+        pollenBudget?: number;
+    } = {};
+    if (opts.expiresIn !== undefined) {
+        const expiresIn = Number(opts.expiresIn);
+        if (!Number.isInteger(expiresIn) || expiresIn < 1) {
+            fail("--expires-in must be a whole number of seconds above 0");
+        }
+        limits.expiresIn = expiresIn;
+    }
+    if (opts.models) limits.allowedModels = opts.models;
+    if (opts.budget !== undefined) {
+        const budget = Number(opts.budget);
+        if (!Number.isFinite(budget) || budget < 0) {
+            fail("--budget must be a non-negative number");
+        }
+        limits.pollenBudget = budget;
+    }
+    return limits;
+};
+
 const formatPerms = (p: KeyInfo["permissions"]) => {
     if (!p) return "-";
     const parts: string[] = [];
@@ -91,7 +128,7 @@ const list = new Command("list")
             const check = process.platform === "win32" ? "yes" : "✓";
             const cross = process.platform === "win32" ? "no" : "✗";
             const rows = res.data.map((k) => ({
-                id: chalk.dim(k.id.slice(0, 8)),
+                id: chalk.dim(k.id),
                 name: k.name,
                 prefix: chalk.dim(k.prefix),
                 balance:
@@ -152,19 +189,18 @@ const info = new Command("info")
         }
     });
 
-const create = new Command("create")
-    .description(
-        "Create a new API key. Use --type publishable to create an app key.",
-    )
-    .requiredOption("--name <name>", "Key name")
-    .option(
-        "--type <type>",
-        "Key type: secret or publishable app key",
-        "secret",
-    )
-    .option("--expires-in <seconds>", "Expiry in seconds")
-    .option("--models <models...>", MODELS_HELP)
-    .option("--budget <dollars>", "Budget cap in US dollars")
+const create = addKeyLimitOptions(
+    new Command("create")
+        .description(
+            "Create a new API key. Use --type publishable to create an app key.",
+        )
+        .requiredOption("--name <name>", "Key name")
+        .option(
+            "--type <type>",
+            "Key type: secret or publishable app key",
+            "secret",
+        ),
+)
     .option(
         "--quest-pollen-only",
         "Never spend the paid balance; requests stop when the Quest balance runs out",
@@ -201,23 +237,7 @@ Examples:
             if (opts.earnings === true && opts.type !== "publishable") {
                 fail("--earnings requires --type publishable");
             }
-            if (opts.expiresIn !== undefined) {
-                const expiresIn = Number(opts.expiresIn);
-                if (!Number.isInteger(expiresIn) || expiresIn < 1) {
-                    fail(
-                        "--expires-in must be a whole number of seconds above 0",
-                    );
-                }
-                body.expiresIn = expiresIn;
-            }
-            if (opts.models) body.allowedModels = opts.models;
-            if (opts.budget !== undefined) {
-                const budget = Number(opts.budget);
-                if (!Number.isFinite(budget) || budget < 0) {
-                    fail("--budget must be a non-negative number");
-                }
-                body.pollenBudget = budget;
-            }
+            Object.assign(body, keyLimits(opts));
             if (opts.permissions) body.accountPermissions = opts.permissions;
             if (opts.questPollenOnly === true) body.questPollenOnly = true;
             if (opts.redirectUri) body.redirectUris = opts.redirectUri;
@@ -233,6 +253,14 @@ Examples:
                 printSuccess(`Key created: ${created.name}`);
                 printInfo("Save this key — it won't be shown again:\n");
                 process.stdout.write(`  ${created.key}\n\n`);
+            }
+
+            // The server gives a key the expiry of the key that created it, so an
+            // app key made from a `polli auth login` session dies with that login.
+            if (created.expiresAt && opts.expiresIn === undefined) {
+                printWarn(
+                    `This key expires ${created.expiresAt.slice(0, 10)}, like the key that created it. For a long-lived app key, create it at https://enter.pollinations.ai/keys.`,
+                );
             }
 
             printResult({
@@ -258,23 +286,33 @@ Examples:
 const update = new Command("update")
     .description("Change which models an API key can use")
     .argument("<id>", "Key ID to update (see `polli keys list`)")
-    .requiredOption("--models <models...>", MODELS_HELP)
+    .option("--models <models...>", MODELS_HELP)
+    .option(
+        "--all-models",
+        "Remove the model restriction and allow every model this key can otherwise access",
+    )
     .addHelpText(
         "after",
         `
 Examples:
   polli keys update <id> --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo
   polli keys update <id> --models text black-forest-labs/flux.1-schnell
+  polli keys update <id> --all-models
 `,
     )
     .action(async (id, opts) => {
+        if (Boolean(opts.models) === Boolean(opts.allModels)) {
+            fail("Pass exactly one of --models or --all-models");
+        }
         const key = requireKey();
 
         try {
             const updated = await gen<KeyInfo>(`/account/keys/${id}`, {
                 apiKey: key,
                 method: "PATCH",
-                body: { allowedModels: opts.models },
+                body: {
+                    allowedModels: opts.allModels ? null : opts.models,
+                },
             });
 
             printSuccess(`Key ${id} updated.`);
@@ -304,6 +342,7 @@ const revoke = new Command("revoke")
             });
 
             printSuccess(`Key ${id} revoked.`);
+            if (getOutputMode() === "json") printResult({ id });
         } catch (err) {
             fail("Failed to revoke key", err);
         }

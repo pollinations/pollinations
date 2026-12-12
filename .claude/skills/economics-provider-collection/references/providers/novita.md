@@ -142,8 +142,8 @@ do not interpret every token as cash-funded or infer cash burn from list prices.
    Link funding documents to the balance snapshot and matching bank movement.
    Do not append a top-up as a positive non-balance `paid` vendor row: the
    existing dashboard interprets that as a billing refund and reduces usage.
-6. Add reviewed `modelLabels` only from exact billed lines and the Pollen ID used
-   in that period. Keep missing mappings visible. Reconcile against Pollen rows
+6. Add reviewed `modelLabels` only from exact billed lines and the metered model ID used
+   in that period. Keep missing mappings visible. Reconcile against usage rows
    whose serving provider is `novita`, including local/staging/manual usage
    sharing the account. Never move OpenRouter/Vercel spend to Novita based on
    the physical backend name.

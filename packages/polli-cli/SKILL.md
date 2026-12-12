@@ -1,23 +1,25 @@
 ---
 name: polli
-description: Generate images, text, audio, video, and transcribe speech via the Pollinations API using the polli CLI. Use when asked to generate media, call pollinations.ai, check pollen balance, list models, manage API keys, inspect quests, manage agents or my-models, publish a static site, or run polli commands.
+description: Generate images, text, audio, video, and transcribe speech via the Pollinations API using the polli CLI. Use when asked to generate media, call pollinations.ai, check account balance, list models, manage API keys, inspect quests, manage agents or my-models, publish a static site, or run polli commands.
 allowed-tools: Bash(polli *)
 ---
 
 # polli — Pollinations CLI
 
-Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and invite-only my-models.
+Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and your own community models (my-models).
 
 If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary).
+
+When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
 
 ## When to use this skill
 
 - User asks to **generate an image / text / audio / video** via pollinations
-- User mentions **polli, pollinations, pollen, pollinations.ai**
+- User mentions **polli, pollinations, pollinations.ai**
 - User wants to **transcribe speech** or run TTS
-- User asks about their **pollen balance, usage, or API keys**
+- User asks about their **balance, usage, or API keys**
 - User wants to **browse or filter available models**
-- User wants to inspect **quests** or manage invite-only **my-models**
+- User wants to inspect **quests** or manage or check the health of their own community models (**my-models**)
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
 
@@ -39,8 +41,9 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Generate video | `polli gen video "<prompt>" --output out.mp4` |
 | Generate a 3D model | `polli gen 3d "<prompt>" --output out.glb` (or `--image <url>` for image-only models) |
 | Embed text | `polli gen embeddings "<text>" ["<text2>" ...]` (one vector per line; also reads stdin) |
-| Change a voice | `polli gen voice-change talk.mp3 --voice nova` |
-| Isolate speech | `polli gen isolate interview.mp4` (strips music/noise) |
+| Change a voice | `polli gen audio-voice-change talk.mp3 --voice nova` |
+| Isolate speech | `polli gen audio-isolate interview.mp4` (strips music/noise) |
+| Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
@@ -51,9 +54,10 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |
-| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --coming-soon`) |
+| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
-| Manage invite-only community models | `polli my-models list` |
+| Manage your community models | `polli my-models list` |
+| Check a model's success rate, listing status, and failures | `polli my-models health <id>` |
 | Update the CLI | `polli update` (global installs only; npx/local get instructions) |
 | Use Pollinations agents in Zed or JetBrains (ACP) | `polli acp [agent]` as the editor's agent server command; editor MCP servers become agent tools |
 | Connect a coding harness to Pollinations | `polli harness <bloom\|dsh\|hermes\|opencode\|openclaw\|pi\|prime\|tgpt\|vibe> on` (available adapters: `polli harness --help`) |
@@ -76,7 +80,7 @@ Prefix any command with `POLLINATIONS_ENV=staging` to use staging; it keeps its 
 ```bash
 polli gen image "a fox reading a book, studio ghibli style" --output fox.png
 ```
-Defaults: `tongyi-mai/z-image-turbo`, 1024x1024. Without `--output` the file is `image.<ext>`, with the extension inferred from the response's `Content-Type` (`tongyi-mai/z-image-turbo` and `black-forest-labs/flux.1-schnell` return JPEG, so `image.jpg`); an explicit `--output` is used as given. Pick a different model with `--model black-forest-labs/flux.1-schnell` (see `polli models --type image`). For edits / img2img, pass one or more `--image <url>` flags — **must be public http(s) URLs**, local paths are rejected client-side. **Only models that list `"image"` in `input_modalities` actually consume the flag** — `black-forest-labs/flux.1-schnell` and `tongyi-mai/z-image-turbo` are text-only and will silently ignore `--image`. Find i2i-capable models with `polli models --type image --json | jq -r '.[] | select(.input_modalities | contains(["image"])) | .name'` (common choices: `google/gemini-2.5-flash-image`, `black-forest-labs/flux.1-kontext-pro`, `prunaai/p-image-edit`). To use a local file, upload it first with `polli upload` (see next recipe). **Img2img models may treat `--width`/`--height` as a hint** and keep the source aspect — check the output with `file`/`ffprobe`; if the aspect matters, pre-crop the source or crop afterwards.
+Defaults: `tongyi-mai/z-image-turbo` at the model's default size; an edit without `--width`/`--height` keeps the source image's aspect ratio. Without `--output` the file is `image.<ext>`, with the extension inferred from the response's `Content-Type` (`tongyi-mai/z-image-turbo` and `black-forest-labs/flux.1-schnell` return JPEG, so `image.jpg`); an explicit `--output` is used as given. Pick a different model with `--model black-forest-labs/flux.1-schnell` (see `polli models --type image`). For edits / img2img, pass one or more `--image <url>` flags — **must be public http(s) URLs**, local paths are rejected client-side. **Only models that list `"image"` in `input_modalities` actually consume the flag** — `black-forest-labs/flux.1-schnell` and `tongyi-mai/z-image-turbo` are text-only and will silently ignore `--image`. Find i2i-capable models with `polli models --type image --json | jq -r '.[] | select(.input_modalities | contains(["image"])) | .name'` (common choices: `google/gemini-2.5-flash-image`, `black-forest-labs/flux.1-kontext-pro`, `prunaai/p-image-edit`). To use a local file, upload it first with `polli upload` (see next recipe). **Img2img models may treat `--width`/`--height` as a hint** and keep the source aspect — check the output with `file`/`ffprobe`; if the aspect matters, pre-crop the source or crop afterwards.
 
 ### Upload a local file to get a public URL
 ```bash
@@ -90,6 +94,8 @@ polli gen image "make the cat purple" --image "$URL" --output purple.png
 polli gen text "summarize the three laws of robotics"
 ```
 Save to file: `--output summary.txt`. Use `--system "<msg>"` to set system prompt. For reasoning models, pass `--reasoning low|medium|high` to control reasoning effort. **Only send `--reasoning` to models where `reasoning: true`** in `polli models --type text --json` — the flag is not validated client-side, and non-reasoning models may silently accept it (openai), ignore it, or return a 400 (mistral).
+
+`--model` also takes a comma-separated list of up to four models of the same category, tried in order on retryable upstream failures (`--model openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash`); each is charged at its own price, and only the model that answers is charged.
 
 ### Describe an image with a vision model
 ```bash
@@ -132,7 +138,7 @@ Text-to-sound-effect via ElevenLabs (aliases: `sfx`, `sound-effects`). `--durati
 ```bash
 polli gen audio "Bonjour, ceci est un test" --model elevenlabs/eleven-multilingual-v2 --voice rachel --output fr.mp3
 ```
-Stable, lifelike TTS across 29 languages (aliases: `multilingual-v2`, `eleven-v2`) — a non-alpha alternative to the default v3.
+Stable, lifelike TTS across 29 languages (aliases: `multilingual-v2`, `eleven-v2`) — a non-alpha alternative to `elevenlabs/eleven-v3`.
 
 ### Estimate the cost before generating
 ```bash
@@ -165,12 +171,13 @@ printf 'first\nsecond\n' | polli gen embeddings          # one input per stdin l
 ```
 Prints one JSON array per input, in input order, one per line (pipe/`jq`-friendly). `--dimensions <n>` (128-4096), `--task-type` (Gemini retrieval hint), and `--input-type query|document` (Cohere) are optional. `--json` prints the full response including `usage`.
 
-### Change or isolate a voice
+### Change, isolate or split audio
 ```bash
-polli gen voice-change talk.mp3 --voice nova --format wav
-polli gen isolate interview.mp4
+polli gen audio-voice-change talk.mp3 --voice nova --format wav
+polli gen audio-isolate interview.mp4
+polli gen audio-stems song.mp3 --stems 6
 ```
-`voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. Both upload the file as multipart form data; ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
+`audio-voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `audio-isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. `audio-stems` splits a **local** audio file (up to 50 MB) into one 128 kbps MP3 per stem in `<name>-stems/` next to the input (or `--output <dir>`): the default `--stems 2` gives vocals and instrumental, `--stems 6` vocals, drums, bass, guitar, piano and other at twice the price (`polli models stem-separation`). `--json` lists the saved stems in `files`. All three upload the file as multipart form data (the old names `voice-change` and `isolate` still work); ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
 
 ### Speech with character-level timestamps
 ```bash
@@ -222,8 +229,9 @@ polli my-models update <id> --description "Updated description"
 polli my-models update <id> --paid-only            # only accept the paid balance; --no-paid-only reverts
 polli my-models update <id> --required-safety privacy,secrets,sexual,violence,shield
 polli my-models delete <id>
+polli my-models health <id>                        # success rate, listed/hidden, 7 days, failures
 ```
-`my-models` manages owned community text, image, and transcription models. Any account can create private models; `communityEndpointsAllowed: true` is required only to publish them. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
+`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
 
 ### Register an image my-model
 ```bash
@@ -260,7 +268,7 @@ polli sites deploy ./dist --name my-app --verify   # → https://my-app.pollinat
 polli sites list
 polli sites delete my-app
 ```
-Publishes a folder of static files with an `index.html`; unknown paths serve `index.html`, so single-page apps route on the client. Deploying the same name again replaces the site and uploads only changed files. Names are 3–32 lowercase letters, digits and hyphens, starting with a letter; the first deploy claims the name. Limits: 5 sites per account, 200 MB and 1,000 files per site, 25 MiB per file. Dotfiles and `node_modules` are not uploaded. Sites are public: never put an API key in them. To call Pollinations from a site, let visitors connect through Pollinations Connect and spend from their own balance (see [Pollinations Pay](https://gen.pollinations.ai/docs/llm.txt?section=byop)). Share the URL the command prints rather than composing one from the name.
+Publishes a folder of static files with an `index.html`; unknown paths serve `index.html`, so single-page apps route on the client. Deploying the same name again replaces the site and uploads only changed files. Names are 3–32 lowercase letters, digits and hyphens, starting with a letter; the first deploy claims the name. Limits: 5 sites per account, 200 MB and 1,000 files per site, 25 MiB per file. Dotfiles and `node_modules` are not uploaded. Sites are public: never put an API key in them. To call Pollinations from a site, use [Pollinations Pay](https://gen.pollinations.ai/docs/llm.txt?section=byop) so visitors can connect their accounts and spend from their own balances. Share the URL the command prints rather than composing one from the name.
 
 `--verify` reads every published file without credentials and compares its bytes to the build, following redirects and retrying failures. The published URL (or site object with `--json`) is printed before verification. A failed check reports that the site is published, exits non-zero and does not roll back.
 
@@ -272,10 +280,11 @@ polli keys create --name "my-bot" --type secret --budget 1000 --permissions prof
 polli keys create --name "my-app" --type publishable --redirect-uri https://app.example/callback --earnings
 polli keys create --name "server" --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these two models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # every text model plus FLUX.1 Schnell
-polli keys revoke <id>                                             # id comes from `keys list --json`
+polli keys update <id> --all-models  # remove the model restriction
+polli keys revoke <id>                                             # id comes from `keys list --verbose`
 ```
 `--models` takes categories (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) and model IDs from `polli models`. A category includes models added later; a model ID allows only that model.
-`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models where that invite-only feature is enabled, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key.
+`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key.
 
 ### Connect a coding harness
 Polli defaults to `openai/gpt-6-sol`; `--model <id>` overrides it. Bloom is key-only and keeps its own model selection.
@@ -286,6 +295,7 @@ polli harness bloom on              # create a dedicated key for Bloom CLI
 polli harness dsh on                # login if needed, mint key "polli-harness-dsh", write provider + default model
 polli harness dsh on --model moonshotai/kimi-k2.6 # use the model ID from `polli models`
 polli harness dsh on --no-mcp       # configure the provider and skill without MCP tools
+polli harness dsh on --expires-in 43200 --budget 1.5 --models text # key limits, as in `polli keys create`
 polli harness dsh off               # restore the config backed up before "on"
 polli harness hermes on             # login if needed, mint key "polli-harness-hermes", add provider + Polli skill
 polli harness hermes on --model deepseek/deepseek-v4-flash # use the model ID from `polli models`
@@ -304,6 +314,8 @@ polli harness vibe on --model deepseek/deepseek-v4-flash
 polli harness vibe off              # restore Vibe's previous user configuration
 ```
 Each adapter checks that its harness can be launched before login, key creation, or configuration. DSH's official launch uses `npx`, so its adapter checks for `npx`; Bloom, Hermes Agent, OpenCode, OpenClaw, Pi, tgpt, and Mistral Vibe require their installed commands.
+
+`--expires-in`, `--budget` and `--models` limit the key `on` creates (not `--model`, the harness's default model) and always create a new one. `off`, or a later `on` that creates a key, revokes the key polli created before.
 
 Mistral Vibe writes `$VIBE_HOME/config.toml`, `.env`, and `skills/polli/` (default `~/.vibe`), using the native OpenAI-compatible provider. Session titles and smart approval use the selected Pollinations model too. Restart Vibe afterward; project, agent, admin, and environment overrides still take precedence. Setup reformats TOML; `off` restores untouched files or strips only the Pollinations setup after edits. Install with `uv tool install mistral-vibe`.
 

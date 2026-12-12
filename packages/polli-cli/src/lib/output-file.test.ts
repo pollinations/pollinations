@@ -70,4 +70,12 @@ describe("prepareOutputPath", () => {
 
         expect(errors.join("")).toContain("it is a directory, not a file");
     });
+
+    it("rejects an empty output path before a request can be paid for", () => {
+        const errors = captureErrors();
+
+        expect(() => prepareOutputPath("")).toThrow();
+
+        expect(errors.join("")).toContain("empty output path");
+    });
 });

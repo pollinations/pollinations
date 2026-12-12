@@ -126,6 +126,12 @@ export function createAuth(
         return Boolean(account);
     };
 
+    const discordConnectOnly = () =>
+        new APIError("BAD_REQUEST", {
+            message:
+                "Discord can only be connected to an existing Pollinations account.",
+        });
+
     const accountAlreadyConnected = (providerId: string) =>
         new APIError("BAD_REQUEST", {
             code: `${providerId.toUpperCase()}_ACCOUNT_ALREADY_CONNECTED`,
@@ -153,6 +159,11 @@ export function createAuth(
 
     const oauthProviderPlugin = oauthProvider({
         loginPage: "/app/sign-in",
+        selectAccount: {
+            page: "/app/sign-in",
+            // Confirm the existing session before signing in to a dashboard.
+            shouldRedirect: () => true,
+        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.
@@ -208,10 +219,7 @@ export function createAuth(
             before: createAuthMiddleware(async (authContext) => {
                 if (authContext.path === "/sign-in/social") {
                     if (authContext.body.provider === "discord")
-                        throw new APIError("BAD_REQUEST", {
-                            message:
-                                "Discord can only be connected to an existing Pollinations account.",
-                        });
+                        throw discordConnectOnly();
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_started", "", {
                             ...referringSource(
@@ -268,14 +276,28 @@ export function createAuth(
                 }
                 // GitHub stays connected once linked: quests and community
                 // models key on users.github_id.
-                if (
-                    authContext.path === "/unlink-account" &&
-                    authContext.body?.providerId === "github"
-                ) {
-                    throw new APIError("BAD_REQUEST", {
-                        code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
-                        message: "GitHub can't be disconnected once connected.",
-                    });
+                if (authContext.path === "/unlink-account") {
+                    const accountId = authContext.body?.accountId;
+                    const session = await getSessionFromCtx(authContext);
+                    if (session && typeof accountId === "string") {
+                        const [account] = await db
+                            .select({ id: accountTable.id })
+                            .from(accountTable)
+                            .where(
+                                and(
+                                    eq(accountTable.id, accountId),
+                                    eq(accountTable.userId, session.user.id),
+                                    eq(accountTable.providerId, "github"),
+                                ),
+                            )
+                            .limit(1);
+                        if (account)
+                            throw new APIError("BAD_REQUEST", {
+                                code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
+                                message:
+                                    "GitHub can't be disconnected once connected.",
+                            });
+                    }
                 }
                 if (authContext.path !== "/delete-user") return;
 
@@ -456,9 +478,9 @@ export function createAuth(
         account: {
             accountLinking: {
                 allowDifferentEmails: true,
-                // Better Auth 1.4 requires this for Discord accounts without a
-                // verified email. The sign-in hook above still limits Discord
-                // to explicit, authenticated linkSocial flows.
+                // Better Auth requires this to link Discord accounts without a
+                // verified email. The Discord profile mapper limits it to
+                // linkSocial callbacks.
                 trustedProviders: discordConfig ? ["discord"] : [],
             },
         },
@@ -492,11 +514,22 @@ export function createAuth(
                     clientId: discordConfig.clientId,
                     clientSecret: discordConfig.clientSecret,
                     disableSignUp: true,
-                    mapProfileToUser: (profile) => ({
-                        // Better Auth requires an email even when explicitly
-                        // linking a phone-only Discord account.
-                        email: profile.email ?? `${profile.id}@discord.invalid`,
-                    }),
+                    mapProfileToUser: async (profile) => {
+                        // OAuth state names no provider, so a GitHub or
+                        // Google sign-in state can complete a Discord
+                        // callback, where trusted Discord would sign in by its
+                        // unverified email. Only allow links. Account info
+                        // calls this without state.
+                        const state = await getOAuthState();
+                        if (state && !state.link) throw discordConnectOnly();
+                        return {
+                            // Better Auth requires an email even when
+                            // explicitly linking a phone-only Discord account.
+                            email:
+                                profile.email ??
+                                `${profile.id}@discord.invalid`,
+                        };
+                    },
                 },
             }),
         },

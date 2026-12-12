@@ -19,7 +19,6 @@ import {
     XIcon,
 } from "@pollinations/ui";
 import { communityEndpointPriceFieldsForModality } from "@shared/community-endpoints.ts";
-import { isModelReliable } from "@shared/model-health.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -56,10 +55,7 @@ export function CommunityEndpointCard({
 }: CommunityEndpointCardProps) {
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
-    const filteredByReliability =
-        isPublic &&
-        endpoint.type === "proxy" &&
-        !isModelReliable(health?.success_rate);
+    const filteredByReliability = isPublic && health?.listed === false;
     const hasUpstreamEndpoint =
         endpoint.type === "proxy" || endpoint.type === "endpoint_agent";
     const priceGroups =
@@ -142,6 +138,22 @@ export function CommunityEndpointCard({
 
             <PendingChangeNotice endpoint={endpoint} />
 
+            {endpoint.noSuccess && (
+                <Alert
+                    intent={isPublic ? "warning" : "danger"}
+                    className="mt-3"
+                    title={
+                        isPublic
+                            ? `Will be made private on ${new Date(endpoint.noSuccess.unpublishAt).toLocaleDateString()}`
+                            : "Made private: no successful calls"
+                    }
+                >
+                    {isPublic
+                        ? "No call to this model has succeeded for a week. One successful call keeps it public; calls refused for the caller's balance don't count."
+                        : "No call to this model succeeded for two weeks. Fix your endpoint, then publish the model again."}
+                </Alert>
+            )}
+
             {endpoint.type === "proxy" && !isPublic && (
                 <p className="mt-3 px-2 text-sm text-theme-text-muted">
                     Private calls are free. Your prices, accepted balance, and
@@ -162,7 +174,7 @@ export function CommunityEndpointCard({
                 </Alert>
             )}
 
-            {isPublic && endpoint.type === "proxy" && healthUnavailable && (
+            {isPublic && healthUnavailable && (
                 <Alert
                     intent="warning"
                     className="mt-3"
@@ -240,9 +252,7 @@ export function CommunityEndpointCard({
             <EndpointHealth
                 id={endpoint.id}
                 proxy={endpoint.type === "proxy"}
-                listing={
-                    isPublic && endpoint.type === "proxy" ? health : undefined
-                }
+                listing={isPublic ? health : undefined}
             />
         </Surface>
     );

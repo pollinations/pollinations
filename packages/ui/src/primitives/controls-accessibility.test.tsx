@@ -229,7 +229,7 @@ describe("shared control accessibility", () => {
                 name="Alex Morgan"
                 avatarUrl="/avatar.png"
                 dashboardHref="https://dev.enter.pollinations.ai/pollen"
-                secondaryContent="10 Pollen"
+                secondaryContent="10 credits"
             >
                 <DropdownItem>Disconnect</DropdownItem>
             </AccountMenu>,
@@ -248,7 +248,7 @@ describe("shared control accessibility", () => {
         const descriptionId = button?.match(/aria-describedby="([^"]+)"/)?.[1];
         expect(descriptionId).toBeTruthy();
         expect(button).toContain(`id="${descriptionId}"`);
-        expect(button).toContain("10 Pollen");
+        expect(button).toContain("10 credits");
     });
 
     it("leaves an unlinked avatar inside the menu trigger", () => {
@@ -356,7 +356,7 @@ describe("shared control accessibility", () => {
         expect(footerMarkup).toContain("Cancel");
         expect(footerMarkup).toContain('data-testid="dialog-footer"');
     });
-    it("names provider sign-in actions and exposes their pending state", () => {
+    it("names provider sign-in actions and keeps them focusable while pending", () => {
         const ready = renderToStaticMarkup(<PollinationsSignInButton />);
         expect(ready).toContain("Sign in with Pollinations");
         expect(ready).not.toContain('aria-busy="true"');
@@ -369,7 +369,8 @@ describe("shared control accessibility", () => {
         );
         expect(pending).toContain("Checking sign-in…");
         expect(pending).toContain('aria-busy="true"');
-        expect(pending).toContain('disabled=""');
+        expect(pending).toContain('aria-disabled="true"');
+        expect(pending).not.toContain('disabled=""');
 
         const githubReady = renderToStaticMarkup(<GitHubSignInButton />);
         expect(githubReady).toContain("Sign in with GitHub");
@@ -379,7 +380,7 @@ describe("shared control accessibility", () => {
         );
         expect(githubPending).toContain("Signing in…");
         expect(githubPending).toContain('aria-busy="true"');
-        expect(githubPending).toContain('disabled=""');
+        expect(githubPending).not.toContain('disabled=""');
 
         const googlePending = renderToStaticMarkup(
             <GoogleSignInButton isSigningIn />,
@@ -388,7 +389,13 @@ describe("shared control accessibility", () => {
             "Sign in with Google",
         );
         expect(googlePending).toContain('aria-busy="true"');
-        expect(googlePending).toContain('disabled=""');
+        expect(googlePending).not.toContain('disabled=""');
+
+        // Their pending props are the API; `loading` would be overwritten.
+        // @ts-expect-error use isSigningIn
+        expect(<GitHubSignInButton loading />).toBeTruthy();
+        // @ts-expect-error use isPending
+        expect(<PollinationsSignInButton loading />).toBeTruthy();
     });
 
     it("announces authentication errors", () => {

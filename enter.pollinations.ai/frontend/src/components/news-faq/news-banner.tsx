@@ -1,19 +1,4 @@
-import {
-    Button,
-    Chip,
-    ExternalLinkButton,
-    Eyebrow,
-    GlobeIcon,
-    Heading,
-    IconTile,
-    type IconTileProps,
-    InlineLink,
-    KeyIcon,
-    Surface,
-    TerminalIcon,
-    Text,
-    WalletIcon,
-} from "@pollinations/ui";
+import { Button, Chip, Eyebrow, InlineLink, Surface } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { type FC, type ReactNode, useState } from "react";
@@ -34,82 +19,6 @@ import {
 
 /** Rows shown at first and added per "Show older". */
 const PAGE_SIZE = 10;
-
-/** A launch or change pinned by hand, optionally until a UTC day. */
-type Announcement = {
-    /** The day it shipped or takes effect. */
-    date: string;
-    until?: string;
-    label: "New" | "Updated" | "Changing";
-    title: string;
-    text: string;
-    icon: IconTileProps["icon"];
-    cta: { label: string; href: string };
-};
-
-/**
- * Newest first; only the first four current ones show. Cards share a row, so
- * keep them even: a title of a few words, one sentence of about 80 characters
- * and a two- or three-word button.
- */
-const ANNOUNCEMENTS: Announcement[] = [
-    {
-        date: "2026-11-01",
-        until: "2026-11-15",
-        label: "Updated",
-        title: "App Keys",
-        text: "pk_ keys now identify apps only. API calls require sk_; connect users through Pollinations Pay.",
-        icon: KeyIcon,
-        cta: {
-            label: "Migrate your app",
-            href: "https://gen.pollinations.ai/docs#tag/pollinations-pay",
-        },
-    },
-    {
-        date: "2026-11-01",
-        until: "2026-11-15",
-        label: "Updated",
-        title: "Sandbox launch pricing",
-        text: "Run a 2 vCPU, 2 GB sandbox from $0.0333/hour.",
-        icon: TerminalIcon,
-        cta: { label: "Open Sandboxes", href: "/sandboxes" },
-    },
-    {
-        date: "2026-10-22",
-        until: "2026-11-05",
-        label: "New",
-        title: "Free site hosting",
-        text: "Publish a static site at your-name.pollinations.app from the CLI, SDK or an agent.",
-        icon: GlobeIcon,
-        cta: {
-            label: "Visit pollinations.app",
-            href: "https://pollinations.app",
-        },
-    },
-    {
-        date: "2026-10-17",
-        label: "Updated",
-        title: "25% off selected Claude models",
-        text: "Sonnet 5.5 and Haiku 5.5: 25% off standard API prices.",
-        icon: WalletIcon,
-        cta: { label: "View models", href: "/models?q=anthropic" },
-    },
-    {
-        date: "2026-10-10",
-        until: "2026-10-24",
-        label: "New",
-        title: "A new pollinations.ai",
-        text: "Redesigned: try models on Play, browse community apps and meet the builders.",
-        icon: GlobeIcon,
-        cta: {
-            label: "Visit the website",
-            href: "https://pollinations.ai",
-        },
-    },
-];
-
-export const currentAnnouncements = (today: string) =>
-    ANNOUNCEMENTS.filter(({ until }) => !until || until >= today).slice(0, 4);
 
 function changeChip(
     { action, date, changes, status }: ModelNews,
@@ -330,39 +239,6 @@ export const Changelog: FC<{ index?: NewsIndex }> = ({ index }) => {
         </>
     );
 };
-
-/** Hand-picked launches and changes as tinted feature cards that share each row. */
-export const Announcements: FC<{ items: Announcement[] }> = ({ items }) => (
-    <ul className="flex flex-wrap gap-3">
-        {items.map((item) => (
-            <Surface
-                as="li"
-                key={item.title}
-                className="flex grow basis-72 flex-col gap-3 p-5 sm:p-6"
-            >
-                <div className="flex items-center gap-3">
-                    <IconTile icon={item.icon} />
-                    <Eyebrow>
-                        {item.label} · {formatNewsDate(item.date)}
-                    </Eyebrow>
-                </div>
-                <Heading as="h3" size="subsection">
-                    {item.title}
-                </Heading>
-                <Text size="sm">{item.text}</Text>
-                <div className="mt-auto pt-1">
-                    <ExternalLinkButton
-                        href={item.cta.href}
-                        size="sm"
-                        intent="neutral"
-                    >
-                        {item.cta.label}
-                    </ExternalLinkButton>
-                </div>
-            </Surface>
-        ))}
-    </ul>
-);
 
 /** The daily items as a grid of cards, newest first. */
 export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {

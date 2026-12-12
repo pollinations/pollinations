@@ -62,9 +62,9 @@ async function pollForToken(
     expiresIn: number,
 ): Promise<DeviceTokenResponse> {
     const deadline = Date.now() + expiresIn * 1000;
-    const pollMs = Math.max(interval, 5) * 1000;
+    let pollMs = Math.max(interval, 5) * 1000;
 
-    while (Date.now() < deadline) {
+    while (Date.now() + pollMs < deadline) {
         await new Promise((r) => setTimeout(r, pollMs));
 
         const res = await fetch(`${ENTER_URL}/api/device/token`, {
@@ -78,11 +78,11 @@ async function pollForToken(
 
         const body = (await res.json()) as DeviceTokenResponse;
         if (res.ok && body.access_token) return body;
-        if (
-            body.error === "authorization_pending" ||
-            body.error === "slow_down"
-        )
+        if (body.error === "slow_down") {
+            pollMs += 5_000;
             continue;
+        }
+        if (body.error === "authorization_pending") continue;
         return body;
     }
 
@@ -267,9 +267,16 @@ const logout = new Command("logout")
     .action(() => {
         clearCredentials();
         printSuccess("Logged out. Credentials cleared.");
-        if (process.env.POLLINATIONS_API_KEY)
+        const envKey = Boolean(process.env.POLLINATIONS_API_KEY);
+        if (envKey)
             printInfo("POLLINATIONS_API_KEY is still set and stays in use.");
         printInfo(flavor.logout);
+        if (getOutputMode() === "json") {
+            // The environment key still authenticates after the stored key is
+            // gone, so an accurate result reports whether the caller remains
+            // logged in.
+            printResult({ authenticated: envKey, cleared: true });
+        }
     });
 
 export async function showAuthStatus(): Promise<void> {
@@ -279,7 +286,7 @@ export async function showAuthStatus(): Promise<void> {
             authenticated: false,
             message: "Not logged in. Run: polli auth login",
         });
-        return;
+        throw new ExitSignal(1);
     }
 
     const masked = `${key.slice(0, 5)}...${key.slice(-6)}`;
@@ -301,7 +308,7 @@ export async function showAuthStatus(): Promise<void> {
             key: masked,
             status: "API key rejected. Run: polli auth login",
         });
-        return;
+        throw new ExitSignal(1);
     }
 
     if (!profile) {

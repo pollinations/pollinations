@@ -62,6 +62,19 @@ test("parses and validates the issue form", () => {
     assert.deepEqual(validateSubmission(submission), []);
 });
 
+test("keeps an empty Quest field empty", () => {
+    const body = `${BODY}
+
+### Quest
+
+### Notes for the pre-review
+Anything the maintainers should know.`;
+    const submission = parseSubmission(body);
+    assert.equal(submission.quest, "");
+    assert.equal(submission.appUrl, "https://example.com/app");
+    assert.deepEqual(validateSubmission(submission), []);
+});
+
 test("requires a screenshot hosted by GitHub", () => {
     const withScreenshot = (value) =>
         parseSubmission(
@@ -322,14 +335,14 @@ if (args[0] === "issue" && args[1] === "list") {
     });
 });
 
-test("a named quest must be an open POLLEN-QUEST issue", () => {
+test("a named quest must be open and carry a quest label", () => {
     const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "app-validator-"));
     fs.writeFileSync(
         path.join(fakeBin, "gh"),
         `#!/usr/bin/env node
 const args = process.argv.slice(2);
 if (args[0] === "issue" && args[1] === "view") {
-    console.log(JSON.stringify({ state: process.env.QUEST_STATE, labels: [{ name: "POLLEN-QUEST" }] }));
+    console.log(JSON.stringify({ state: process.env.QUEST_STATE, labels: [{ name: process.env.QUEST_LABEL }] }));
 } else if (args[0] === "issue" && args[1] === "list") {
     console.log("[]");
 } else if (args[0] === "api") {
@@ -340,7 +353,7 @@ if (args[0] === "issue" && args[1] === "view") {
 `,
         { mode: 0o755 },
     );
-    const validate = (questState) =>
+    const validate = (questState, questLabel) =>
         spawnSync(
             process.execPath,
             [
@@ -353,6 +366,7 @@ if (args[0] === "issue" && args[1] === "view") {
                     ...process.env,
                     PATH: `${fakeBin}:${process.env.PATH}`,
                     QUEST_STATE: questState,
+                    QUEST_LABEL: questLabel,
                     ISSUE_NUMBER: "1",
                     ISSUE_AUTHOR: "example",
                     ISSUE_BODY: `${BODY}\n\n### Quest\n#15600`,
@@ -362,14 +376,47 @@ if (args[0] === "issue" && args[1] === "view") {
                 },
             },
         );
-    const open = validate("OPEN");
-    const closed = validate("CLOSED");
+    const draft = validate("OPEN", "DRAFT-QUEST");
+    const open = validate("OPEN", "QUEST");
+    const closed = validate("CLOSED", "QUEST");
     fs.rmSync(fakeBin, { recursive: true, force: true });
 
+    assert.equal(draft.status, 2, draft.stderr || draft.stdout);
     assert.equal(open.status, 0, open.stderr || open.stdout);
     assert.equal(JSON.parse(open.stdout).submission.quest, "15600");
     assert.equal(closed.status, 2, closed.stderr || closed.stdout);
     assert.deepEqual(JSON.parse(closed.stdout).errors, [
-        "Quest #15600 is not an open POLLEN-QUEST issue. Enter an open quest or leave the Quest field empty.",
+        "Quest #15600 is not an open community quest. Enter an open quest or leave the Quest field empty.",
     ]);
+});
+
+test("an empty Quest field followed by a separator is empty, not '---'", () => {
+    // Real report from a submission that was rejected with
+    // "Quest must be a quest issue number such as #15600" while the field was
+    // left blank and the body continued after a horizontal rule.
+    const body = `${BODY.replace(/\n### Discord Username\nsunflower$/, "")}
+
+### Quest
+
+---
+
+Notes below the separator.`;
+    const stars = `${BODY.replace(/\n### Discord Username\nsunflower$/, "")}
+
+### Quest
+
+* * *
+
+Notes below the separator.`;
+    const submission = parseSubmission(body);
+    assert.equal(submission.quest, "");
+    assert.deepEqual(validateSubmission(submission), []);
+    assert.equal(parseSubmission(stars).quest, "");
+});
+
+test("a Quest value still parses with and without the hash", () => {
+    const withHash = parseSubmission(`${BODY}\n\n### Quest\n#19181`);
+    const withoutHash = parseSubmission(`${BODY}\n\n### Quest\n19181`);
+    assert.equal(withHash.quest, "19181");
+    assert.equal(withoutHash.quest, "19181");
 });

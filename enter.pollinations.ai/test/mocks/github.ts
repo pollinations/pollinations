@@ -26,6 +26,7 @@ export type MockGithubState = {
         state: "open" | "closed";
         html_url: string;
         body: string | null;
+        authorAssociation?: string;
         created_at: string;
         updated_at: string;
         closed_at: string | null;
@@ -44,6 +45,11 @@ export type MockGithubState = {
                 databaseId?: number | null;
             } | null;
         }>;
+        crossReferencedPullRequests?: Array<{
+            mergedAt: string | null;
+            willCloseTarget: boolean;
+            repository?: string;
+        }>;
     }>;
     mergedPullRequests: Array<{
         number: number;
@@ -54,6 +60,9 @@ export type MockGithubState = {
         labels?: string[];
         // An issue number in this repository, or an issue elsewhere.
         closingIssues?: (number | { number: number; repository: string })[];
+        authorAssociation?: string;
+        // Co-authored-by trailers on the squash commit.
+        coAuthors?: { login: string; databaseId: number }[];
     }>;
     // Commit author GitHub ids per PR number, including co-authors.
     commitAuthors: Record<number, number[]>;
@@ -85,6 +94,29 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         requests: [],
         failQuestSearch: false,
     };
+
+    const pullRequestNode = (
+        pr: MockGithubState["mergedPullRequests"][number],
+    ) => ({
+        number: pr.number,
+        title: `PR ${pr.number}`,
+        url: `https://github.com/${REPO}/pull/${pr.number}`,
+        mergedAt: pr.mergedAt,
+        author: { databaseId: pr.authorId ?? state.user.id },
+        labels: {
+            nodes: (pr.labels ?? []).map((name) => ({ name })),
+        },
+        closingIssuesReferences: {
+            nodes: (pr.closingIssues ?? []).map((issue) =>
+                typeof issue === "number"
+                    ? { number: issue, repository: { nameWithOwner: REPO } }
+                    : {
+                          number: issue.number,
+                          repository: { nameWithOwner: issue.repository },
+                      },
+            ),
+        },
+    });
 
     const githubAuth = createMiddleware(async (c, next) => {
         const authHeader = c.req.header("Authorization");
@@ -118,6 +150,17 @@ export function createMockGithub(): MockAPI<MockGithubState> {
             return c.json({ items: state.questIssues });
         })
         .use("*", githubAuth)
+        // Commits named `sha<PR number>`, whatever branch the PR targets.
+        .get("/search/commits", (c) => {
+            const search = c.req.query("q") ?? "";
+            const coAuthor = search.match(/\bco-author:(\S+)/)?.[1];
+            const items = state.mergedPullRequests
+                .filter((pr) =>
+                    pr.coAuthors?.some(({ login }) => login === coAuthor),
+                )
+                .map((pr) => ({ sha: `sha${pr.number}` }));
+            return c.json({ total_count: items.length, items });
+        })
         .post("/graphql", async (c) => {
             if (state.failQuestSearch) {
                 return c.json({ errors: [{ message: "rate limited" }] }, 200);
@@ -161,6 +204,45 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 );
                 return c.json({ data: { repository } });
             }
+            const commits = [
+                ...(body.query ?? "").matchAll(
+                    /(c\d+):object\(oid:"sha(\d+)"\)/g,
+                ),
+            ].map((match) => {
+                const pr = state.mergedPullRequests.find(
+                    ({ number }) => number === Number(match[2]),
+                );
+                if (!pr) return [match[1], null];
+                const authorIds = [
+                    pr.authorId ?? state.user.id,
+                    ...(pr.coAuthors ?? []).map(({ databaseId }) => databaseId),
+                ];
+                return [
+                    match[1],
+                    {
+                        authors: {
+                            nodes: authorIds.map((databaseId) => ({
+                                user: { databaseId },
+                            })),
+                        },
+                        associatedPullRequests: {
+                            nodes: [
+                                {
+                                    ...pullRequestNode(pr),
+                                    authorAssociation:
+                                        pr.authorAssociation ?? "CONTRIBUTOR",
+                                    baseRefName: pr.base ?? "main",
+                                },
+                            ],
+                        },
+                    },
+                ];
+            });
+            if (commits.length > 0) {
+                return c.json({
+                    data: { repository: Object.fromEntries(commits) },
+                });
+            }
             const search = body.variables?.query ?? "";
             if (search.includes("is:pr")) {
                 const author = search.match(/\bauthor:([^\s]+)/)?.[1];
@@ -179,31 +261,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                                 Date.parse(pr.mergedAt) <
                                     Date.parse(mergedBefore)),
                     )
-                    .map((pr) => ({
-                        number: pr.number,
-                        title: `PR ${pr.number}`,
-                        url: `https://github.com/${REPO}/pull/${pr.number}`,
-                        mergedAt: pr.mergedAt,
-                        author: { databaseId: pr.authorId ?? state.user.id },
-                        labels: {
-                            nodes: (pr.labels ?? []).map((name) => ({ name })),
-                        },
-                        closingIssuesReferences: {
-                            nodes: (pr.closingIssues ?? []).map((issue) =>
-                                typeof issue === "number"
-                                    ? {
-                                          number: issue,
-                                          repository: { nameWithOwner: REPO },
-                                      }
-                                    : {
-                                          number: issue.number,
-                                          repository: {
-                                              nameWithOwner: issue.repository,
-                                          },
-                                      },
-                            ),
-                        },
-                    }));
+                    .map(pullRequestNode);
                 return c.json({
                     data: {
                         search: {
@@ -215,7 +273,10 @@ export function createMockGithub(): MockAPI<MockGithubState> {
             }
 
             const author = search.match(/\bauthor:([^\s]+)/)?.[1];
-            const label = search.match(/\blabel:([^\s]+)/)?.[1];
+            const labelName = body.query?.match(
+                /\blabel\(name:"([^"]+)"\)/,
+            )?.[1];
+            const label = labelName ?? search.match(/\blabel:([^\s]+)/)?.[1];
             const issues = state.questIssues.filter(
                 (issue) =>
                     (!author || issue.user?.login === author) &&
@@ -230,6 +291,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 url: issue.html_url,
                 createdAt: issue.created_at,
                 body: issue.body,
+                authorAssociation: issue.authorAssociation ?? "MEMBER",
                 author: issue.user
                     ? { databaseId: issue.user.databaseId ?? null }
                     : null,
@@ -244,6 +306,8 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                     nodes: (issue.closedByPullRequestsReferences ?? []).map(
                         (pr) => ({
                             ...pr,
+                            title: `PR ${pr.number}`,
+                            url: `https://github.com/${REPO}/pull/${pr.number}`,
                             baseRefName: pr.baseRefName ?? "main",
                             repository: {
                                 nameWithOwner: pr.repository ?? REPO,
@@ -251,19 +315,33 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                         }),
                     ),
                 },
+                timelineItems: {
+                    nodes: (issue.crossReferencedPullRequests ?? []).map(
+                        (pullRequest) => ({
+                            willCloseTarget: pullRequest.willCloseTarget,
+                            source: {
+                                mergedAt: pullRequest.mergedAt,
+                                repository: {
+                                    nameWithOwner:
+                                        pullRequest.repository ?? REPO,
+                                },
+                            },
+                        }),
+                    ),
+                },
             }));
             const next = start + nodes.length;
-            return c.json({
-                data: {
-                    search: {
-                        nodes,
-                        pageInfo: {
-                            hasNextPage: next < issues.length,
-                            endCursor:
-                                next < issues.length ? String(next) : null,
-                        },
-                    },
+            const page = {
+                nodes,
+                pageInfo: {
+                    hasNextPage: next < issues.length,
+                    endCursor: next < issues.length ? String(next) : null,
                 },
+            };
+            return c.json({
+                data: labelName
+                    ? { repository: { label: { issues: page } } }
+                    : { search: page },
             });
         })
         .get("/user/emails", (c) => {

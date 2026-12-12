@@ -59,25 +59,45 @@ interface DeviceTokenResponse {
 async function pollForToken(
     deviceCode: string,
     interval: number,
-    expiresIn: number,
+    deadline: number,
 ): Promise<DeviceTokenResponse> {
-    const deadline = Date.now() + expiresIn * 1000;
     let pollMs = Math.max(interval, 5) * 1000;
 
     while (Date.now() + pollMs < deadline) {
         await new Promise((r) => setTimeout(r, pollMs));
 
-        const res = await fetch(`${ENTER_URL}/api/device/token`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                device_code: deviceCode,
-                grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-            }),
-        });
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
 
-        const body = (await res.json()) as DeviceTokenResponse;
-        if (res.ok && body.access_token) return body;
+        // Bound each request (including its body) by the code's remaining
+        // lifetime. RFC 8628 §3.5 calls for slower polling after a timeout.
+        const controller = new AbortController();
+        const timeout = setTimeout(
+            () => controller.abort(),
+            Math.min(15_000, remaining),
+        );
+        let body: DeviceTokenResponse;
+        try {
+            const res = await fetch(`${ENTER_URL}/api/device/token`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    device_code: deviceCode,
+                    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+                }),
+                signal: controller.signal,
+            });
+            body = (await res.json()) as DeviceTokenResponse;
+            if (res.ok && body.access_token) return body;
+        } catch (error) {
+            if (!controller.signal.aborted && !(error instanceof TypeError)) {
+                throw error;
+            }
+            pollMs *= 2;
+            continue;
+        } finally {
+            clearTimeout(timeout);
+        }
         if (body.error === "slow_down") {
             pollMs += 5_000;
             continue;
@@ -190,6 +210,7 @@ export async function loginWithDeviceFlow(
     }
 
     const deviceResp = (await res.json()) as DeviceCodeResponse;
+    const deadline = Date.now() + deviceResp.expires_in * 1000;
 
     const url = deviceResp.verification_uri_complete;
     process.stderr.write(
@@ -207,7 +228,7 @@ export async function loginWithDeviceFlow(
     const tokenResp = await pollForToken(
         deviceResp.device_code,
         deviceResp.interval,
-        deviceResp.expires_in,
+        deadline,
     );
 
     if (!tokenResp.access_token) {
@@ -267,9 +288,16 @@ const logout = new Command("logout")
     .action(() => {
         clearCredentials();
         printSuccess("Logged out. Credentials cleared.");
-        if (process.env.POLLINATIONS_API_KEY)
+        const envKey = Boolean(process.env.POLLINATIONS_API_KEY);
+        if (envKey)
             printInfo("POLLINATIONS_API_KEY is still set and stays in use.");
         printInfo(flavor.logout);
+        if (getOutputMode() === "json") {
+            // The environment key still authenticates after the stored key is
+            // gone, so an accurate result reports whether the caller remains
+            // logged in.
+            printResult({ authenticated: envKey, cleared: true });
+        }
     });
 
 export async function showAuthStatus(): Promise<void> {

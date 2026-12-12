@@ -17,17 +17,23 @@ const FLUSH_MS = 10_000;
 // A long scope (the leaderboard cron) sends early instead of growing.
 const MAX_BUFFERED = 500;
 
-type D1Env = {
+export type D1Env = {
     DB: D1Database;
     ENVIRONMENT?: string;
     // "on" in the deployed production and staging Workers only. Local runs
     // and tests record nothing: tests assert on every outgoing request.
     D1_CALL_TELEMETRY?: string;
-    TINYBIRD_INGEST_URL: string;
-    TINYBIRD_INGEST_TOKEN: string;
+    // Unset in test envs that construct a Worker entrypoint by hand.
+    TINYBIRD_INGEST_URL?: string;
+    TINYBIRD_INGEST_TOKEN?: string;
 };
 
 export type D1Caller = { route_path: string; method: string };
+
+/** Names the D1 calls of a Worker RPC method, such as "MediaLibrary.list". */
+export const rpcCaller =
+    (name: string): (() => D1Caller) =>
+    () => ({ route_path: name, method: "RPC" });
 
 type D1CallMeta = {
     sql_duration_ms?: number;
@@ -58,6 +64,7 @@ type Scope = {
     env: D1Env;
     waitUntil: (promise: Promise<unknown>) => void;
     caller: () => D1Caller;
+    retry?: boolean;
 };
 
 const scope = new AsyncLocalStorage<Scope>();
@@ -84,7 +91,12 @@ export function withD1Calls<T>(
     caller: () => D1Caller,
     run: () => T,
 ): T {
-    if (env.D1_CALL_TELEMETRY !== "on") return run();
+    if (
+        env.D1_CALL_TELEMETRY !== "on" ||
+        !env.TINYBIRD_INGEST_URL ||
+        !env.TINYBIRD_INGEST_TOKEN
+    )
+        return run();
     timeDatabase(env.DB);
     const current: Scope = {
         service,
@@ -100,11 +112,16 @@ export function withD1Calls<T>(
 export const nameD1Caller = createMiddleware(async (c, next) => {
     const current = scope.getStore();
     if (current) {
-        current.caller = () => ({
-            // The request's endpoint, also for calls its middleware makes.
-            route_path: routePath(c, -1),
-            method: c.req.method,
-        });
+        current.caller = () => {
+            // The running handler's route. In "*" middleware, the last
+            // matching route: the endpoint, unless a later route such as
+            // "/:id" also matches the path.
+            const path = routePath(c);
+            return {
+                route_path: path.includes("*") ? routePath(c, -1) : path,
+                method: c.req.method,
+            };
+        };
     }
     await next();
 });
@@ -190,16 +207,37 @@ function errorCode(error: unknown): string {
     return "D1_FAILED";
 }
 
-/** D1 refused the query because its queue was full; callers may wrap it. */
+/** D1 refused the query as overloaded; callers may wrap it. */
 export function isD1Overloaded(error: unknown): boolean {
+    return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i);
+}
+
+/**
+ * The overloads that only mean waiting: the queue was full or a request sat
+ * in it too long. Not "Too many resources consumed", where a retry adds load.
+ */
+export function isD1Queued(error: unknown): boolean {
+    return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*queued/i);
+}
+
+function d1ErrorMatches(error: unknown, pattern: RegExp): boolean {
     // A few levels only: causes can be circular.
     let e = error;
     for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
-        if (/\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i.test(e.message))
-            return true;
+        if (pattern.test(e.message)) return true;
         e = e.cause;
     }
     return false;
+}
+
+/**
+ * Runs `call` with its D1 calls recorded as retries: each under its SQL
+ * marked "-- retry", so a retry's outcome is counted apart from first
+ * attempts, and still once per real call.
+ */
+export function asD1Retry<T>(call: () => Promise<T>): Promise<T> {
+    const current = scope.getStore();
+    return current ? scope.run({ ...current, retry: true }, call) : call();
 }
 
 // A short stable id for the statement, so its text is sent once per isolate
@@ -232,7 +270,11 @@ function record(
     if (!current) return;
     try {
         const caller = current.caller();
-        const query_id = queryId(current.service, sql);
+        // A prefix: query ids only hash the first 2000 characters.
+        const query_id = queryId(
+            current.service,
+            current.retry ? `-- retry\n${sql}` : sql,
+        );
         const error_code = error === undefined ? "" : errorCode(error);
         // The second the call started in, as Tinybird reads a DateTime.
         const timestamp = new Date(startedAt)
@@ -317,14 +359,16 @@ async function ingest(
     datasource: string,
     rows: object[],
 ): Promise<boolean> {
-    const { env } = current;
+    // Both are set: withD1Calls records nothing otherwise.
+    const { TINYBIRD_INGEST_URL: url = "", TINYBIRD_INGEST_TOKEN: token } =
+        current.env;
     try {
         const response = await fetch(
-            getTinybirdDatasourceIngestUrl(env.TINYBIRD_INGEST_URL, datasource),
+            getTinybirdDatasourceIngestUrl(url, datasource),
             {
                 method: "POST",
                 headers: {
-                    Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
+                    Authorization: `Bearer ${token}`,
                     "Content-Type": "application/x-ndjson",
                 },
                 body: rows.map((row) => JSON.stringify(row)).join("\n"),

@@ -847,7 +847,7 @@ export interface DecisionResponse {
 }
 
 // ============================================================================
-// BYOP (Bring Your Own Pollen)
+// BYOP (Pollinations Pay)
 // ============================================================================
 
 /** Account permission scopes */
@@ -1291,11 +1291,25 @@ export interface ModelInfo {
     agent?: boolean;
     base_model?: string;
     input_modalities?: ModelInputModality[];
+    /** Verified output formats. Omission means unspecified. */
+    output_formats?: Record<
+        string,
+        {
+            /** Default is returned without output_format. Native is the model's only output. Selectable formats require output_format. */
+            mode: "default" | "native" | "selectable";
+            input_modalities: ModelInputModality[];
+            frame_defaults?: { frame_count: number; frame_duration_ms: number };
+        }
+    >;
     output_modalities?: ModelOutputModality[];
     /** Safety checks the gateway always applies to text input; callers cannot disable them. */
     required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
+    /** The only `aspectRatio` values the model accepts. Omission means unspecified. */
+    aspect_ratios?: string[];
+    /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
+    sizes?: string[];
     min_duration?: number;
     max_duration?: number;
     default_duration?: number;

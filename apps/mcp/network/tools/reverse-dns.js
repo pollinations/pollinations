@@ -1,13 +1,12 @@
-import ipaddr from "ipaddr.js";
 import { z } from "zod";
-import { validAddress } from "./cidr.js";
+import { parseAddress, validAddress } from "./cidr.js";
 import { lookup } from "./dns.js";
 
 export function reverseName(address) {
     if (!validAddress(address))
         throw new Error("Use dotted-decimal IPv4 or zone-free IPv6.");
 
-    const parsed = ipaddr.parse(address);
+    const parsed = parseAddress(address);
     const bytes = parsed.toByteArray();
     if (parsed.kind() === "ipv4")
         return `${bytes.reverse().join(".")}.in-addr.arpa`;
@@ -40,7 +39,7 @@ export const reverseDnsTools = [
             const query = reverseName(ip);
             const response = await lookup(query, "PTR");
             return {
-                ip: ipaddr.parse(ip).toString(),
+                ip: parseAddress(ip).toString(),
                 query,
                 status: response.Status,
                 ptr_records: (response.Answer ?? [])

@@ -38,6 +38,14 @@ describe("resolveKeyIds", () => {
         expect(resolveKeyIds(keys, ["kimi"])).toEqual(["id_kimi"]);
     });
 
+    it("requires an id when a name matches multiple keys", () => {
+        const duplicates = [...keys, { id: "second", name: "kimi" }];
+        expect(() => resolveKeyIds(duplicates, ["kimi"])).toThrow(
+            'Multiple keys named "kimi". Use --key with an id from polli keys list --verbose.',
+        );
+        expect(resolveKeyIds(duplicates, ["second"])).toEqual(["second"]);
+    });
+
     it("passes ids through", () => {
         expect(resolveKeyIds(keys, ["id_harness"])).toEqual(["id_harness"]);
     });

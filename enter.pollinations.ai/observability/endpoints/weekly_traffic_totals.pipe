@@ -1,6 +1,6 @@
 DESCRIPTION >
-    Weekly requests and compute cost across every traffic group, with the
-    legacy part split out. KPI reads it for cash coverage (Stripe cash is
+    Weekly requests and compute cost across every traffic group except
+    abuse, with the legacy part split out. KPI reads it for cash coverage (Stripe cash is
     company-wide, so its cost side must be too) and the legacy migration row.
     Supports start_date param for single-week queries to avoid Tinybird timeouts.
 
@@ -32,6 +32,7 @@ SQL >
         start_time >= now() - INTERVAL {{Int32(weeks_back, 12)}} WEEK
         {% end %}
         AND is_final  -- one row per request; attempts counted separately
+        AND traffic_group != 'abuse'
     GROUP BY week
     ORDER BY week ASC
 

@@ -9,7 +9,7 @@ const margin = (week) =>
 
 // Cash in against cost incurred. The two are not matched — packs are bought in
 // one week and burned over later ones — so this is a coverage ratio, not margin.
-// Cash is company-wide, so the cost side covers every traffic group.
+// Cash is company-wide, so the cost side covers every traffic group but abuse.
 const coverage = (week) =>
     week.costUsdAll > 0 && Number.isFinite(week.revenue)
         ? (week.revenue / week.costUsdAll) * 100
@@ -240,7 +240,7 @@ export const KPIS = [
         format: "percent",
         calc: coverage,
         tooltip:
-            "Stripe pack revenue / compute cost × 100. Above 100%, the packs sold this week pay for the week's compute. Cost covers all traffic — regular, legacy, operations and dev — because cash is company-wide. Not a margin: packs are bought once and burned over later weeks, so this bounces with purchase timing. Stripe fees are not deducted. Source: Tinybird (weekly_traffic_totals).",
+            "Stripe pack revenue / compute cost × 100. Above 100%, the packs sold this week pay for the week's compute. Cost covers all traffic — regular, legacy, operations and dev — because cash is company-wide; attack accounts are left out. Not a margin: packs are bought once and burned over later weeks, so this bounces with purchase timing. Stripe fees are not deducted. Source: Tinybird (weekly_traffic_totals).",
     },
     {
         key: "availability",

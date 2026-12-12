@@ -25,7 +25,7 @@ export function purchaseAmountUsd(value: string): number | undefined {
     if (pack) return pack.amountUsd;
     if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value)) return undefined;
     const amount = Number(value);
-    return amount >= 1 && amount <= 10_000 ? amount : undefined;
+    return amount >= 0.01 && amount <= 10_000 ? amount : undefined;
 }
 
 async function encryptionKey(secret: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -106,38 +106,25 @@ export async function getPurchase(
 export const PAYMENT_USED =
     "x402 payment already used. If it was charged and you have no key, contact billing@pollinations.ai with the transaction hash.";
 
-// Each purchase gets its own account, so buyers never share a wallet, a
-// request limit or a rate limit. The account has no login. Its wallet stays
-// empty until Weft settles and creditPurchase funds it; Quest credit stays off.
 export async function preparePurchase(
     env: Env["Bindings"],
     ctx: ExecutionContext | undefined,
     id: string,
+    userId: string,
     packKey: string,
-): Promise<{ id: string; key: string; userId: string }> {
-    const userId = `x402_${crypto.randomUUID().replaceAll("-", "")}`;
-    await env.DB.prepare(
-        `INSERT INTO user
-         (id, name, email, created_at, updated_at, quest_pollen_restricted)
-         VALUES (?, 'x402 prepaid key', ?, unixepoch(), unixepoch(), 1)`,
-    )
-        .bind(userId, `${userId}@x402.invalid`)
-        .run();
-    let created: { id: string; key: string };
-    try {
-        created = await createApiKeyForUser({
-            authClient: createAuth(env, ctx),
-            dbBinding: env.DB,
-            userId,
-            name: `x402 ${packKey}`,
-            type: "secret",
-            accountPermissions: [],
-            defaultCreatedVia: "x402",
-        });
-    } catch (error) {
-        await deleteUnfundedUser(env.DB, userId);
-        throw error;
-    }
+): Promise<{ id: string; key: string }> {
+    // A pending key cannot spend from its budget. It becomes usable only after Weft
+    // settles and creditPurchase atomically funds the wallet and key budget.
+    const created = await createApiKeyForUser({
+        authClient: createAuth(env, ctx),
+        dbBinding: env.DB,
+        userId,
+        name: `x402 ${packKey}`,
+        type: "secret",
+        pollenBudget: 0,
+        accountPermissions: [],
+        defaultCreatedVia: "x402",
+    });
     const encrypted = await encryptKey(created.key, env.BETTER_AUTH_SECRET);
     try {
         await env.DB.prepare(
@@ -148,19 +135,15 @@ export async function preparePurchase(
             .bind(id, userId, created.id, packKey, encrypted, Date.now())
             .run();
     } catch (error) {
-        await deleteUnfundedUser(env.DB, userId);
+        await env.DB.prepare(
+            "DELETE FROM apikey WHERE id = ? AND pollen_balance = 0",
+        )
+            .bind(created.id)
+            .run();
         if (!(await getPurchase(env.DB, id))) throw error;
         throw new HTTPException(409, { message: PAYMENT_USED });
     }
-    return { id: created.id, key: created.key, userId };
-}
-
-// Deleting the account also deletes its key.
-async function deleteUnfundedUser(db: D1Database, userId: string) {
-    await db
-        .prepare("DELETE FROM user WHERE id = ? AND pack_balance IS NULL")
-        .bind(userId)
-        .run();
+    return { id: created.id, key: created.key };
 }
 
 export async function creditPurchase(
@@ -192,6 +175,12 @@ export async function creditPurchase(
              WHERE id = ? AND ${eligible}`,
             )
             .bind(amountUsd, userId, id),
+        db
+            .prepare(
+                `UPDATE apikey SET pollen_balance = ROUND(pollen_balance + ?, ${POLLEN_BILLING_PRECISION})
+             WHERE id = ? AND user_id = ? AND ${eligible}`,
+            )
+            .bind(amountUsd, keyId, userId, id),
         db
             .prepare(
                 `UPDATE x402_key_purchase SET credited_at = ?

@@ -95,15 +95,13 @@ options and the browser consent details, see
 An agent with USDC on Base can buy a key without a Pollinations account. Spend
 only with the user's permission.
 
-1. `GET https://enter.pollinations.ai/api/x402/keys/1.50` asks for a $1.50 key
-   (any amount from $1 to $10,000). It returns `402` with payment terms in
+1. `GET https://enter.pollinations.ai/api/x402/keys/0.50` asks for a $0.50 key
+   (any amount from $0.01 to $10,000). It returns `402` with payment terms in
    the `PAYMENT-REQUIRED` header.
 2. An x402 client signs those terms and retries with `PAYMENT-SIGNATURE`. The
-   response holds the new secret `key` and its credit in `pollen`, in US dollars.
+   response holds the new secret `key` and its budget in `pollen`, in US dollars.
 
 Each payment creates a new key; store it like the device authorization key above.
-A prepaid key generates with every model except Realtime, and reaches no
-account, media or workspace features.
 
 ## First call (image, no code)
 

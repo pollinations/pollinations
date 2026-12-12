@@ -607,6 +607,36 @@ test("feed XML keeps inline Atom XHTML content in document order", () => {
     );
 });
 
+test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div></title><summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div></summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Body</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].title,
+        '<div xmlns="http://www.w3.org/1999/xhtml">Title <i>x</i></div>',
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Sum <b>bold</b></p></div>',
+    );
+    const namespaced = parseFeed(
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>F</atom:title><atom:entry><atom:title>T</atom:title><atom:summary type="xhtml"><div><p>Ns sum</p></div></atom:summary></atom:entry></atom:feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(namespaced.entries[0].summary, "<div><p>Ns sum</p></div>");
+    const selfClosing = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><summary type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(selfClosing.entries[0].title, "Empty");
+    assert.equal(selfClosing.entries[1].title, "Next");
+    assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
 test("a self-closing Atom XHTML content does not swallow the next entry", () => {
     const atom = parseFeed(
         '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',

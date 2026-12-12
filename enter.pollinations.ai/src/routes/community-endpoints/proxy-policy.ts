@@ -26,11 +26,12 @@ export type ProxyPolicy = Pick<
     | "prices"
 >;
 
-// An existing listing above a cap must be lowered before any other edit, so
-// the message names the cap and where to change it.
-function assertPriceLimits(policy: ProxyPolicy): void {
+// Checks the prices an owner asks for. A listing saved above a cap must be
+// lowered before any other edit, so the message names the cap and where to
+// change it.
+export function assertPriceLimits(policy: ProxyPolicy): ProxyPolicy {
     const field = communityPriceAboveLimit(policy);
-    if (!field) return;
+    if (!field) return policy;
     throw new HTTPException(400, {
         message: `${field.label} price must not exceed ${communityPriceLimitLabel(field)}. Community models stay at or below our own prices; change it at https://enter.pollinations.ai/my-models`,
     });
@@ -82,7 +83,6 @@ function validatePolicy(
     assertInputModalities(policy.modality, policy.inputModalities);
     // An omitted update preserves stored metadata without revalidating it.
     assertAdvertised(policy.modality, requestedAdvertised);
-    assertPriceLimits(policy);
     return policy;
 }
 
@@ -93,7 +93,7 @@ export function deriveCreateProxyPolicy(input: ProxyCreateInput): ProxyPolicy {
         input.inputModalities ??
         normalizeCommunityEndpointInputModalities(undefined, modality);
 
-    return validatePolicy(
+    const policy = validatePolicy(
         {
             modality,
             imagePricing,
@@ -109,6 +109,7 @@ export function deriveCreateProxyPolicy(input: ProxyCreateInput): ProxyPolicy {
         },
         input.advertised,
     );
+    return assertPriceLimits(policy);
 }
 
 function updatePriceSource(

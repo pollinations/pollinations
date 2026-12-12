@@ -4386,6 +4386,20 @@ describe("trackResponse community proxy usage", () => {
         },
     );
 
+    // A fallback serves at the listing's prices, so the ceiling holds too.
+    it("bills a fallback's answer only up to the listing's price ceiling", async () => {
+        const tracking = await trackResponse(
+            "generate.text",
+            requestFor(pricey),
+            json({ "x-usage-completion-text-tokens": "5001" }),
+            candidateFixture(),
+        );
+        expect(tracking).toMatchObject({
+            responseStatus: 502,
+            isBilledUsage: false,
+        });
+    });
+
     // Media usage has no token ceiling: the price ceiling covers it.
     it.each([
         [12, true],

@@ -848,7 +848,7 @@ export async function trackResponse(
         if (
             !usage ||
             !billing ||
-            isProxyPriceOutOfBounds(candidate, billing.price.totalPrice)
+            isCommunityPriceOutOfBounds(quotedBy, billing.price.totalPrice)
         ) {
             return notBilled({
                 modelUsed,
@@ -1029,7 +1029,7 @@ export async function trackResponse(
         output: modelUsage.output,
         input: billingInput,
     });
-    if (isProxyPriceOutOfBounds(candidate, price.totalPrice)) {
+    if (isCommunityPriceOutOfBounds(quotedBy, price.totalPrice)) {
         return invalidUsage();
     }
     return {
@@ -1092,15 +1092,15 @@ function isImplausibleProxyUsage(
     );
 }
 
-// Whatever usage a community proxy reports, no call of any kind is charged
-// more than MAX_COMMUNITY_CALL_PRICE or less than nothing. Written so that a
-// price that is not a number fails as well.
-function isProxyPriceOutOfBounds(
-    candidate: FallbackCandidate,
+// No call priced at a community listing, whether the listing or one of its
+// fallbacks served it, is charged more than MAX_COMMUNITY_CALL_PRICE or less
+// than nothing. Written so that a price that is not a number fails as well.
+function isCommunityPriceOutOfBounds(
+    quotedBy: ModelDefinition,
     totalPrice: number,
 ): boolean {
     return (
-        candidate.communityEndpoint?.type === "proxy" &&
+        quotedBy.provider === "community" &&
         !(totalPrice >= 0 && totalPrice <= MAX_COMMUNITY_CALL_PRICE)
     );
 }

@@ -146,7 +146,7 @@ Community models are meant to be the cheap option, so each price is capped near 
 | Video | $0.10 per generated second |
 | Transcription | $0.012 per minute |
 
-A public model priced above a cap is served only to its owner until the price is lowered. Whatever usage an endpoint reports, one call is never charged more than $1. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
+A public model priced above a cap is served only to its owner until the price is lowered. Whatever usage an endpoint reports, one call is never billed more than $1 at the model's prices. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
 
 ## Call Your Model
 

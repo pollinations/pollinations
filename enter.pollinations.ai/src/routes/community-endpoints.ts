@@ -59,6 +59,7 @@ import {
 } from "./community-endpoints/fallbacks.ts";
 import { toCommunityEndpointResponse } from "./community-endpoints/presenter.ts";
 import {
+    assertPriceLimits,
     changesProxyPayload,
     deriveCreateProxyPolicy,
     deriveUpdatedProxyPolicy,
@@ -1228,9 +1229,10 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     });
                 }
                 const targetVisibility = pendingVisibility ?? nextVisibility;
-                const targetPolicy = deriveUpdatedProxyPolicy(
-                    targetBase,
-                    input,
+                // Only the prices the owner asks for meet the caps: current
+                // prices above one stay saved until this change replaces them.
+                const targetPolicy = assertPriceLimits(
+                    deriveUpdatedProxyPolicy(targetBase, input),
                 );
                 const delayPricing =
                     targetVisibility === "public" &&

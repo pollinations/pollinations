@@ -217,6 +217,46 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
     });
 
+    test("a model saved above a cap can only be lowered", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "over-cap-model",
+            title: "Over cap model",
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000001,
+        });
+        const id = created.id as string;
+        await publishPendingModel(accountToken, id);
+        // Saved before the caps existed.
+        await env.DB.prepare(
+            "UPDATE community_endpoint SET payload = json_set(payload, '$.prices.promptTextPrice', 0.000005) WHERE id = ?",
+        )
+            .bind(id)
+            .run();
+
+        const retitled = await SELF.fetch(`${endpointUrl}/${id}/update`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({ title: "Renamed" }),
+        });
+        expect(retitled.status).toBe(400);
+        expect(await retitled.text()).toContain("$4 per 1M tokens");
+
+        const lowered = await postModel(accountToken, `/${id}/update`, {
+            promptTextPrice: 0.000004,
+        });
+        expect(lowered).toMatchObject({ promptTextPrice: 0.000005 });
+        expect(lowered.pending).toMatchObject({ promptTextPrice: 0.000004 });
+    });
+
     test("paidOnly change on a public model is queued", async ({
         accountToken,
     }) => {

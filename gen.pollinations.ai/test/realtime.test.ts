@@ -675,30 +675,33 @@ test.each([
     },
 );
 
-test("charges nothing for a left response that reports zero usage", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "azure-realtime-zero-usage-close-key",
-    });
-    const forwarded = nextMessage(session.client);
-    session.upstream.server.send(responseCreated);
-    await forwarded;
-    const cancel = nextJsonMessage(session.upstream.server);
-    const upstreamClose = nextClose(session.upstream.server);
+test.each([{ input_tokens: 0, output_tokens: 0 }, { total_tokens: 0 }])(
+    "charges nothing for a left response that reports zero usage %o",
+    async (usage) => {
+        const session = await openPaidRealtimeSession({
+            name: `azure-realtime-zero-usage-${Object.keys(usage).length}-key`,
+        });
+        const forwarded = nextMessage(session.client);
+        session.upstream.server.send(responseCreated);
+        await forwarded;
+        const cancel = nextJsonMessage(session.upstream.server);
+        const upstreamClose = nextClose(session.upstream.server);
 
-    session.client.close(1000, "done");
-    await cancel;
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: { usage: { input_tokens: 0, output_tokens: 0 } },
-        }),
-    );
-    await upstreamClose;
-    await waitOnExecutionContext(session.ctx);
+        session.client.close(1000, "done");
+        await cancel;
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: { usage },
+            }),
+        );
+        await upstreamClose;
+        await waitOnExecutionContext(session.ctx);
 
-    expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
-    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
-});
+        expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+        expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+    },
+);
 
 test.each([false, true])(
     "does not reply to an abnormal Azure close (client left first: %s)",

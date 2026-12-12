@@ -1079,7 +1079,9 @@ function collectBillingEvents(
             const usage = asRecord(
                 asRecord(asRecord(eventData).response).usage,
             );
-            const zero = usage.input_tokens === 0 && usage.output_tokens === 0;
+            const zero =
+                usage.total_tokens === 0 ||
+                (usage.input_tokens === 0 && usage.output_tokens === 0);
             if (billing.clientClosed && !responseBilling && !zero)
                 billing.usageMissing = true;
         }

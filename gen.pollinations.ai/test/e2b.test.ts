@@ -1901,7 +1901,9 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         vi.useRealTimers();
     }
 
+    // Sharing and unsharing take effect at once in the isolate that does it.
     await sharePort(owner.key, sandboxID, 4000);
+    expect((await visit(host, "/", noSecret)).status).toBe(403);
     const unshare = await call(
         owner.key,
         `/sandboxes/${sandboxID}/ports/4000`,
@@ -1910,11 +1912,13 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         },
     );
     expect(unshare.status).toBe(204);
+    expect((await visit(host, "/", noSecret)).status).toBe(200);
     expect(await db.select().from(sandboxPort)).toEqual([]);
     expect(e2b.portRequests.map((r) => [r.host, r.trafficToken])).toEqual([
         [`4000-${sandboxID}.e2b.app`, null],
         [`49983-${sandboxID}.e2b.app`, null],
         [`4000-${sandboxID}.e2b.app`, "traffic"],
+        [`4000-${sandboxID}.e2b.app`, null],
         [`4000-${sandboxID}.e2b.app`, null],
     ]);
 

@@ -1814,7 +1814,6 @@ async function extractUsageAndContentFilterResultsStream(
             model = responsesUsage.model ?? model;
             // A Responses stream ends with its usage event, not [DONE].
             doneSeen = true;
-            break;
         }
     }
 

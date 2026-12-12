@@ -1232,8 +1232,8 @@ describe("text requests through the gateway", () => {
                             "data: [DONE]\n\n",
                     );
                 }
-                // A Responses stream ends with this event, not [DONE], and
-                // bills it even while the connection stays open.
+                // A Responses stream ends with this event, not [DONE]: at the
+                // deadline it bills the usage, not the hold.
                 if (outcome === "Responses usage") {
                     await provider.write(
                         `event: response.completed\ndata: ${JSON.stringify({
@@ -1248,6 +1248,7 @@ describe("text requests through the gateway", () => {
                             },
                         })}\n\n`,
                     );
+                    await vi.advanceTimersByTimeAsync(20_000);
                 }
                 if (expires) {
                     await vi.advanceTimersByTimeAsync(20_000);
@@ -1259,7 +1260,6 @@ describe("text requests through the gateway", () => {
                         .abort(new Error("upstream reset"))
                         .catch(() => {});
                 } else if (outcome !== "Responses usage") {
-                    // A Responses usage event already ended the read.
                     await provider.close();
                 }
                 await cancelled;

@@ -2138,7 +2138,14 @@ export class Pollinations {
             `${this.baseUrl}/account/keys`,
             options.signal,
         );
-        return body.data || [];
+        if (!Array.isArray(body?.data)) {
+            throw new PollinationsError(
+                "Invalid account key list response",
+                "INVALID_RESPONSE",
+                502,
+            );
+        }
+        return body.data;
     }
 
     /**

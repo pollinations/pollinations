@@ -288,11 +288,30 @@ export function proxyGeminiLive(
     downstream.addEventListener("error", disconnect);
     downstream.addEventListener("message", ({ data }) => {
         if (disconnected || lifetime.signal.aborted) return;
-        try {
-            events.client(typeof data === "string" ? JSON.parse(data) : null);
-        } catch {
-            finish("Invalid Gemini Live realtime frame");
+        let parsed: unknown = null;
+        if (typeof data === "string") {
+            try {
+                parsed = JSON.parse(data);
+            } catch {
+                sendClient({
+                    type: "error",
+                    event_id: `event_${crypto.randomUUID()}`,
+                    error: {
+                        type: "invalid_request_error",
+                        code: "invalid_event",
+                        message: "Invalid Gemini Live realtime frame",
+                    },
+                });
+                if (downstream.readyState !== WebSocket.CLOSED)
+                    downstream.close(
+                        1008,
+                        "Invalid Gemini Live realtime frame",
+                    );
+                disconnect();
+                return;
+            }
         }
+        events.client(parsed);
     });
     downstream.accept({ allowHalfOpen: true });
     events.start();

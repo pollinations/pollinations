@@ -33,7 +33,7 @@ export function decodeEntities(text) {
             const code = Number.parseInt(key.slice(1), 10);
             return code <= 0x10ffff ? String.fromCodePoint(code) : match;
         }
-        return ENTITIES[key] ?? match;
+        return Object.hasOwn(ENTITIES, key) ? ENTITIES[key] : match;
     });
 }
 

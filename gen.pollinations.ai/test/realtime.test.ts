@@ -712,13 +712,12 @@ test.each([false, true])(
 
         await waitOnExecutionContext(session.ctx);
         expect(closeSpy).not.toHaveBeenCalled();
-        // A response the provider drops while the client stays costs nothing.
-        if (!clientLeft) {
-            expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
-            expect((await getUserBalances(session.userId))?.packBalance).toBe(
-                1,
-            );
-        }
+        // A response the provider drops while the client stays costs nothing;
+        // one the client left costs the hold.
+        expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+        expect(
+            (await getUserBalances(session.userId))?.packBalance,
+        ).toBeCloseTo(clientLeft ? 1 - 0.25 : 1, 8);
     },
 );
 

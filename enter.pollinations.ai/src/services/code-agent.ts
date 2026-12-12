@@ -1,3 +1,4 @@
+import { readResponseText } from "@shared/response-bytes.ts";
 import { runtimeModule, sdkModules } from "virtual:code-agent-sdk";
 import { HTTPException } from "hono/http-exception";
 import { transform } from "sucrase";
@@ -24,6 +25,7 @@ export default createCodeAgentWorker(agent);
 const GITHUB_API = "https://api.github.com";
 const GITHUB_RAW = "https://raw.githubusercontent.com";
 const MAX_SOURCE_BYTES = 65_536;
+const GITHUB_FETCH_TIMEOUT_MS = 10_000;
 const GitHubCommitSchema = z.object({
     sha: z.string().regex(/^[0-9a-f]{40}$/),
 });
@@ -47,8 +49,14 @@ export async function resolveCodeAgentRepository(
     const headers = await githubApiHeaders(env);
     const repositoryUrl = `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
     const [response, commitResponse] = await Promise.all([
-        fetch(repositoryUrl, { headers }),
-        fetch(`${repositoryUrl}/commits/HEAD`, { headers }),
+        fetch(repositoryUrl, {
+            headers,
+            signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+        }),
+        fetch(`${repositoryUrl}/commits/HEAD`, {
+            headers,
+            signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+        }),
     ]);
     if (response.status === 404) {
         throw new HTTPException(400, {
@@ -103,6 +111,7 @@ export async function loadCodeAgentSource(
     const { owner, name } = githubRepositoryParts(repository);
     const sourceResponse = await fetch(
         `${GITHUB_RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${commitSha}/agent.ts`,
+        { signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS) },
     );
     if (sourceResponse.status === 404) {
         throw new HTTPException(400, {
@@ -114,20 +123,17 @@ export async function loadCodeAgentSource(
             message: `GitHub source download failed (${sourceResponse.status})`,
         });
     }
-    const contentLength = Number(sourceResponse.headers.get("content-length"));
-    if (Number.isFinite(contentLength) && contentLength > MAX_SOURCE_BYTES) {
-        throw new HTTPException(400, {
-            message: "agent.ts must be at most 64 KiB",
-        });
-    }
-    const source = (await sourceResponse.text()).trim();
+    const raw = await readResponseText(
+        sourceResponse,
+        MAX_SOURCE_BYTES,
+        () =>
+            new HTTPException(400, {
+                message: "agent.ts must be at most 64 KiB",
+            }),
+    );
+    const source = raw.trim();
     if (!source) {
         throw new HTTPException(400, { message: "agent.ts must not be empty" });
-    }
-    if (new TextEncoder().encode(source).byteLength > MAX_SOURCE_BYTES) {
-        throw new HTTPException(400, {
-            message: "agent.ts must be at most 64 KiB",
-        });
     }
     return source;
 }

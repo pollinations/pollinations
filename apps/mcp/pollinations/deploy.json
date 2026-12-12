@@ -4,7 +4,11 @@
   "install": "npm ci && npm ci --prefix ../../../packages/mcp",
   "build": "npm run test",
   "deploy": "npm run deploy",
-  "watch": ["packages/mcp/", "shared/rate-limit-metrics.ts"],
+  "watch": [
+    "packages/mcp/",
+    "shared/mcp-request.ts",
+    "shared/rate-limit-metrics.ts"
+  ],
   "verify": [
     "https://mcp.myceli.ai/health",
     "https://mcp.pollinations.ai/health"

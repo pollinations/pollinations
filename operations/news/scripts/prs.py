@@ -239,7 +239,15 @@ def fetch_pr_files(repo: str, pr_number: str, token: str) -> tuple:
         if len(files) < 100:
             break
         page += 1
-    return changes_text(all_files), [f.get("filename", "") for f in all_files]
+    # A rename is a change in both places: the new path needs its service, and
+    # the old path still needs that service to redeploy without the file.
+    names = [
+        name
+        for f in all_files
+        for name in (f.get("filename", ""), f.get("previous_filename", ""))
+        if name
+    ]
+    return changes_text(all_files), names
 
 
 

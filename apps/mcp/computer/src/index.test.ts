@@ -129,6 +129,81 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("bills a command that executed and failed", async () => {
+        const client = await connect("user-billing-failure");
+        const result = await bash(client, "cat /workspace/missing.txt");
+        expect(result.isError).toBe(true);
+        // The command ran and consumed the sandbox, so it stays billable.
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
+        expect(headers?.get(MCP_USAGE_HEADERS.tool)).toBe("bash");
+        expect(headers?.get(MCP_USAGE_HEADERS.status)).toBe("200");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentId)).toBe(
+            "computer.tool_call.v1",
+        );
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("1");
+        await client.close();
+    });
+
+    it("bills output delivered before a caller-chosen non-zero exit", async () => {
+        const client = await connect("user-billing-exit-code");
+        const result = await bash(client, "printf 'delivered'; exit 1");
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("delivered");
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("1");
+        await client.close();
+    });
+
+    it("bills a javascript call that ran before throwing", async () => {
+        const client = await connect("user-js-throw");
+        const result = await callTool(client, "javascript", {
+            code: 'export default () => { console.log("ran"); throw new Error("boom"); };',
+        });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("ran");
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("1");
+        await client.close();
+    });
+
+    it("does not bill a call with invalid arguments", async () => {
+        const client = await connect("user-billing-invalid");
+        const result = await client.callTool({
+            name: "bash",
+            arguments: {},
+        });
+        expect(result.isError).toBe(true);
+        expect(lastResponse?.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);
+        await client.close();
+    });
+
+    it("does not bill a tools/call notification that has no id", async () => {
+        const response = await SELF.fetch(MCP_URL, {
+            method: "POST",
+            headers: {
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-billing-notification",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                method: "tools/call",
+                params: {
+                    name: "bash",
+                    arguments: { command: "echo notification" },
+                },
+            }),
+        });
+        // The MCP transport accepts a notification (202, no body) but does not
+        // run the handler, so there is no executed call to charge for.
+        expect(response.status).toBe(202);
+        expect(response.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);
+        await response.arrayBuffer();
+    });
+
     it("seeds a README that explains the memory convention", async () => {
         const client = await connect("user-readme");
         const readme = await bash(client, "cat /workspace/README.md");

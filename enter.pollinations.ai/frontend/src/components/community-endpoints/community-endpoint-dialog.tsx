@@ -557,7 +557,7 @@ export function CommunityEndpointDialog({
                                         {" "}
                                         <InlineLink
                                             href={genDocsUrl(
-                                                "#tag/publish-a-model",
+                                                "/tag/publish-a-model",
                                             )}
                                         >
                                             Read the guide

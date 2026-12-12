@@ -108,7 +108,7 @@ npm run dev
 1. Go to `http://localhost:3000`
 2. Click a pack purchase button (e.g., "+ $10")
 3. Complete checkout with test card: `4242 4242 4242 4242`
-4. Watch terminal for: `Stripe: Credited X pollen to user...`
+4. Watch terminal for: `Stripe: Credited $X to user...`
 
 ### Troubleshooting
 

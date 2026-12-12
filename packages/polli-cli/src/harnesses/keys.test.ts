@@ -22,10 +22,14 @@ import type { HarnessContext } from "./types.js";
 
 let server: Server;
 let resolveHarnessKey: typeof import("./keys.js").resolveHarnessKey;
+let revokeHarnessKeys: typeof import("./keys.js").revokeHarnessKeys;
+let harnessKeyIds: typeof import("./keys.js").harnessKeyIds;
 let fetchHarnessModels: typeof import("./models.js").fetchHarnessModels;
 let setKeyOverride: typeof import("../lib/config.js").setKeyOverride;
 const requests: string[] = [];
 const createdNames: string[] = [];
+const createdBodies: Record<string, unknown>[] = [];
+const revoked: string[] = [];
 const previousBaseUrl = process.env.POLLINATIONS_BASE_URL;
 
 beforeAll(async () => {
@@ -105,10 +109,37 @@ beforeAll(async () => {
                 body += chunk;
             });
             request.on("end", () => {
-                createdNames.push(JSON.parse(body).name);
+                const parsed = JSON.parse(body);
+                createdNames.push(parsed.name);
+                createdBodies.push(parsed);
                 response.writeHead(200, { "Content-Type": "application/json" });
-                response.end('{"key":"sk_harness"}');
+                response.end(
+                    JSON.stringify({
+                        id: `key-${createdNames.length}`,
+                        key: "sk_harness",
+                        expiresAt: parsed.expiresIn
+                            ? new Date(
+                                  Date.now() + parsed.expiresIn * 1000,
+                              ).toISOString()
+                            : null,
+                    }),
+                );
             });
+            return;
+        }
+        if (
+            request.method === "DELETE" &&
+            request.url?.startsWith("/account/keys/")
+        ) {
+            const id = request.url.split("/").pop() ?? "";
+            if (revoked.includes(id)) {
+                response.writeHead(404, { "Content-Type": "application/json" });
+                response.end('{"error":"not found"}');
+                return;
+            }
+            revoked.push(id);
+            response.writeHead(200, { "Content-Type": "application/json" });
+            response.end('{"success":true}');
             return;
         }
         response.writeHead(503, { "Content-Type": "application/json" });
@@ -121,7 +152,9 @@ beforeAll(async () => {
     if (!address || typeof address === "string")
         throw new Error("No test port");
     process.env.POLLINATIONS_BASE_URL = `http://127.0.0.1:${address.port}`;
-    ({ resolveHarnessKey } = await import("./keys.js"));
+    ({ resolveHarnessKey, revokeHarnessKeys, harnessKeyIds } = await import(
+        "./keys.js"
+    ));
     ({ fetchHarnessModels } = await import("./models.js"));
     ({ setKeyOverride } = await import("../lib/config.js"));
 });
@@ -192,17 +225,33 @@ afterAll(async () => {
 });
 
 describe("harness keys", () => {
+    let home: string;
+    let ctx: HarnessContext;
+
+    beforeEach(() => {
+        home = mkdtempSync(join(tmpdir(), "polli-harness-keys-"));
+        ctx = { home, env: {} };
+        requests.length = 0;
+        createdNames.length = 0;
+        createdBodies.length = 0;
+        revoked.length = 0;
+        setKeyOverride("sk_mac_login");
+    });
+    afterEach(() => {
+        setKeyOverride(undefined);
+        rmSync(home, { recursive: true, force: true });
+    });
+
+    const resolve = (
+        options: Record<string, unknown>,
+        existingKey: string | null = null,
+    ) =>
+        resolveHarnessKey(ctx, { id: "pi", label: "Pi", existingKey }, options);
+
     it("does not mint a replacement when validation is unavailable", async () => {
-        await expect(
-            resolveHarnessKey(
-                {
-                    id: "dsh",
-                    label: "DeepSeek Harness",
-                    existingKey: "sk_existing",
-                },
-                {},
-            ),
-        ).rejects.toMatchObject({ status: 503 });
+        await expect(resolve({}, "sk_existing")).rejects.toMatchObject({
+            status: 503,
+        });
         expect(requests).toEqual(["GET /account/key"]);
     });
 
@@ -215,20 +264,67 @@ describe("harness keys", () => {
         ["sk_sandbox_login", "sk_sandbox_login", ["GET /account/key"]],
         ["sk_budget_login", "sk_budget_login", ["GET /account/key"]],
     ])("with the login %s, the harness uses %s", async (login, key, calls) => {
-        requests.length = 0;
         setKeyOverride(login);
-        try {
-            await expect(
-                resolveHarnessKey(
-                    { id: "pi", label: "Pi", existingKey: null },
-                    {},
-                ),
-            ).resolves.toBe(key);
-        } finally {
-            setKeyOverride(undefined);
-        }
+        await expect(resolve({})).resolves.toBe(key);
         expect(requests).toEqual(calls);
     });
+
+    it("mints a key with the requested limits instead of reusing the stored one", async () => {
+        await expect(
+            resolve(
+                { expiresIn: "3600", budget: "1.5", models: ["text"] },
+                "sk_still_valid",
+            ),
+        ).resolves.toBe("sk_harness");
+
+        expect(createdBodies).toEqual([
+            {
+                name: "polli-harness-pi",
+                type: "secret",
+                expiresIn: 3600,
+                pollenBudget: 1.5,
+                allowedModels: ["text"],
+            },
+        ]);
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-1"]);
+        expect(requests).toEqual(["GET /account/key", "POST /account/keys"]);
+    });
+
+    it("records each key it mints, and revokes the ones asked for", async () => {
+        await resolve({ expiresIn: "600" });
+        await resolve({ expiresIn: "600" });
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-1", "key-2"]);
+
+        await expect(revokeHarnessKeys(ctx, "pi", ["key-1"])).resolves.toBe(1);
+        expect(revoked).toEqual(["key-1"]);
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-2"]);
+
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(1);
+        expect(harnessKeyIds(ctx, "pi")).toEqual([]);
+    });
+
+    it("splits a budgeted login when --budget is given", async () => {
+        setKeyOverride("sk_budget_login");
+
+        await expect(resolve({ budget: "1" })).resolves.toBe("sk_harness");
+        expect(createdBodies).toMatchObject([{ pollenBudget: 1 }]);
+    });
+
+    it.each([
+        ["sk_sandbox_login", "can create keys"],
+        ["sk_budget_login", "--budget"],
+    ])(
+        "refuses to hand the login %s to the harness when limits are set",
+        async (login, message) => {
+            setKeyOverride(login);
+
+            await expect(resolve({ expiresIn: "600" })).rejects.toThrow(
+                message,
+            );
+            expect(createdBodies).toEqual([]);
+            expect(harnessKeyIds(ctx, "pi")).toEqual([]);
+        },
+    );
 });
 
 describe("harness models", () => {

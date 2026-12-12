@@ -1,20 +1,30 @@
 import open from "open";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { saveCredentials, setKeyOverride } from "../lib/config.js";
+import {
+    clearCredentials,
+    saveCredentials,
+    setKeyOverride,
+} from "../lib/config.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { authCommand, loginWithDeviceFlow, showAuthStatus } from "./auth.js";
 
 vi.mock("../lib/config.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../lib/config.js")>();
-    return { ...actual, saveCredentials: vi.fn() };
+    return {
+        ...actual,
+        clearCredentials: vi.fn(),
+        saveCredentials: vi.fn(),
+    };
 });
 
 vi.mock("open", () => ({ default: vi.fn() }));
 
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    vi.mocked(clearCredentials).mockClear();
     vi.mocked(saveCredentials).mockClear();
     setKeyOverride(undefined);
     setOutputMode("human");
@@ -282,6 +292,45 @@ describe("auth login with a key", () => {
 
         expect(fetch).not.toHaveBeenCalled();
         expect(saveCredentials).not.toHaveBeenCalled();
+    });
+});
+
+describe("auth logout", () => {
+    const stdoutText = (write: { mock: { calls: unknown[][] } }) =>
+        write.mock.calls.map(([text]) => String(text)).join("");
+
+    it("emits a JSON result after clearing stored credentials", async () => {
+        setOutputMode("json");
+        vi.stubEnv("POLLINATIONS_API_KEY", "");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await authCommand.parseAsync(["logout"], { from: "user" });
+
+        expect(clearCredentials).toHaveBeenCalledOnce();
+        expect(JSON.parse(stdoutText(stdout))).toEqual({
+            authenticated: false,
+            cleared: true,
+        });
+    });
+
+    it("reports a remaining environment key as still authenticated", async () => {
+        setOutputMode("json");
+        vi.stubEnv("POLLINATIONS_API_KEY", "sk_env_test");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await authCommand.parseAsync(["logout"], { from: "user" });
+
+        expect(clearCredentials).toHaveBeenCalledOnce();
+        expect(JSON.parse(stdoutText(stdout))).toEqual({
+            authenticated: true,
+            cleared: true,
+        });
     });
 });
 

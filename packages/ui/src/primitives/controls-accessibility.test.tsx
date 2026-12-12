@@ -229,7 +229,7 @@ describe("shared control accessibility", () => {
                 name="Alex Morgan"
                 avatarUrl="/avatar.png"
                 dashboardHref="https://dev.enter.pollinations.ai/pollen"
-                secondaryContent="10 Pollen"
+                secondaryContent="10 credits"
             >
                 <DropdownItem>Disconnect</DropdownItem>
             </AccountMenu>,
@@ -248,7 +248,7 @@ describe("shared control accessibility", () => {
         const descriptionId = button?.match(/aria-describedby="([^"]+)"/)?.[1];
         expect(descriptionId).toBeTruthy();
         expect(button).toContain(`id="${descriptionId}"`);
-        expect(button).toContain("10 Pollen");
+        expect(button).toContain("10 credits");
     });
 
     it("leaves an unlinked avatar inside the menu trigger", () => {

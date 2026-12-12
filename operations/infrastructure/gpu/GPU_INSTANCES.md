@@ -1,6 +1,6 @@
 # GPU Instances
 
-Last updated: 2026-11-16
+Last updated: 2026-12-10
 
 ## Capacity Summary
 
@@ -10,12 +10,13 @@ Last updated: 2026-11-16
 | Z-Image | 1 | RTX 5090 | Vast.ai | $0.540889/hr all-in | **ACTIVE — one production with Fal spillover** |
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
 | DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | RTX 3060 + RTX 4070 | Vast.ai | $0.208981/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
+| MOSS-Image (`openmoss/moss-image`) | 1 | RTX 4090 | Vast.ai | $0.427778/hr all-in | **ACTIVE — 7-day trial from 2026-12-10, no fallback** |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-The five serving Vast workers cost **$1.129870/hr** in total
-(**$813.51 per 720 hours**). Stopped Matrix test instance `57109379` retains
+The six serving Vast workers cost **$1.557648/hr** in total
+(**$1,121.51 per 720 hours**). Stopped Matrix test instance `57109379` retains
 100 GB at **$0.027778/hr ($20.00/720h)**. Total retained Vast compute and
-storage is **$1.157648/hr ($833.51/720h)**, excluding bandwidth and metered
+storage is **$1.585426/hr ($1,141.51/720h)**, excluding bandwidth and metered
 fallbacks.
 
 ### 2026-11-16 — DreamShaper Austria replacement
@@ -328,6 +329,32 @@ Two traps that fail silently:
   the gen Worker cannot fetch — while the heartbeat still reports healthy. This
   happened during rollout; always confirm the registered URL is the hostname.
 
+## Provider: Vast.ai — MOSS-Image (RTX 4090)
+
+| Worker | Vast instance | Machine / region | GPU | All-in rate | Status |
+|--------|---------------|------------------|-----|-------------|--------|
+| moss-vast-01 | 65128172 | 26487 / Oregon, US | RTX 4090 24 GB, 100 GB disk | $0.427778/hr | ACTIVE — label `moss-vast-01-production` |
+
+- Code and setup: `operations/infrastructure/gpu/moss/`. INT8-ConvRot
+  transformer, W4A8 GPTQ text encoder, unmerged 4-step LoRA, pinned Hub
+  revisions. Queue limit 8, 2,097,152-pixel cap.
+- Routing: `moss` heartbeat pool. Dedicated tunnel
+  `moss-vast-01-myceli-20261210` (`8791ab85-76ce-4f74-85ed-b93ab22a1dcb`),
+  hostname `moss-vast-01.myceli.ai` → `http://localhost:10002`. A second GPU
+  gets its own tunnel and hostname so Gen retries it on a 503.
+- No fallback: `fal-ai/moss-image` is deprecated (410). Price $0.004/image.
+  Review the 7-day trial on 2026-12-17.
+- Vast onstart: `if [ -x /root/onstart.sh ]; then /root/onstart.sh; fi`.
+
+Qualification on 2026-12-10: `verify-vast.sh` passed (local and tunnel output
+identical at 512², 1024², 768×1152, RMS 0). 1024² takes ~1.8 s on the GPU and
+2.2–2.7 s through the tunnel from Europe (~33 images/min). A 12-request
+burst served 8 in sequence and rejected 4 with 503 in under 0.7 s. A wrong
+backend token returns 403, and 2048² returns 422. Peak VRAM at 1024² was
+14.2 GB. After `vastai reboot instance`, the worker was ready in 17 s and the
+tunnel reconnected without intervention. Setup needed `brotli>=1.2`: the
+base image's Brotli 1.1 breaks `huggingface_hub` downloads.
+
 ## Vast replacement operations
 
 The repository skill
@@ -392,10 +419,11 @@ the replaced production worker, so it was recorded as existing Nunchaku
 behavior rather than a host regression.
 
 The replacement reconfirmed a queue caveat: the synchronous inference call
-blocks the FastAPI event loop, so `QUEUE_LIMIT=3` does not currently guarantee
-fast 503 shedding under concurrent load. DeepInfra handles retryable capacity
-failures from the single Vast worker; queue admission must still be hardened
-separately. There is no Replicate fallback.
+blocked the FastAPI event loop, so `QUEUE_LIMIT=3` did not guarantee fast 503
+shedding under concurrent load. In early December 2026, "queue full" 503s sent
+10–15% of successful Flux images (up to ~20% at peak hours) to DeepInfra. The
+threaded server with `QUEUE_LIMIT=5` was rolled out to `flux-vast-04` on
+2026-12-07. There is no Replicate fallback.
 
 A previous post-promotion audit found that `47259458` still had
 `HEARTBEAT_ENABLED=false` even though its named tunnel was healthy. That made
@@ -475,10 +503,32 @@ POLLINATIONS_API_KEY=... bash operations/infrastructure/gpu/flux/verify-vast.sh 
 ```
 
 **Key behavior:** FP4 nunchaku, 4 steps, full 1024x1024
-(`MAX_PIXELS=1048576`). `QUEUE_LIMIT=3` is configured, but the synchronous
-inference path currently prevents it from reliably shedding concurrent load.
-The single production worker must remain healthy; retryable failures spill to
-DeepInfra.
+(`MAX_PIXELS=1048576`). Inference runs in a worker thread with
+`QUEUE_LIMIT=5` (one running, four waiting); excess requests get a 503 in
+about 0.25s and spill to DeepInfra. The single production worker must remain
+healthy.
+
+`flux-vast-04` predates the repository move: it runs from
+`/workspace/pollinations/image.pollinations.ai/nunchaku` (shallow checkout at
+`9512c2f` with hand-copied `server.py`, `dimensions.py` and `threads.py`), not
+from `operations/infrastructure/gpu/flux`. Update it by copying those files and
+restarting the server; a `git checkout` would remove the running files.
+
+**2026-12-07 rollout:** copied `server.py` and `threads.py` from `main`
+(the previous `server.py` matched the pre-threading repo version), set
+`QUEUE_LIMIT=5` in `.env.flux`, and restarted the server. Backups are
+`server.py.bak-20261207` and `.env.flux.bak-20261207`. The server was healthy
+again after about 32 seconds; the 15 requests in that window succeeded on
+DeepInfra. A local burst of six while production traffic was live admitted
+four and returned 503 to two in 0.24–0.29s, with production holding the
+remaining slot. Bad-token requests got 403 and the hostname stayed in
+`/register`. In the first 50 minutes the worker served 471 images with six 503s
+(two from the burst test) and no CUDA or traceback errors. In the last 15
+minutes of that window, no Flux image used DeepInfra, including a
+22-per-minute spike, and Vast p50 was 2.6–3.0s. Roll back by restoring both
+backups and restarting. A temporary SSH key
+(`vast_flux_rollout`, Vast key id `2337347`) was attached for the rollout and
+detached afterwards; it no longer logs in.
 
 ## Provider: Vast.ai — Z-Image Turbo (RTX 5090)
 

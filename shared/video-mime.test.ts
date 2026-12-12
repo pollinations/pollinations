@@ -29,7 +29,9 @@ describe("detectVideoMimeType", () => {
     });
 
     it("rejects incomplete, empty or out-of-bounds extended media boxes", () => {
-        expect(detectVideoMimeType(extendedMedia(17n).subarray(0, 35))).toBeNull();
+        expect(
+            detectVideoMimeType(extendedMedia(17n).subarray(0, 35)),
+        ).toBeNull();
         for (const size of [0n, 1n, 15n, 18n, 2n ** 64n - 1n]) {
             expect(detectVideoMimeType(extendedMedia(size))).toBeNull();
         }

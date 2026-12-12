@@ -17,6 +17,14 @@ const escapeInlineXhtml = (xml) =>
         /(<((?:[A-Za-z_][\w.-]*:)?(?:content|summary|title))\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/\2>)/gi,
         (_, open, _tag, inner, close) => open + escapeXmlText(inner) + close,
     );
+// removeNSPrefix merges <itunes:title>/<media:description> into the feed's
+// own title/description arrays, and text() drops arrays. Rename those three
+// namespaces' tags with an underscore so they stay separate elements.
+const separateNamespaces = (xml) =>
+    xml.replace(
+        /<(\/?)(itunes|media|googleplay):/gi,
+        (_, slash, prefix) => `<${slash}${prefix.toLowerCase()}_`,
+    );
 const cutCharacters = (value, limit) => {
     const characters = [...value];
     return characters.length > limit
@@ -66,7 +74,7 @@ export function parseFeed(xml, base, limit) {
             "Feed must be valid XML without DTDs or custom entities.",
         );
     }
-    const parsed = parser.parse(escapeInlineXhtml(xml));
+    const parsed = parser.parse(separateNamespaces(escapeInlineXhtml(xml)));
     // RSS 1.0 (RDF) keeps the channel and its items as separate children of
     // the RDF root; feed_discover already recognizes the format.
     const rdf = parsed.RDF;
@@ -78,19 +86,23 @@ export function parseFeed(xml, base, limit) {
         title: text(root.title),
         link: link(root.link, rootBase),
         entries: entries.slice(0, limit).map((entry) => ({
-            title: text(entry.title),
+            title: text(entry.title) ?? text(entry.media_title),
             link: link(entry.link, xmlBase(entry, rootBase)),
             published: text(
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),
-            // Keep markup as data; do not promise an HTML sanitiser.
+            // Keep markup as data; do not promise an HTML sanitiser. An
+            // empty element does not shadow a later candidate with text.
             summary: cutCharacters(
-                text(
-                    entry.description ??
-                        entry.encoded ??
-                        entry.summary ??
-                        entry.content,
-                ) ?? "",
+                [
+                    entry.description,
+                    entry.encoded,
+                    entry.summary,
+                    entry.content,
+                    entry.media_description,
+                ]
+                    .map(text)
+                    .find(Boolean) ?? "",
                 2000,
             ),
         })),

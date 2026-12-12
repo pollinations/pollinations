@@ -32,6 +32,16 @@ const signatures = Array.from(tools, ([name, { schema }]) =>
 ).join("\n");
 const description = `Run a JavaScript async function, e.g. async () => (await pollinations.listModels({type: "image", limit: 3})).map(m => m.name). Return a JSON value and await all calls. pollinations.listModels(listModelsInput) returns the live model array with names and pricing. pollinations.generateImage(generateImageInput) bills your key and returns the image API JSON with data[0].url. Up to ${MAX_CALLS} calls per execution, including failures. Rejoin a generation by sending identical image parameters.\n${signatures}`;
 
+// Cut to at most `limit` UTF-16 units without splitting a surrogate pair: the
+// limit is a budget for what crosses back to this Worker, and half of an astral
+// character is not text (JSON.stringify would render it as a lone \uD83D).
+function cutAtCharacterBoundary(text, limit) {
+    if (text.length <= limit) return text;
+    const head = text.slice(0, limit);
+    const last = head.charCodeAt(head.length - 1);
+    return last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
+}
+
 // Serialize and cap the result inside the sandbox, so normally at most
 // MAX_RESULT_CHARS cross back to this Worker. Logs are not returned, so the
 // sandbox keeps none. The assignment accepts a trailing `;` or comment, which
@@ -39,6 +49,13 @@ const description = `Run a JavaScript async function, e.g. async () => (await po
 function boundedCode(code) {
     return `async () => {
     console.log = console.warn = console.error = () => {};
+    // Same cut as the host, inlined: this function only exists in the sandbox.
+    const cut = (value, limit) => {
+        if (value.length <= limit) return value;
+        const head = value.slice(0, limit);
+        const last = head.charCodeAt(head.length - 1);
+        return last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
+    };
     try {
         const run =
 ${normalizeCode(code)}
@@ -48,7 +65,7 @@ ${normalizeCode(code)}
         if (text.length > ${MAX_RESULT_CHARS}) throw new Error("Return at most ${MAX_RESULT_CHARS} characters of JSON");
         return text;
     } catch (error) {
-        throw new Error(String(error?.message ?? error).slice(0, ${MAX_RESULT_CHARS}));
+        throw new Error(cut(String(error?.message ?? error), ${MAX_RESULT_CHARS}));
     }
 }`;
 }
@@ -109,8 +126,8 @@ async function runCode(loader, code, context) {
             content: [
                 {
                     type: "text",
-                    text: String(error.message ?? error).slice(
-                        0,
+                    text: cutAtCharacterBoundary(
+                        String(error.message ?? error),
                         MAX_RESULT_CHARS,
                     ),
                 },

@@ -5064,10 +5064,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "openai/gpt-oss-20b:openrouter:parasail": {
     "cost": {
       "completionTextTokens": 0.00000015825,
+      "promptCachedTokens": 0.0000000211,
       "promptTextTokens": 0.00000003165,
     },
     "price": {
       "completionTextTokens": 0.00000015825,
+      "promptCachedTokens": 0.0000000211,
       "promptTextTokens": 0.00000003165,
     },
   },

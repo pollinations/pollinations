@@ -70,7 +70,7 @@ describe("compute modes", () => {
         );
     });
 
-    it("keeps mixed Pollen unallocated while retaining inference costs", () => {
+    it("keeps mixed credits unallocated while retaining inference costs", () => {
         const data: Data = {
             vendorLedger: [
                 cloud("openai", "inference"),

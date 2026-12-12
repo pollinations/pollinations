@@ -41,7 +41,7 @@ Each run allows four tool calls, 100 ms of sandbox CPU, three minutes and a 32 K
 with no direct network access. Each account gets about ten runs per minute.
 
 For all Pollinations-hosted MCP servers, see the
-[MCP Servers documentation](https://gen.pollinations.ai/docs#tag/mcp-servers).
+[MCP Servers documentation](https://gen.pollinations.ai/docs/tag/mcp-servers).
 
 ## Tools
 
@@ -61,7 +61,7 @@ For all Pollinations-hosted MCP servers, see the
 | `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` | Model registry routes |
 | `getModelStatus` | Inspect recent requests, errors, and latency | `/models/status` |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
-| `getBalance` | Check the remaining balance; requires `account:usage` | `/account/balance` |
+| `getBalance` | Check the remaining balance; a key with its own budget needs no extra permission, otherwise `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
 | `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |
 | `listQuests` | Quests with reward and claim state; requires `account:usage` | `/account/quests` |

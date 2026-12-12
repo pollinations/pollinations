@@ -623,6 +623,22 @@ test("currency tools use fixed public rates without forwarding caller credential
         assert.equal(rejected.isError, true, date);
         assert.match(rejected.content[0].text, /not a calendar date/);
     }
+    // Frankfurter answers a future day with the latest available rate; that is
+    // not the requested day's rate, so both tools must reject it.
+    for (const [name, args] of [
+        [
+            "currency_convert",
+            { amount: 1, from: "EUR", to: "USD", date: "2999-01-01" },
+        ],
+        [
+            "currency_rates",
+            { base: "EUR", symbols: ["USD"], date: "2999-01-01" },
+        ],
+    ]) {
+        const rejected = await client.callTool({ name, arguments: args });
+        assert.equal(rejected.isError, true, name);
+        assert.match(rejected.content[0].text, /No ECB rates/);
+    }
     assert.equal(requests.length, 2);
     assert.equal((await call(client, "currency_list")).EUR, "Euro");
 });
@@ -3009,7 +3025,10 @@ test("url_parse keeps query keys that collide with object properties", async (t)
         url: "https://example.com/?toString=x&__proto__=y&constructor=z",
     });
     assert.deepEqual(result.query.toString, ["x"]);
-    assert.deepEqual(result.query.__proto__, ["y"]);
+    assert.deepEqual(
+        Object.getOwnPropertyDescriptor(result.query, "__proto__")?.value,
+        ["y"],
+    );
     assert.deepEqual(result.query.constructor, ["z"]);
     // An unknown scheme named like an object property has no default port.
     assert.equal(

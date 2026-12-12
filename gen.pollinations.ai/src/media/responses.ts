@@ -93,6 +93,14 @@ export function mediaResponses(protocol: MediaProtocol) {
                 : null;
         const route = entry && mediaPromptRoute(entry);
         if (!entry || !route) return next();
+        // The storefront prices media on its own routes; a chat request
+        // carries none of the options that price depends on.
+        if (c.req.header("zc-service")) {
+            throw new HTTPException(400, {
+                message:
+                    "Media models are sold on their own routes through ZeroClick: /image, /video, /audio, /3d or /v1/images.",
+            });
+        }
 
         const cache =
             entry.definition.category === "audio"

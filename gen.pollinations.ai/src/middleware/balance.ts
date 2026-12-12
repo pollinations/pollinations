@@ -25,6 +25,8 @@ export type BalanceVariables = {
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
+        /** What the request is expected to cost, once its funds are checked. */
+        estimatedCost?: number;
         apiKeyBudgetEstimate?: number;
         apiKeyReservation?: ApiKeyBudgetReservation;
     };

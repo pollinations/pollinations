@@ -187,6 +187,10 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 c,
             );
 
+            // ZeroClick reads the price from its own 402 body, not from an
+            // Anthropic error.
+            if (response.status === 402 && c.req.header("zc-service"))
+                return response;
             const responseHeaders = new Headers(response.headers);
             responseHeaders.delete("content-length");
             if (!response.ok) {

@@ -107,7 +107,11 @@ import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
 } from "../model-registry.ts";
-import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
+import {
+    handleSimpleAudio,
+    speechAudioCache,
+    speechRequestCost,
+} from "./audio.ts";
 import {
     generateChatCompletion,
     generateEmbeddingsResponse,
@@ -1299,7 +1303,7 @@ export const proxyRoutes = new Hono<Env>()
         }),
         track("generate.audio"),
         speechAudioCache,
-        generationAccess,
+        every(speechRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         handleSimpleAudio,

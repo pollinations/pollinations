@@ -49,6 +49,7 @@
         "@smithy/fetch-http-handler": "^5.3.17",
         "@smithy/signature-v4": "^5.3.14",
         "@streamparser/json": "0.0.26",
+        "@zeroclickai/sellers": "0.13.0",
         "ai": "^7.0.66",
         "better-auth": "1.7.29",
         "debug": "^4.4.3",

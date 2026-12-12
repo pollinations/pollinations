@@ -11,12 +11,14 @@ import {
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
@@ -25,6 +27,7 @@ import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
+import { zeroClickRefusal } from "../zeroclick.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
@@ -135,6 +138,7 @@ export async function checkBalance(
         userBalance,
         isPaidOnly,
     );
+    balance.estimatedCost = estimatedCost;
     if (typeof auth.apiKey?.pollenBalance === "number") {
         balance.apiKeyBudgetEstimate = Math.max(0, estimatedCost);
     }
@@ -339,9 +343,43 @@ async function requireListAccess(
     throw refusal;
 }
 
+/**
+ * A storefront buyer pays ZeroClick, so the internal account's balance says
+ * nothing about them: they must cover the dearest model they listed. A model's
+ * own backup providers bill at its price, so they do not count. An agent
+ * model spends on its own later calls, which no buyer would be charged for,
+ * so the storefront does not sell it.
+ */
+async function storefrontRefusal(
+    c: Context<GenerationAccessEnv>,
+): Promise<Response | undefined> {
+    if (!c.req.header("zc-service")) return undefined;
+    const candidates = fallbackCandidates(c.var.model);
+    if (
+        candidates.some(
+            ({ communityEndpoint }) =>
+                communityEndpoint && usesAgentRunToken(communityEndpoint),
+        )
+    ) {
+        throw new HTTPException(400, {
+            message: "Agent models are not available through ZeroClick.",
+        });
+    }
+    const listed = c.var.model.requested.includes(",")
+        ? candidates
+        : candidates.slice(0, 1);
+    const costs = listed.map((candidate) => {
+        const cost = c.var.attemptCost?.(candidate);
+        return typeof cost === "number" ? cost : (cost?.atLeast ?? 0);
+    });
+    return zeroClickRefusal(c.req.raw.headers, c.env, Math.max(...costs));
+}
+
 export const generationAccess = createMiddleware<GenerationAccessEnv>(
     async (c, next) => {
         await requireListAccess(c.var, c.env);
+        const refusal = await storefrontRefusal(c);
+        if (refusal) return refusal;
         await next();
     },
 );

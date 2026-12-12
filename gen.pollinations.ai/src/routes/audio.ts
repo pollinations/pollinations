@@ -4099,6 +4099,25 @@ async function generateAudioFromSpeechRequest(
     return withAudioFallback(c, attempt, eligibleModel);
 }
 
+/**
+ * Prices a speech request from its text or length before the entry check, as
+ * the text and image routes do, so a refusal comes before any work.
+ */
+export const speechRequestCost = createMiddleware<Env>(async (c, next) => {
+    const request =
+        c.req.method === "POST"
+            ? await parseSpeechRequest(c)
+            : {
+                  ...(c.req.valid("query" as never) as SimpleAudioQuery),
+                  input: (c.req.valid("param" as never) as { text: string })
+                      .text,
+              };
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, request),
+    );
+    await next();
+});
+
 export const speechAudioCache = every(
     createMiddleware<Env>(async (c, next) => {
         if (c.var.model.resolved === "zyphra/zonos3-mini") {
@@ -4861,6 +4880,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         speechAudioCache,
+        speechRequestCost,
         generationAccess,
         deduplicateGeneration,
         apiKeyBudgetReservation,
@@ -4987,6 +5007,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         textCache,
+        speechRequestCost,
         generationAccess,
         deduplicateGeneration,
         apiKeyBudgetReservation,

@@ -6,6 +6,12 @@ import { getText } from "../fetch.js";
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+// An empty element such as <description/> must not hide a later candidate.
+const firstText = (...values) =>
+    values
+        .flatMap(array)
+        .map(text)
+        .find((value) => value?.trim());
 // Keep inline Atom XHTML in document order: escape its child markup so the
 // parser returns it as one text value instead of a key-ordered object.
 // Atom allows it in content, summary and title, optionally prefixed
@@ -27,7 +33,13 @@ const parser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
     parseAttributeValue: false,
-    removeNSPrefix: true,
+    // Drop namespace prefixes, so <atom:link> reads as <link>, except for these
+    // extensions: <media:description> is a photo caption and <itunes:title>
+    // a shorter title, and neither may replace the feed's own element.
+    transformTagName: (name) =>
+        /^(?:media|itunes|googleplay):/.test(name)
+            ? name
+            : name.slice(name.indexOf(":") + 1),
     // Also decodes numeric references such as &#8217;, which WordPress feeds
     // use for apostrophes and quotes.
     htmlEntities: true,
@@ -45,7 +57,8 @@ const link = (value, base) => {
         (v) =>
             typeof v === "string" || !v["@_rel"] || v["@_rel"] === "alternate",
     );
-    const href = typeof selected === "string" ? selected : selected?.["@_href"];
+    // An RSS <link> with any attribute, even xmlns, is an object holding text.
+    const href = selected?.["@_href"] ?? text(selected);
     if (!href) return undefined;
     try {
         const url = new URL(href, xmlBase(selected, base));
@@ -75,21 +88,28 @@ export function parseFeed(xml, base, limit) {
     const rootBase = xmlBase(root, xmlBase(parsed.rss ?? rdf, base));
     const entries = array(root.item ?? root.entry ?? rdf?.item);
     return {
-        title: text(root.title),
+        title: firstText(root.title, root["itunes:title"]),
         link: link(root.link, rootBase),
         entries: entries.slice(0, limit).map((entry) => ({
-            title: text(entry.title),
+            title: firstText(
+                entry.title,
+                entry["itunes:title"],
+                entry["media:title"],
+            ),
             link: link(entry.link, xmlBase(entry, rootBase)),
             published: text(
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
             summary: cutCharacters(
-                text(
-                    entry.description ??
-                        entry.encoded ??
-                        entry.summary ??
-                        entry.content,
+                firstText(
+                    entry.description,
+                    entry.encoded,
+                    entry.summary,
+                    entry.content,
+                    entry["itunes:summary"],
+                    entry["googleplay:description"],
+                    entry["media:description"],
                 ) ?? "",
                 2000,
             ),

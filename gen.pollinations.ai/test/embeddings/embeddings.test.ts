@@ -1207,6 +1207,42 @@ describe("POST /v1/embeddings", () => {
         });
     });
 
+    test("routes Cohere Embed 5 Fast to Azure with v5 dimensions", async ({
+        paidApiKey: apiKey,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
+        for (const dimensions of [768, 2048]) {
+            const { response, wait } = await fetchWorker("/v1/embeddings", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${apiKey}`,
+                },
+                body: buildEmbeddingsBody({
+                    model: "cohere/embed-v5.0-fast",
+                    input: ["Hello", "World"],
+                    dimensions,
+                    input_type: "query",
+                }),
+            });
+            expect(response.status).toBe(200);
+            const data = await response.json<{
+                model: string;
+                data: { embedding: number[] }[];
+            }>();
+            expect(data.model).toBe("cohere/embed-v5.0-fast");
+            expect(data.data[0].embedding).toHaveLength(dimensions);
+            expect(mocks.cohereAzure.state.requests.at(-1)).toEqual({
+                model: "Cohere-Embed-V5-Fast",
+                input: ["Hello", "World"],
+                dimensions,
+                input_type: "query",
+            });
+            await wait();
+        }
+    });
+
     test("supports DeepInfra Qwen3 embeddings at 4096 dimensions", async ({
         paidApiKey: apiKey,
         mocks,

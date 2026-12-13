@@ -17,6 +17,25 @@ const text = (xml, tag) => {
     return match ? decodeEntities(match[1]).replace(/\s+/g, " ").trim() : null;
 };
 
+function categories(entry) {
+    let primary = null;
+    const terms = [];
+    // The documented primary category declares its namespace before term.
+    const tags =
+        /<(arxiv:primary_category|category)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^"'<>])*)>/g;
+    const attributes = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    for (const [, name, raw] of entry.matchAll(tags)) {
+        for (const [, key, double, single] of raw.matchAll(attributes)) {
+            if (key !== "term") continue;
+            const term = decodeEntities(double ?? single);
+            if (name === "arxiv:primary_category") primary ??= term;
+            else terms.push(term);
+            break;
+        }
+    }
+    return { primary_category: primary, categories: terms };
+}
+
 function parse(xml) {
     const papers = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(
         ([, entry]) => {
@@ -36,13 +55,7 @@ function parse(xml) {
                 ),
                 published: text(entry, "published"),
                 updated: text(entry, "updated"),
-                primary_category:
-                    entry.match(
-                        /<arxiv:primary_category term="([^"]+)"/,
-                    )?.[1] ?? null,
-                categories: [
-                    ...entry.matchAll(/<category term="([^"]+)"/g),
-                ].map(([, term]) => term),
+                ...categories(entry),
                 abstract: text(entry, "summary"),
                 comment: text(entry, "arxiv:comment"),
                 journal_ref: text(entry, "arxiv:journal_ref"),

@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "weekly",
+  "date": "2026-12-13",
+  "period_start": "2026-12-06",
+  "period_end": "2026-12-12",
+  "generated_at": "2026-12-13T06:10:55.730916+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/09a8400a0079fad6140ddce949dd8ad8b5bd620acb12543f384aca80a139cca3"
+    }
+  ],
+  "text": "Added FLUX 3.1 Video (opening frame or up to 8 references) and MAI Transcribe 2.5 (segment timestamps). The media library now has search and filters. Delete your uploads, or remove generated files from your list without breaking shared links."
+}

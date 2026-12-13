@@ -1,0 +1,14 @@
+{
+  "platform": "linkedin",
+  "scope": "weekly",
+  "date": "2026-12-13",
+  "period_start": "2026-12-06",
+  "period_end": "2026-12-12",
+  "generated_at": "2026-12-13T06:10:55.730916+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/e1e8e1d0ae14349edb9562a7dc62d20adf8cfbfd830e2dc9e013a341541908f1"
+    }
+  ],
+  "text": "·˚✿ POLLINATIONS WEEKLY ✿˚·\n    vol. 01: models, media & plumbing\n\nNew models landed across video, 3D, audio, images and text. The media library got a search box.\n\n1. FLUX 3.1 Video takes an opening frame or up to eight references. HappyWan makes sound-synced clips. Stable Fast 3D and TripoSR turn images into GLBs. MAI Transcribe 2.5 adds segment timestamps. Nano Banana 3 and GPT-6.3 Astra joined the lineup. Access varies by model.\n\n2. The media library now has search, type filters and separate tabs. Owners can delete uploads. Generated files can be removed from your list, but not deleted. Their shared links stay intact.\n\n3. Model filters now include free status and measured success. Verified output formats and declared dimensions give apps more to go on before sending a request. A welcome change from asking the API and seeing what happens.\n\n4. FFmpeg MCP handles larger slideshows, the CLI splits recordings into stems, and transcription accepts files up to 50 MB. Routing, request handling and tool results got repairs too.\n\nCode and contributions: https://github.com/pollinations/pollinations\n\n#OpenSource #AI #DevTools #BuildInPublic"
+}

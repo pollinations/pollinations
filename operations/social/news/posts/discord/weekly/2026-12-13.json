@@ -1,0 +1,14 @@
+{
+  "platform": "discord",
+  "scope": "weekly",
+  "date": "2026-12-13",
+  "period_start": "2026-12-06",
+  "period_end": "2026-12-12",
+  "generated_at": "2026-12-13T06:10:55.730916+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/51560adbfdfa50aa7bd66b310af623c44e7c612b33fe1032530d254189a2d42c"
+    }
+  ],
+  "text": "## Weekly Update - 2026-12-13\nHey <@&1424461167883194418>, here's the week in changes. This recap covers 266 selected PRs, not every merge.\n\n🎬 **Models:** FLUX 3.1 Video takes an opening frame or up to eight references. HappyWan adds sound-synced clips. Stable Fast 3D and TripoSR turn images into GLBs; MAI Transcribe 2.5 adds segment timestamps. Nano Banana 3, MOSS Image, Inkling 2 Small, Beam 1.0, the IPAI-3 family, and GPT-6.3 Astra joined the image and text options. Access and pricing vary by model.\n\n🗂️ **Media and discovery:** The library gained separate tabs, search, media-type filters, and matching API filters. Owners can delete uploads, including random-ID uploads. Generated files can be removed from your list, but not deleted; shared links keep working. Deleting an upload cannot recall downloaded copies. Model filters now include free status and measured success rate, with verified output formats and declared dimensions. Community publishers can require prompt-safety checks and inspect CLI health reports.\n\n🔑 **Quests and keys:** Standings count claimed rewards, including app-growth and model or agent usage rewards in the monthly race. Enter gained key search, sorting, and eligible key rotation. Keys with `account:keys` can create keys within their limits; Polli can set expiry, budget, and model limits on coding-harness keys.\n\n🛠️ **Builder bits:** More community apps landed, and six existing apps moved to pollinations.app addresses with redirects. FFmpeg MCP accepts larger slideshows, the CLI splits recordings into stems, and transcription accepts files up to 50 MB. Routing, image sizing, large uploads, interrupted CLI sessions, and tool results got repairs. Flux GPU rendering and generation cleanup moved off their blocking paths; API-key lookups gained a targeted retry.\n\nCode and changes: https://github.com/pollinations/pollinations"
+}

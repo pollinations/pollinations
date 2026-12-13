@@ -1,0 +1,23 @@
+{
+  "platform": "instagram",
+  "scope": "weekly",
+  "date": "2026-12-13",
+  "period_start": "2026-12-06",
+  "period_end": "2026-12-12",
+  "generated_at": "2026-12-13T06:10:55.730916+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/bc920b1fdf9cfa1be194d67ab8f047035807500a4baa879f14a937a09e6f249e"
+    },
+    {
+      "url": "https://media.pollinations.ai/160d1d50cfaa5bf774f95119499230fadcac373539b445d7d76436ad1a7a63fd"
+    },
+    {
+      "url": "https://media.pollinations.ai/916644f1f898ee471c564c147894443a1142749f15bc74776cdac40d944616f6"
+    }
+  ],
+  "text": "This week: new model options for video, 3D, audio, images, and text. FLUX 3.1 Video takes an opening frame or up to eight references. MAI Transcribe 2.5 adds segment timestamps.\n\nThe media library gained search and filters. You can delete uploads you own, or remove generated files from your list without breaking their shared links. The model catalog now shows free-status and measured-success filters, plus format and dimension details. We also merged audio stems, a 50 MB transcription limit, and routing repairs. More at pollinations.ai.\n\n#pollinations #opensource #aitools #pixelart #creativecoding #buildinpublic #indiedev #generativeai #aivideo #audiotools",
+  "metadata": {
+    "post_type": "carousel"
+  }
+}

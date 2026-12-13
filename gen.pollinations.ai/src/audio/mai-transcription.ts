@@ -113,6 +113,8 @@ export async function transcribeMai(opts: {
                       mediaType: file.type || "audio/wav",
                   })
                 : form,
+            redirect: "manual",
+            signal: AbortSignal.timeout(120_000),
         }),
         url,
     );

@@ -9,6 +9,48 @@ const logError = debug("pollinations:error");
 
 const CONTENT_SAFETY_ENDPOINT =
     "https://myceli-prod-eastus.cognitiveservices.azure.com";
+const CONTENT_SAFETY_TIMEOUT_MS = 10_000;
+const MAX_ERROR_BODY_BYTES = 512;
+
+async function readErrorPreview(
+    response: Response,
+    maxBytes: number,
+): Promise<string> {
+    const reader = response.body?.getReader();
+    if (!reader) return "";
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let streamDone = false;
+    try {
+        while (total < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done || !value) {
+                streamDone = true;
+                break;
+            }
+            const remaining = maxBytes - total;
+            if (value.byteLength > remaining) {
+                chunks.push(value.subarray(0, remaining));
+                total = maxBytes;
+                break;
+            }
+            chunks.push(value);
+            total += value.byteLength;
+        }
+        if (!streamDone) {
+            await reader.cancel();
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(merged);
+}
 const CATEGORIES = ["Hate", "SelfHarm", "Sexual", "Violence"] as const;
 const SEVERITY_THRESHOLD = 4;
 
@@ -81,6 +123,8 @@ async function analyzeContent(
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify(body),
+                redirect: "manual",
+                signal: AbortSignal.timeout(CONTENT_SAFETY_TIMEOUT_MS),
             },
         );
 
@@ -88,7 +132,7 @@ async function analyzeContent(
             console.error(
                 "Azure Content Safety analysis error:",
                 response.status,
-                await response.text(),
+                await readErrorPreview(response, MAX_ERROR_BODY_BYTES),
             );
             return SAFE_RESULT;
         }

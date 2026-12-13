@@ -2207,6 +2207,7 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $0.40 per
             // million input and $1.60 per million output tokens.
             promptTextTokens: perMillion(0.4),
+            promptImageTokens: perMillion(0.4),
             completionTextTokens: perMillion(1.6),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2233,6 +2234,7 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $2.00 per
             // million input and $5.50 per million output tokens.
             promptTextTokens: perMillion(2),
+            promptImageTokens: perMillion(2),
             completionTextTokens: perMillion(5.5),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2259,6 +2261,7 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $3.60 per
             // million input and $12.00 per million output tokens.
             promptTextTokens: perMillion(3.6),
+            promptImageTokens: perMillion(3.6),
             completionTextTokens: perMillion(12),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2285,6 +2288,7 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $5.50 per
             // million input and $20.00 per million output tokens.
             promptTextTokens: perMillion(5.5),
+            promptImageTokens: perMillion(5.5),
             completionTextTokens: perMillion(20),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },

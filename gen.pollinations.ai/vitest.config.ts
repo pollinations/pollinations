@@ -140,6 +140,12 @@ export default defineConfig(async ({ mode }) => {
                     bindings: {
                         TEST_MIGRATIONS: migrations,
                         TEST_VCR_MODE: env.TEST_VCR_MODE || "replay-or-record",
+                        EDGE_IP_RATE_LIMITER: {
+                            limit: async () => ({ success: true }),
+                        },
+                        EDGE_USER_RATE_LIMITER: {
+                            limit: async () => ({ success: true }),
+                        },
                     },
                     // The media Worker's bucket, so each test can reset it.
                     r2Buckets: { TEST_MEDIA_BUCKET: "MEDIA_BUCKET" },

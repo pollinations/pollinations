@@ -2833,8 +2833,7 @@ test("id_inspect reads UUID versions, embedded timestamps and ULIDs", async (t) 
     assert.match(nil.uuid.note, /Nil UUID/);
 
     const milliseconds = Date.parse("2026-11-11T00:00:00Z");
-    const hex =
-        milliseconds.toString(16).padStart(12, "0") + "7abc8def0123456789ab";
+    const hex = `${milliseconds.toString(16).padStart(12, "0")}7abc8def0123456789ab`;
     const v7 = await call(client, "id_inspect", {
         id: hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"),
     });

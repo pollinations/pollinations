@@ -21,6 +21,12 @@ export default defineConfig(async () => {
                 miniflare: {
                     bindings: {
                         TEST_MIGRATIONS: migrations,
+                        EDGE_IP_RATE_LIMITER: {
+                            limit: async () => ({ success: true }),
+                        },
+                        EDGE_USER_RATE_LIMITER: {
+                            limit: async () => ({ success: true }),
+                        },
                     },
                     // Each test answers Enter's key check itself; see mockAuth.
                     workers: [

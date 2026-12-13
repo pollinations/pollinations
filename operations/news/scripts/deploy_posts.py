@@ -300,7 +300,7 @@ def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     labels = " ".join(f"`{label}`" for label in (fields.get("area"), f"PR #{pr['number']}") if label)
     additions, deletions, files = pr.get("additions"), pr.get("deletions"), pr.get("changed_files")
     if None not in (additions, deletions, files):
-        labels += f" `+{additions:,} −{deletions:,} · {files:,} {'file' if files == 1 else 'files'}`"
+        labels += f" 🟢 `+{additions:,}` 🔴 `−{deletions:,}` `{files:,} {'file' if files == 1 else 'files'}`"
     embed = {
         "title": safe_truncate(title.strip("#* "), 256),
         "url": pr["html_url"],

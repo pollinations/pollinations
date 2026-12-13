@@ -1489,7 +1489,7 @@ class DeliverTest(unittest.TestCase):
         payload = json.loads(sent[0][2]["payload_json"][1])
         (embed,) = payload["embeds"]
         self.assertEqual((embed["description"], embed["footer"]["text"], embed["image"]["url"]),
-                         ("`Models` `PR #1` `+122 −28 · 5 files`", "bee", "attachment://image.jpg"))
+                         ("`Models` `PR #1` 🟢 `+122` 🔴 `−28` `5 files`", "bee", "attachment://image.jpg"))
         self.assertEqual((payload["allowed_mentions"], sent[0][2]["files[0]"][1]), ({"parse": []}, b"jpeg"))
         deploy_posts.includes.cache_clear()
 
@@ -1522,7 +1522,7 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual((bare["description"], bare["footer"]["text"]), ("`PR #7`", "bee"))
         single = deploy_posts.message({**pr, "additions": 0, "deletions": 12, "changed_files": 1},
                                       "Keys moved", {}, {})["embeds"][0]
-        self.assertEqual(single["description"], "`PR #7` `+0 −12 · 1 file`")
+        self.assertEqual(single["description"], "`PR #7` 🟢 `+0` 🔴 `−12` `1 file`")
 
     def test_requirements_come_from_the_scanned_production_checkout(self):
         source = Path(deploy_posts.get_repo_root())

@@ -376,3 +376,83 @@ test("forwards each message as sent", async () => {
     );
     assert.equal(forwarded.body, response);
 });
+
+test("strips authorization and cookie headers before proxying to Composio MCP", async () => {
+    const { calls, env, worker } = createHarness();
+    const res = await worker.fetch(
+        new Request("https://composio.internal", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-1",
+                Authorization: "Bearer sk_secret_caller_key",
+                Cookie: "session=secret_cookie",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                    protocolVersion: "2025-06-18",
+                    capabilities: {},
+                    clientInfo: { name: "test", version: "1" },
+                },
+            }),
+        }),
+        env,
+    );
+    assert.equal(res.status, 200);
+    const mcpCall = calls.find((c) => c.url.host === "app.composio.test");
+    assert.ok(mcpCall);
+    const forwarded = new Headers(mcpCall.init.headers);
+    assert.equal(forwarded.get("authorization"), null);
+    assert.equal(forwarded.get("cookie"), null);
+    assert.equal(forwarded.get("x-api-key"), "test-key");
+});
+
+test("rejects oversized, malformed, or non-https POST /connections payloads cleanly", async () => {
+    const { calls, env, worker } = createHarness();
+
+    const badJson = await worker.fetch(
+        new Request("https://composio.internal/connections", {
+            method: "POST",
+            headers: { [MCP_USER_ID_HEADER]: "user-1" },
+            body: "{not-json",
+        }),
+        env,
+    );
+    assert.equal(badJson.status, 400);
+
+    const badScheme = await worker.fetch(
+        new Request("https://composio.internal/connections", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-1",
+            },
+            body: JSON.stringify({
+                toolkit: "github",
+                callbackUrl: "javascript:alert(1)",
+            }),
+        }),
+        env,
+    );
+    assert.equal(badScheme.status, 400);
+
+    const tooLarge = await worker.fetch(
+        new Request("https://composio.internal/connections", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-1",
+            },
+            body: JSON.stringify({
+                toolkit: "github",
+                extra: "a".repeat(70_000),
+            }),
+        }),
+        env,
+    );
+    assert.equal(tooLarge.status, 413);
+    assert.equal(calls.length, 0);
+});

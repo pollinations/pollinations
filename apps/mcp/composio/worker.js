@@ -7,6 +7,8 @@ import {
 
 const COMPOSIO_API_URL = "https://backend.composio.dev/api/v3.1";
 const COMPOSIO_TOOL_CALL_RATE = "composio.tool_call.v1";
+const MAX_MANAGEMENT_BODY_BYTES = 64 * 1024;
+const TOOLKIT_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 class ComposioFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -300,6 +302,9 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
     headers.set("x-api-key", env.COMPOSIO_API_KEY);
     headers.delete(MCP_USER_ID_HEADER);
     headers.delete(MCP_USER_GITHUB_HEADER);
+    headers.delete("authorization");
+    headers.delete("cookie");
+    headers.delete("host");
     if (transportSessionId) {
         headers.set("mcp-session-id", transportSessionId);
     } else {
@@ -326,6 +331,83 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
         ),
     );
     return result;
+}
+
+
+async function readConnectionRequestBody(request) {
+    const contentLength = Number(request.headers.get("content-length"));
+    if (
+        Number.isFinite(contentLength) &&
+        contentLength > MAX_MANAGEMENT_BODY_BYTES
+    ) {
+        await request.body?.cancel().catch(() => {});
+        throw new ComposioFailure(413, "Request body too large");
+    }
+    let rawText = "";
+    if (!request.body) {
+        rawText = await request.text();
+        if (Buffer.byteLength(rawText, "utf8") > MAX_MANAGEMENT_BODY_BYTES) {
+            throw new ComposioFailure(413, "Request body too large");
+        }
+    } else {
+        const reader = request.body.getReader();
+        const chunks = [];
+        let received = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                received += value.byteLength;
+                if (received > MAX_MANAGEMENT_BODY_BYTES) {
+                    await reader.cancel().catch(() => {});
+                    throw new ComposioFailure(413, "Request body too large");
+                }
+                chunks.push(value);
+            }
+        } catch (error) {
+            await reader.cancel().catch(() => {});
+            throw error;
+        }
+        const combined = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+            combined.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        rawText = new TextDecoder("utf-8").decode(combined);
+    }
+    let body;
+    try {
+        body = JSON.parse(rawText);
+    } catch {
+        throw new ComposioFailure(400, "Invalid JSON body");
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw new ComposioFailure(400, "Expected JSON object body");
+    }
+    if (
+        typeof body.toolkit !== "string" ||
+        !TOOLKIT_SLUG_RE.test(body.toolkit)
+    ) {
+        throw new ComposioFailure(400, "Invalid toolkit");
+    }
+    let callbackUrl;
+    if (body.callbackUrl !== undefined && body.callbackUrl !== null) {
+        if (typeof body.callbackUrl !== "string") {
+            throw new ComposioFailure(400, "Invalid callbackUrl");
+        }
+        try {
+            const parsed = new URL(body.callbackUrl);
+            if (parsed.protocol !== "https:") {
+                throw new ComposioFailure(400, "callbackUrl must use https");
+            }
+            callbackUrl = parsed.toString();
+        } catch (error) {
+            if (error instanceof ComposioFailure) throw error;
+            throw new ComposioFailure(400, "Invalid callbackUrl");
+        }
+    }
+    return { toolkit: body.toolkit, callbackUrl };
 }
 
 function jsonError(error) {
@@ -361,7 +443,7 @@ async function handleManagement(request, userId, env, fetchImpl) {
         });
     }
     if (request.method === "POST" && url.pathname === "/connections") {
-        const body = await request.json();
+        const body = await readConnectionRequestBody(request);
         const link = await createConnectionLink(
             userId,
             body.toolkit,

@@ -19,13 +19,30 @@ async function decodeStream(stream, maxLength = MAX_ERROR_LENGTH) {
     return (text + decoder.decode()).slice(-maxLength);
 }
 
+// If the Worker disappears before destroy(), bound the child inside Linux.
+// Leave the Worker five seconds to report its 504 and destroy the container.
+function execBounded(runtime, deadlineMs, command, options) {
+    const remainingMs = deadlineMs + 5_000 - Date.now();
+    // GNU timeout treats zero as unlimited.
+    if (remainingMs <= 0) throw new Error("FFmpeg deadline exceeded");
+    return runtime.exec(
+        ["timeout", "--signal=KILL", String(remainingMs / 1000), ...command],
+        options,
+    );
+}
+
 // Saves the sources as input0, input1, and so on; returns the error if one fails.
-async function saveInputs(runtime, inputs) {
+async function saveInputs(runtime, inputs, deadlineMs) {
     for (const [index, input] of inputs.entries()) {
-        const write = await runtime.exec(["tee", `${WORK_DIR}/input${index}`], {
-            stdin: input,
-            stdout: "ignore",
-        });
+        const write = await execBounded(
+            runtime,
+            deadlineMs,
+            ["tee", `${WORK_DIR}/input${index}`],
+            {
+                stdin: input,
+                stdout: "ignore",
+            },
+        );
         const [writeExitCode, writeError] = await Promise.all([
             write.exitCode,
             decodeStream(write.stderr),
@@ -42,12 +59,15 @@ export async function runFfmpeg(
     inputs,
     args,
     outputExtension,
+    deadlineMs,
 ) {
-    const saveError = await saveInputs(runtime, inputs);
+    const saveError = await saveInputs(runtime, inputs, deadlineMs);
     if (saveError) return { ok: false, stderr: saveError };
 
     const outputPath = `${WORK_DIR}/output.${outputExtension}`;
-    const process = await runtime.exec(
+    const process = await execBounded(
+        runtime,
+        deadlineMs,
         [
             // Enforce the single-file limit while writing. FFmpeg's -fs
             // can exceed its target and return a truncated success.
@@ -93,11 +113,13 @@ export async function runFfmpeg(
     return { ok: true, output: output.readable, bytes, stderr };
 }
 
-export async function runFfprobe(runtime, input) {
-    const saveError = await saveInputs(runtime, [input]);
+export async function runFfprobe(runtime, input, deadlineMs) {
+    const saveError = await saveInputs(runtime, [input], deadlineMs);
     if (saveError) return { ok: false, stderr: saveError };
 
-    const process = await runtime.exec(
+    const process = await execBounded(
+        runtime,
+        deadlineMs,
         [
             "ffprobe",
             "-v",

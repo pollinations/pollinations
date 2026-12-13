@@ -4,7 +4,7 @@ import { runFfmpeg, runFfprobe } from "./container-runtime.js";
 export class FfmpegContainer extends Container {
     enableInternet = false;
 
-    async run(inputs, args, outputExtension) {
+    async run(inputs, args, outputExtension, deadlineMs) {
         const runtime = this.ctx.container;
         if (!runtime.running) {
             await this.start({ enableInternet: false });
@@ -16,15 +16,16 @@ export class FfmpegContainer extends Container {
             inputs,
             args,
             outputExtension,
+            deadlineMs,
         );
     }
 
-    async probe(input) {
+    async probe(input, deadlineMs) {
         const runtime = this.ctx.container;
         if (!runtime.running) {
             await this.start({ enableInternet: false });
         }
 
-        return runFfprobe(runtime, input);
+        return runFfprobe(runtime, input, deadlineMs);
     }
 }

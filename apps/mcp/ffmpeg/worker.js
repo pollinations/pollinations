@@ -102,6 +102,7 @@ async function inContainer(
     call,
     finish = (result) => result,
 ) {
+    const deadlineMs = Date.now() + FFMPEG_MAX_RUN_MS;
     const controller = new AbortController();
     const { signal } = controller;
     let timer;
@@ -149,7 +150,10 @@ async function inContainer(
         let result;
         try {
             // The container also spends time reading inputs before FFmpeg starts.
-            result = await Promise.race([call(container, inputs), timeout]);
+            result = await Promise.race([
+                call(container, inputs, deadlineMs),
+                timeout,
+            ]);
         } catch (error) {
             if (error instanceof ToolFailure) throw error;
             throw new ToolFailure(
@@ -193,7 +197,7 @@ async function probeTool(params, env, dependencies, reportUsage) {
         env,
         dependencies,
         reportUsage,
-        (container, [input]) => container.probe(input),
+        (container, [input], deadlineMs) => container.probe(input, deadlineMs),
     );
 
     return {
@@ -213,8 +217,13 @@ async function runTool(params, env, dependencies, reportUsage) {
         env,
         dependencies,
         reportUsage,
-        (container, inputs) =>
-            container.run(inputs, params.args, params.outputExtension),
+        (container, inputs, deadlineMs) =>
+            container.run(
+                inputs,
+                params.args,
+                params.outputExtension,
+                deadlineMs,
+            ),
         async (result) => {
             const contentType =
                 MIME_TYPES[params.outputExtension.toLowerCase()] ??

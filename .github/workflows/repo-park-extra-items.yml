@@ -1,0 +1,52 @@
+name: Repo / Park extra items
+
+# Reviews up to two open issues or PRs per person; newer ones wait with the
+# WAITING label and move up on their own when an earlier one is closed.
+on:
+  issues:
+    types: [opened, reopened, closed]
+  pull_request_target:
+    types: [opened, reopened, closed]
+  # Preview one person's queue.
+  workflow_dispatch:
+    inputs:
+      author:
+        description: "GitHub login"
+        required: true
+      dry_run:
+        description: "Log the plan without labelling"
+        type: boolean
+        default: true
+
+# One run per person, so two quick openings can't both count as active.
+concurrency:
+  group: park-${{ github.event.issue.user.login || github.event.pull_request.user.login || inputs.author }}
+  cancel-in-progress: false
+
+jobs:
+  park:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+    steps:
+      # Base-branch code only; pull_request_target never checks out the PR head.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Generate Pollinations AI Token
+        id: pollinations-ai
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
+          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          owner: pollinations
+
+      - name: Park or unpark
+        env:
+          GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
+          AUTHOR: ${{ inputs.author }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node .github/scripts/park-extra-items.mjs

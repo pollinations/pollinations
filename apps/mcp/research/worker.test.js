@@ -1886,6 +1886,29 @@ test("abstract entity decoding preserves unknown names from Object.prototype", (
     assert.equal(abstractToText("&#65; &#x42; &lt;"), "A B <");
 });
 
+test("get_article accepts legacy publisher DOIs with SICI punctuation", async (t) => {
+    const doi =
+        "10.1002/(sici)1522-2683(20000301)21:5<889::aid-elps889>3.0.co;2-u";
+    const request = mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "www.ebi.ac.uk");
+        assert.equal(url.searchParams.get("query"), `DOI:"${doi}"`);
+        return Response.json({
+            resultList: {
+                result: [{ id: "10768773", source: "MED", doi }],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_article", { id: doi });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(value(result).doi, doi);
+    assert.equal(value(result).id, "10768773");
+    const invalid = await call(c, "get_article", { id: '10.1002/a"b' });
+    assert.equal(invalid.isError, true);
+    assert.equal(request.mock.callCount(), 1);
+});
+
 test("RFC section truncation distinguishes exact boundaries from omitted lines", () => {
     const section = "1.  Introduction\nText";
     const next = "\n2.  Next\nOther";

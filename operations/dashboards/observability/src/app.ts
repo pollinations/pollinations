@@ -1,4 +1,7 @@
-import { createPollinationsAuth } from "@pollinations/auth/server";
+import {
+    AuthUnavailableError,
+    createPollinationsAuth,
+} from "@pollinations/auth/server";
 import { Hono } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
 
@@ -36,12 +39,34 @@ export function createObservabilityApp(
         const authResponse = await auth.handle(c.req.raw);
         if (authResponse) return authResponse;
         let renewedSession: string | undefined;
-        const user = await auth.getUser(c.req.raw, (value) => {
-            renewedSession = value;
-        });
+        let user: Awaited<ReturnType<typeof auth.getUser>>;
+        try {
+            user = await auth.getUser(c.req.raw, (value) => {
+                renewedSession = value;
+            });
+        } catch (error) {
+            if (error instanceof AuthUnavailableError)
+                return error.getResponse();
+            throw error;
+        }
         if (!user)
             return c.json({ error: "Sign in to this app to continue" }, 401);
         if (!path.startsWith("/grafana/")) return c.notFound();
+        // SameSite=Lax cookies are sent on same-site cross-origin requests
+        // (e.g. sibling *.pollinations.ai origins). Require a matching Origin
+        // on state-changing Grafana requests before injecting Editor auth.
+        if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method.toUpperCase())) {
+            const origin = c.req.header("Origin");
+            const fetchSite = c.req.header("Sec-Fetch-Site");
+            if (
+                origin !== new URL(c.req.url).origin ||
+                (fetchSite &&
+                    fetchSite !== "same-origin" &&
+                    fetchSite !== "none")
+            ) {
+                return c.json({ error: "Cross-origin request blocked" }, 403);
+            }
+        }
         const headers = new Headers(c.req.raw.headers);
         for (const name of [...headers.keys()]) {
             if (

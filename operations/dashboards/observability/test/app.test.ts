@@ -92,3 +92,53 @@ test("old Grafana cookies and forged identity cannot bypass Pollinations sign-in
     );
     assert.equal(response.status, 401);
 });
+
+test("state-changing Grafana requests require a matching same-origin Origin header", async () => {
+    let forwarded = false;
+    const app = createObservabilityApp(async () => {
+        forwarded = true;
+        return new Response("saved", { status: 200 });
+    });
+    const crossOrigin = await app.request(
+        `${origin}/grafana/api/dashboards/db`,
+        {
+            method: "POST",
+            headers: {
+                Cookie: session(),
+                Origin: "https://sibling.example",
+                "Sec-Fetch-Site": "same-site",
+                "Content-Type": "application/json",
+            },
+            body: "{}",
+        },
+        env,
+    );
+    assert.equal(crossOrigin.status, 403);
+    assert.equal(forwarded, false);
+
+    const missingOrigin = await app.request(
+        `${origin}/grafana/api/dashboards/db`,
+        {
+            method: "POST",
+            headers: { Cookie: session() },
+        },
+        env,
+    );
+    assert.equal(missingOrigin.status, 403);
+    assert.equal(forwarded, false);
+
+    const sameOrigin = await app.request(
+        `${origin}/grafana/api/dashboards/db`,
+        {
+            method: "POST",
+            headers: {
+                Cookie: session(),
+                Origin: origin,
+                "Sec-Fetch-Site": "same-origin",
+            },
+        },
+        env,
+    );
+    assert.equal(sameOrigin.status, 200);
+    assert.equal(forwarded, true);
+});

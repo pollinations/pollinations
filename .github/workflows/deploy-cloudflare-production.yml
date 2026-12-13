@@ -24,7 +24,7 @@ on:
       - '.claude/skills/pollinations-api/SKILL.md'
       - '.claude/skills/pollinations-sdk/SKILL.md'
       - '.claude/skills/quest-contributor/SKILL.md'
-      - 'apps/mcp/**'
+      - 'services/mcp/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/deploy-cloudflare-production.yml'
@@ -138,7 +138,7 @@ jobs:
           CURRENT_SHA: ${{ github.sha }}
         run: |
           git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
-          APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps --changed=changed.txt)
+          APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=services/mcp --changed=changed.txt)
           MCP_APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => name.endsWith("-mcp"))))' "$APPS")
           echo "MCP applications: $MCP_APPS"
           echo "apps=$MCP_APPS" >> "$GITHUB_OUTPUT"

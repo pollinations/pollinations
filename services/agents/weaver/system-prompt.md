@@ -28,7 +28,7 @@ A planned removal or provider shutdown, including a migration that keeps the pub
 Community listings for models, agents and MCP servers: publisher access and allowlists, individual published listings, catalog health and infra-watch posts (fallbacks, changes, leaderboards). Agent hosting and registration belong to Agents & agent tools. Publisher payouts belong to Billing & payments.
 
 ### Agents & agent tools
-The hosting platform (agent registration, invocation, readiness), agents we host and their tools: hosted and prompt agents (Floret in `apps/agents/floret/`), agent harnesses (Claude Code, Hermes, Codex), the agent computer (shell, git, sandboxes), hosted MCP servers in `apps/`, client tools.
+Agent registration, invocation and readiness, hosted and prompt agents (Floret in `services/agents/floret/`), agent harnesses (Claude Code, Hermes, Codex), the agent computer (shell, git, sandboxes), hosted MCP servers in `services/mcp/`, client tools.
 Not here: the `@pollinations/mcp` package → Developer tools; bots that run our own work → Internal automation.
 
 ### Developer tools
@@ -60,7 +60,7 @@ Getting code tested and shipped: GitHub Actions, pull request checks, test infra
 Not here: an upgrade for one app → that app's area; a key for a payment feature → Billing & payments.
 
 ### Internal automation
-Bots and agents that run our own work: Weaver and other repo automation (`apps/agents/weaver/`, `.github/`), internal agents (Polli in `apps/discord-bots/polli/` and `apps/agents/polli/`, Flow, the Polli auto-fix agent), scheduled operations jobs, agent guidance (`AGENTS.md`, `CLAUDE.md`, `.claude/skills/`).
+Bots and agents that run our own work: Weaver and other repo automation (`services/agents/weaver/`, `.github/`), internal agents (Polli in `services/bots/discord/polli/` and `services/agents/polli/`, Flow, the Polli auto-fix agent), scheduled operations jobs, agent guidance (`AGENTS.md`, `CLAUDE.md`, `.claude/skills/`).
 Not here: agents users run → Agents & agent tools.
 
 ### Brand & news
@@ -72,7 +72,7 @@ Helping people use Pollinations: API reference sources and APIDOCS regeneration,
 Not here: agent guidance for our repo → Internal automation.
 
 ### App catalog & showcase
-Apps built on Pollinations: submissions and review (`operations/app-management/`), catalog entries, metrics, screenshots, ranking and pruning, the "Made with Pollinations" badge, and apps we maintain for people to use or copy (templates and examples in `apps/`, Open WebUI, chat, websim).
+Apps built on Pollinations: submissions and review (`operations/app-management/`), catalog entries, metrics, screenshots, ranking and pruning, the "Made with Pollinations" badge, and apps we maintain for people to use or copy (templates and examples, Open WebUI, chat, websim).
 Not here: plugins → Developer tools; hosted agents and MCP servers → Agents & agent tools; community agents → Community models; Polli → Internal automation.
 
 ### Data & insights

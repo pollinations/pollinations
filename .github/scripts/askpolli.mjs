@@ -1,7 +1,7 @@
 // !askpolli on GitHub: answers a question on an issue or pull request with the
-// hosted Polli agent (the same agent as Polli on Discord, apps/agents/polli),
+// hosted Polli agent (the same agent as Polli on Discord, services/agents/polli),
 // and replies with a comment. Read-only: it only comments.
-import { withoutToolCalls } from "../../apps/discord-bots/polli/context.js";
+import { withoutToolCalls } from "../../services/bots/discord/polli/context.js";
 
 const API = "https://api.github.com";
 const MODEL = "community/pollinations-ai/polli";

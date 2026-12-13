@@ -2,7 +2,7 @@
 // commit: uploads files that are new, changed or failed to index, and deletes the rest.
 // Unchanged files are skipped by Git blob hash, so a run that stops can simply be rerun.
 //
-//   node apps/mcp/repo/sync-index.js
+//   node services/mcp/repo/sync-index.js
 //
 // Run from a checkout of main with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_SEARCH_TOKEN
 // (AI Search Edit + Run). Creates the instance on first run.

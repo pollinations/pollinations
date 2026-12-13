@@ -15,7 +15,7 @@ test("indexes source, docs and config that AI Search accepts", () => {
         ".github/workflows/deploy-polli.yml",
         ".github/scripts/polli-authorization.mjs",
         "pollinations.ai/src/App.jsx",
-        "apps/mcp/ffmpeg/Dockerfile",
+        "services/mcp/ffmpeg/Dockerfile",
         "enter.pollinations.ai/observability/pipes/usage.pipe",
         "gen.pollinations.ai/wrangler.jsonc",
     ])
@@ -50,11 +50,11 @@ test("skips files AI Search rejects or that bury real code", () => {
         assert.equal(indexable(path, text), false, path);
     // Small JSON is config, and code that only mentions SOPS is code.
     assert.equal(
-        indexable("apps/agents/weaver/agent.json", '{"a": 1}\n'),
+        indexable("services/agents/weaver/agent.json", '{"a": 1}\n'),
         true,
     );
     assert.equal(
-        indexable("apps/mcp/repo/example.js", `const marker = "${ENC}";\n`),
+        indexable("services/mcp/repo/example.js", `const marker = "${ENC}";\n`),
         true,
     );
 });
@@ -73,8 +73,8 @@ test("JSON size is measured in bytes, not UTF-16 code units", () => {
 test("stores code types AI Search rejects as text and maps them back", () => {
     assert.equal(keyForPath("a/run.mjs"), "a/run.mjs.repo.txt");
     assert.equal(
-        keyForPath("apps/mcp/ffmpeg/Dockerfile"),
-        "apps/mcp/ffmpeg/Dockerfile.repo.txt",
+        keyForPath("services/mcp/ffmpeg/Dockerfile"),
+        "services/mcp/ffmpeg/Dockerfile.repo.txt",
     );
     assert.equal(keyForPath("a/index.ts"), "a/index.ts");
     assert.equal(pathForKey("a/run.mjs.repo.txt"), "a/run.mjs");

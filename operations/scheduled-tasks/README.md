@@ -25,7 +25,7 @@ scope applies to on-demand runs.
 
 Start each weekly model review from its linked queue of open PRs. Use linked issues
 for context and production telemetry to judge impact. The
-[Weaver](../../apps/agents/weaver/README.md) assigns
+[Weaver](../../services/agents/weaver/README.md) assigns
 the Models area when a PR opens. Report any recommended Area correction,
 missing test evidence, approval or merge hold in the scheduled chat. List held
 drafts with a `🕒 YYYY-MM-DD |` prefix oldest first and flag passed dates.

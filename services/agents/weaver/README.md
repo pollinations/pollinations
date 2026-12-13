@@ -18,7 +18,7 @@ Weaver is a private prompt agent owned by `polli@pollinations.ai` (GitHub user `
 ## Release a policy change
 
 1. Edit `system-prompt.md`. It must stay under 8,000 characters and keep its Area headings; the organizer reads the Area names from them.
-2. Regenerate the manifest: `bash apps/agents/weaver/config.sh assemble > /tmp/weaver-agent.json && cp /tmp/weaver-agent.json apps/agents/weaver/agent.json`. CI checks that both files agree.
+2. Regenerate the manifest: `bash services/agents/weaver/config.sh assemble > /tmp/weaver-agent.json && cp /tmp/weaver-agent.json services/agents/weaver/agent.json`. CI checks that both files agree.
 3. Before merging, add any new Dev field options; keep old ones until running jobs finish.
 4. After merge, update the saved agent from `main` with an owner session that has `account:keys`, then verify it:
 
@@ -27,9 +27,9 @@ set -euo pipefail
 id=636a81d6-12e5-4379-9b98-1054bc44982b
 config=$(mktemp)
 trap 'rm -f "$config"' EXIT
-bash apps/agents/weaver/config.sh assemble > "$config"
+bash services/agents/weaver/config.sh assemble > "$config"
 polli --json agents update "$id" --config "$config"
-polli --json agents get "$id" | bash apps/agents/weaver/config.sh verify "$id" community/pollinations-ai/weaver
+polli --json agents get "$id" | bash services/agents/weaver/config.sh verify "$id" community/pollinations-ai/weaver
 ```
 
 5. Dispatch **Repo / Weaver** with an issue or PR number and `dry_run` on, and check the `DRY-RUN` line. An updated listing can take a few minutes to serve (#19013).

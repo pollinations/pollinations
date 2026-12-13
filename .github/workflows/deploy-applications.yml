@@ -4,7 +4,8 @@ on:
   push:
     branches: [production]
     paths:
-      - "apps/**"
+      - "services/bots/**"
+      - "services/mcp/**"
       - "operations/**"
       - "packages/sdk/**"
       - "packages/auth/**"

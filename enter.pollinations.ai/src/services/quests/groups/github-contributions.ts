@@ -43,7 +43,7 @@ const ADVISORY_REWARDS: Record<string, number> = {
     critical: 25,
 };
 // PRs merged before this earn the old one-time first-PR reward instead. Same
-// date as REWARDS_START in apps/agents/weaver/organizer.py.
+// date as REWARDS_START in services/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
 const ISSUE_REPORT_EXCLUDED_LABELS = new Set([
     "DRAFT-QUEST",

@@ -340,16 +340,16 @@ const askForBot = async (from: TgUser) => {
     );
 };
 
-// Her kit, apps/mama-barbara/barbara at KIT_REF: setup.sh, start.sh, the bridge and
+// Her kit, services/bots/telegram/mama-barbara/barbara at KIT_REF: setup.sh, start.sh, the bridge and
 // AGENTS.md, copied over ~/agent (her .env, notes and state aren't in it).
 // ~/agent/.kit names the ref she has.
 const KIT = `rm -rf ~/kit
 git clone --quiet --depth 1 --filter=blob:none --no-checkout --sparse https://github.com/pollinations/pollinations ~/kit
 cd ~/kit
-git sparse-checkout set apps/mama-barbara/barbara
+git sparse-checkout set services/bots/telegram/mama-barbara/barbara
 git fetch --quiet --depth 1 origin "$REF"
 git checkout --quiet FETCH_HEAD
-mkdir -p ~/agent && cp -r apps/mama-barbara/barbara/. ~/agent/
+mkdir -p ~/agent && cp -r services/bots/telegram/mama-barbara/barbara/. ~/agent/
 cd ~/agent && rm -rf ~/kit
 echo "$REF" > .kit`;
 

@@ -2,7 +2,7 @@
 
 A code agent tuned for code review, debugging and architecture. It classifies locally, then selects a model using live capabilities, health, prices and the caller's visible balance. No extra classifier call.
 
-Source: [`apps/agents/prism-code-review-router`](https://github.com/pollinations/pollinations/tree/main/apps/agents/prism-code-review-router). To deploy, put this folder's `agent.ts` at the root of a public repository.
+Source: [`services/agents/prism-code-review-router`](https://github.com/pollinations/pollinations/tree/main/services/agents/prism-code-review-router). To deploy, put this folder's `agent.ts` at the root of a public repository.
 Callable name from the author's submission: `cesus-agent/prism-code-review-router`.
 Addresses [quest #15017](https://github.com/pollinations/pollinations/issues/15017).
 

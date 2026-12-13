@@ -41,7 +41,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, 
 import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
-import { canAnswerPermission } from './permissions.ts'
+import { canAnswerPermission, hasGroupOwner, pendingPermissionReply } from './permissions.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'channels', 'telegram')
@@ -104,12 +104,6 @@ process.on('unhandledRejection', err => {
 process.on('uncaughtException', err => {
   process.stderr.write(`telegram channel: uncaught exception: ${err}\n`)
 })
-
-// Permission-reply spec from anthropics/claude-cli-internal
-// src/services/mcp/channelPermissions.ts — inlined (no CC repo dep).
-// 5 lowercase letters a-z minus 'l'. Case-insensitive for phone autocorrect.
-// Strict: no bare yes/no (conversational), no prefix/suffix chatter.
-const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
 
 const bot = new Bot(TOKEN)
 let botUsername = ''
@@ -826,19 +820,8 @@ bot.on('callback_query:data', async ctx => {
   }
 })
 
-// A departure update can be missed. Never reuse a previous membership check.
-async function ownerInGroup(chatId: string): Promise<boolean> {
-  for (const id of OWNER_IDS) {
-    const member = await bot.api.getChatMember(chatId, Number(id)).catch(() => null)
-    if (
-      member &&
-      (['creator', 'administrator', 'member'].includes(member.status) ||
-        (member.status === 'restricted' && member.is_member))
-    ) {
-      return true
-    }
-  }
-  return false
+function ownerInGroup(chatId: string): Promise<boolean> {
+  return hasGroupOwner(OWNER_IDS, id => bot.api.getChatMember(chatId, id))
 }
 
 // Added to a group: stay only if an owner is in it.
@@ -1005,20 +988,16 @@ async function handleInbound(
 
   if (inGroup && OWNER_IDS.size > 0 && !(await ownerInGroup(chat_id))) return
 
-  const permMatch = INJECT_TMUX ? null : PERMISSION_REPLY_RE.exec(text)
+  const permMatch = INJECT_TMUX ? null : pendingPermissionReply(text, pendingPermissions)
   if (permMatch) {
     if (!canAnswerPermission(access, ctx.chat, from.id)) return
-    const request_id = permMatch[2]!.toLowerCase()
-    if (!pendingPermissions.delete(request_id)) return
+    pendingPermissions.delete(permMatch.request_id)
     void mcp.notification({
       method: 'notifications/claude/channel/permission',
-      params: {
-        request_id,
-        behavior: permMatch[1]!.toLowerCase().startsWith('y') ? 'allow' : 'deny',
-      },
+      params: permMatch,
     })
     if (msgId != null) {
-      const emoji = permMatch[1]!.toLowerCase().startsWith('y') ? '✅' : '❌'
+      const emoji = permMatch.behavior === 'allow' ? '✅' : '❌'
       void bot.api.setMessageReaction(chat_id, msgId, [
         { type: 'emoji', emoji: emoji as ReactionTypeEmoji['emoji'] },
       ]).catch(() => {})

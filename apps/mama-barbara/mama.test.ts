@@ -1,7 +1,11 @@
 // Run with: node --test mama.test.ts
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canAnswerPermission } from "./barbara/telegram/permissions.ts";
+import {
+    canAnswerPermission,
+    hasGroupOwner,
+    pendingPermissionReply,
+} from "./barbara/telegram/permissions.ts";
 
 process.env.TELEGRAM_BOT_TOKEN = "test-token";
 const {
@@ -300,4 +304,41 @@ test("Telegram permissions require an enabled, allowlisted DM from the sender", 
     for (const type of ["group", "supergroup"]) {
         assert.ok(!canAnswerPermission(access, { type, id: -1 }, 42));
     }
+});
+
+test("ordinary Telegram messages are not consumed as permission replies", () => {
+    const pending = new Map([["abcde", {}]]);
+    assert.equal(pendingPermissionReply("no sorry", pending), null);
+    assert.deepEqual(pendingPermissionReply("yes ABCDE", pending), {
+        request_id: "abcde",
+        behavior: "allow",
+    });
+    pending.clear();
+    assert.equal(pendingPermissionReply("yes ABCDE", pending), null);
+});
+
+test("group delivery requires a fresh confirmed owner even after a successful lookup", async () => {
+    const owners = new Set(["42"]);
+    let status = "member";
+    const lookup = async () => ({ status });
+    assert.ok(await hasGroupOwner(owners, lookup));
+    status = "left";
+    assert.ok(!(await hasGroupOwner(owners, lookup)));
+    assert.ok(
+        !(await hasGroupOwner(owners, async () => {
+            throw new Error("offline");
+        })),
+    );
+    assert.ok(
+        await hasGroupOwner(owners, async () => ({
+            status: "restricted",
+            is_member: true,
+        })),
+    );
+    assert.ok(
+        !(await hasGroupOwner(owners, async () => ({
+            status: "restricted",
+            is_member: false,
+        }))),
+    );
 });

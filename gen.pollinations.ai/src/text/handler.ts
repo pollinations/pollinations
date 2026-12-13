@@ -99,6 +99,7 @@ async function gatewayContext(
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
         parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
+        parentAgentRun: c.var.auth?.agentRun,
     });
     if (
         communityEndpoint.type !== "prompt_agent" &&

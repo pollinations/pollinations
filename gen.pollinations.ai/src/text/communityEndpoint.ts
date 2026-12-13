@@ -1,5 +1,8 @@
+import { HTTPException } from "hono/http-exception";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
+    type AgentRunClaims,
+    MAX_AGENT_CALL_DEPTH,
     signAgentRunToken,
 } from "@shared/auth/agent-run-token.ts";
 import {
@@ -62,12 +65,14 @@ async function mintDelegatedToken({
     endpoint,
     parentApiKeyId,
     parentRunExpiresAt,
+    parentAgentRun,
     parentRequestId,
     secret,
 }: {
     endpoint: CommunityEndpointRuntime;
     parentApiKeyId: string | undefined;
     parentRunExpiresAt?: number;
+    parentAgentRun?: AgentRunClaims;
     parentRequestId: string;
     secret: string;
 }): Promise<string | undefined> {
@@ -82,20 +87,34 @@ async function mintDelegatedToken({
             `Community endpoint '${endpoint.modelId}' delegates generation but the request has no API key to bill`,
         );
     }
+    const ancestors =
+        parentAgentRun?.callChain ??
+        (parentAgentRun?.agentModelId ? [parentAgentRun.agentModelId] : []);
+    if (ancestors.includes(endpoint.modelId)) {
+        throw new HTTPException(400, {
+            message: `Recursive agent invocation cycle detected for '${endpoint.modelId}'`,
+        });
+    }
+    if (ancestors.length >= MAX_AGENT_CALL_DEPTH) {
+        throw new HTTPException(400, {
+            message: `Maximum agent call depth (${MAX_AGENT_CALL_DEPTH}) exceeded`,
+        });
+    }
+    const effectiveExpiresAt = parentAgentRun?.expiresAt ?? parentRunExpiresAt;
     // A token minted inside an agent run expires when that run does. Clock
     // skew can put that expiry just behind us (the run token is accepted for a
     // few seconds past it) or just over a full lifetime ahead, so the issue
     // time is clamped rather than the expiry moved.
     const now = Math.floor(Date.now() / 1000);
     const issuedAt =
-        parentRunExpiresAt === undefined
+        effectiveExpiresAt === undefined
             ? now
             : Math.min(
                   Math.max(
                       now,
-                      parentRunExpiresAt - AGENT_RUN_TOKEN_TTL_SECONDS,
+                      effectiveExpiresAt - AGENT_RUN_TOKEN_TTL_SECONDS,
                   ),
-                  parentRunExpiresAt - 1,
+                  effectiveExpiresAt - 1,
               );
     return signAgentRunToken({
         secret,
@@ -108,11 +127,12 @@ async function mintDelegatedToken({
                 ? endpoint.id
                 : undefined,
         agentModelId: endpoint.modelId,
+        callChain: [...ancestors, endpoint.modelId],
         now: issuedAt,
         expiresIn:
-            parentRunExpiresAt === undefined
+            effectiveExpiresAt === undefined
                 ? undefined
-                : parentRunExpiresAt - issuedAt,
+                : effectiveExpiresAt - issuedAt,
     });
 }
 
@@ -126,6 +146,7 @@ export async function communityEndpointGatewayContext({
     parentRequestId,
     parentApiKeyId,
     parentRunExpiresAt,
+    parentAgentRun,
 }: {
     endpoint: CommunityEndpointRuntime;
     modelDefinition: ModelDefinition;
@@ -136,6 +157,7 @@ export async function communityEndpointGatewayContext({
     parentRequestId: string;
     parentApiKeyId?: string;
     parentRunExpiresAt?: number;
+    parentAgentRun?: AgentRunClaims;
 }): Promise<TransformOptions> {
     const { messages: _messages, ...requestDataWithoutMessages } = requestData;
     const modelConfig = await communityEndpointModelConfig({
@@ -144,6 +166,7 @@ export async function communityEndpointGatewayContext({
         parentRequestId,
         parentApiKeyId,
         parentRunExpiresAt,
+        parentAgentRun,
     });
     return {
         ...requestDataWithoutMessages,
@@ -161,17 +184,20 @@ export async function communityEndpointModelConfig({
     parentRequestId,
     parentApiKeyId,
     parentRunExpiresAt,
+    parentAgentRun,
 }: {
     endpoint: CommunityEndpointRuntime;
     secret: string;
     parentRequestId: string;
     parentApiKeyId?: string;
     parentRunExpiresAt?: number;
+    parentAgentRun?: AgentRunClaims;
 }): Promise<Record<string, unknown>> {
     const runToken = await mintDelegatedToken({
         endpoint,
         parentApiKeyId,
         parentRunExpiresAt,
+        parentAgentRun,
         parentRequestId,
         secret,
     });

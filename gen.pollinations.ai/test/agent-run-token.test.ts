@@ -1,6 +1,9 @@
 import { createExecutionContext, env } from "cloudflare:test";
+import { COMMUNITY_ENDPOINT_PRICE_FIELDS } from "@shared/community-endpoints.ts";
+import { communityEndpointModelConfig } from "../src/text/communityEndpoint.ts";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
+    MAX_AGENT_CALL_DEPTH,
     signAgentRunToken,
     verifyAgentRunToken,
     verifyGrantAgent,
@@ -377,4 +380,96 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
             ),
         ).rejects.toThrow("Invalid agent run token claims");
     }
+});
+
+test("delegated agent tokens enforce recursion cycle detection and maximum call depth", async () => {
+    const makeAgent = (modelId: string) => ({
+        id: `id-${modelId}`,
+        modelId,
+        type: "code_agent" as const,
+        api: "responses" as const,
+        baseUrl: "",
+        upstreamModel: `id-${modelId}`,
+        bearerTokenCiphertext: "",
+        ...Object.fromEntries(COMMUNITY_ENDPOINT_PRICE_FIELDS.map((f) => [f.key, 0])),
+        ownerUserId: "owner-1",
+        visibility: "private" as const,
+        status: "active" as const,
+    });
+
+    // Hop 1: top-level caller invokes agent-a -> callChain = ["agent-a"]
+    const hop1 = await communityEndpointModelConfig({
+        endpoint: makeAgent("agent-a") as never,
+        secret: env.BETTER_AUTH_SECRET,
+        parentRequestId: "req-1",
+        parentApiKeyId: "key-1",
+    });
+    const claims1 = await verifyAgentRunToken(
+        hop1.authKey as string,
+        env.BETTER_AUTH_SECRET,
+    );
+    expect(claims1.callChain).toEqual(["agent-a"]);
+
+    // Direct self-recursion: agent-a -> agent-a must be rejected (400)
+    await expect(
+        communityEndpointModelConfig({
+            endpoint: makeAgent("agent-a") as never,
+            secret: env.BETTER_AUTH_SECRET,
+            parentRequestId: "req-2",
+            parentApiKeyId: "key-1",
+            parentAgentRun: claims1,
+        }),
+    ).rejects.toThrow(/cycle/i);
+
+    // Hop 2: agent-a -> agent-b succeeds -> callChain = ["agent-a", "agent-b"]
+    const hop2 = await communityEndpointModelConfig({
+        endpoint: makeAgent("agent-b") as never,
+        secret: env.BETTER_AUTH_SECRET,
+        parentRequestId: "req-2",
+        parentApiKeyId: "key-1",
+        parentAgentRun: claims1,
+    });
+    const claims2 = await verifyAgentRunToken(
+        hop2.authKey as string,
+        env.BETTER_AUTH_SECRET,
+    );
+    expect(claims2.callChain).toEqual(["agent-a", "agent-b"]);
+
+    // Mutual recursion: agent-a -> agent-b -> agent-a must be rejected (400)
+    await expect(
+        communityEndpointModelConfig({
+            endpoint: makeAgent("agent-a") as never,
+            secret: env.BETTER_AUTH_SECRET,
+            parentRequestId: "req-3",
+            parentApiKeyId: "key-1",
+            parentAgentRun: claims2,
+        }),
+    ).rejects.toThrow(/cycle/i);
+
+    // Depth cap: chain of MAX_AGENT_CALL_DEPTH distinct agents cannot delegate further
+    let currentClaims = claims2;
+    for (let i = 3; i <= MAX_AGENT_CALL_DEPTH; i += 1) {
+        const next = await communityEndpointModelConfig({
+            endpoint: makeAgent(`agent-${i}`) as never,
+            secret: env.BETTER_AUTH_SECRET,
+            parentRequestId: `req-${i}`,
+            parentApiKeyId: "key-1",
+            parentAgentRun: currentClaims,
+        });
+        currentClaims = await verifyAgentRunToken(
+            next.authKey as string,
+            env.BETTER_AUTH_SECRET,
+        );
+    }
+    expect(currentClaims.callChain).toHaveLength(MAX_AGENT_CALL_DEPTH);
+
+    await expect(
+        communityEndpointModelConfig({
+            endpoint: makeAgent("agent-overflow") as never,
+            secret: env.BETTER_AUTH_SECRET,
+            parentRequestId: "req-overflow",
+            parentApiKeyId: "key-1",
+            parentAgentRun: currentClaims,
+        }),
+    ).rejects.toThrow(/Maximum agent call depth/i);
 });

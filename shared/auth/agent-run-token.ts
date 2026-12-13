@@ -4,6 +4,7 @@ import { jwtVerify, SignJWT } from "jose";
 
 export const AGENT_RUN_TOKEN_PREFIX = "ag_";
 export const AGENT_RUN_TOKEN_TTL_SECONDS = 1800;
+export const MAX_AGENT_CALL_DEPTH = 4;
 
 const AGENT_RUN_TOKEN_ISSUER = "gen.pollinations.ai";
 const AGENT_RUN_TOKEN_AUDIENCE = "pollinations-api";
@@ -21,6 +22,9 @@ export type AgentRunClaims = {
     // The community model id of the agent the token was minted for, so a
     // refusal during the run can name the agent that asked.
     agentModelId?: string;
+    // Ordered ancestor agent model ids that delegated to this run, signed so
+    // an agent cannot forge or strip its recursion depth or cycle history.
+    callChain?: string[];
     issuedAt: number;
     expiresAt: number;
 };
@@ -37,6 +41,7 @@ export async function signAgentRunToken(opts: {
     parentRequestId: string;
     managedAgentId?: string;
     agentModelId?: string;
+    callChain?: string[];
     expiresIn?: number;
     now?: number;
 }): Promise<string> {
@@ -51,6 +56,7 @@ export async function signAgentRunToken(opts: {
         parentRequestId: opts.parentRequestId,
         ...(opts.managedAgentId ? { managedAgentId: opts.managedAgentId } : {}),
         ...(opts.agentModelId ? { agentModelId: opts.agentModelId } : {}),
+        ...(opts.callChain?.length ? { callChain: opts.callChain } : {}),
     })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer(AGENT_RUN_TOKEN_ISSUER)
@@ -102,7 +108,14 @@ export async function verifyAgentRunToken(
             (typeof payload.managedAgentId !== "string" ||
                 !payload.managedAgentId)) ||
         (payload.agentModelId !== undefined &&
-            (typeof payload.agentModelId !== "string" || !payload.agentModelId))
+            (typeof payload.agentModelId !== "string" ||
+                !payload.agentModelId)) ||
+        (payload.callChain !== undefined &&
+            (!Array.isArray(payload.callChain) ||
+                payload.callChain.length > MAX_AGENT_CALL_DEPTH ||
+                !payload.callChain.every(
+                    (entry) => typeof entry === "string" && entry.length > 0,
+                )))
     ) {
         throw new Error("Invalid agent run token claims");
     }
@@ -115,6 +128,9 @@ export async function verifyAgentRunToken(
             : {}),
         ...(typeof payload.agentModelId === "string"
             ? { agentModelId: payload.agentModelId }
+            : {}),
+        ...(Array.isArray(payload.callChain)
+            ? { callChain: payload.callChain as string[] }
             : {}),
         issuedAt: payload.iat,
         expiresAt: payload.exp,

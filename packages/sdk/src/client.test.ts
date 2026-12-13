@@ -1917,6 +1917,22 @@ describe("Pollinations model discovery", () => {
         expect(fetchMock.mock.calls[0]?.[0]).toBe(expectedUrl);
     });
 
+    it.each([
+        ["models", (client: Pollinations) => client.models()],
+        ["accountBalance", (client: Pollinations) => client.accountBalance()],
+    ])(
+        "%s rejects a null response body with INVALID_RESPONSE",
+        async (_name, run) => {
+            const client = newClient();
+            fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+            await expect(run(client)).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("getModels passes the kind through", async () => {
         configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
         fetchMock.mockResolvedValueOnce(makeResponse([]));

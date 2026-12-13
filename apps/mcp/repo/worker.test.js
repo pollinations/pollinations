@@ -81,7 +81,7 @@ test("read_file returns a line range from main", async (t) => {
             input,
             "https://raw.githubusercontent.com/pollinations/pollinations/main/apps/my%20app/a.js",
         );
-        assert.equal(init, undefined);
+        assert.ok(init?.signal instanceof AbortSignal);
         return new Response("one\ntwo\nthree\nfour");
     });
     const c = await client(t, {});
@@ -237,5 +237,46 @@ test("search_code rejects a folder longer than AI Search can filter", async (t) 
             arguments: { query: "x", path },
         });
         assert.equal(result.isError === true, !ok, path);
+    }
+});
+
+test("read_file aborts when the upstream fetch deadline fires", async (t) => {
+    const timeoutError = new DOMException("Timed out", "TimeoutError");
+    mock.method(AbortSignal, "timeout", () => AbortSignal.abort(timeoutError));
+    mock.method(globalThis, "fetch", async (_input, init) => {
+        assert.ok(init?.signal instanceof AbortSignal);
+        assert.equal(init.signal.aborted, true);
+        throw init.signal.reason;
+    });
+    const c = await client(t, {});
+    const result = await c.callTool({
+        name: "read_file",
+        arguments: { path: "README.md" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Timed out/);
+});
+
+test("read_file cancels the response body stream on 404 and 5xx errors", async (t) => {
+    for (const status of [404, 502]) {
+        let cancelled = false;
+        const fakeResponse = {
+            ok: false,
+            status,
+            headers: new Headers(),
+            body: {
+                async cancel() {
+                    cancelled = true;
+                },
+            },
+        };
+        mock.method(globalThis, "fetch", async () => fakeResponse);
+        const c = await client(t, {});
+        const result = await c.callTool({
+            name: "read_file",
+            arguments: { path: "missing.js" },
+        });
+        assert.equal(result.isError, true);
+        assert.equal(cancelled, true, `expected body.cancel() on HTTP ${status}`);
     }
 });

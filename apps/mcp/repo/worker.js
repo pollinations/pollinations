@@ -11,6 +11,7 @@ const REPO = "pollinations/pollinations";
 const MAX_LINES = 400;
 // The same 10 MiB as sync-index.js, so any file search_code finds can be read.
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 10_000;
 
 const json = (value) => ({
     content: [{ type: "text", text: JSON.stringify(value) }],
@@ -69,15 +70,18 @@ async function searchCode({ query, limit, path }, env) {
 async function readFile({ path, startLine, endLine }) {
     const response = await fetch(
         `https://raw.githubusercontent.com/${REPO}/main/${encodePath(path)}`,
+        { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
     );
-    if (response.status === 404)
-        throw new Error(`${path} does not exist on main.`);
-    if (!response.ok)
-        throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
     // Cap the bytes actually read, not the decoded string length: one emoji is
     // four bytes but two UTF-16 units, and the whole body must not be buffered.
     let text;
     try {
+        if (response.status === 404)
+            throw new Error(`${path} does not exist on main.`);
+        if (!response.ok)
+            throw new Error(
+                `GitHub returned HTTP ${response.status} for ${path}.`,
+            );
         text = await readResponseText(
             response,
             MAX_FILE_BYTES,

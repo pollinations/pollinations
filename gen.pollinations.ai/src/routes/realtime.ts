@@ -184,6 +184,7 @@ async function connectOpenAIRealtime(
         endpoint.searchParams.set("model", deployment);
     }
     const response = (await fetch(endpoint.toString(), {
+        signal: AbortSignal.timeout(REALTIME_HANDSHAKE_TIMEOUT_MS),
         headers: {
             ...(direct
                 ? { Authorization: `Bearer ${apiKey}` }
@@ -226,6 +227,12 @@ const DEFAULT_SCRIBE_CONFIG: ScribeRealtimeConfig = {
     audioFormat: "pcm_24000",
     commitStrategy: "manual",
 };
+
+const REALTIME_HANDSHAKE_TIMEOUT_MS = 10_000;
+const REALTIME_DISCONNECT_DRAIN_MS = 15_000;
+const MAX_SCRIBE_CHUNK_BASE64_CHARS = 1_400_000;
+const MAX_SCRIBE_QUEUE_FRAMES = 512;
+const MAX_SCRIBE_QUEUE_BYTES = 8 * 1024 * 1024;
 
 const SCRIBE_BYTES_PER_SECOND: Record<ScribeAudioFormat, number> = {
     pcm_24000: 48_000,
@@ -277,6 +284,7 @@ async function connectScribeRealtime(
     const response = (await fetch(
         buildScribeRealtimeUrl(config, c.var.model.resolved),
         {
+            signal: AbortSignal.timeout(REALTIME_HANDSHAKE_TIMEOUT_MS),
             headers: {
                 "xi-api-key": apiKey,
                 Upgrade: "websocket",
@@ -359,6 +367,11 @@ function inspectAudioBase64(
 ): { audioSeconds: number } | { error: string } {
     if (typeof base64 !== "string") {
         return { error: "input_audio_buffer.append requires audio." };
+    }
+    if (base64.length > MAX_SCRIBE_CHUNK_BASE64_CHARS) {
+        return {
+            error: `input_audio_buffer.append audio chunk exceeds maximum size (${MAX_SCRIBE_CHUNK_BASE64_CHARS} base64 chars).`,
+        };
     }
     if (
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/.test(
@@ -1202,8 +1215,102 @@ function proxyRealtimeWebSockets(
             : (data) =>
                   rewriteSessionModel(data, deployment, c.var.model.resolved),
     );
-    wireClose(c, downstream, upstream, tracking);
-    wireClose(c, upstream, downstream, tracking);
+    let pendingTurns = 0;
+    let downstreamClosed = false;
+    let drainTimer: ReturnType<typeof setTimeout> | null = null;
+    let resolveDrain: (() => void) | null = null;
+
+    const finishDrain = (code = 1000, reason = "") => {
+        if (drainTimer !== null) {
+            clearTimeout(drainTimer);
+            drainTimer = null;
+        }
+        closeSocket(upstream, code, reason);
+        scheduleRealtimeSettlement(c, tracking);
+        const done = resolveDrain;
+        resolveDrain = null;
+        done?.();
+    };
+
+    upstream.addEventListener("message", (event) => {
+        const eventData = asRecord(parseEventData(event.data));
+        const eventType = eventData.type;
+        if (
+            eventType === "response.created" ||
+            eventType === "input_audio_buffer.committed"
+        ) {
+            pendingTurns += 1;
+        } else if (
+            eventType === "response.done" ||
+            isInputAudioTranscriptionEventType(eventType)
+        ) {
+            pendingTurns = Math.max(0, pendingTurns - 1);
+            if (downstreamClosed && pendingTurns === 0) {
+                finishDrain(1000, "Billing drain complete");
+            }
+        }
+    });
+
+    downstream.addEventListener("close", (event) => {
+        downstreamClosed = true;
+        if (event.wasClean && downstream.readyState !== WebSocket.CLOSED) {
+            const closeCode = normalizeCloseCode(event.code);
+            if (closeCode) downstream.close(closeCode, event.reason);
+            else downstream.close();
+        }
+        if (pendingTurns > 0 && upstream.readyState === WebSocket.OPEN) {
+            c.executionCtx.waitUntil(
+                new Promise<void>((resolve) => {
+                    resolveDrain = resolve;
+                    drainTimer = setTimeout(() => {
+                        finishDrain(event.code, event.reason);
+                    }, REALTIME_DISCONNECT_DRAIN_MS);
+                }),
+            );
+            return;
+        }
+        finishDrain(event.code, event.reason);
+    });
+    downstream.addEventListener("error", () => {
+        downstreamClosed = true;
+        closeSocket(downstream, 1011, "Realtime proxy error");
+        finishDrain(1011, "Realtime proxy error");
+    });
+
+    upstream.addEventListener("close", (event) => {
+        if (drainTimer !== null) {
+            clearTimeout(drainTimer);
+            drainTimer = null;
+        }
+        try {
+            closeSocket(downstream, event.code, event.reason);
+            if (event.wasClean && upstream.readyState !== WebSocket.CLOSED) {
+                const closeCode = normalizeCloseCode(event.code);
+                if (closeCode) upstream.close(closeCode, event.reason);
+                else upstream.close();
+            }
+        } finally {
+            scheduleRealtimeSettlement(c, tracking);
+            const done = resolveDrain;
+            resolveDrain = null;
+            done?.();
+        }
+    });
+    upstream.addEventListener("error", () => {
+        if (drainTimer !== null) {
+            clearTimeout(drainTimer);
+            drainTimer = null;
+        }
+        try {
+            closeSocket(downstream, 1011, "Realtime proxy error");
+            closeSocket(upstream, 1011, "Realtime proxy error");
+        } finally {
+            scheduleRealtimeSettlement(c, tracking);
+            const done = resolveDrain;
+            resolveDrain = null;
+            done?.();
+        }
+    });
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
     if (allowTranscription) {
@@ -1287,21 +1394,45 @@ function proxyScribeOpenAIRealtime(
     let emittedTranscript = "";
     const pendingItemIds: string[] = [];
     const queue: QueuedScribeInput[] = [];
+    let queuedBytes = 0;
     const log = c.get("log").getChild("realtime");
     tracking.stop = () => {
         closed = true;
         endUnfundedSession(c, tracking, downstream, upstream);
     };
 
+    const pushQueuedInput = (input: QueuedScribeInput): boolean => {
+        if (
+            queue.length >= MAX_SCRIBE_QUEUE_FRAMES ||
+            queuedBytes + input.payload.length > MAX_SCRIBE_QUEUE_BYTES
+        ) {
+            closed = true;
+            sendRealtimeError(
+                downstream,
+                "Realtime audio buffer limit exceeded.",
+                "rate_limit_error",
+            );
+            closeSocket(downstream, 1008, "Audio buffer limit exceeded");
+            if (upstream) closeSocket(upstream, 1008, "Audio buffer limit exceeded");
+            scheduleRealtimeSettlement(c, tracking);
+            return false;
+        }
+        queue.push(input);
+        queuedBytes += input.payload.length;
+        return true;
+    };
+
     const sendQueue = () => {
-        for (const input of queue.splice(0)) sendQueuedInput(input);
+        const batch = queue.splice(0);
+        queuedBytes = 0;
+        for (const input of batch) sendQueuedInput(input);
     };
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
         // hold grows, so a session overruns its funds by one chunk at most.
         if (tracking.funding) {
-            queue.push(input);
+            pushQueuedInput(input);
             return;
         }
         upstream.send(input.payload);
@@ -1479,7 +1610,7 @@ function proxyScribeOpenAIRealtime(
             audioSeconds: inspected.audioSeconds,
         };
         if (upstream && isOpen(upstream)) sendQueuedInput(input);
-        else queue.push(input);
+        else if (!pushQueuedInput(input)) return;
         ensureUpstream();
     };
 

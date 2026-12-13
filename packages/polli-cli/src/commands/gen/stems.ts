@@ -18,7 +18,10 @@ function unzip(zip: Buffer): { name: string; data: Buffer }[] {
     const files: { name: string; data: Buffer }[] = [];
     for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
         const method = zip.readUInt16LE(entry + 10);
-        const size = zip.readUInt32LE(entry + 20);
+        // +20 is the uncompressed size; the compressed length that follows this
+        // header is at +24. Audio barely compresses, so reading +20 either
+        // over-reads into the next entry or under-reads and fails to inflate.
+        const size = zip.readUInt32LE(entry + 24);
         const nameEnd = entry + 46 + zip.readUInt16LE(entry + 28);
         const name = zip.toString("utf8", entry + 46, nameEnd);
         const local = zip.readUInt32LE(entry + 42);

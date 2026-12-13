@@ -2825,7 +2825,9 @@ describe("device polling deadline", () => {
                         setTimeout(
                             () =>
                                 resolve(
-                                    Response.json({ access_token: "sk_device" }),
+                                    Response.json({
+                                        access_token: "sk_device",
+                                    }),
                                 ),
                             delay,
                         );

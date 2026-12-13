@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import spawn from "cross-spawn";
 import { commandExists } from "../harnesses/fs.js";
 import { hermesHome } from "../harnesses/hermes.js";
 import { BASE_URL } from "../lib/config.js";
@@ -481,6 +482,172 @@ describe("real Claude CLI", () => {
         },
         30000,
     );
+});
+
+describe("claude-code, gemini, and amp install without keys in argv", () => {
+    const recordSpawns = async (run: () => Promise<void>) => {
+        const spawnCalls: Array<{ command: string; args: string[] }> = [];
+        const spawnSync = vi.spyOn(spawn, "sync").mockImplementation(
+            ((command: string, args: readonly string[]) => {
+                spawnCalls.push({ command, args: [...args] });
+                return { status: 0, stdout: "", stderr: "" };
+            }) as unknown as typeof spawn.sync,
+        );
+        try {
+            await run();
+        } finally {
+            spawnSync.mockRestore();
+        }
+        return spawnCalls;
+    };
+
+    it("writes the same config the CLIs write instead of spawning them", async () => {
+        const ctx = freshCtx();
+        // No child process may receive the key: process arguments are
+        // readable by any local process via /proc/<pid>/cmdline or ps.
+        const spawnCalls = await recordSpawns(async () => {
+            for (const id of ["claude-code", "gemini", "amp"]) {
+                const client = findClient(id);
+                if (!client) throw new Error(`Missing ${id} adapter`);
+                await client.install(ctx, SERVERS, "sk-argv-test");
+            }
+        });
+        expect(spawnCalls).toEqual([]);
+        // Claude Code 2.1.346 `claude mcp add --transport http` shape.
+        expect(
+            JSON.parse(readFileSync(join(ctx.home, ".claude.json"), "utf8")),
+        ).toEqual({
+            mcpServers: {
+                pollinations: {
+                    type: "http",
+                    url: SERVERS[0].url,
+                    headers: { Authorization: "Bearer sk-argv-test" },
+                },
+                ffmpeg: {
+                    type: "http",
+                    url: SERVERS[1].url,
+                    headers: { Authorization: "Bearer sk-argv-test" },
+                },
+            },
+        });
+        // Gemini CLI 0.73.0 `gemini mcp add --transport http` shape.
+        expect(
+            JSON.parse(
+                readFileSync(join(ctx.home, ".gemini", "settings.json"), "utf8"),
+            ),
+        ).toEqual({
+            mcpServers: {
+                pollinations: {
+                    url: SERVERS[0].url,
+                    type: "http",
+                    headers: { Authorization: "Bearer sk-argv-test" },
+                },
+                ffmpeg: {
+                    url: SERVERS[1].url,
+                    type: "http",
+                    headers: { Authorization: "Bearer sk-argv-test" },
+                },
+            },
+        });
+        // Amp's documented flat amp.mcpServers table.
+        expect(
+            JSON.parse(
+                readFileSync(
+                    join(ctx.home, ".config", "amp", "settings.json"),
+                    "utf8",
+                ),
+            ),
+        ).toEqual({
+            "amp.mcpServers": {
+                pollinations: {
+                    url: SERVERS[0].url,
+                    headers: { Authorization: "Bearer sk-argv-test" },
+                },
+                ffmpeg: {
+                    url: SERVERS[1].url,
+                    headers: { Authorization: "Bearer sk-argv-test" },
+                },
+            },
+        });
+        for (const id of ["claude-code", "gemini", "amp"]) {
+            expect(findClient(id)?.existingKey?.(ctx)).toBe("sk-argv-test");
+            expect(findClient(id)?.status(ctx).installed).toEqual([
+                "pollinations",
+                "ffmpeg",
+            ]);
+        }
+    });
+
+    it("reinstalls over old CLI-written entries and removes only owned ones", async () => {
+        const ctx = freshCtx();
+        // Entries in the exact shapes `claude|gemini|amp mcp add` used to write.
+        writeJsonObject(join(ctx.home, ".claude.json"), {
+            mcpServers: {
+                pollinations: {
+                    type: "http",
+                    url: SERVERS[0].url,
+                    headers: { Authorization: "Bearer sk-old" },
+                },
+                foreign: { type: "http", url: "https://example.org/x" },
+            },
+        });
+        writeJsonObject(join(ctx.home, ".gemini", "settings.json"), {
+            mcpServers: {
+                pollinations: {
+                    url: SERVERS[0].url,
+                    type: "http",
+                    headers: { Authorization: "Bearer sk-old" },
+                },
+                foreign: { url: "https://example.org/x" },
+            },
+        });
+        writeJsonObject(join(ctx.home, ".config", "amp", "settings.json"), {
+            "amp.mcpServers": {
+                pollinations: {
+                    url: SERVERS[0].url,
+                    headers: { Authorization: "Bearer sk-old" },
+                },
+                foreign: { url: "https://example.org/x" },
+            },
+        });
+        const spawnCalls = await recordSpawns(async () => {
+            for (const id of ["claude-code", "gemini", "amp"]) {
+                const client = findClient(id);
+                if (!client) throw new Error(`Missing ${id} adapter`);
+                expect(client.existingKey?.(ctx)).toBe("sk-old");
+                await client.install(ctx, SERVERS, "sk-new");
+                expect(client.existingKey?.(ctx)).toBe("sk-new");
+                const removed = await client.remove(ctx);
+                expect(removed.removed).toEqual(["pollinations", "ffmpeg"]);
+            }
+        });
+        expect(spawnCalls).toEqual([]);
+        // Foreign entries are never touched.
+        expect(
+            JSON.parse(readFileSync(join(ctx.home, ".claude.json"), "utf8")),
+        ).toEqual({
+            mcpServers: {
+                foreign: { type: "http", url: "https://example.org/x" },
+            },
+        });
+        expect(
+            JSON.parse(
+                readFileSync(join(ctx.home, ".gemini", "settings.json"), "utf8"),
+            ),
+        ).toEqual({
+            mcpServers: { foreign: { url: "https://example.org/x" } },
+        });
+        expect(
+            JSON.parse(
+                readFileSync(
+                    join(ctx.home, ".config", "amp", "settings.json"),
+                    "utf8",
+                ),
+            ),
+        ).toEqual({
+            "amp.mcpServers": { foreign: { url: "https://example.org/x" } },
+        });
+    });
 });
 
 describe("key recovery for reinstalls", () => {

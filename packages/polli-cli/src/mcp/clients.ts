@@ -512,6 +512,54 @@ const jsonClients: McpClientAdapter[] = [
             }
         },
     },
+    jsonClient({
+        id: "claude-code",
+        label: "Claude Code",
+        description: "Claude Code (user-scope mcpServers in ~/.claude.json)",
+        target: {
+            file: (ctx) => claudeConfigFile(ctx),
+            table: "mcpServers",
+            // The entry `claude mcp add --scope user --transport http`
+            // writes (verified against Claude Code 2.1.346). Writing it
+            // directly keeps the key out of child-process argv.
+            entry: (server, key) => ({
+                type: "http",
+                ...urlEntry(server, key),
+            }),
+        },
+    }),
+    jsonClient({
+        id: "gemini",
+        label: "Gemini CLI",
+        description: "Gemini CLI (~/.gemini/settings.json, user scope)",
+        target: {
+            file: (ctx) => join(ctx.home, ".gemini", "settings.json"),
+            table: "mcpServers",
+            // The entry `gemini mcp add --scope user --transport http`
+            // writes (verified against Gemini CLI 0.73.0).
+            entry: (server, key) => ({
+                url: server.url,
+                type: "http",
+                headers: bearerHeader(key),
+            }),
+        },
+    }),
+    jsonClient({
+        id: "amp",
+        label: "Amp",
+        description: "Amp (amp.mcpServers in ~/.config/amp/settings.json)",
+        target: {
+            file: (ctx) =>
+                join(
+                    ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
+                    "amp",
+                    "settings.json",
+                ),
+            table: "amp.mcpServers",
+            // Amp's documented remote-server entry shape (url + headers).
+            entry: urlEntry,
+        },
+    }),
 ];
 
 // ---------------------------------------------------------------------------
@@ -631,15 +679,6 @@ const cliClient = (adapter: {
     };
 };
 
-const jsonTableIds =
-    (file: (ctx: McpContext) => string, table: string, ownedOnly = true) =>
-    (ctx: McpContext): string[] => {
-        const config = readJsonObject(file(ctx));
-        return ownedOnly
-            ? ownedEntryNames(config[table])
-            : Object.keys((config[table] ?? {}) as JsonObject);
-    };
-
 const claudeConfigFile = (ctx: McpContext) =>
     join(ctx.env.CLAUDE_CONFIG_DIR || ctx.home, ".claude.json");
 
@@ -671,40 +710,6 @@ export const codexInstalledIds = (toml: string, baseUrl = BASE_URL) => {
 const CODEX_KEY_ENV = "POLLI_MCP_CODEX_API_KEY";
 
 const cliClients: McpClientAdapter[] = [
-    cliClient({
-        id: "claude-code",
-        label: "Claude Code",
-        description: "Claude Code (claude mcp add, user scope)",
-        target: {
-            command: "claude",
-            addArgs: (server, key) => [
-                "mcp",
-                "add",
-                "--scope",
-                "user",
-                "--transport",
-                "http",
-                server.id,
-                server.url,
-                "--header",
-                `Authorization: Bearer ${key}`,
-            ],
-            removeArgs: (serverId) => [
-                "mcp",
-                "remove",
-                "--scope",
-                "user",
-                serverId,
-            ],
-            installHint: "Install it from https://claude.com/claude-code.",
-            installedIds: jsonTableIds(claudeConfigFile, "mcpServers"),
-            configuredIds: jsonTableIds(claudeConfigFile, "mcpServers", false),
-            recoverKey: (ctx) =>
-                recoverKeyFromTable(
-                    readJsonObject(claudeConfigFile(ctx)).mcpServers,
-                ),
-        },
-    }),
     cliClient({
         id: "codex",
         label: "Codex CLI",
@@ -754,96 +759,6 @@ const cliClients: McpClientAdapter[] = [
                         `Codex reads ${CODEX_KEY_ENV} from ${envFile}; export it in your shell if you run Codex elsewhere.`,
                     ],
                 };
-            },
-        },
-    }),
-    cliClient({
-        id: "gemini",
-        label: "Gemini CLI",
-        description: "Gemini CLI (gemini mcp add, user scope)",
-        target: {
-            command: "gemini",
-            addArgs: (server, key) => [
-                "mcp",
-                "add",
-                "--scope",
-                "user",
-                "--transport",
-                "http",
-                server.id,
-                server.url,
-                "--header",
-                `Authorization: Bearer ${key}`,
-            ],
-            removeArgs: (serverId) => [
-                "mcp",
-                "remove",
-                "--scope",
-                "user",
-                serverId,
-            ],
-            installHint:
-                "Install it from https://github.com/google-gemini/gemini-cli.",
-            configuredIds: jsonTableIds(
-                (ctx) => join(ctx.home, ".gemini", "settings.json"),
-                "mcpServers",
-                false,
-            ),
-            installedIds: jsonTableIds(
-                (ctx) => join(ctx.home, ".gemini", "settings.json"),
-                "mcpServers",
-            ),
-            recoverKey: (ctx) =>
-                recoverKeyFromTable(
-                    readJsonObject(join(ctx.home, ".gemini", "settings.json"))
-                        .mcpServers,
-                ),
-        },
-    }),
-    cliClient({
-        id: "amp",
-        label: "Amp",
-        description: "Amp (amp mcp add)",
-        target: {
-            command: "amp",
-            addArgs: (server, key) => [
-                "mcp",
-                "add",
-                server.id,
-                server.url,
-                "--header",
-                `Authorization=Bearer ${key}`,
-            ],
-            removeArgs: (serverId) => ["mcp", "remove", serverId],
-            installHint: "Install it from https://ampcode.com.",
-            installedIds: jsonTableIds(
-                (ctx) =>
-                    join(
-                        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                        "amp",
-                        "settings.json",
-                    ),
-                "amp.mcpServers",
-            ),
-            configuredIds: jsonTableIds(
-                (ctx) =>
-                    join(
-                        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                        "amp",
-                        "settings.json",
-                    ),
-                "amp.mcpServers",
-                false,
-            ),
-            recoverKey: (ctx) => {
-                const config = readJsonObject(
-                    join(
-                        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                        "amp",
-                        "settings.json",
-                    ),
-                );
-                return recoverKeyFromTable(config["amp.mcpServers"]);
             },
         },
     }),

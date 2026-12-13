@@ -2341,6 +2341,29 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     }
 });
 
+test("convert_color accepts CSS angle units in comma-form HSL", async (t) => {
+    const client = await clientFor(t);
+    for (const hue of [
+        "180",
+        "180deg",
+        "200grad",
+        "3.141592653589793rad",
+        ".5turn",
+        "-.5TURN",
+    ]) {
+        const color = `hsl(${hue}, 100%, 50%)`;
+        const converted = await call(client, "convert_color", { color });
+        assert.equal(converted.hex, "#00ffff", color);
+    }
+    const decimal = await call(client, "convert_color", {
+        color: "hsl(+.5deg, .5%, 50%)",
+    });
+    const writtenOut = await call(client, "convert_color", {
+        color: "hsl(0.5, 0.5%, 50%)",
+    });
+    assert.equal(decimal.hex, writtenOut.hex);
+});
+
 test("inverse_planar_arm returns both reachable configurations and reports unreachable targets", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "inverse_planar_arm", {

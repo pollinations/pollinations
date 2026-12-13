@@ -77,9 +77,11 @@ async function main() {
                     await downloadScreenshot(submission.screenshotUrl),
                 )),
             );
-        } catch {
+        } catch (error) {
             errors.push(
-                "Screenshot could not be downloaded; upload it again in the Screenshot field.",
+                error instanceof RangeError
+                    ? error.message
+                    : "Screenshot could not be downloaded; upload it again in the Screenshot field.",
             );
         }
     }

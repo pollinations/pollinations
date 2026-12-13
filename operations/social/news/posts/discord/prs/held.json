@@ -29,16 +29,14 @@
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
         "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-portkey-cloudflare.yml:deploy",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-portkey-cloudflare.yml:deploy"
       ]
     },
     "22286": {
       "merge_sha": "28ab3d2f88a3fa1e8bfd4510a9b4843e99820d58",
       "merged_at": "2026-12-13T16:57:31Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-enter"
       ]
     }
   },

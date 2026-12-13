@@ -469,6 +469,44 @@ describe("long-context cost variants", () => {
         });
     });
 
+    it("the direct Alibaba fallback prices the list the primary sheet was re-pinned to", () => {
+        // 2026-12-11 (#21645) re-pinned the OpenRouter leg to the current
+        // Alibaba list (0.2208/0.0448/0.2752/0.2208/0.8808 per million, and
+        // 3x that above 256K) but left this leg on the 20%-off list it was
+        // first recorded with (0.32/0.064/0.4/0.32/1.28, 3x above 256K), so a
+        // fallback-served request billed ~38% more cost than the caller's
+        // price (margin -1.44824 on 1M text + 0.5M image + 1M completion).
+        // The leg must price the same list, without OpenRouter's 5.5% fee,
+        // which the caller's price then earns as margin.
+        const usage = {
+            promptTextTokens: 150_000,
+            promptImageTokens: 50_000,
+            completionTextTokens: 200_000,
+        };
+        const billing = fallbackBill(
+            "qwen/qwen3.7-plus",
+            "qwen/qwen3.7-plus:alibaba",
+            usage,
+        );
+        expect(billing.cost.totalCost).toBeCloseTo(
+            0.2208 * 0.15 + 0.2208 * 0.05 + 0.8808 * 0.2,
+            12,
+        );
+        expect(billing.price.totalPrice).toBeCloseTo(
+            (0.2208 * 0.15 + 0.2208 * 0.05 + 0.8808 * 0.2) * 1.055,
+            12,
+        );
+        // The leg's own sheet carries the list without the fee; the quoted
+        // sheet (the base) carries it with the fee.
+        expect(
+            bill("qwen/qwen3.7-plus:alibaba", usage).priceDefinition
+                .promptTextTokens,
+        ).toBeCloseTo(0.2208 / 1e6, 12);
+        expect(
+            bill("qwen/qwen3.7-plus", usage).priceDefinition.promptTextTokens,
+        ).toBeCloseTo((0.2208 / 1e6) * 1.055, 12);
+    });
+
     it("bills reasoning tokens at the selected completion rate", () => {
         const billing = bill("openai/gpt-5.4", {
             promptTextTokens: 300_000,

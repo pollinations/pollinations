@@ -55,6 +55,24 @@ These rules return HTTP 301, discard the old path and preserve query strings.
 The four DNS records are proxied A records pointing to `192.0.2.1`; no Pages
 project or repository deployment manifest is needed.
 
+Collective memory is GitHub Pages from the `pages` branch of
+`pollinations/collective-memory` at `memory.pollinations.app` (a DNS-only
+CNAME to `pollinations.github.io`; the Sites name `memory` is reserved). A
+Redirect Rule sends `memory.pollinations.ai/*` to the same path on `.app` with
+HTTP 301 and the query string kept.
+
+Map to Isometric, AI Dungeon Master, Product Packaging Designer, Virtual Makeup,
+Changelog Generator, and Opposite Prompt Generator deploy from their standalone
+repositories through [`Deploy / Pollinations Site`](../../../.github/workflows/deploy-pollinations-site.yml).
+Their legacy Pages deployments redirect the old `*.pollinations.ai` hosts to
+the matching `*.pollinations.app` hosts once sign-in and generation are
+verified. The redirects preserve the path and query string.
+
+Serve `https://ai-dungeon-master.pollinations.ai/export-save.html` on the old
+Pages project and exclude this path from the redirect. It exports browser-local
+saves. The new site's sign-in screen can import the file. Retain the old Pages
+projects for rollback.
+
 Health checks expect HTTP 200 by default. Redirect-only apps set `verify_redirect`
 to their destination URL; every checked URL must return HTTP 301 with that exact
 destination before deployment succeeds.

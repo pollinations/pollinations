@@ -1,3 +1,4 @@
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import {
@@ -136,4 +137,21 @@ describe("callRecraftFlashFalAPI", () => {
         ).rejects.toMatchObject({ status: 400 });
         expect(fetchSpy).not.toHaveBeenCalled();
     });
+
+    // /models publishes this list and the gateway rejects the rest, so each
+    // published ratio must still reach fal.
+    it.each([...IMAGE_SERVICES["recraft/recraft-v4.1-flash"].aspectRatios])(
+        "accepts the published aspect ratio %s",
+        async (aspectRatio) => {
+            const requests: Record<string, unknown>[] = [];
+            mockFal(requests);
+
+            await callRecraftFlashFalAPI("a lighthouse", {
+                ...params,
+                aspectRatio,
+            });
+
+            expect(requests).toHaveLength(1);
+        },
+    );
 });

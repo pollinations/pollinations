@@ -470,7 +470,7 @@ test("Pro Replace rejects an oversized source before submitting to Replicate", a
     await waitOnExecutionContext(context);
 });
 
-test("Lipsync bills reported seconds once and preserves Quest Pollen", async ({
+test("Lipsync bills reported seconds once and preserves quest credit", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird", "replicate", "media");

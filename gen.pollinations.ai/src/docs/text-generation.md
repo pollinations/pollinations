@@ -13,7 +13,7 @@ Generate text using OpenAI-compatible Chat Completions and stateless Responses A
 
 ### Caller-selected fallbacks
 
-Set `model` to a comma-separated list of up to four models, such as `"openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash"`, to try them in order. Each model is charged at its own price, and only the model that answers is charged. See Model lists under [Errors](https://gen.pollinations.ai/docs#tag/errors) for when the next model is tried and when the list stops.
+Set `model` to a comma-separated list of up to four models, such as `"openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash"`, to try them in order. Each model is charged at its own price, and only the model that answers is charged. See Model lists under [Errors](https://gen.pollinations.ai/docs/tag/errors) for when the next model is tried and when the list stops.
 
 ### Responses API
 
@@ -183,6 +183,8 @@ Models that advertise `/v1/responses` also accept OpenAI's cache controls. Set `
 ### Typed decisions (`typesafe/jev-1.14`)
 
 `typesafe/jev-1.14` (aliases `jev`, `typesafe/jev`, and `typesafe/jev-1.13`) returns calibrated judgments instead of free text. Post `state` and a map of `questions` to `POST /alpha/decisions`; each question is a `choice`, `score`, or `noul`, and each is answered independently under the key you supplied. `model` defaults to `jev`. `POST /v1/systemone`, TypeSafe's own path, takes the same request and returns the same response, so clients that append `/v1/systemone` to a base URL work with `https://gen.pollinations.ai`.
+
+Requests specifying `liquid/d1` or `d1.2` resolve to `liquid/d1.2`. Liquid deprecated the original d1 checkpoint. Existing `liquid/d1` clients now receive d1.2 decisions, so scores and probabilities can differ.
 
 ```json
 {

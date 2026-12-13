@@ -102,7 +102,7 @@ const BUILD_FEATURES: Feature[] = [
             },
             {
                 label: "Sandboxes guide",
-                href: "https://gen.pollinations.ai/docs#tag/sandboxes",
+                href: "https://gen.pollinations.ai/docs/tag/sandboxes",
             },
         ],
         icon: TerminalIcon,
@@ -168,7 +168,7 @@ const BUILD_FEATURES: Feature[] = [
             },
             {
                 label: "Sites guide",
-                href: "https://gen.pollinations.ai/docs#tag/sites",
+                href: "https://gen.pollinations.ai/docs/tag/sites",
             },
         ],
         icon: GlobeIcon,
@@ -186,7 +186,7 @@ const BUILD_FEATURES: Feature[] = [
         links: [
             {
                 label: "Integration guide",
-                href: "https://gen.pollinations.ai/docs#tag/pollinations-pay",
+                href: "https://gen.pollinations.ai/docs/tag/pollinations-pay",
             },
         ],
         icon: WalletIcon,
@@ -203,7 +203,7 @@ const BUILD_FEATURES: Feature[] = [
         links: [
             {
                 label: "Storage guide",
-                href: "https://gen.pollinations.ai/docs#tag/media-storage",
+                href: "https://gen.pollinations.ai/docs/tag/media-storage",
             },
         ],
         icon: CloudUploadIcon,
@@ -222,7 +222,7 @@ const BUILD_FEATURES: Feature[] = [
         links: [
             {
                 label: "Safety guide",
-                href: "https://gen.pollinations.ai/docs#tag/safety",
+                href: "https://gen.pollinations.ai/docs/tag/safety",
             },
         ],
         icon: LockIcon,

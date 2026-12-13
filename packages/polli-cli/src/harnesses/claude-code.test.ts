@@ -15,7 +15,7 @@ import type { HarnessContext } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
     resolveHarnessKey: vi.fn(
-        async (harness: { existingKey: string | null }) =>
+        async (_ctx: unknown, harness: { existingKey: string | null }) =>
             harness.existingKey ?? "sk_child",
     ),
     fetchHarnessModels: vi.fn(async (selected: string) => ({
@@ -153,6 +153,7 @@ describe("Claude Code harness", () => {
             model: "openai/gpt-5.4-mini",
         });
         expect(mocks.resolveHarnessKey).toHaveBeenCalledWith(
+            ctx,
             expect.objectContaining({ existingKey: "sk_child" }),
             expect.anything(),
         );

@@ -429,7 +429,7 @@ describe("error observability", () => {
                 throwError(
                     new PaymentRequiredError(
                         "QUEST_POLLEN_ONLY",
-                        "Allow paid Pollen for the selected alternative.",
+                        "Allow paid credit for the selected alternative.",
                         "https://enter.test/edit-key?id=caller",
                         true,
                     ),
@@ -449,7 +449,7 @@ describe("error observability", () => {
             expect(await response.json()).toMatchObject({
                 error: {
                     code: "QUEST_POLLEN_ONLY",
-                    message: "Allow paid Pollen for the selected alternative.",
+                    message: "Allow paid credit for the selected alternative.",
                     fixUrl: "https://enter.test/edit-key?id=caller",
                 },
             });

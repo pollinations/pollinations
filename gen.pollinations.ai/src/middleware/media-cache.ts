@@ -7,7 +7,7 @@ import { generateCacheKey } from "@/utils/media-cache.ts";
 import { recordMediaDelivery } from "../media/library-receipts.ts";
 import type { AuthVariables } from "./auth.ts";
 import {
-    callerCacheScope,
+    callerListCacheScope,
     createGenerationCache,
     createGenerationExecutionCache,
     type GenerationCacheAdapter,
@@ -51,7 +51,7 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 c.set("generationCachePrivate", true);
                 cacheUrl.searchParams.set(
                     "__caller_list_key",
-                    callerCacheScope(variables.auth),
+                    callerListCacheScope(variables.auth, variables.model),
                 );
             }
             if (c.var.generationCacheBody) {

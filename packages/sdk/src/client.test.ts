@@ -463,6 +463,23 @@ describe("Pollinations media upload", () => {
         expect(result.tags).toEqual(["cats", "gallery"]);
     });
 
+    it("honors explicit upload content type for blobs and files", async () => {
+        fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
+        for (const data of [
+            new Blob(["fixture"]),
+            new File(["fixture"], "sample.png", {
+                type: "application/octet-stream",
+            }),
+        ]) {
+            await newClient().upload(data, { contentType: "image/png" });
+            const form = fetchMock.mock.calls.at(-1)?.[1].body as FormData;
+            const part = form.get("file") as File;
+            expect(part.type).toBe("image/png");
+            expect(part.name).toBe(data instanceof File ? data.name : "upload");
+            expect(await part.text()).toBe("fixture");
+        }
+    });
+
     it("keeps an uploaded file's name", async () => {
         fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
 

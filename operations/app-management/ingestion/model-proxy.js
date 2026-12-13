@@ -10,12 +10,23 @@ const http = require("node:http");
 const { POLLINATIONS_API_KEY } = process.env;
 const MODEL = "openai/gpt-6-luna";
 const MAX_REQUESTS = 60;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 120_000;
 let requests = 0;
+
+async function readBoundedBody(req, maxBytes) {
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of req) {
+        total += chunk.length;
+        if (total > maxBytes) return null;
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+}
 
 const server = http.createServer(async (req, res) => {
     try {
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
         // Parsed and sent to a fixed URL, so neither /v1/messages/../.. nor an
         // absolute request URL can take the key anywhere else.
         const { pathname } = new URL(req.url, "http://proxy");
@@ -24,10 +35,28 @@ const server = http.createServer(async (req, res) => {
             pathname !== "/v1/messages" ||
             ++requests > MAX_REQUESTS
         ) {
+            req.resume();
             res.writeHead(403).end();
             return;
         }
-        const body = { ...JSON.parse(Buffer.concat(chunks)), model: MODEL };
+        const rawBody = await readBoundedBody(req, MAX_BODY_BYTES);
+        if (rawBody === null) {
+            res.writeHead(413).end();
+            req.destroy();
+            return;
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(rawBody);
+        } catch {
+            res.writeHead(400).end();
+            return;
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            res.writeHead(400).end();
+            return;
+        }
+        const body = { ...parsed, model: MODEL };
         const beta = req.headers["anthropic-beta"];
         const upstream = await fetch(
             "https://gen.pollinations.ai/v1/messages",
@@ -41,6 +70,8 @@ const server = http.createServer(async (req, res) => {
                     authorization: `Bearer ${POLLINATIONS_API_KEY}`,
                 },
                 body: JSON.stringify(body),
+                redirect: "error",
+                signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
             },
         );
         res.writeHead(upstream.status, {

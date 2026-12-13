@@ -15,6 +15,13 @@ const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
 const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
 const PARSE_CHUNK_SIZE = 64 * 1024;
+const ALLOWED_FILE_MIME_TYPES = new Set([
+    "application/pdf",
+    "text/plain",
+    "text/markdown",
+    "text/csv",
+    "application/json",
+]);
 
 type InlineMedia = {
     type: "image_url" | "video_url" | "file";
@@ -202,8 +209,37 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const stream = c.req.raw.body;
     if (!stream) return next();
 
+    const user = c.var.auth.requireUser();
+    if (c.var.auth.agentRun) {
+        throw new HTTPException(403, {
+            message:
+                "Large inline media offload requires a secret (sk_) API key",
+        });
+    }
+    const allowedModels = c.var.auth.apiKey?.permissions?.models;
+    if (Array.isArray(allowedModels) && allowedModels.length === 0) {
+        throw new HTTPException(403, {
+            message:
+                "API key has no model permissions for large inline media offload",
+        });
+    }
+    const keyBudget = c.var.auth.apiKey?.pollenBalance;
+    if (typeof keyBudget === "number" && keyBudget <= 0) {
+        throw new HTTPException(402, {
+            message: "API key pollen budget is exhausted",
+        });
+    }
+    const userBalance = await c.var.balance.getBalance(user.id);
+    const availableBalance = c.var.auth.apiKey?.questPollenOnly
+        ? userBalance.tierBalance
+        : userBalance.tierBalance + userBalance.packBalance;
+    if (!Number.isFinite(availableBalance) || availableBalance <= 0) {
+        throw new HTTPException(402, {
+            message: "Insufficient balance for large inline media offload",
+        });
+    }
+
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
-        const user = c.var.auth.requireUser();
         // An app's key keeps its inputs apart from the account's other apps.
         const appKeyId = c.var.auth.apiKey?.byopClientKeyId ?? null;
         const match =
@@ -215,10 +251,12 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
                 message: "Invalid inline media data URL",
             });
         }
+        const mimeType = match[1].toLowerCase();
         if (
             (type === "image_url" &&
-                !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
-            (type === "video_url" && !match[1].startsWith("video/"))
+                !/^image\/(?:jpeg|png|webp|gif)$/.test(mimeType)) ||
+            (type === "video_url" && !mimeType.startsWith("video/")) ||
+            (type === "file" && !ALLOWED_FILE_MIME_TYPES.has(mimeType))
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",
@@ -231,7 +269,7 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             .update("\0")
             .update(appKeyId ?? "")
             .update("\0")
-            .update(match[1])
+            .update(mimeType)
             .update("\0")
             .update(bytes)
             .digest("hex");
@@ -239,7 +277,7 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
         // the library again in case an earlier attempt stopped before that.
         const upload = await c.env.MEDIA.upload(new Blob([bytes]).stream(), {
             id,
-            contentType: match[1],
+            contentType: mimeType,
             size: bytes.byteLength,
             uploadedBy: user.id,
             keyType: "chat-input",

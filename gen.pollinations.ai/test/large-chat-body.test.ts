@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { createHmac } from "node:crypto";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { describe, expect, it, vi } from "vitest";
 import { readLargeChatBody } from "../src/middleware/large-chat-body.ts";
@@ -331,5 +332,134 @@ describe("large chat route", () => {
                 .digest("hex");
             expect(await env.MEDIA.has(id)).toBe(true);
         }
+    });
+
+    it("rejects ag_ agent run tokens before uploading large inline media to R2", async () => {
+        const { id: parentApiKeyId, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const agentToken = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId,
+            parentRequestId: "req-large-chat-guard",
+            agentModelId: "community/test-agent",
+        });
+        const chunkBytes = new Uint8Array(9 * 1024 * 1024);
+        for (let offset = 0; offset < chunkBytes.length; offset += 65536) {
+            crypto.getRandomValues(chunkBytes.subarray(offset, offset + 65536));
+        }
+        const base64 = Buffer.from(chunkBytes).toString("base64");
+        const body = JSON.stringify({
+            model: "not-a-model",
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: 3 }, () => ({
+                        type: "file",
+                        file: {
+                            file_url: `data:application/pdf;base64,${base64}`,
+                        },
+                    })),
+                },
+            ],
+        });
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${agentToken}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(403);
+        const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
+            .update("chat-input\0")
+            .update(userId)
+            .update("\0\0application/pdf\0")
+            .update(chunkBytes)
+            .digest("hex");
+        expect(await env.MEDIA.has(id)).toBe(false);
+    });
+
+    it("rejects zero-balance accounts and disallowed file MIME types before uploading to R2", async () => {
+        const chunkBytes = new Uint8Array(9 * 1024 * 1024);
+        for (let offset = 0; offset < chunkBytes.length; offset += 65536) {
+            crypto.getRandomValues(chunkBytes.subarray(offset, offset + 65536));
+        }
+        const base64 = Buffer.from(chunkBytes).toString("base64");
+
+        const zeroBalance = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        const pdfBody = JSON.stringify({
+            model: "not-a-model",
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: 3 }, () => ({
+                        type: "file",
+                        file: {
+                            file_url: `data:application/pdf;base64,${base64}`,
+                        },
+                    })),
+                },
+            ],
+        });
+        const zeroRes = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${zeroBalance.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: pdfBody,
+            }),
+        );
+        expect(zeroRes.status).toBe(402);
+        const zeroId = createHmac("sha256", env.BETTER_AUTH_SECRET)
+            .update("chat-input\0")
+            .update(zeroBalance.userId)
+            .update("\0\0application/pdf\0")
+            .update(chunkBytes)
+            .digest("hex");
+        expect(await env.MEDIA.has(zeroId)).toBe(false);
+
+        const funded = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const binaryBody = JSON.stringify({
+            model: "not-a-model",
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: 3 }, () => ({
+                        type: "file",
+                        file: {
+                            file_url: `data:application/octet-stream;base64,${base64}`,
+                        },
+                    })),
+                },
+            ],
+        });
+        const mimeRes = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${funded.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: binaryBody,
+            }),
+        );
+        expect(mimeRes.status).toBe(400);
+        const binaryId = createHmac("sha256", env.BETTER_AUTH_SECRET)
+            .update("chat-input\0")
+            .update(funded.userId)
+            .update("\0\0application/octet-stream\0")
+            .update(chunkBytes)
+            .digest("hex");
+        expect(await env.MEDIA.has(binaryId)).toBe(false);
     });
 });

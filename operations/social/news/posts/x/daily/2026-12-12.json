@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-12",
+  "period_start": "2026-12-12",
+  "period_end": "2026-12-12",
+  "generated_at": "2026-12-13T06:10:13.296509+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/59a954581df98218a01960d2f75acc48f57269dae265ee9ac87d48b17d52da38"
+    }
+  ],
+  "text": "Merged a faster SSE framer. Median time to frame one fragmented 256 KiB event fell from 385.69 ms to 4.75 ms. That's framing, not end-to-end generation. Buffered chat also accepts a complete terminal Responses event at EOF. The last byte counts."
+}

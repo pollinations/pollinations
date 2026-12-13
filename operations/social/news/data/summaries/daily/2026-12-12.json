@@ -1,0 +1,181 @@
+{
+  "date": "2026-12-12",
+  "period_start": "2026-12-12",
+  "period_end": "2026-12-12",
+  "title": "Five community projects join the catalog",
+  "summary": "Five community projects joined the catalog while fixes tightened tool results, CLI streaming, uploads, and API responses.\n\nThe catalog added Hide in Plain Sight, pollinations-comic, epoch-lens, Doodle Dungeon, and Pollen Mixtape. They turn model calls into a word-guessing game, four-panel comics, time-spanning image edits, playable drawn levels, and a mood-based EP. Pollen Mixtape renders audio only when the user opts into a paid music model.\n\nFile pickers configured with `*/*` or `*` now accept files without a MIME type. Discord callbacks also enforce the intended account-link flow; Discord remains connect-only.\n\nResearch tools handle Wikidata language variants, claim caps, and Unicode text boundaries more accurately. News tools preserve inline Atom XHTML and look back when today's Wikipedia most-read feed is empty. Calculator fixes cover skipped calendar days, future currency dates, mixed-sign time changes, and check digits. Network lookups prefer named registrant organizations. Code Mode accepts omitted optional inputs, while computer output and errors keep Unicode characters intact at truncation boundaries. Composio rejects unsupported tool calls.",
+  "pr_count": 42,
+  "prs": [
+    {
+      "number": 20558,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21236,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21375,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21397,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21443,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21454,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21456,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21458,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21497,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21506,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21510,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21512,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21514,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21536,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21538,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21540,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21547,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21549,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21558,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21560,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21564,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21568,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21570,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21583,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21598,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21602,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21928,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21930,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21945,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 21964,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22011,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22016,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22021,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22022,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22025,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22066,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22071,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22078,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22084,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22085,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22086,
+      "date": "2026-12-12"
+    },
+    {
+      "number": 22087,
+      "date": "2026-12-12"
+    }
+  ],
+  "generated_at": "2026-12-13T06:10:13.296509+00:00",
+  "daily": [],
+  "changelog": []
+}

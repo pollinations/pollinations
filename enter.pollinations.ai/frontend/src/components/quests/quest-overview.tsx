@@ -53,7 +53,6 @@ import {
     LoadError,
     SectionContent,
 } from "../layout/dashboard-loading.tsx";
-import { QUEST_STATUS_UPDATED_EVENT } from "./quest-nav-status.ts";
 import { QuestStandings } from "./quest-standings.tsx";
 import { RedeemCode } from "./redeem-code.tsx";
 
@@ -168,6 +167,7 @@ const CARD_BY_PREFIX = [
     ["github:merged_pr:", "merged_pr"],
     ["github:issue:", "merged_pr"],
     ["github:reported_issue:", "reported_merged_issue"],
+    ["github:advisory:", "security_report"],
     ["grant:", OTHER_CONTRIBUTIONS.id],
     ["promo:", EVENT_CODES.id],
 ] as const;
@@ -1205,7 +1205,6 @@ function QuestOverviewContent({
                         loading: false,
                         error: null,
                     }));
-                    window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
                     return;
                 }
                 // Not ok (throttled or failed) — just stop the indicator.
@@ -1254,7 +1253,6 @@ function QuestOverviewContent({
                         (id) => !rewardIds.includes(id),
                     ),
                 }));
-                window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
             }
         } catch (error) {
             setState((current) => ({
@@ -1284,7 +1282,6 @@ function QuestOverviewContent({
             return;
         }
         setState((current) => ({ ...current, ...questData, error: null }));
-        window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
     }
 
     // A reward's questId IS the catalog id it earned (one reward == one quest),

@@ -72,6 +72,15 @@ async function forwardComposioResponse(response: Response): Promise<Response> {
     return new Response(response.body, response);
 }
 
+// Every route below needs a user-owned key with `account:keys`.
+const authErrors = {
+    401: { description: "Unauthorized" },
+    403: {
+        description:
+            "Permission denied - API key missing `account:keys` permission",
+    },
+};
+
 export const integrationsRoutes = new Hono<Env>()
     .use(sessionTokenRateLimit)
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
@@ -87,6 +96,7 @@ export const integrationsRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "List Connected Apps",
             responses: {
+                ...authErrors,
                 200: {
                     description: "Connected app accounts",
                     content: {
@@ -108,6 +118,7 @@ export const integrationsRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Search Connectable Apps",
             responses: {
+                ...authErrors,
                 200: {
                     description: "Connectable apps",
                     content: {
@@ -135,6 +146,7 @@ export const integrationsRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Connect App",
             responses: {
+                ...authErrors,
                 200: { description: "Hosted authentication URL" },
             },
         }),
@@ -160,7 +172,10 @@ export const integrationsRoutes = new Hono<Env>()
         describeRoute({
             tags: ["👤 Account"],
             summary: "Disconnect App",
-            responses: { 204: { description: "App disconnected" } },
+            responses: {
+                204: { description: "App disconnected" },
+                ...authErrors,
+            },
         }),
         async (c) =>
             forwardComposioResponse(

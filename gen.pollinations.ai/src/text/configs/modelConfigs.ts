@@ -289,6 +289,15 @@ export const portkeyConfig: PortkeyConfigMap = {
     }),
     "gpt-6-luna-decisions": () => ({
         provider: "openai",
+        directEndpoint:
+            "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+        directAuthHeader: "api-key",
+        authKey: textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
+        model: "gpt-6-luna",
+        decisionsProtocol: "openai",
+    }),
+    "openai/gpt-6-luna-decisions:openai": () => ({
+        provider: "openai",
         directEndpoint: "https://api.openai.com/v1/decisions",
         authKey: textEnvironmentValue("OPENAI_API_KEY"),
         model: "gpt-6-luna",
@@ -582,6 +591,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
+    "gpt-6.3-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
@@ -1083,17 +1093,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         createDeepInfraModelConfig({ model: "meta-models/Muse-Glimmer-30B" }),
     "qwen/qwen3.8-2.4t-a95b": () =>
         createAlibabaModelConfig({ model: "qwen3.8-2.4t-a95b" }),
-    "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": () =>
-        createOpenRouterModelConfig({
-            model: "qwen/qwen3.8-2.4t-a95b-20260812",
-            responsesEndpoint: undefined,
-            defaultOptions: {
-                provider: {
-                    only: ["siliconflow/fp8"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
     "moonshotai/Kimi-K2.6": () =>
         createDeepInfraModelConfig({ model: "moonshotai/Kimi-K2.6" }),
     "meta-llama/Llama-3.3-70B-Instruct-Turbo": () =>
@@ -1225,10 +1224,6 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gemini-large-openrouter-vertex-global": createPinnedOpenRouterGeminiConfig(
         "gemini-3.1-pro-preview",
         "google-vertex/global",
-    ),
-    "qwen-vision-pro-openrouter-novita": createPinnedOpenRouterConfig(
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
     ),
     "z-ai/glm-5.4": () =>
         createVercelAIGatewayModelConfig({
@@ -1589,6 +1584,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/minimax-m3p1-flash",
             serviceTier: "default",
+        }),
+    "minimax/minimax-m3.1-flash:vercel:inference-net": () =>
+        createVercelAIGatewayModelConfig({
+            model: "minimax/minimax-m3.1-flash",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["inference-net"] } },
+            },
         }),
     "MiniMaxAI/MiniMax-M3": () =>
         createDeepInfraModelConfig({ model: "MiniMaxAI/MiniMax-M3" }),

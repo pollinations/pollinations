@@ -10,11 +10,7 @@ export type EventType =
     | "generate.embedding"
     | "generate.realtime";
 
-export type TinybirdEventType =
-    | EventType
-    | "mcp.call"
-    | "sandbox.lease"
-    | "safety.scan";
+export type TinybirdEventType = EventType | "mcp.call" | "sandbox.lease";
 
 // Plain TypeScript type for Tinybird events (no D1 table - events sent directly to Tinybird)
 export type TinybirdEvent = {
@@ -73,10 +69,6 @@ export type TinybirdEvent = {
     // Network
     ipSubnet?: string;
     ipHash?: string;
-
-    // Referrer
-    referrerUrl?: string;
-    referrerDomain?: string;
 
     // Model
     /** Caller input, which may be an alias. */
@@ -230,7 +222,9 @@ export function priceToEventParams(
         tokenPricePromptVideoSeconds:
             priceDefinition?.promptVideoSeconds || 0,
         tokenPricePromptImage:
-            priceDefinition?.promptImageTokens || 0,
+            priceDefinition?.promptImageTokens ??
+            priceDefinition?.promptTextTokens ??
+            0,
         tokenPricePromptVideo:
             priceDefinition?.promptVideoTokens || 0,
         tokenPriceCompletionText:

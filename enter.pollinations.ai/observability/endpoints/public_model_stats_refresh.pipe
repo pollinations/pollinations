@@ -15,32 +15,19 @@ SQL >
     AND parent_request_id != ''
     GROUP BY run_id
 
-NODE scan_fees
-SQL >
-    SELECT
-        request_id,
-        user_id,
-        sum(total_price) AS scan_price
-    FROM generation_event_v2
-    WHERE start_time >= now() - INTERVAL 7 DAY
-    AND is_final AND event_type = 'safety.scan' AND request_id != ''
-    GROUP BY request_id, user_id
-
 NODE priced_calls
 SQL >
-    -- Attach a call's own scan to the generation. Child scans are already
-    -- included in agent_run_steps through their parent_request_id.
+    -- An agent's own row is free, so its price is what its steps cost. Nothing
+    -- joins for an ordinary call and run_price is 0, leaving total_price.
     SELECT
         calls.resolved_model_requested as model,
         calls.user_id as user_id,
-        calls.total_price + ifNull(fees.scan_price, 0) + ifNull(steps.run_price, 0) as price,
+        calls.total_price + ifNull(steps.run_price, 0) as price,
         calls.response_status as response_status,
         calls.response_time as response_time
     FROM generation_event_v2 as calls
     LEFT JOIN agent_run_steps as steps ON calls.request_id = steps.run_id
-    LEFT JOIN scan_fees as fees ON calls.request_id = fees.request_id AND calls.user_id = fees.user_id
     WHERE calls.start_time >= now() - INTERVAL 7 DAY
-    AND calls.event_type != 'safety.scan'
     AND calls.is_final  -- one row per request; attempts counted separately
     AND calls.resolved_model_requested != 'undefined'
     -- Calls made while a model is private never count, so private use can't

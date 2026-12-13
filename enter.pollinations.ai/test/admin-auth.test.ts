@@ -56,7 +56,7 @@ describe("Admin authentication", () => {
         }
     });
 
-    test("only an admin can clear the protected Quest Pollen restriction", async ({
+    test("only an admin can clear the protected quest credit restriction", async ({
         sessionToken,
     }) => {
         const db = drizzle(env.DB);

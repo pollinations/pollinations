@@ -45,7 +45,7 @@ models. Use one short line per sub-bullet:
   price on each serving route, and the exact registry `priceMultiplier`
   for each configured route. Show the signed difference (user price minus
   fallback cost) per billable unit. Include any promo cutoff.
-- **Access** — Paid Pollen only or accepts Quest Pollen.
+- **Access** — paid credit only or accepts quest credit.
 - **Verification** — local and live pass/fail, material billing evidence and
   any blocker. Distinguish provider probes, local replay and settlement.
 - **Recap** — one sentence recommending merge, close, or keep with the

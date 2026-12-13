@@ -49,6 +49,7 @@ const RESERVED_NAMES = new Set([
     "login",
     "mail",
     "media",
+    "memory",
     "myceli",
     "polli",
     "pollinations",

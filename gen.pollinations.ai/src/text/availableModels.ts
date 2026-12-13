@@ -519,6 +519,13 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-6.3-astra",
+        config: portkeyConfig["gpt-6.3-astra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-6.2-astra:openai",
         config: portkeyConfig["gpt-6.2-astra-openai"],
         transform: omitOpenAISampling,
@@ -626,13 +633,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
-        name: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        config: portkeyConfig[
-            "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8"
-        ],
-        transform: mandatoryReasoningWithoutCacheControl,
-    },
-    {
         name: "qwen/qwen3.8-27b",
         config: portkeyConfig["qwen/qwen3.8-27b"],
         transform: createReasoningEffortTransform("toggle"),
@@ -706,11 +706,6 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3-vl-235b-a22b-thinking",
         config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
         // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        config: portkeyConfig["qwen-vision-pro-openrouter-novita"],
         transform: mandatoryReasoning,
     },
     {
@@ -1341,6 +1336,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "openai/gpt-6-luna-decisions:openai",
+        config: portkeyConfig["openai/gpt-6-luna-decisions:openai"],
+        useSystemOneApi: true,
+    },
+    {
         name: "openai/gpt-6-luna-decisions:openrouter",
         config: portkeyConfig["openai/gpt-6-luna-decisions:openrouter"],
         useSystemOneApi: true,
@@ -1716,6 +1716,12 @@ const models: ModelDefinition[] = [
         name: "minimax/minimax-m3.1-flash",
         config: portkeyConfig["accounts/fireworks/models/minimax-m3p1-flash"],
         transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m3.1-flash:vercel:inference-net",
+        config: portkeyConfig[
+            "minimax/minimax-m3.1-flash:vercel:inference-net"
+        ],
     },
     {
         name: "meta/muse-glimmer-30b",

@@ -300,6 +300,39 @@ it("shows configured fallback routes even when they receive no eligible attempts
     );
 });
 
+it("counts a primary-weak model for the next day's digest instead of opening a card", async () => {
+    const stub = watch();
+    const route = (provider, ok, total, fallback_used) => ({
+        ...row(ok, total),
+        is_rollup: 0,
+        provider,
+        fallback_used,
+    });
+    world.rows = [
+        row(64, 64),
+        route("openrouter", 26, 102, false),
+        route("deepinfra", 38, 38, true),
+    ];
+    await checks(stub, 3);
+    expect(posted()).toHaveLength(0);
+    const weak = await stored(stub, "weak");
+    expect(weak.counts).toEqual({ "a/model": 3 });
+    // The first check of the next UTC day posts the day before.
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("weak", { ...weak, day: "2026-12-10" }),
+    );
+    // Discord refuses it first: the counts wait for the next check.
+    world.fails = () => true;
+    await stub.check();
+    expect((await stored(stub, "weak")).day).toBe("2026-12-10");
+    world.fails = () => false;
+    await stub.check();
+    const [digest] = posted();
+    expect(posted()).toHaveLength(1);
+    expect(digest.text).toContain("Primary weak · 2026-12-10 UTC");
+    expect(digest.text).toContain(`• a/model · 3 min`);
+});
+
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;
@@ -813,7 +846,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -861,7 +895,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -1716,7 +1751,9 @@ it("sends a stream broken for three owners' working models at once to the mainta
 it("tells the day's listing changes once, moving the saved set only once they are delivered", async () => {
     const stub = watch();
     const model = (name, success_rate) =>
-        community(name, { health: { success_rate } });
+        community(name, {
+            health: { success_rate, listed: success_rate > 80 },
+        });
     world.probe = answers(() => false);
     world.catalog = [model("community/o/a", 40), model("community/o/b", 95)];
     world.shown = [model("community/o/b", 95)];

@@ -17,6 +17,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import debug from "debug";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     hashGenerationCacheIdentity,
@@ -331,6 +332,31 @@ describe("transparent background entrypoint", () => {
 });
 
 describe("openai/gpt-image-2 Azure routing", () => {
+    it("keeps prompts and provider failures out of debug logs", async () => {
+        const previous = debug.disable();
+        const log = vi.spyOn(debug, "log").mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("private-marker response", { status: 400 }),
+        );
+        try {
+            debug.enable("pollinations:*");
+            await expect(
+                callGPTImage(
+                    "private-marker prompt",
+                    params,
+                    userInfo,
+                    "openai/gpt-image-2",
+                ),
+            ).rejects.toMatchObject({ upstreamStatus: 400 });
+            expect(log).toHaveBeenCalled();
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                "private-marker",
+            );
+        } finally {
+            debug.enable(previous);
+        }
+    });
+
     it("round robins across all Azure endpoints", async () => {
         const urls: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -346,6 +372,23 @@ describe("openai/gpt-image-2 Azure routing", () => {
             EXPECTED_HOSTS,
         );
         expect(urls.every((url) => url.includes("api-version="))).toBe(true);
+    });
+
+    it("keeps a 3:1 request over 4K inside the provider's aspect-ratio cap", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(successResponse());
+
+        await callGPTImage(
+            "test",
+            { ...params, width: 7392, height: 2464 },
+            userInfo,
+            "openai/gpt-image-2",
+        );
+
+        expect(
+            JSON.parse(String(fetchMock.mock.calls[0][1]?.body)),
+        ).toMatchObject({ size: "3840x1280" });
     });
 
     for (const status of CALLER_ERRORS) {

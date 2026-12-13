@@ -229,7 +229,7 @@ export const stripeRoutes = new Hono<Env>()
 
             return c.json({ url: session.url });
         } catch (error) {
-            console.error("Stripe billing portal error:", error);
+            console.error("Stripe billing portal error");
             return c.json(
                 {
                     error: normalizeStripePortalError(error),

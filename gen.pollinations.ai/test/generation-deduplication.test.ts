@@ -39,7 +39,6 @@ type TestEnv = {
         AuthVariables &
         BalanceVariables &
         GenerationCacheVariables & {
-            publisherScanSettled?: boolean;
             track: { streamRequested: boolean };
             formData?: FormData;
         };
@@ -107,10 +106,7 @@ function createApp(
                 apiKeyBudgetEstimate: 0.25,
             });
             c.set("track", { streamRequested: stream });
-            if (executorBody) {
-                c.set("generationRequestBody", executorBody);
-                c.set("publisherScanSettled", true);
-            }
+            if (executorBody) c.set("generationRequestBody", executorBody);
             c.set("auth", {
                 user: { id: "user-1", tier: "seed" } as never,
                 apiKey: { id: "key-1", rawKey: "pk-secret" },
@@ -242,7 +238,6 @@ describe("generation request deduplication", () => {
             "v1:meter:pack": 2,
         });
         expect(jobs[0].apiKeyBudgetEstimate).toBe(0.25);
-        expect(jobs[0].publisherScanSettled).toBe(true);
         expect(new TextDecoder().decode(jobs[0].request.body)).toBe(
             JSON.stringify({
                 model: "resolved-model",
@@ -625,7 +620,7 @@ describe("generation request deduplication", () => {
     });
 
     it.each(["rpc", "completed-cache", "initial-cache", "rpc-and-cache"])(
-        "preserves the underlying %s failure in Tinybird without restarting generation",
+        "classifies the %s failure in Tinybird without restarting generation",
         async (failure) => {
             const rpcError = Object.assign(new Error("RPC connection reset"), {
                 durableObjectReset: true,
@@ -689,17 +684,15 @@ describe("generation request deduplication", () => {
             expect(new URL(requests[0].url).searchParams.get("name")).toBe(
                 "error_event",
             );
-            const event = (await requests[0].json()) as { stack: string };
-            expect(event.stack).toContain(
-                failure.startsWith("rpc")
-                    ? rpcError.message
-                    : cacheError.message,
-            );
-            if (failure.startsWith("rpc")) {
-                expect(event.stack).toContain(
-                    "durableObjectReset=true overloaded=false retryable=true",
-                );
-            }
+            const event = await requests[0].json();
+            expect(event).toMatchObject({
+                message: failure.startsWith("rpc")
+                    ? "Generation coordination is unavailable"
+                    : "Generation cache is temporarily unavailable",
+            });
+            expect(event).not.toHaveProperty("stack");
+            expect(JSON.stringify(event)).not.toContain(rpcError.message);
+            expect(JSON.stringify(event)).not.toContain(cacheError.message);
             expect(startAndWait).toHaveBeenCalledTimes(
                 failure === "initial-cache" ? 0 : 1,
             );

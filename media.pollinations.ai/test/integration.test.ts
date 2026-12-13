@@ -4,6 +4,7 @@ import {
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
@@ -129,10 +130,11 @@ const KEY_IDENTITIES: Record<
         userId: "user_bob",
         byopApp: null,
     },
-    sk_nouser: {
+    // Enter reports no user for x402 prepaid keys, which share one account.
+    sk_prepaid: {
         valid: true,
         type: "secret",
-        name: "service-key",
+        name: "prepaid-key",
         userId: null,
         byopApp: null,
     },
@@ -166,13 +168,6 @@ const KEY_IDENTITIES: Record<
         name: "alice-secret",
         userId: "user_alice",
         byopApp: null,
-    },
-    // The response shape of an enter deployment that predates the identity
-    // fields — userId/byopApp entirely absent, not null.
-    sk_legacy: {
-        valid: true,
-        type: "secret",
-        name: "legacy-key",
     },
 };
 
@@ -1111,6 +1106,20 @@ describe("media.pollinations.ai", () => {
         }
     });
 
+    it("percent-encodes RFC 8187 delimiters in a filename", async () => {
+        const name = "it's (1)*.png";
+        const { status, body } = await uploadViaForm(VALID_KEY, {
+            fileName: name,
+        });
+        expect(status).toBe(200);
+        const upload = body as UploadResponse;
+
+        const getRes = await SELF.fetch(upload.url);
+        expect(getRes.headers.get("content-disposition")).toBe(
+            "inline; filename*=UTF-8''it%27s%20%281%29%2A.png",
+        );
+    });
+
     it("reads raw-upload filenames from filename* before X-File-Name", () => {
         const name = (headers: Record<string, string>) =>
             rawUploadFileName(new Headers(headers));
@@ -1307,14 +1316,10 @@ describe("media.pollinations.ai", () => {
         });
     });
 
-    it("requires account identity for custom IDs", async () => {
-        for (const key of ["sk_nouser", "sk_legacy"]) {
-            expect(
-                (await uploadViaForm(key, { extraFields: { id: "cover" } }))
-                    .status,
-            ).toBe(400);
-            expect((await uploadViaForm(key)).status).toBe(200);
-        }
+    it("refuses uploads with prepaid keys, which have no account", async () => {
+        const { status, body } = await uploadViaForm("sk_prepaid");
+        expect(status).toBe(403);
+        expect(body).toMatchObject({ error: PREPAID_KEY_REFUSAL });
     });
 
     it("allows an expired unlisted custom ID to be reused", async () => {
@@ -2104,6 +2109,45 @@ describe("media.pollinations.ai", () => {
         );
     });
 
+    it("types a multipart file part sent without Content-Type by its extension", async () => {
+        // Python requests sends `files={"file": open(...)}` parts with no
+        // Content-Type; RFC 7578 makes that text/plain.
+        const upload = async (fileName: string, bytes: Uint8Array) => {
+            const boundary = "untyped-part";
+            const body = new Blob([
+                `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\n\r\n`,
+                bytes,
+                `\r\n--${boundary}--\r\n`,
+            ]);
+            const response = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    body,
+                    headers: {
+                        Authorization: `Bearer ${VALID_KEY}`,
+                        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+                    },
+                },
+            );
+            expect(response.status).toBe(200);
+            return (await response.json()) as UploadResponse;
+        };
+
+        const image = await upload("cat.png", TINY_PNG);
+        expect(image.contentType).toBe("image/png");
+        const served = await SELF.fetch(image.url);
+        expect(served.headers.get("content-type")).toBe("image/png");
+        expect(served.headers.get("content-disposition")).toMatch(/^inline;/);
+        await served.arrayBuffer();
+
+        const notes = await upload(
+            "notes.txt",
+            new TextEncoder().encode("hello"),
+        );
+        expect(notes.contentType).toBe("text/plain");
+    });
+
     it("stops a multipart upload at the file-byte limit and clears staged parts", async () => {
         const fileSize = 8 * 1024 * 1024 + 17;
         const form = new FormData();
@@ -2506,54 +2550,6 @@ describe("media.pollinations.ai", () => {
             tags,
         });
         expect(res.status).toBe(400);
-    });
-
-    it("keys without a user can't publish, but plain uploads still work", async () => {
-        const withTag = await uploadViaForm("sk_nouser", {
-            fileName: "nouser-tagged.png",
-            bytes: variant(8),
-            tags: ["should-fail"],
-        });
-        expect(withTag.status).toBe(400);
-        expect((withTag.body as { error: string }).error).toMatch(
-            /requires a user-owned API key/,
-        );
-
-        const plain = await uploadViaForm("sk_nouser", {
-            fileName: "nouser-plain.png",
-            bytes: variant(9),
-        });
-        expect(plain.status).toBe(200);
-        const upload = plain.body as UploadResponse;
-        expect(upload.tags).toBeUndefined();
-        // Nobody can delete it, so it stays cacheable forever.
-        const plainRes = await SELF.fetch(upload.url);
-        expect(plainRes.headers.get("cache-control")).toBe(
-            "public, max-age=31536000, immutable",
-        );
-        await plainRes.arrayBuffer();
-
-        // An /account/key response predating the identity fields (userId
-        // absent, not null) must read as not-user-attached: same behavior.
-        const legacyTagged = await uploadViaForm("sk_legacy", {
-            fileName: "legacy-tagged.png",
-            bytes: variant(11),
-            tags: ["should-fail"],
-        });
-        expect(legacyTagged.status).toBe(400);
-
-        const legacyPlain = await uploadViaForm("sk_legacy", {
-            fileName: "legacy-plain.png",
-            bytes: variant(12),
-        });
-        expect(legacyPlain.status).toBe(200);
-        const legacyUpload = legacyPlain.body as UploadResponse;
-        const db = drizzle(env.DB);
-        const rows = await db
-            .select({ id: mediaItem.id })
-            .from(mediaItem)
-            .where(eq(mediaItem.id, legacyUpload.id));
-        expect(rows).toHaveLength(0);
     });
 
     it("re-uploading the same bytes creates a distinct item, not a merge", async () => {
@@ -3434,6 +3430,13 @@ describe("media.pollinations.ai", () => {
         expect(
             (await extend("sk_alice", "2000-01-01T00:00:00.000Z")).status,
         ).toBe(404);
+        // A bad storedAt answers in the {error: string} shape of every
+        // other media error, not the validator's raw issue list.
+        const invalid = await extend("sk_alice", "yesterday");
+        expect(invalid.status).toBe(400);
+        expect(await invalid.json()).toEqual({
+            error: "Invalid JSON body (storedAt): Invalid ISO datetime",
+        });
 
         // A key another app received through Alice's sign-in sees and
         // deletes only that app's uploads (these came from pk_app_1).
@@ -3454,8 +3457,8 @@ describe("media.pollinations.ai", () => {
         expect(otherAppDelete.status).toBe(403);
 
         // Publishable keys ship inside public clients: they can't read the
-        // list. Keys without a user have no list.
-        for (const key of ["pk_alice", "sk_nouser", "ag_alice"]) {
+        // list. Prepaid keys have no account to list.
+        for (const key of ["pk_alice", "sk_prepaid", "ag_alice"]) {
             const res = await SELF.fetch(
                 "https://media.pollinations.ai/media/mine",
                 { headers: { Authorization: `Bearer ${key}` } },
@@ -3569,21 +3572,12 @@ describe("media.pollinations.ai", () => {
             });
             expect(nonOwner.status).toBe(403);
 
-            // A valid key with no attached user has no library to own.
-            const noUser = await SELF.fetch(url, {
+            // A prepaid key has no account, so no library to own.
+            const prepaid = await SELF.fetch(url, {
                 method: "DELETE",
-                headers: { Authorization: "Bearer sk_nouser" },
+                headers: { Authorization: "Bearer sk_prepaid" },
             });
-            expect(noUser.status).toBe(403);
-
-            // An /account/key response predating the identity fields (userId
-            // absent, not null) must read as not-user-attached — the `?? null`
-            // normalization guard, exercised on the delete path.
-            const legacy = await SELF.fetch(url, {
-                method: "DELETE",
-                headers: { Authorization: "Bearer sk_legacy" },
-            });
-            expect(legacy.status).toBe(403);
+            expect(prepaid.status).toBe(403);
 
             // None of the failed attempts deleted anything.
             const getRes = await SELF.fetch(
@@ -3685,17 +3679,13 @@ describe("media.pollinations.ai", () => {
             );
             expect(unknown.status).toBe(404);
 
-            // An upload from a key without a user has no owner record to
+            // An old upload stored without an owner has no record to
             // authorize a delete against → 404, blob stays.
-            const { status, body } = await uploadViaForm("sk_nouser", {
-                fileName: "delete-nouser.png",
-                bytes: variant(43),
-            });
-            expect(status).toBe(200);
-            const upload = body as UploadResponse;
+            const id = crypto.randomUUID();
+            await env.MEDIA_BUCKET.put(id, variant(43));
 
             const res = await SELF.fetch(
-                `https://media.pollinations.ai/media/${upload.id}`,
+                `https://media.pollinations.ai/media/${id}`,
                 {
                     method: "DELETE",
                     headers: { Authorization: "Bearer sk_alice" },
@@ -3704,7 +3694,7 @@ describe("media.pollinations.ai", () => {
             expect(res.status).toBe(404);
 
             const getRes = await SELF.fetch(
-                `https://media.pollinations.ai/${upload.id}`,
+                `https://media.pollinations.ai/${id}`,
             );
             expect(getRes.status).toBe(200);
             await getRes.arrayBuffer();

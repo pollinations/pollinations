@@ -325,6 +325,7 @@ test("generateText uses the non-streaming chat completion contract", async (t) =
 });
 
 test("generateText exposes HTTP 200 completion errors as MCP tool errors", async (t) => {
+    const errors = t.mock.method(console, "error", () => {});
     const originalFetch = globalThis.fetch;
     t.after(() => {
         globalThis.fetch = originalFetch;
@@ -354,6 +355,7 @@ test("generateText exposes HTTP 200 completion errors as MCP tool errors", async
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /Chat completion failed/);
     assert.doesNotMatch(result.content[0].text, /partial answer/);
+    assert.equal(errors.mock.callCount(), 0);
 });
 
 test("returns the image API's resource link without downloading or uploading", async (t) => {

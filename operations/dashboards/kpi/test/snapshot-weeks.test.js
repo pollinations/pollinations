@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { buildStarWeeks } from "../src/lib/githubStars";
+import { buildDiscordWeeks, buildStarWeeks } from "../src/lib/snapshotWeeks";
 
 it("uses Monday boundaries, retains unstars, and shows current partial growth", () => {
     expect(
@@ -36,5 +36,24 @@ it("does not fabricate weekly growth from missing or partial boundaries", () => 
     ).toEqual([
         { week: "2026-09-14", githubStars: undefined, githubStarGrowth: null },
         { week: "2026-09-28", githubStars: undefined, githubStarGrowth: null },
+    ]);
+});
+
+it("reports Discord members, net joins and online at the week's closing snapshot", () => {
+    expect(
+        buildDiscordWeeks(
+            [
+                { date: "2026-12-07", members: 20600, online: 1300 },
+                { date: "2026-12-10", members: 20664, online: 1254 },
+            ],
+            "2026-12-07",
+        ),
+    ).toEqual([
+        {
+            week: "2026-12-07",
+            discordMembers: 20664,
+            discordMemberGrowth: 64,
+            discordOnline: 1254,
+        },
     ]);
 });

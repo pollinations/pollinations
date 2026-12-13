@@ -1425,7 +1425,7 @@ test("speech without a model, or with the tts alias, uses free OpenAI TTS", asyn
         ...env,
         AZURE_MYCELI_PROD_SWEDEN_API_KEY: "azure-speech-test-key",
     });
-    // Quest Pollen only: a paid-only model would answer 402.
+    // quest-only: a paid-only model would answer 402.
     const { key } = await createTestApiKey({ user: { tierBalance: 100 } });
     const speech = (body: Record<string, unknown>): RequestInit => ({
         method: "POST",
@@ -1751,8 +1751,10 @@ test("chat streaming without usage fails closed and remains unbilled", async ({
         status: 502,
         upstream_status: 200,
         error_code: "usage_missing",
-        upstream_body: expect.any(String),
     });
+    expect(mocks.tinybird.state.errorEvents[0]).not.toHaveProperty(
+        "upstream_body",
+    );
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
 
@@ -1977,6 +1979,7 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
 test.for([
     { model: "openai/gpt-6-astra", questAccess: false },
     { model: "openai/gpt-6.2-astra", questAccess: false },
+    { model: "openai/gpt-6.3-astra", questAccess: false },
     { model: "openai/gpt-6.2-sol", questAccess: true },
 ])(
     "Quest-only Chat access for $model is $questAccess",
@@ -2155,7 +2158,7 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
         isBilledUsage: false,
         totalPrice: 0,
         errorResponseCode: "upstream_error",
-        errorMessage: "provider failed",
+        errorMessage: expect.not.stringContaining("provider failed"),
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
@@ -3688,7 +3691,7 @@ test("caller-list skips a choice over a finite key budget", async ({
     await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
     const caller = await createTestApiKey({
         user: { tierBalance: 100, packBalance: 100 },
-        pollenBudget: 0.05,
+        pollenBudget: 0.04,
     });
     await env.KV.put(
         "model-stats-v3",
@@ -3730,7 +3733,7 @@ test("caller-list skips a choice over a finite key budget", async ({
         .select()
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, caller.id));
-    expect(key.pollenBalance).toBe(0.05);
+    expect(key.pollenBalance).toBe(0.04);
     expect(await getUserBalance(db, caller.userId)).toEqual({
         tierBalance: 100,
         packBalance: 100,

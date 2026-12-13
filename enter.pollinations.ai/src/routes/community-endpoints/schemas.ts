@@ -43,7 +43,7 @@ export const RequiredSafetyFeaturesSchema = z
     .array(z.enum(SAFETY_FEATURES))
     .max(SAFETY_FEATURES.length)
     .describe(
-        "Publisher-selected prompt checks that callers cannot disable. The request payer covers paid scans at the rates in the model catalog. An empty array clears the selection.",
+        "Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider.",
     );
 const AdvertisedSchema = z
     .object(CommunityEndpointAdvertisedSchema.shape)
@@ -79,7 +79,7 @@ const FallbacksSchema = z
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
     .describe(
-        '"private": owner-only with a $0 generation price. Selected prompt checks can incur a scan fee; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
+        '"private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
     );
 const PaidOnlySchema = z
     .boolean()
@@ -348,6 +348,16 @@ const CommunityEndpointResponseFieldsSchema = {
     visibility: VisibilitySchema,
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema,
     pending: PendingCommunityEndpointChangeSchema,
+    // Set while a public model is warned for having no successful call, and
+    // kept after the warning made it private, until the owner changes its
+    // visibility or name.
+    noSuccess: z
+        .object({
+            since: z.string().datetime(),
+            unpublishAt: z.string().datetime(),
+        })
+        .strict()
+        .nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 } as const;

@@ -4,6 +4,7 @@ import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
+    ASPECT_RATIOS,
     type BillingAdjustmentRule,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
@@ -46,6 +47,10 @@ export const ModelHealthSchema = z
         requests: z.number().int().nonnegative().meta({
             description:
                 "Number of eligible final responses in the health sample (at most 50 for community proxies).",
+        }),
+        listed: z.boolean().meta({
+            description:
+                "Whether default model lists include this model. Public community models need more than 80% success; once hidden, they return above 85%. Always true for official and private models.",
         }),
     })
     .meta({
@@ -160,6 +165,18 @@ export const ModelInfoSchema = z.object({
         )
         .optional(),
     resolutions: z.array(z.string()).optional(),
+    aspect_ratios: z
+        .array(z.enum(ASPECT_RATIOS))
+        .optional()
+        .describe(
+            "The only `aspectRatio` values the model accepts; others are rejected. Omitted when the model declares none.",
+        ),
+    sizes: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "The only width×height values the model accepts, as `WxH`; others are rejected. The first entry is the default. Omitted when the model declares none.",
+        ),
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
@@ -199,7 +216,8 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    max_reference_images: z.number().int().positive().optional(),
+    // 0: the model rejects reference images (image/params.ts).
+    max_reference_images: z.number().int().nonnegative().optional(),
     max_reference_videos: z.number().int().positive().optional(),
     capabilities: z.array(ModelCapabilitySchema),
     supported_parameters: z
@@ -340,6 +358,10 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
+        aspect_ratios: service.aspectRatios
+            ? [...service.aspectRatios]
+            : undefined,
+        sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,
         description: service.description,

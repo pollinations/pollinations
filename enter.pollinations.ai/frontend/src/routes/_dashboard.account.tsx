@@ -22,6 +22,7 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useState } from "react";
 import { authClient } from "../auth.ts";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
+import { discordDisconnectMessage } from "../components/account/discord-connection.ts";
 import {
     CardLoading,
     LoadError,
@@ -317,20 +318,23 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                             community models
                         </li>
                         <li>
-                            Your private Media list and published upload
-                            listings and tags
+                            Your private Media list, published upload listings,
+                            and tags
                         </li>
                     </ul>
                     <p>
-                        We retain only your immutable GitHub or Google user ID
-                        with records of rewards already issued to prevent
-                        duplicate quest payouts.
+                        We queue your uploads for deletion. Recent generation
+                        records expire within 30 days. Links to shared generated
+                        files and cached copies may still work after that.
                     </p>
                     <p>
-                        Recent generation records expire within 30 days. Shared
-                        files and cached copies may remain accessible through
-                        existing links. Required billing and usage records may
-                        also be retained.
+                        We keep your GitHub or Google ID with reward records to
+                        prevent duplicate payouts. We may also keep billing,
+                        usage, and fraud prevention records. See our{" "}
+                        <InlineLink href="https://pollinations.ai/privacy">
+                            Privacy Policy
+                        </InlineLink>{" "}
+                        for retention periods.
                     </p>
                 </div>
             </Alert>
@@ -429,7 +433,7 @@ function CommunityConnections({
                     accountId: discordConnection.authAccountId,
                 });
                 if (error) {
-                    setConnectionError("Could not disconnect Discord.");
+                    setConnectionError(discordDisconnectMessage(error));
                 } else {
                     setDiscordConnection(null);
                 }

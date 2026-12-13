@@ -94,8 +94,8 @@ export const PerPollenEstimate: FC<{
     const tooltipLabel = isFree
         ? "This model is free to use."
         : isUnavailable
-          ? "The estimate needs 3 successful paid requests and 2 distinct successful callers in the last 7 days."
-          : `About ${value} ${requestLabel} per $1. Estimated from the median price of successful paid requests over the last 7 days.`;
+          ? "Usage data from the last 7 days is unavailable, so this estimate cannot be calculated."
+          : `About ${value} ${requestLabel} per $1. Estimated from the median observed cost over the last 7 days.`;
     const tooltip = isFree ? (
         <span>
             This model is{" "}
@@ -107,10 +107,9 @@ export const PerPollenEstimate: FC<{
     ) : isUnavailable ? (
         <span>
             <strong className="font-semibold text-theme-text-strong">
-                Awaiting pricing data
+                Usage data from the last 7 days is unavailable
             </strong>
-            . The estimate needs 3 successful paid requests and 2 distinct
-            successful callers in the last 7 days.
+            , so this estimate cannot be calculated.
         </span>
     ) : (
         <span className="flex flex-col gap-0.5">
@@ -118,8 +117,7 @@ export const PerPollenEstimate: FC<{
                 About {value} {requestLabel} per $1
             </strong>
             <span className="text-theme-text-muted">
-                Estimated from the median price of successful paid requests over
-                the last 7 days.
+                Estimated from the median observed cost over the last 7 days.
             </span>
         </span>
     );
@@ -232,11 +230,6 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 label={`Context window: ${model.contextLength.toLocaleString("en")} tokens`}
             />
         ),
-        model.users7d != null && (
-            <span className="text-xs">
-                {formatCount(model.users7d)} users in 7 days
-            </span>
-        ),
         videoDuration && (
             <ModelFact
                 Icon={ClockIcon}
@@ -266,7 +259,6 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 <ModelPricingLedger
                     modelName={model.displayName ?? model.name}
                     pricing={pricing}
-                    showZeroGeneration={model.freeGeneration && !model.free}
                     className="w-full"
                     align="left"
                     requestBadge={<BalanceAccessChip access={balanceAccess} />}

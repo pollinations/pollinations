@@ -1,4 +1,5 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
@@ -94,7 +95,7 @@ describe("GET /api/account/balance", () => {
         }
     });
 
-    test("an existing key immediately sees frozen Quest Pollen separately from spendable funds", async ({
+    test("an existing key immediately sees frozen quest credit separately from spendable funds", async ({
         sessionToken,
         accountToken,
     }) => {
@@ -187,7 +188,7 @@ describe("GET /api/account/balance", () => {
             pollenBudget: 7,
             accountPermissions: ["usage"],
         });
-        // After creation: the first key earns a Quest Pollen reward.
+        // After creation: the first key earns a quest credit reward.
         await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
@@ -210,7 +211,7 @@ describe("GET /api/account/balance", () => {
             name: "usage-only",
             accountPermissions: ["usage"],
         });
-        // After creation: the first key earns a Quest Pollen reward.
+        // After creation: the first key earns a quest credit reward.
         await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
@@ -241,8 +242,52 @@ describe("GET /api/account/balance", () => {
         expect(fix.searchParams.get("id")).toBe(created.id);
     });
 
+    test("an agent run of an unbudgeted key is told to use a budgeted key", async ({
+        accountToken,
+    }) => {
+        // The parent key already has account:usage, so granting it again would
+        // change nothing; agent tokens never carry account permissions.
+        const parent = await createApiKeyViaApi(accountToken, {
+            name: "agent-parent",
+            accountPermissions: ["usage"],
+        });
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: parent.id,
+            parentRequestId: crypto.randomUUID(),
+        });
+        const res = await getBalance({ Authorization: `Bearer ${token}` });
+        expect(res.status).toBe(403);
+        const { error } = await res.json<{
+            error: { message: string; fixUrl?: string };
+        }>();
+        expect(error.message).toContain(
+            "Call the agent with a key that has a Pollen budget",
+        );
+        expect(error).not.toHaveProperty("fixUrl");
+    });
+
+    test("an agent run of a budgeted key sees that budget", async ({
+        accountToken,
+    }) => {
+        const parent = await createApiKeyViaApi(accountToken, {
+            name: "agent-budget-parent",
+            pollenBudget: 7,
+        });
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: parent.id,
+            parentRequestId: crypto.randomUUID(),
+        });
+        const res = await getBalance({ Authorization: `Bearer ${token}` });
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as BalanceBody;
+        expect(body.balance).toBe(7);
+        expect(body.accountBalance).toBeUndefined();
+    });
+
     // A pack balance can go negative after a settlement overshoots. Spending
-    // still draws on Quest Pollen in that state, so the reported total must
+    // still draws on quest credit in that state, so the reported total must
     // not be reduced by the overdraft.
     test("an overdrawn pack balance does not eat the reported total", async ({
         sessionToken,

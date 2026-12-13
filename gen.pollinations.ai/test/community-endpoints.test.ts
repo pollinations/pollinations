@@ -117,6 +117,7 @@ import {
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
@@ -6100,6 +6101,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6109,6 +6118,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -7374,130 +7384,6 @@ fixtureTest(
             ),
         );
         expect(excessiveImagePriceResponse.status).toBe(400);
-    },
-);
-
-fixtureTest.each(["image", "speech"] as const)(
-    "settles one publisher scan through the %s generation route",
-    async (modality) => {
-        const owner = `scan-${crypto.randomUUID().slice(0, 8)}`;
-        const ownerUserId = await createTestUser({ githubUsername: owner });
-        const model = communityModelId(owner, modality);
-        await insertCommunityEndpoints({
-            id: crypto.randomUUID(),
-            ownerUserId,
-            name: modality,
-            modality,
-            visibility: "public",
-            baseUrl: "https://api.example.com/v1",
-            upstreamModel: "provider-model",
-            requiredSafetyFeatures: ["privacy"],
-            bearerTokenCiphertext: await encryptSecret(
-                "test-upstream",
-                env.BETTER_AUTH_SECRET,
-            ),
-            ...(modality === "image"
-                ? { completionImagePrice: 0.01 }
-                : { completionAudioPrice: 0.00002 }),
-        });
-        await resetGenerationModelRegistryCache(env);
-        const caller = await createTestApiKey({
-            user: { tierBalance: 0, packBalance: 1 },
-        });
-        const events: Record<string, unknown>[] = [];
-        let scans = 0;
-        let generations = 0;
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                const req = new Request(input, init);
-                const url = new URL(req.url);
-                if (
-                    url.hostname === "bedrock-runtime.us-east-1.amazonaws.com"
-                ) {
-                    scans++;
-                    return Response.json({
-                        action: "NONE",
-                        usage: { sensitiveInformationPolicyUnits: 1 },
-                    });
-                }
-                if (url.hostname === "api.example.com") {
-                    generations++;
-                    return modality === "image"
-                        ? Response.json({
-                              data: [{ b64_json: TEST_PNG_BASE64 }],
-                          })
-                        : new Response(
-                              new Uint8Array([
-                                  73, 68, 51, 3, 4, 16, 0, 0, 0, 0,
-                              ]),
-                              { headers: { "content-type": "audio/mpeg" } },
-                          );
-                }
-                if (isBillingFetch(req)) {
-                    if (url.pathname === "/v0/events")
-                        events.push(...parseIngestedEvents(await req.text()));
-                    return Response.json({ data: [] });
-                }
-                throw new Error(
-                    `Unexpected outbound request: ${url.host}${url.pathname}`,
-                );
-            },
-        );
-        const bindings = withInlineGenerationCoordinator({
-            ...env,
-            AWS_BEDROCK_REGION: "us-east-1",
-            AWS_BEDROCK_ACCESS_KEY_ID: "test-access",
-            AWS_BEDROCK_SECRET_ACCESS_KEY: "test-secret",
-            BEDROCK_SENSITIVE_GUARDRAIL_ID: "test-sensitive",
-            BEDROCK_SENSITIVE_GUARDRAIL_VERSION: "1",
-        });
-        const ctx = createExecutionContext();
-        const text = `garden ${crypto.randomUUID()}`;
-        const path =
-            modality === "image"
-                ? "/v1/images/generations"
-                : "/v1/audio/speech";
-        const response = await worker.fetch(
-            new Request(`https://gen.pollinations.ai${path}`, {
-                method: "POST",
-                headers: {
-                    authorization: `Bearer ${caller.key}`,
-                    "content-type": "application/json",
-                },
-                body: JSON.stringify(
-                    modality === "image"
-                        ? { model, prompt: text }
-                        : { model, input: text, voice: "alloy" },
-                ),
-            }),
-            bindings,
-            ctx,
-        );
-        await response.arrayBuffer();
-        await waitOnExecutionContext(ctx);
-        expect(response.status).toBe(200);
-        expect(generations).toBe(1);
-        // The image route checks the prompt at admission and again in the executor.
-        expect(scans).toBe(modality === "image" ? 2 : 1);
-        const receipts = events.filter(
-            (event) => event.eventType === "safety.scan",
-        );
-        expect(receipts).toHaveLength(1);
-        expect(receipts[0]).toMatchObject({
-            userId: caller.userId,
-            totalPrice: 0.0001,
-        });
-        const generation = events.filter(
-            (event) =>
-                event.resolvedModelRequested === model && event.isBilledUsage,
-        );
-        expect(generation).toHaveLength(1);
-        expect(Number(generation[0].totalPrice)).toBeGreaterThan(0);
-        const balance = await getUserBalance(db, caller.userId);
-        expect(1 - balance.packBalance).toBeCloseTo(
-            Number(generation[0].totalPrice) + 0.0001,
-            8,
-        );
     },
 );
 
@@ -10545,13 +10431,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",
@@ -10713,6 +10599,27 @@ fixtureTest(
         }
     },
 );
+
+it("skips a publisher's fallback unless the key may use that model", async () => {
+    const { primaryModelId, fallbackModelId } =
+        await createCommunityFallbackPair({
+            prefix: "permissions",
+        });
+    const resolve = (allowed: string[]) =>
+        resolveModelDefinition(
+            primaryModelId,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => allowed.includes(entry.id),
+        );
+    expect((await resolve([primaryModelId])).fallbackEntries).toBeUndefined();
+    const both = await resolve([primaryModelId, fallbackModelId]);
+    expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
+        fallbackModelId,
+    ]);
+});
 
 fixtureTest(
     "serves a failed community model from its fallback and bills the fallback",
@@ -11059,12 +10966,10 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
-        const response = await fetchGen(
-            new Request(
-                `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`,
-                { headers: { Authorization: `Bearer ${apiKey}` } },
-            ),
-        );
+        const url = `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`;
+        const response = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
 
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("image/png");
@@ -11076,6 +10981,33 @@ fixtureTest(
         expect(
             Array.from(new Uint8Array(await response.arrayBuffer())),
         ).toEqual(TEST_PNG_BYTES);
+
+        // The unfiltered chain remains shared, even for a keyless media URL.
+        const other = await createTestApiKey({ user: { packBalance: 1 } });
+        for (const headers of [
+            undefined,
+            { Authorization: `Bearer ${other.key}` },
+        ]) {
+            const cached = await fetchGen(url, { headers });
+            expect(cached.status).toBe(200);
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+        }
+        expect(upstreamHosts).toEqual([primaryHostname, fallbackHostname]);
+
+        // A primary-only key can neither replay the cached fallback nor call it.
+        const restricted = await createTestApiKey({
+            allowedModels: [primaryModelId],
+            user: { packBalance: 1 },
+        });
+        const failed = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${restricted.key}` },
+        });
+        expect(failed.status).toBe(502);
+        expect(upstreamHosts).toEqual([
+            primaryHostname,
+            fallbackHostname,
+            primaryHostname,
+        ]);
     },
 );
 

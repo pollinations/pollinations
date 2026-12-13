@@ -2,7 +2,12 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import { findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { expiryDaysToExpiresIn } from "@shared/auth/authorize-config.ts";
+import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import {
+    expiryDaysToExpiresIn,
+    getGrantedOAuthScope,
+    parseScopeList,
+} from "@shared/auth/authorize-config.ts";
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
 import { getRealClientIp } from "@shared/client-ip.ts";
@@ -197,7 +202,10 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
 }
 
 const MAX_DEVICE_MODELS = 50;
-const DEVICE_MODEL_PATTERN = /^[^\s,]{1,200}$/;
+// A model category or ID: registry IDs, aliases and community names all use
+// letters, digits, dots, underscores, colons, hyphens and slashes. The JSON
+// text of an object or array (see parseFormOrJsonBody) does not.
+const DEVICE_MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,200}$/;
 
 type DeviceKeyDefaults = {
     models: string | null;
@@ -396,6 +404,45 @@ export const deviceRoutes = new Hono<Env>()
             const db = drizzle(c.env.DB, { schema });
             const device = await requirePendingDevice(db, body.userCode);
 
+            // The browser mints the key first. Check the key itself before
+            // handing it to the device, even when the browser omits scope.
+            const key = await findUsableApiKey(c.env, body.apiKey);
+            const code = parseMetadata(key?.metadata).deviceUserCode;
+            if (
+                !key ||
+                key.id !== body.apiKeyId ||
+                key.referenceId !== user.id ||
+                key.prefix !== "sk" ||
+                typeof code !== "string" ||
+                code.toUpperCase() !== device.userCode
+            ) {
+                throw new HTTPException(400, { message: "Invalid device key" });
+            }
+
+            // The device stores the public app key. The approved key stores
+            // the app's internal ID, verified at key creation.
+            if (device.clientId) {
+                const app = await findUsableApiKey(c.env, device.clientId);
+                if (app?.prefix !== "pk" || app.id !== key.byopClientKeyId) {
+                    throw new HTTPException(400, {
+                        message: "Invalid device app",
+                    });
+                }
+            } else if (key.byopClientKeyId) {
+                throw new HTTPException(400, { message: "Invalid device app" });
+            }
+
+            const requested = new Set(parseScopeList(device.scope));
+            const account = parseMetadata(key.permissions).account ?? [];
+            if (
+                !Array.isArray(account) ||
+                account.some((scope) => !requested.has(scope))
+            ) {
+                throw new HTTPException(400, {
+                    message: "Key exceeds requested device scope",
+                });
+            }
+            const granted = getGrantedOAuthScope(requested, account);
             // KV store and D1 update are independent — run concurrently
             await Promise.all([
                 c.env.KV.put(
@@ -406,7 +453,7 @@ export const deviceRoutes = new Hono<Env>()
                         expiresIn: body.expiresIn ?? null,
                         // Granted scope — may be narrower than what the row
                         // stored at issuance ("" = narrowed to zero)
-                        scope: body.scope ?? null,
+                        scope: granted ?? null,
                     }),
                     // Kept until the device code expires, so a CLI that
                     // polls late still gets the key. KV's minimum is 60s.
@@ -440,6 +487,7 @@ export const deviceRoutes = new Hono<Env>()
         "/deny",
         auth({ allowApiKey: false, allowSessionCookie: true }),
         async (c) => {
+            const user = c.var.auth.requireUser();
             const body = await parseFormOrJsonBody(c);
 
             if (!body.userCode) {
@@ -455,7 +503,7 @@ export const deviceRoutes = new Hono<Env>()
                 .update(schema.deviceCode)
                 .set({ status: "denied" satisfies DeviceStatus })
                 .where(eq(schema.deviceCode.id, device.id));
-            captureFromRequest(c, "device_denied", c.var.auth.user?.id ?? "", {
+            captureFromRequest(c, "device_denied", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
             });

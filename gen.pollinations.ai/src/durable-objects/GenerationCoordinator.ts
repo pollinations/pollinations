@@ -94,8 +94,8 @@ function errorMessage(body: Uint8Array): string {
 }
 
 /**
- * Lives in its own namespace: objects created before deleteAll() stayed
- * behind in the old one, about 83 million of them, and nothing wakes them.
+ * V2 because the first class's namespace was deleted: its objects predated
+ * deleteAll() and nothing would wake them to free their storage.
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
@@ -281,8 +281,8 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             const execution = await executeGeneration(job, this.env);
             settlement = execution.settlement;
             await this.finish(execution.result, stored.bodyChunks);
-        } catch (error) {
-            console.error("Detached generation failed", error);
+        } catch {
+            console.error("Detached generation failed");
             await this.finish(
                 unavailable("Detached generation failed"),
                 stored.bodyChunks,
@@ -334,7 +334,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             requestId: job.requestId,
             balanceCheckResult: job.balanceCheckResult,
             apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
-            publisherScanSettled: job.publisherScanSettled,
             request: job.request,
             bodyChunks: chunks.length,
             started: false,
@@ -379,7 +378,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             requestId: job.requestId,
             balanceCheckResult: job.balanceCheckResult,
             apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
-            publisherScanSettled: job.publisherScanSettled,
             request: { ...job.request, ...(body !== undefined && { body }) },
         };
     }
@@ -468,10 +466,3 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.delete([JOB_KEY, ...bodyChunkKeys(bodyChunks)]);
     }
 }
-
-/**
- * The pre-V2 namespace, kept for one day so in-flight jobs finish and async
- * job records stay readable until they expire. Delete the class afterwards
- * with a deleted_classes migration; that drops its stored objects.
- */
-export class GenerationCoordinator extends GenerationCoordinatorV2 {}

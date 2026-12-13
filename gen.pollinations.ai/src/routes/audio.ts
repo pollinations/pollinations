@@ -17,7 +17,6 @@ import {
     durationError,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
-import { publisherSafetyFeatures } from "@shared/registry/safety-pricing.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
@@ -67,6 +66,7 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
     withModelFallbackResponse,
@@ -2642,7 +2642,11 @@ export async function generateMaiSpeech(opts: {
                     "'": "&apos;",
                 })[ch] ?? ch,
         );
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(text)}</voice></speak>`;
+    // The zh-CN voices misread Traditional characters; they read Simplified well.
+    const spoken = resolvedVoice.startsWith("zh-CN")
+        ? toSimplified(text)
+        : text;
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(spoken)}</voice></speak>`;
     const response = await ensureUpstreamOk(
         await fetch(url, {
             method: "POST",
@@ -2665,7 +2669,7 @@ export async function generateMaiSpeech(opts: {
                   },
             body: gateway
                 ? JSON.stringify({
-                      text,
+                      text: spoken,
                       voice: resolvedVoice.split(":")[0],
                       outputFormat: responseFormat,
                   })
@@ -3991,7 +3995,7 @@ async function generateAudioFromSpeechRequest(
               }
             : requestedModel;
 
-    const prepareAttempt = async (candidate: FallbackCandidate) => {
+    const attempt = async (candidate: FallbackCandidate) => {
         // Declared provider routes retain their public model's options; caller
         // alternatives use their own model's defaults and validation.
         const model = candidate.definition?.fallbackOnly
@@ -4047,80 +4051,57 @@ async function generateAudioFromSpeechRequest(
                     text: safeTexts[index],
                 }));
             })();
-            const inputs = await safeDialogueInputs;
-            return async () =>
-                withSafetyHeaders(
-                    c,
-                    await generateElevenLabsDialogue({
-                        inputs,
-                        responseFormat,
-                        seed,
-                        apiKey: c.env.ELEVENLABS_API_KEY,
-                        log,
-                    }),
-                );
+            return withSafetyHeaders(
+                c,
+                await generateElevenLabsDialogue({
+                    inputs: await safeDialogueInputs,
+                    responseFormat,
+                    seed,
+                    apiKey: c.env.ELEVENLABS_API_KEY,
+                    log,
+                }),
+            );
         }
 
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
-        return async () => {
-            if (reference_audio) {
-                referenceAudio ??= fetchReferenceAudio(reference_audio);
-            }
-            return dispatchAudioGeneration(c, candidate.id, {
-                text,
-                voice,
-                responseFormat,
-                communityEndpoint: candidate.communityEndpoint,
-                seed,
-                duration,
-                steps,
-                negativePrompt: negative_prompt,
-                instrumental,
-                storeForInpainting: store_for_inpainting,
-                conditioningRef: conditioning_ref,
-                compositionPlan: composition_plan,
-                referenceAudio: await referenceAudio,
-                referenceVideo: reference_video,
-                strength,
-                instructions,
-                speed,
-                loop,
-                promptInfluence: prompt_influence,
-                apiKey: c.env.ELEVENLABS_API_KEY,
-                dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
-                deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
-                xaiApiKey: c.env.XAI_API_KEY,
-                openRouterApiKey: c.env.OPENROUTER_API_KEY,
-                falKey: c.env.FAL_KEY,
-                stabilityApiKey: c.env.STABILITY_API_KEY,
-                log,
-            });
-        };
+        if (reference_audio) {
+            referenceAudio ??= fetchReferenceAudio(reference_audio);
+        }
+        return dispatchAudioGeneration(c, candidate.id, {
+            text,
+            voice,
+            responseFormat,
+            communityEndpoint: candidate.communityEndpoint,
+            seed,
+            duration,
+            steps,
+            negativePrompt: negative_prompt,
+            instrumental,
+            storeForInpainting: store_for_inpainting,
+            conditioningRef: conditioning_ref,
+            compositionPlan: composition_plan,
+            referenceAudio: await referenceAudio,
+            referenceVideo: reference_video,
+            strength,
+            instructions,
+            speed,
+            loop,
+            promptInfluence: prompt_influence,
+            apiKey: c.env.ELEVENLABS_API_KEY,
+            dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
+            deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
+            xaiApiKey: c.env.XAI_API_KEY,
+            openRouterApiKey: c.env.OPENROUTER_API_KEY,
+            falKey: c.env.FAL_KEY,
+            stabilityApiKey: c.env.STABILITY_API_KEY,
+            log,
+        });
     };
     c.set("attemptCost", ({ definition }) =>
         audioAttemptCost(definition, request),
     );
-    // Speech learns which text to scan from the candidate (dialogue has
-    // separate turns). Settle its fee before reserving generation funds:
-    // an unsized generation may set aside the account's entire balance.
-    let prepared: (() => Promise<Response>) | undefined;
-    const paidScan = publisherSafetyFeatures(requestedModel).length > 0;
-    return withModelFallbackResponse(
-        eligibleModel,
-        async (candidate) => (prepared ?? (await prepareAttempt(candidate)))(),
-        c.var.track?.attempts,
-        (candidate) =>
-            requireModelAttemptAccess(
-                c,
-                candidate,
-                paidScan
-                    ? async () => {
-                          prepared = await prepareAttempt(candidate);
-                      }
-                    : undefined,
-            ),
-    );
+    return withAudioFallback(c, attempt, eligibleModel);
 }
 
 export const speechAudioCache = every(
@@ -4394,7 +4375,9 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "microsoft/mai-transcribe-2" ||
-            candidate.id === "microsoft/mai-transcribe-2:vercel"
+            candidate.id === "microsoft/mai-transcribe-2:vercel" ||
+            candidate.id === "microsoft/mai-transcribe-2.5" ||
+            candidate.id === "microsoft/mai-transcribe-2.5:vercel"
         ) {
             return transcribeMai({
                 file,
@@ -4404,7 +4387,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
                 temperature,
                 modelId: candidate.id,
                 apiKey:
-                    candidate.id === "microsoft/mai-transcribe-2:vercel"
+                    candidate.definition?.provider === "vercel"
                         ? (c.env.AI_GATEWAY_API_KEY ?? "")
                         : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });

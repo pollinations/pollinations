@@ -51,6 +51,7 @@ import logoNebius from "../../brand/organizations/nebius.svg";
 import logoNexAgi from "../../brand/organizations/nex-agi.svg";
 import logoNvidia from "../../brand/organizations/nvidia.svg";
 import logoOpenai from "../../brand/organizations/openai.svg";
+import logoOpenmoss from "../../brand/organizations/openmoss.svg";
 import logoOpenrouter from "../../brand/organizations/openrouter.svg";
 import logoOvhcloud from "../../brand/organizations/ovhcloud.svg";
 import logoPerplexity from "../../brand/organizations/perplexity.svg";
@@ -138,6 +139,7 @@ const logos: Record<string, string> = {
     "Nex AGI": logoNexAgi,
     "NVIDIA": logoNvidia,
     "OpenAI": logoOpenai,
+    "OpenMOSS": logoOpenmoss,
     "OpenRouter": logoOpenrouter,
     "OVHcloud": logoOvhcloud,
     "Perplexity": logoPerplexity,

@@ -10,7 +10,15 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assetType, collectSiteFiles, verifySiteFiles } from "./sites.js";
+import { setKeyOverride } from "../lib/config.js";
+import { setOutputMode } from "../lib/output.js";
+import {
+    assetType,
+    collectSiteFiles,
+    siteRoot,
+    sitesCommand,
+    verifySiteFiles,
+} from "./sites.js";
 
 describe("collectSiteFiles", () => {
     let dir: string;
@@ -71,6 +79,29 @@ describe("collectSiteFiles", () => {
         expect(warnings).toHaveLength(2);
         expect(warnings.join("")).toContain("logo.svg");
         expect(warnings.join("")).toContain("assets");
+    });
+});
+
+describe("siteRoot", () => {
+    it("rejects a missing folder with a clear message", () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-site-"));
+        const missing = join(dir, "missing");
+        rmSync(dir, { recursive: true, force: true });
+
+        expect(() => siteRoot(missing)).toThrow("Not a directory");
+    });
+
+    it("rejects a file and accepts the folder", () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-site-"));
+        try {
+            const file = join(dir, "index.html");
+            writeFileSync(file, "<h1>hi</h1>");
+
+            expect(() => siteRoot(file)).toThrow("Not a directory");
+            expect(siteRoot(dir)).toBe(dir);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
 
@@ -167,4 +198,35 @@ describe("verifySiteFiles", () => {
             }
         },
     );
+});
+
+describe("sites delete", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        setKeyOverride(undefined);
+        setOutputMode("human");
+    });
+
+    it("emits the deleted site name as JSON", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+            Response.json({ name: "demo" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+
+        await sitesCommand.parseAsync(["delete", "demo"], { from: "user" });
+
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toMatch(/\/account\/sites\/demo$/);
+        expect(init.method).toBe("DELETE");
+        expect(JSON.parse(stdout)).toEqual({ name: "demo" });
+    });
 });

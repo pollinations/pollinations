@@ -22,6 +22,7 @@ import {
     isFreeModel,
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
+import { priceToEventParams } from "@shared/schemas/generation-event.ts";
 import { createTestUser } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -119,9 +120,10 @@ async function insertCatalogAgent() {
 }
 
 describe("getGenerationModelRegistry", () => {
-    it("requires paid Pollen outside Azure and Fireworks except the approved exceptions", () => {
+    it("requires paid credit outside Azure and Fireworks except the approved exceptions", () => {
         const exceptions = new Set([
             "tongyi-mai/z-image-turbo",
+            "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
             "qwen/qwen3guard-gen-8b",
@@ -882,4 +884,32 @@ it("treats a model as free only when no rate or billing rule can charge", () => 
     expect(
         isFreeModel({ ...free, billing: { resolveTotalCost: () => 0.01 } }),
     ).toBe(false);
+});
+
+it("bills split-out image tokens at the text input rate unless the sheet rates them", () => {
+    const base = getRegistryModelDefinition("openai/gpt-5-nano");
+    const textRate = 2e-6;
+    const bill = (cost: typeof base.cost) =>
+        calculateUsageBilling({
+            model: "openai/gpt-5-nano",
+            servedBy: { ...base, cost, costVariants: undefined },
+            usage: {
+                promptTextTokens: 100,
+                promptImageTokens: 300,
+                promptAudioTokens: 50,
+            },
+        }).cost;
+
+    const unrated = bill({ promptTextTokens: textRate });
+    expect(unrated.promptImageTokens).toBeCloseTo(300 * textRate, 15);
+    // The tracked event records the rate the line was billed at.
+    expect(
+        priceToEventParams({ promptTextTokens: textRate })
+            .tokenPricePromptImage,
+    ).toBe(textRate);
+    // Only image tokens fall back; other media still need their own rate.
+    expect(unrated.promptAudioTokens).toBe(0);
+
+    const rated = bill({ promptTextTokens: textRate, promptImageTokens: 5e-6 });
+    expect(rated.promptImageTokens).toBeCloseTo(300 * 5e-6, 15);
 });

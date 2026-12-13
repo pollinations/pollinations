@@ -38,7 +38,9 @@ export async function readResponseBytes(
                 await reader.cancel().catch(() => undefined);
                 throw tooLarge(total);
             }
-            chunks.push(value);
+            // Copy: a chunk can be a small view over a much larger buffer, and
+            // keeping the views would retain far more memory than `total`.
+            chunks.push(value.slice());
         }
     } finally {
         reader.releaseLock();

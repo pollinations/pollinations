@@ -9,7 +9,7 @@ Canonical vendor: `inferenceport`
 - Credit history API: `GET https://api.inferenceport.ai/v1/credits/ledger?limit=500`
 - Both API calls accept the same bearer key used for generation. `/me` returns
   the live wallet balance, total purchased, total spent, and usage summary.
-- OP Pollen contains internal model usage. InferencePort is the independent
+- The credit usage ledger contains internal model usage. InferencePort is the independent
   source for provider wallet and cost evidence.
 
 Collection steps:
@@ -43,7 +43,7 @@ Collection steps:
    adjustments to their original usage through `source_ref`; they are not
    purchased funding. Treat `usage_summary` as an unspecified period unless
    its boundaries are documented.
-5. Reconcile provider usage against OP Pollen without forcing equality when the
+5. Reconcile provider usage against the credit usage ledger without forcing equality when the
    provider exposes less model granularity.
 
 Manual fallback:
@@ -57,7 +57,7 @@ Manual fallback:
 
 Known traps:
 
-- Internal Pollen rows are not an independent provider statement.
+- Internal usage rows are not an independent provider statement.
 - `balance_credits` is an aggregate wallet value. It is not proof that the full
   balance is purchased cash or promotional credit.
 - Both API requests are read-only. They do not publish or replace Tinybird rows.

@@ -14,6 +14,9 @@ export default defineConfig({
             "shared/agent-json.test.ts",
             "shared/response-bytes.test.ts",
             "shared/mcp-usage.test.ts",
+            "shared/registry/model-info.test.ts",
+            "shared/model-health.test.ts",
+            "shared/video-mime.test.ts",
         ],
     },
 });

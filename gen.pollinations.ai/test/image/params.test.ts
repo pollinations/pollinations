@@ -257,11 +257,19 @@ describe("ImageParamsSchema", () => {
         },
     );
 
-    it("enforces the public Gemini Omni 1.1 Flash contract", () => {
+    it("rejects retired Gemini Omni 1.1 Flash", () => {
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "google/gemini-omni-1.1-flash",
+            }).success,
+        ).toBe(false);
+    });
+
+    it("enforces the public Gemini Omni 1.2 Flash contract", () => {
         for (const resolution of ["360p", "720p", "1080p", "4k"] as const) {
             expect(
                 ImageParamsSchema.safeParse({
-                    model: "google/gemini-omni-1.1-flash",
+                    model: "google/gemini-omni-1.2-flash",
                     resolution,
                 }).success,
             ).toBe(true);
@@ -269,7 +277,7 @@ describe("ImageParamsSchema", () => {
         for (const params of [{ aspectRatio: "1:1" }, { fps: 30 }]) {
             expect(
                 ImageParamsSchema.safeParse({
-                    model: "google/gemini-omni-1.1-flash",
+                    model: "google/gemini-omni-1.2-flash",
                     ...params,
                 }).success,
             ).toBe(false);

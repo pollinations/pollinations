@@ -10,6 +10,7 @@ export const PUBLIC_URL_PROFILES = {
         gen: {
             production: "https://gen.pollinations.ai",
             staging: "https://staging.gen.pollinations.ai",
+            dev: "https://dev.gen.pollinations.ai",
         },
     },
     myceli: {
@@ -23,6 +24,7 @@ export const PUBLIC_URL_PROFILES = {
         gen: {
             production: "https://gen.myceli.ai",
             staging: "https://staging.gen.myceli.ai",
+            dev: "https://dev.gen.myceli.ai",
         },
     },
 } as const;

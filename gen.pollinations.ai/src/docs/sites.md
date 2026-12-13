@@ -26,13 +26,13 @@ curl -X PUT https://gen.pollinations.ai/account/sites/my-app \
   -d '{"files": [{"file": "index.html", "data": "<h1>Hello</h1>"}]}'
 ```
 
-- Binary files take `"encoding": "base64"`. Bigger sites upload in two steps; see the site endpoints under [Account](#tag/account).
-- The SDK's `deploySite(name, files)` and the `deploySite` tool of the [Pollinations MCP server](#tag/mcp-servers) send the same request.
+- Binary files take `"encoding": "base64"`. Bigger sites upload in two steps; see the site endpoints under [Account](/docs/tag/account).
+- The SDK's `deploySite(name, files)` and the `deploySite` tool of the [Pollinations MCP server](/docs/tag/mcp-servers) send the same request.
 - API keys need the `machines` account permission.
 
 ### Rules and limits
 
 - A site is a folder of static files with an `index.html`. Unknown paths serve `index.html`, so single-page apps route on the client.
 - Names are 3–32 lowercase letters, digits and hyphens. They start with a letter, end with a letter or digit, and cannot contain `--`; a few, such as `www` and `admin`, are reserved. The first deploy claims the name; deleting the site frees it.
-- 5 sites per account; 200 MB and 1,000 files per site; 25 MB per file.
-- Sites are public: never put an API key in one. To call Pollinations from a site, use [Pollinations Pay](#tag/pollinations-pay) so visitors can connect their accounts and spend from their own balances.
+- Standard limit of 5 sites per account; 200 MB and 1,000 files per site; 25 MB per file.
+- Sites are public: never put an API key in one. To call Pollinations from a site, use [Pollinations Pay](/docs/tag/pollinations-pay) so visitors can connect their accounts and spend from their own balances.

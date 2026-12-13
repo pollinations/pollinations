@@ -201,7 +201,7 @@ export function AgentDialog({
                                 {!agent && (
                                     <InlineLink
                                         href={genDocsUrl(
-                                            "#tag/publish-an-agent",
+                                            "/tag/publish-an-agent",
                                         )}
                                     >
                                         Read the guide

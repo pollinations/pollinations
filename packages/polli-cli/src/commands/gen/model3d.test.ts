@@ -121,6 +121,27 @@ describe("gen 3d output", () => {
         );
     });
 
+    it("rejects an empty --output before fetching", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createModel3dCommand().parseAsync(["a fox", "--output", ""], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("empty output path");
+    });
+
     it("rejects a local --image path before fetching", async () => {
         const fetch = vi.fn();
         vi.stubGlobal("fetch", fetch);

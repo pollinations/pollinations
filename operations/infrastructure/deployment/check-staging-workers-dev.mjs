@@ -19,8 +19,10 @@ const { enter, gen } = STAGING_WORKERS;
 const page = await check(enter);
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });
+await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
+    assert.equal(page.headers.get("referrer-policy"), "same-origin");
     assert.match(await page.text(), /Continue with Google/);
     const start = await check(login, 303, {
         method: "POST",

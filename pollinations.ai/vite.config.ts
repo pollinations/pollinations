@@ -69,7 +69,7 @@ export default defineConfig({
                       transformIndexHtml(html) {
                           return previewLinks(html).replace(
                               "<body>",
-                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging preview · Sign-in and generation disabled</aside>',
+                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging preview · Invite-only sign-in · Generation disabled</aside>',
                           );
                       },
                   }

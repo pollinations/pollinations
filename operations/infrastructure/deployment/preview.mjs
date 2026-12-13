@@ -27,7 +27,8 @@ async function previewLogin(request, env, ctx) {
     const headers = {
         "Cache-Control": "private, no-store",
         "X-Robots-Tag": "noindex, nofollow",
-        "Referrer-Policy": "no-referrer",
+        // A no-referrer form POST sends Origin: null and fails the check below.
+        "Referrer-Policy": "same-origin",
     };
     if (request.method === "GET") {
         if (pathname === "/api/auth/callback/google") {

@@ -734,11 +734,19 @@ export function onAfterSessionCreate(
                                   )
                         }`,
                     };
+                    if (!Number.isSafeInteger(githubId) || githubId <= 0) {
+                        return;
+                    }
                     const res = await fetch(
                         `https://api.github.com/user/${githubId}`,
-                        { headers },
+                        {
+                            headers,
+                            redirect: "manual",
+                            signal: AbortSignal.timeout(10_000),
+                        },
                     );
                     if (!res.ok) {
+                        await res.body?.cancel();
                         console.error(
                             `[github-profile-sync] GitHub API ${res.status} for user ${githubId}`,
                         );

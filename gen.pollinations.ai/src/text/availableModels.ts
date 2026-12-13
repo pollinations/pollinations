@@ -1449,6 +1449,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
     },
     {
+        name: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed:vercel"],
+    },
+    {
         name: "subquadratic/subq-savant-1.4",
         config: portkeyConfig["subquadratic/subq-savant-1.4"],
         transform: mandatoryReasoning,

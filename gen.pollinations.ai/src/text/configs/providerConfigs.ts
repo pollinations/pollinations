@@ -130,10 +130,13 @@ export function createBedrockChatConfig(model: string): ProviderConfig {
 
 export function createFireworksModelConfig(
     overrides: ModelOverride = {},
+    keyName:
+        | "FIREWORKS_NEO_API_KEY"
+        | "FIREWORKS_API_KEY_2" = "FIREWORKS_NEO_API_KEY",
 ): ProviderConfig {
     return createOpenAICompatibleConfig(
         "https://api.fireworks.ai/inference/v1",
-        textEnvironmentValue("FIREWORKS_NEO_API_KEY"),
+        textEnvironmentValue(keyName),
         {
             responsesEndpoint:
                 "https://api.fireworks.ai/inference/v1/responses",

@@ -27,11 +27,6 @@
         "deploy-cloudflare-production.yml:Deploy apps/visuals-mcp",
         "deploy-portkey-cloudflare.yml:deploy"
       ]
-    },
-    "22286": {
-      "merge_sha": "28ab3d2f88a3fa1e8bfd4510a9b4843e99820d58",
-      "merged_at": "2026-12-13T16:57:31Z",
-      "required": []
     }
   },
   "production": "b8c0b8c21a99308744fadcbfc050801ca6f17809",

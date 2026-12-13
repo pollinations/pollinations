@@ -12,11 +12,11 @@ import {
 } from "../auth/bedrock.js";
 import { findModelByName } from "../availableModels.js";
 import { textProviderRejection } from "../errors.js";
+import { DIRECT_PROVIDER_TIMEOUT_MS } from "../timeLimits.js";
 import { imageUrlToBase64Transform } from "../transforms/imageUrlToBase64Transform.js";
 import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
-import { DIRECT_PROVIDER_TIMEOUT_MS } from "../timeLimits.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
 import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
 

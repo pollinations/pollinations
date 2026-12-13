@@ -75,30 +75,32 @@ afterEach(() => {
 describe("direct provider text leg deadlines", () => {
     it("pins deadline signals on the direct chat, direct Responses, and Google token fetches", async () => {
         const seenInits: (RequestInit | undefined)[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-            seenInits.push(init);
-            if (String(input).includes("oauth2.googleapis.com")) {
-                // expires_in 0 leaves the module cache immediately stale, so a
-                // later test's getAccessToken() performs its own exchange.
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                seenInits.push(init);
+                if (String(input).includes("oauth2.googleapis.com")) {
+                    // expires_in 0 leaves the module cache immediately stale, so a
+                    // later test's getAccessToken() performs its own exchange.
+                    return Response.json({
+                        access_token: "test-token",
+                        expires_in: 0,
+                    });
+                }
                 return Response.json({
-                    access_token: "test-token",
-                    expires_in: 0,
-                });
-            }
-            return Response.json({
-                choices: [
-                    {
-                        message: { role: "assistant", content: "ok" },
-                        finish_reason: "stop",
+                    choices: [
+                        {
+                            message: { role: "assistant", content: "ok" },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 1,
+                        completion_tokens: 1,
+                        total_tokens: 2,
                     },
-                ],
-                usage: {
-                    prompt_tokens: 1,
-                    completion_tokens: 1,
-                    total_tokens: 2,
-                },
-            });
-        });
+                });
+            },
+        );
         const deadlineSignals: AbortSignal[] = [];
         const timeoutSpy = vi
             .spyOn(AbortSignal, "timeout")
@@ -169,17 +171,15 @@ describe("direct provider text leg deadlines", () => {
 
     it("gives up on the Google token exchange at its deadline", async () => {
         clampTimeouts(25);
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementation(
-                (_input, init) =>
-                    new Promise<Response>((_resolve, reject) => {
-                        const signal = init?.signal;
-                        signal?.addEventListener("abort", () =>
-                            reject(signal.reason),
-                        );
-                    }),
-            );
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+            (_input, init) =>
+                new Promise<Response>((_resolve, reject) => {
+                    const signal = init?.signal;
+                    signal?.addEventListener("abort", () =>
+                        reject(signal.reason),
+                    );
+                }),
+        );
         await stubServiceAccountEnv();
 
         await expect(googleCloudAuth.getAccessToken()).resolves.toBeNull();

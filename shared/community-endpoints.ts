@@ -59,21 +59,13 @@ export const COMMUNITY_PROVIDER_URL_MAX_LENGTH = 2048;
 export const MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS = 0.000001;
 export const MIN_COMMUNITY_PRICE_PER_TOKEN =
     MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS / 1_000_000;
-// Keep typos and malicious configurations from exposing callers to extreme
-// charges.
-export const MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS = 50;
-export const MAX_COMMUNITY_PRICE_PER_TOKEN =
-    MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS / 1_000_000;
-export const MAX_COMMUNITY_PRICE_PER_IMAGE = 0.25;
-// Community publishers need room for premium video backends while callers
-// still need protection from accidental or abusive per-second prices.
-export const MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND = 0.5;
-// Per-second audio (STT/TTS) prices are tiny compared to per-token rates, so
-// this ceiling is written per minute and divided down: $0.012/min is ~2x
-// OpenAI whisper ($0.006/min) and ~3x the priciest first-party STT model
-// (scribe, $0.00367/min). Keep the division visible — a bare 0.006 here reads
-// like OpenAI's per-minute rate but would bill 60x that per second.
-export const MAX_COMMUNITY_PRICE_PER_SECOND = 0.012 / 60;
+// Community models are the cheap option, so each price field is capped near
+// the 90th percentile of the same field across our own catalog (rounded up,
+// in the field's display unit: per 1M, per image or per second). A listing
+// priced above any cap is not offered to other callers until it is lowered.
+// No single community call is charged more than this, whatever usage the
+// owner's endpoint reports.
+export const MAX_COMMUNITY_CALL_PRICE = 1;
 // How long we wait on a community endpoint before giving up. Generous because
 // these are self-hosted hobby GPUs that cold-start, and in line with the text
 // providers (Portkey and Azure both use 290s). Workers impose no wall-clock
@@ -164,45 +156,53 @@ const COMMUNITY_PRICE_FIELD_BY_USAGE_TYPE = {
         key: "promptTextPrice",
         label: "Prompt text",
         priceUnit: "million",
+        max: 4,
     },
     promptCachedTokens: {
         key: "promptCachedPrice",
         label: "Prompt cached",
         priceUnit: "million",
+        max: 0.4,
     },
     promptCacheWriteTokens: {
         key: "promptCacheWritePrice",
         label: "Prompt cache write",
         priceUnit: "million",
+        max: 10,
     },
     promptAudioTokens: {
         key: "promptAudioPrice",
         label: "Prompt audio",
         priceUnit: "million",
+        max: 8,
     },
     promptImageTokens: {
         key: "promptImagePrice",
         label: "Prompt image",
         priceUnit: "million",
+        max: 4,
     },
     completionTextTokens: {
         key: "completionTextPrice",
         label: "Completion text",
         priceUnit: "million",
+        max: 20,
     },
     completionReasoningTokens: {
         key: "completionReasoningPrice",
         label: "Completion reasoning",
         priceUnit: "million",
+        max: 20,
     },
     completionAudioTokens: {
         key: "completionAudioPrice",
         label: "Completion audio",
         priceUnit: "million",
+        max: 50,
     },
 } as const satisfies Record<
     OpenAIChatUsageType,
-    { key: string; label: string; priceUnit: "million" }
+    { key: string; label: string; priceUnit: "million"; max: number }
 >;
 
 const COMMUNITY_TEXT_PRICE_FIELDS = OPENAI_CHAT_USAGE_TYPES.map(
@@ -216,6 +216,7 @@ const COMMUNITY_TEXT_PRICE_FIELDS = OPENAI_CHAT_USAGE_TYPES.map(
     usageType: OpenAIChatUsageType;
     label: string;
     priceUnit: "million";
+    max: number;
     rawUsagePaths: readonly string[];
 }[];
 
@@ -224,6 +225,7 @@ const COMMUNITY_IMAGE_PRICE_FIELD = {
     usageType: "completionImageTokens",
     label: "Generated image",
     priceUnit: "image",
+    max: 0.08,
     rawUsagePaths: ["images"],
 } as const;
 
@@ -236,6 +238,7 @@ const COMMUNITY_IMAGE_TOKEN_PRICE_FIELDS = [
         usageType: "promptTextTokens",
         label: "Prompt text",
         priceUnit: "million",
+        max: 5,
         rawUsagePaths: ["input_tokens_details.text_tokens"],
     },
     {
@@ -243,6 +246,7 @@ const COMMUNITY_IMAGE_TOKEN_PRICE_FIELDS = [
         usageType: "promptImageTokens",
         label: "Prompt image",
         priceUnit: "million",
+        max: 8,
         rawUsagePaths: ["input_tokens_details.image_tokens"],
     },
     {
@@ -250,6 +254,7 @@ const COMMUNITY_IMAGE_TOKEN_PRICE_FIELDS = [
         usageType: "completionImageTokens",
         label: "Generated image",
         priceUnit: "million",
+        max: 40,
         rawUsagePaths: ["output_tokens"],
     },
 ] as const;
@@ -262,6 +267,8 @@ const COMMUNITY_TRANSCRIPTION_PRICE_FIELD = {
     usageType: "promptAudioSeconds",
     label: "Prompt audio",
     priceUnit: "second",
+    // Per second: $0.012/min, about 2x OpenAI whisper ($0.006/min).
+    max: 0.0002,
     // Paths are relative to the stored usage object, same as the chat fields
     // ("prompt_tokens", not "usage.prompt_tokens"). The probe normalizes every
     // upstream duration shape to `duration`, so that is the only key here.
@@ -274,6 +281,7 @@ const COMMUNITY_VIDEO_PRICE_FIELD = {
     usageType: "completionVideoSeconds",
     label: "Generated video",
     priceUnit: "video_second",
+    max: 0.1,
     rawUsagePaths: ["duration"],
 } as const;
 
@@ -288,6 +296,7 @@ const COMMUNITY_SPEECH_PRICE_FIELD = {
     usageType: "completionAudioTokens",
     label: "Generated audio",
     priceUnit: "million",
+    max: 50,
     rawUsagePaths: ["completionAudioTokens"],
 } as const;
 
@@ -322,6 +331,7 @@ const COMMUNITY_EMBEDDING_ENDPOINT_PRICE_FIELDS = [
         usageType: "promptTextTokens",
         label: "Prompt text",
         priceUnit: "million",
+        max: 0.2,
         rawUsagePaths: OPENAI_EMBEDDING_USAGE_PATHS.promptTextTokens,
     },
 ] as const;
@@ -416,6 +426,33 @@ export function communityEndpointPriceFieldsForModality(
         return spec.tokenPriceFields;
     }
     return spec.priceFields;
+}
+
+const PRICE_LIMIT_UNIT_LABELS = {
+    million: "per 1M tokens",
+    image: "per image",
+    second: "per second",
+    video_second: "per second",
+} as const;
+
+/** The first price above its field's cap, if any. */
+export function communityPriceAboveLimit(
+    listing: Pick<ProxyListingPayload, "modality" | "imagePricing" | "prices">,
+): CommunityEndpointPriceField | undefined {
+    return communityEndpointPriceFieldsForModality(
+        listing.modality,
+        listing.imagePricing,
+    ).find((field) => {
+        const max =
+            field.priceUnit === "million" ? field.max / 1_000_000 : field.max;
+        return !(listing.prices[field.key] <= max);
+    });
+}
+
+export function communityPriceLimitLabel(
+    field: CommunityEndpointPriceField,
+): string {
+    return `$${field.max} ${PRICE_LIMIT_UNIT_LABELS[field.priceUnit]}`;
 }
 
 export function communityEndpointSupportedEndpoints(

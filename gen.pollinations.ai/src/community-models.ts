@@ -6,6 +6,7 @@ import {
     communityEndpointPrices,
     communityModelDefinition,
     communityModelId,
+    communityPriceAboveLimit,
     effectiveCommunityEndpointVisibility,
     parseListingPayload,
     resolveEffectiveProxyListing,
@@ -157,13 +158,17 @@ export async function queryCommunityModelRegistryEntries(
                 pendingAt: row.pendingAt,
             });
         }
+        // A listing priced above a cap stays with its owner, as if private,
+        // until the owner lowers it. Its stored prices are left untouched.
         const effectiveVisibility =
-            proxyState?.visibility ??
-            effectiveCommunityEndpointVisibility(
-                row.visibility,
-                row.pendingVisibility,
-                row.pendingAt,
-            );
+            proxyState && communityPriceAboveLimit(proxyState.payload)
+                ? "private"
+                : (proxyState?.visibility ??
+                  effectiveCommunityEndpointVisibility(
+                      row.visibility,
+                      row.pendingVisibility,
+                      row.pendingAt,
+                  ));
         const identity = {
             id: row.id,
             ownerUserId: row.ownerUserId,

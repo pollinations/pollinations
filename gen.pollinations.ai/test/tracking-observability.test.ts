@@ -3019,6 +3019,11 @@ describe("tracking observability", () => {
                         "test-upstream-key",
                         env.BETTER_AUTH_SECRET,
                     ),
+                    // Within the caps, so other callers can reach it.
+                    ...communityEndpointPrices({
+                        promptTextPrice: 1 / 1_000_000,
+                        completionTextPrice: 2 / 1_000_000,
+                    }),
                 },
             );
             await db.insert(communityEndpointTable).values({
@@ -4110,7 +4115,14 @@ describe("trackResponse missing usage", () => {
 });
 
 describe("trackResponse community proxy usage", () => {
-    const proxy = createCommunityEndpoint("proxy-usage-owner");
+    // Cheap enough ($0.10 and $0.20 per 1M) that the token ceilings, not the
+    // $1 price ceiling, decide the cases below.
+    const proxy = createCommunityEndpoint("proxy-usage-owner", {
+        ...communityEndpointPrices({
+            promptTextPrice: 0.1 / 1_000_000,
+            completionTextPrice: 0.2 / 1_000_000,
+        }),
+    });
     const agent: CommunityEndpointRuntime = {
         ...proxy,
         type: "endpoint_agent",
@@ -4343,6 +4355,79 @@ describe("trackResponse community proxy usage", () => {
             isBilledUsage: true,
         });
     });
+    // The caller pays the requested model's price.
+    const requestFor = (endpoint: CommunityEndpointRuntime) => ({
+        ...requestTrackingFixture(),
+        modelRequested: endpoint.modelId,
+        resolvedModelRequested: endpoint.modelId,
+        modelDefinition: communityModelDefinition(endpoint),
+    });
+    // $200 per 1M completion tokens: 5,000 tokens cost exactly $1.
+    const pricey = createCommunityEndpoint("proxy-usage-owner", {
+        ...communityEndpointPrices({ completionTextPrice: 0.0002 }),
+    });
+
+    // A long call is still paid for, but never more than the ceiling.
+    it.each([
+        ["under a dollar", "4000", 0.8],
+        ["over a dollar", "10000", 1],
+    ])(
+        "bills a proxy's answer up to the price ceiling: %s",
+        async (_name, completionTokens, totalPrice) => {
+            const tracking = await trackResponse(
+                "generate.text",
+                requestFor(pricey),
+                json({ "x-usage-completion-text-tokens": completionTokens }),
+                served(pricey),
+            );
+            expect(tracking.isBilledUsage).toBe(true);
+            expect(tracking.price?.totalPrice).toBeCloseTo(totalPrice);
+            expect(tracking.price?.completionTextTokens).toBeCloseTo(
+                totalPrice,
+            );
+        },
+    );
+
+    // A fallback serves at the listing's prices, so the ceiling holds too.
+    it("bills a fallback's answer up to the listing's price ceiling", async () => {
+        const tracking = await trackResponse(
+            "generate.text",
+            requestFor(pricey),
+            json({ "x-usage-completion-text-tokens": "10000" }),
+            candidateFixture(),
+        );
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.price?.totalPrice).toBe(1);
+    });
+
+    // Media usage has no token ceiling: the price ceiling covers it.
+    it.each([
+        [12, 0.96],
+        [100, 1],
+        [-1, undefined],
+    ])(
+        "bills a failed image call up to the price ceiling: %i images",
+        async (images, totalPrice) => {
+            const image = createCommunityEndpoint("proxy-usage-owner", {
+                modality: "image",
+                ...communityEndpointPrices({ completionImagePrice: 0.08 }),
+            });
+            const tracking = await trackResponse(
+                "generate.image",
+                requestFor(image),
+                new Response(null, { status: 502 }),
+                served(image),
+                undefined,
+                new UpstreamError(502, {
+                    message: "Rejected after generation",
+                    billedUsage: { completionImageTokens: images },
+                }),
+            );
+            expect(tracking.isBilledUsage).toBe(totalPrice !== undefined);
+            if (totalPrice !== undefined)
+                expect(tracking.price?.totalPrice).toBeCloseTo(totalPrice);
+        },
+    );
 });
 
 function makeAdjustment(

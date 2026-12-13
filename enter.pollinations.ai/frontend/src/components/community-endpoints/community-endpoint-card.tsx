@@ -18,7 +18,13 @@ import {
     TokensIcon,
     XIcon,
 } from "@pollinations/ui";
-import { communityEndpointPriceFieldsForModality } from "@shared/community-endpoints.ts";
+import {
+    type CommunityEndpointPrices,
+    communityEndpointPriceFieldsForModality,
+    communityEndpointPrices,
+    communityPriceAboveLimit,
+    communityPriceLimitLabel,
+} from "@shared/community-endpoints.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -154,6 +160,10 @@ export function CommunityEndpointCard({
                 </Alert>
             )}
 
+            {endpoint.type === "proxy" && isPublic && (
+                <PriceLimitNotice endpoint={endpoint} />
+            )}
+
             {endpoint.type === "proxy" && !isPublic && (
                 <p className="mt-3 px-2 text-sm text-theme-text-muted">
                     Private calls are free. Your prices, accepted balance, and
@@ -255,6 +265,46 @@ export function CommunityEndpointCard({
                 listing={isPublic ? health : undefined}
             />
         </Surface>
+    );
+}
+
+function priceAboveLimit(
+    listing: Pick<ProxyCommunityEndpoint, "modality" | "imagePricing"> &
+        Partial<CommunityEndpointPrices>,
+) {
+    return communityPriceAboveLimit({
+        ...listing,
+        prices: communityEndpointPrices(listing),
+    });
+}
+
+// Gen serves a public model priced above a cap only to its owner, until a
+// price within the caps takes effect.
+function PriceLimitNotice({ endpoint }: { endpoint: ProxyCommunityEndpoint }) {
+    const pending = endpoint.pending;
+    const current = priceAboveLimit(endpoint);
+    const upcoming = pending
+        ? priceAboveLimit({
+              ...endpoint,
+              ...pending,
+              imagePricing: pending.imagePricing ?? endpoint.imagePricing,
+          })
+        : current;
+    if (!current && !upcoming) return null;
+    return (
+        <Alert
+            intent="danger"
+            className="mt-3"
+            title={
+                current
+                    ? "Only you can call this model"
+                    : "Only you will be able to call this model"
+            }
+        >
+            {upcoming
+                ? `${upcoming.label} costs more than the ${communityPriceLimitLabel(upcoming)} limit for community models. Lower it to offer the model to others; your other settings are kept.`
+                : `Your lower price opens it to others again on ${new Date(pending?.effectiveAt ?? "").toLocaleString()}.`}
+        </Alert>
     );
 }
 

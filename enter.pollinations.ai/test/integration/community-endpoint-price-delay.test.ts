@@ -217,6 +217,78 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
     });
 
+    test("a model saved above a cap can only be lowered or made private", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "over-cap-model",
+            title: "Over cap model",
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000001,
+        });
+        const id = created.id as string;
+        await publishPendingModel(accountToken, id);
+        // Saved before the caps existed.
+        await env.DB.prepare(
+            "UPDATE community_endpoint SET payload = json_set(payload, '$.prices.promptTextPrice', 0.000005) WHERE id = ?",
+        )
+            .bind(id)
+            .run();
+
+        const retitled = await SELF.fetch(`${endpointUrl}/${id}/update`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({ title: "Renamed" }),
+        });
+        expect(retitled.status).toBe(400);
+        expect(await retitled.text()).toContain("$4 per 1M tokens");
+
+        const lowered = await postModel(accountToken, `/${id}/update`, {
+            promptTextPrice: 0.000004,
+        });
+        expect(lowered).toMatchObject({ promptTextPrice: 0.000005 });
+        expect(lowered.pending).toMatchObject({ promptTextPrice: 0.000004 });
+
+        const hidden = await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+        expect(hidden).toMatchObject({ visibility: "private" });
+    });
+
+    test("a private model may be priced above a cap until it is published", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "private-over-cap",
+            title: "Private over cap",
+            visibility: "private",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000005,
+        });
+        const published = await SELF.fetch(
+            `${endpointUrl}/${created.id as string}/update`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify({ visibility: "public" }),
+            },
+        );
+        expect(published.status).toBe(400);
+    });
+
     test("paidOnly change on a public model is queued", async ({
         accountToken,
     }) => {
@@ -453,7 +525,7 @@ describe("community endpoint 3-hour price-change delay", () => {
 
         // Queue a price change.
         await postModel(accountToken, `/${created.id as string}/update`, {
-            promptTextPrice: 0.000005,
+            promptTextPrice: 0.000004,
         });
 
         // Going private adopts the queued price and clears the delay.
@@ -466,7 +538,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         expect(privateModel).toMatchObject({
             visibility: "private",
             pending: null,
-            promptTextPrice: 0.000005,
+            promptTextPrice: 0.000004,
             paidOnly: true,
             fallbacks: [target.modelId],
         });
@@ -528,7 +600,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         const priceUpdated = await postModel(
             accountToken,
             `/${created.id as string}/update`,
-            { promptTextPrice: 0.000005 },
+            { promptTextPrice: 0.000004 },
         );
 
         // Private model displays 0 prices.
@@ -542,7 +614,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         ).toBe("public");
         expect(
             (priceUpdated.pending as Record<string, unknown>).promptTextPrice,
-        ).toBe(0.000005);
+        ).toBe(0.000004);
         expect(
             Date.parse(
                 (priceUpdated.pending as Record<string, string>).effectiveAt,
@@ -691,7 +763,7 @@ describe("community endpoint 3-hour price-change delay", () => {
                 // A queued price change, then a new credential: going private
                 // applies the price and keeps the new credential.
                 await postModel(accountToken, `/${id}/update`, {
-                    promptTextPrice: 0.000005,
+                    promptTextPrice: 0.000004,
                 });
                 await postModel(accountToken, `/${id}/update`, {
                     bearerToken: "tok-2",
@@ -725,7 +797,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         expect(await read()).toMatchObject({
             visibility: "private",
             pending: null,
-            promptTextPrice: 0.000005,
+            promptTextPrice: 0.000004,
             noSuccess: { since: expect.any(String) },
         });
         expect(ciphertext((await stored())?.payload)).toBe(

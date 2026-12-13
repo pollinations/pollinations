@@ -130,7 +130,23 @@ Public models support these owner controls in the dashboard or Account API:
 - The provider profile at `POST /account/my-models/provider` sets the public provider name and service URL shared by your models.
 - Owners can make a model private without deleting it. Its prices and fallbacks are saved for later publication.
 
-Token prices cannot exceed $50 per 1M tokens. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
+Community models are meant to be the cheap option, so each price is capped near the upper end of the same price in the Pollinations catalog:
+
+| Price | Cap |
+| --- | --- |
+| Text prompt, prompt image | $4 per 1M tokens |
+| Text cached prompt | $0.40 per 1M tokens |
+| Text cache write | $10 per 1M tokens |
+| Text prompt audio | $8 per 1M tokens |
+| Text completion, reasoning | $20 per 1M tokens |
+| Text completion audio, speech | $50 per 1M tokens or characters |
+| Image, per image | $0.08 |
+| Image tokens: prompt text / prompt image / output | $5 / $8 / $40 per 1M tokens |
+| Embedding | $0.20 per 1M tokens |
+| Video | $0.10 per generated second |
+| Transcription | $0.012 per minute |
+
+A public model priced above a cap is served only to its owner until the price is lowered. Whatever usage an endpoint reports, one call is never billed more than $1 at the model's prices. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
 
 ## Call Your Model
 

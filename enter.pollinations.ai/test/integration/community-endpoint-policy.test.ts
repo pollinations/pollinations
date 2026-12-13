@@ -4,7 +4,6 @@ import {
     COMMUNITY_ENDPOINT_DESCRIPTION_MAX_LENGTH,
     communityEndpointPriceFieldsForModality,
     communityEndpointPrices,
-    MAX_COMMUNITY_PRICE_PER_TOKEN,
     parseListingPayload,
     staticFallbackRejection,
 } from "@shared/community-endpoints.ts";
@@ -667,7 +666,7 @@ describe("community endpoint configuration policy", () => {
             requiredSafetyFeatures: ["sexual", "violence"],
             paidOnly: true,
             perUserRpm: 2.5,
-            completionImagePrice: 0.2,
+            completionImagePrice: 0.05,
         });
         const published = await publishPendingModel(
             accountToken,
@@ -681,7 +680,7 @@ describe("community endpoint configuration policy", () => {
             requiredSafetyFeatures: ["sexual", "violence"],
             paidOnly: true,
             perUserRpm: 2.5,
-            completionImagePrice: 0.2,
+            completionImagePrice: 0.05,
         });
 
         const tokenPriced = await postModel(
@@ -696,7 +695,7 @@ describe("community endpoint configuration policy", () => {
             imagePricing: "request",
             promptTextPrice: 0,
             promptImagePrice: 0,
-            completionImagePrice: 0.2,
+            completionImagePrice: 0.05,
             paidOnly: true,
             requiredSafetyFeatures: ["sexual", "violence"],
             pending: {
@@ -800,7 +799,7 @@ describe("community endpoint configuration policy", () => {
         const textPrices = Object.fromEntries(
             communityEndpointPriceFieldsForModality("text").map((field) => [
                 field.key,
-                MAX_COMMUNITY_PRICE_PER_TOKEN,
+                field.max / 1_000_000,
             ]),
         );
         const cheaperPrices = { promptTextPrice: 0.000001 };

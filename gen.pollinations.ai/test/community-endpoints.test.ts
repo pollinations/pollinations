@@ -43,16 +43,12 @@ import {
     communityModelDefinition,
     communityModelId,
     communityPriceDefinition,
+    communityPriceLimitLabel,
     type EndpointAgentCapability,
     type EndpointAgentCommunityEndpointRuntime,
     isCommunityEndpointOwnerAllowed,
     isCommunityFallbackPricingAllowed,
     legacyCommunityModelId,
-    MAX_COMMUNITY_PRICE_PER_IMAGE,
-    MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
-    MAX_COMMUNITY_PRICE_PER_SECOND,
-    MAX_COMMUNITY_PRICE_PER_TOKEN,
-    MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND,
     MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     MIN_COMMUNITY_PRICE_PER_TOKEN,
     normalizeCommunityEndpointBearerToken,
@@ -1527,10 +1523,8 @@ describe("community endpoint helpers", () => {
             usageType: "promptAudioSeconds",
             priceUnit: "second",
         });
-        expect(MAX_COMMUNITY_PRICE_PER_SECOND).toBeGreaterThan(0);
-        expect(MAX_COMMUNITY_PRICE_PER_SECOND).toBeLessThan(
-            MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
-        );
+        // $0.012 per minute, written per second.
+        expect(field.max * 60).toBeCloseTo(0.012, 12);
     });
 
     it("builds community speech models billed per input character", () => {
@@ -3400,7 +3394,7 @@ fixtureTest(
                 "Bearer sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -3697,7 +3691,7 @@ fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
             bearerToken: "plain-token",
             visibility: "public",
             advertised: { streaming: false },
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00001,
         });
         expect(registered.status).toBe(200);
@@ -3769,9 +3763,9 @@ fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
         expect(upstreamStreams).toEqual([false, true, false, false]);
 
         // 5. Both calls are billed from the reported usage, like any other
-        // community model: 2 prompt + 3 completion tokens at 1e-5 each.
+        // community model: 2 prompt tokens at 4e-6 + 3 completion at 1e-5.
         const after = await getUserBalance(db, caller.userId);
-        expect(before.packBalance - after.packBalance).toBeCloseTo(10e-5, 9);
+        expect(before.packBalance - after.packBalance).toBeCloseTo(7.6e-5, 9);
         const billed = events.filter((event) => event.isBilledUsage === true);
         expect(billed).toHaveLength(2);
         for (const event of billed) {
@@ -3780,7 +3774,7 @@ fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
                 tokenCountPromptText: 2,
                 tokenCountCompletionText: 3,
             });
-            expect(event.totalPrice).toBeCloseTo(5e-5, 9);
+            expect(event.totalPrice).toBeCloseTo(3.8e-5, 9);
         }
 
         // Clients that stream by default over Chat Completions (Open WebUI)
@@ -3832,6 +3826,95 @@ fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
         }
     },
     20_000,
+);
+
+fixtureTest(
+    "serves a public model priced above a cap only to its owner",
+    async ({ apiKey }) => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const ownerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: ownerGithubUsername,
+            tierBalance: 1,
+        });
+        const { key: ownerApiKey } = await createTestApiKey({
+            name: "owner-key",
+            userId: ownerUserId,
+        });
+        const bearerTokenCiphertext = await encryptSecret(
+            "Bearer sk_saved_token",
+            env.BETTER_AUTH_SECRET,
+        );
+        // Saved before the caps: $4 per 1M prompt tokens is the cap, $5 is
+        // above it. Neither row is changed.
+        const listing = (name: string, promptTextPrice: number) => ({
+            id: `endpoint-${crypto.randomUUID()}`,
+            ownerUserId,
+            visibility: "public" as const,
+            name,
+            description: null,
+            baseUrl: "https://api.example.com/v1",
+            upstreamModel: "gpt-4.1-mini",
+            bearerTokenCiphertext,
+            promptTextPrice,
+            completionTextPrice: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        await insertCommunityEndpoints([
+            listing("at-cap", 4 / 1_000_000),
+            listing("above-cap", 5 / 1_000_000),
+        ]);
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) => {
+                const request = new Request(input, init);
+                if (isChatCompletionsRequest(request)) {
+                    return Response.json({
+                        id: "chatcmpl_cap",
+                        object: "chat.completion",
+                        model: "gpt-4.1-mini",
+                        choices: [
+                            {
+                                index: 0,
+                                message: { role: "assistant", content: "ok" },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: 2,
+                            completion_tokens: 3,
+                            total_tokens: 5,
+                        },
+                    });
+                }
+                if (isBillingFetch(request)) return Response.json({ data: [] });
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            }),
+        );
+        const call = async (key: string, name: string) => {
+            const response = await fetchGen(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: communityModelId(ownerGithubUsername, name),
+                        messages: [{ role: "user", content: "hello" }],
+                    }),
+                }),
+            );
+            await response.text();
+            return response.status;
+        };
+
+        await expect(call(apiKey, "at-cap")).resolves.toBe(200);
+        // Others get the same answer as for an unknown model.
+        await expect(call(apiKey, "above-cap")).resolves.toBe(400);
+        await expect(call(ownerApiKey, "above-cap")).resolves.toBe(200);
+    },
 );
 
 fixtureTest(
@@ -4449,8 +4532,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.000004,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -5371,7 +5454,7 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -5470,7 +5553,7 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -6495,7 +6578,7 @@ fixtureTest(
                     upstreamModel: "gpt-4.1-mini",
                     bearerToken: "sk_saved_token",
                     visibility: "public",
-                    promptTextPrice: 0.00001,
+                    promptTextPrice: 0.000004,
                     completionTextPrice: 0.00001,
                 }),
             }),
@@ -6569,7 +6652,7 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -6759,7 +6842,7 @@ fixtureTest(
                     upstreamModel: "openai",
                     bearerToken: "Bearer sk_pollinations_upstream",
                     visibility: "public",
-                    promptTextPrice: 0.00001,
+                    promptTextPrice: 0.000004,
                     completionTextPrice: 0.00001,
                 }),
             }),
@@ -6782,11 +6865,11 @@ fixtureTest(
             url: "https://gen.pollinations.ai/v1/chat/completions",
             upstreamModel: "openai",
             visibility: "private",
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00001,
             pending: {
                 visibility: "public",
-                promptTextPrice: 0.00001,
+                promptTextPrice: 0.000004,
                 completionTextPrice: 0.00001,
             },
         });
@@ -7347,6 +7430,8 @@ fixtureTest(
             ),
         ).toHaveLength(3);
 
+        const imageLimit =
+            communityEndpointPriceFieldsForModality("image")[0].max;
         const maximumImagePriceResponse = await fetchEnterApi(
             enterApi,
             new Request(
@@ -7358,7 +7443,7 @@ fixtureTest(
                         Authorization: await sessionAuthorization(ownerUserId),
                     },
                     body: JSON.stringify({
-                        completionImagePrice: MAX_COMMUNITY_PRICE_PER_IMAGE,
+                        completionImagePrice: imageLimit,
                     }),
                 },
             ),
@@ -7376,8 +7461,7 @@ fixtureTest(
                         Authorization: await sessionAuthorization(ownerUserId),
                     },
                     body: JSON.stringify({
-                        completionImagePrice:
-                            MAX_COMMUNITY_PRICE_PER_IMAGE + 0.01,
+                        completionImagePrice: imageLimit + 0.01,
                     }),
                 },
             ),
@@ -7767,7 +7851,8 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
                     },
                     body: JSON.stringify({
                         completionVideoPrice:
-                            MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND + 0.01,
+                            communityEndpointPriceFieldsForModality("video")[0]
+                                .max + 0.01,
                     }),
                 },
             ),
@@ -8049,7 +8134,7 @@ fixtureTest(
             baseUrl: "https://api.example.com/v1",
             upstreamModel: "text-embedding-3-small",
             bearerToken: "Bearer sk_embedding_upstream",
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.0000002,
         };
         const registerResponse = await fetchEnterApi(
             enterApi,
@@ -8172,7 +8257,7 @@ fixtureTest(
             name: registered.modelId,
             category: "embedding",
             community: true,
-            pricing: { promptTextTokens: "0.00001" },
+            pricing: { promptTextTokens: "0.0000002" },
         });
         expect(
             fetchMock.mock.calls.filter(
@@ -8423,7 +8508,7 @@ fixtureTest(
                         description: "Updated description",
                         visibility: "public",
                         paidOnly: true,
-                        promptTextPrice: 0.00001,
+                        promptTextPrice: 0.000004,
                         completionTextPrice: 0.00002,
                     }),
                 },
@@ -8440,7 +8525,7 @@ fixtureTest(
             pending: {
                 visibility: "public",
                 paidOnly: true,
-                promptTextPrice: 0.00001,
+                promptTextPrice: 0.000004,
                 completionTextPrice: 0.00002,
             },
         });
@@ -8491,7 +8576,7 @@ fixtureTest(
         );
         expect(tinyPriceResponse.status).toBe(200);
         await expect(tinyPriceResponse.json()).resolves.toMatchObject({
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             pending: { promptTextPrice: 1e-12 },
         });
 
@@ -8526,7 +8611,7 @@ fixtureTest(
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
-                        promptTextPrice: 0.00003,
+                        promptTextPrice: 0.000003,
                     }),
                 },
             ),
@@ -8535,10 +8620,10 @@ fixtureTest(
         await expect(priceOnlyResponse.json()).resolves.toMatchObject({
             visibility: "public",
             paidOnly: true,
-            promptTextPrice: 0.00001,
+            promptTextPrice: 0.000004,
             completionTextPrice: 0.00002,
             pending: {
-                promptTextPrice: 0.00003,
+                promptTextPrice: 0.000003,
                 completionTextPrice: 0.00002,
             },
         });
@@ -8551,7 +8636,7 @@ fixtureTest(
             paid_only: true,
             pricing: {
                 currency: "pollen",
-                promptTextTokens: "0.00003",
+                promptTextTokens: "0.000003",
                 completionTextTokens: "0.00002",
             },
         });
@@ -8582,7 +8667,7 @@ fixtureTest(
         await expect(privatizeResponse.json()).resolves.toMatchObject({
             visibility: "private",
             paidOnly: true,
-            promptTextPrice: 0.00003,
+            promptTextPrice: 0.000003,
             completionTextPrice: 0.00002,
             fallbacks: [secondCreated.modelId],
         });
@@ -8620,7 +8705,7 @@ fixtureTest(
         await expect(republishResponse.json()).resolves.toMatchObject({
             visibility: "private",
             paidOnly: true,
-            promptTextPrice: 0.00003,
+            promptTextPrice: 0.000003,
             completionTextPrice: 0.00002,
             pending: { visibility: "public" },
         });
@@ -8850,23 +8935,24 @@ fixtureTest(
             },
         });
 
-        const maximumResponse = await updatePrice(
-            MAX_COMMUNITY_PRICE_PER_TOKEN,
-        );
+        const promptField = communityEndpointPriceFieldsForModality(
+            "text",
+        ).find((field) => field.key === "promptTextPrice");
+        if (!promptField) throw new Error("text models price prompt text");
+        const maxPerToken = promptField.max / 1_000_000;
+        const maximumResponse = await updatePrice(maxPerToken);
         expect(maximumResponse.status).toBe(200);
         await expect(maximumResponse.json()).resolves.toMatchObject({
             promptTextPrice: 0,
             pending: {
-                promptTextPrice: MAX_COMMUNITY_PRICE_PER_TOKEN,
+                promptTextPrice: maxPerToken,
             },
         });
 
-        const aboveMaximumResponse = await updatePrice(
-            MAX_COMMUNITY_PRICE_PER_TOKEN * 1.01,
-        );
+        const aboveMaximumResponse = await updatePrice(maxPerToken * 1.01);
         expect(aboveMaximumResponse.status).toBe(400);
         expect(await aboveMaximumResponse.text()).toContain(
-            `$${MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS} per 1M tokens`,
+            communityPriceLimitLabel(promptField),
         );
 
         const belowMinimumResponse = await updatePrice(

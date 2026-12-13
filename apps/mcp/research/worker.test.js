@@ -570,6 +570,29 @@ test("arXiv parses Atom entries, maps sort names and rejects malformed IDs befor
     assert.equal(requests.length, 2);
 });
 
+test("arXiv reads category terms after other attributes in its Atom feed", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(`<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>https://arxiv.org/abs/1706.03762v1</id>
+    <title>Example paper</title>
+    <arxiv:primary_category xmlns:arxiv="http://arxiv.org/schemas/atom" term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category scheme='http://arxiv.org/schemas/atom' term='cs.CL'/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+</feed>`),
+    );
+    const c = await client(t);
+    const result = await call(c, "arxiv_search", { query: "example" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const [paper] = value(result).papers;
+    assert.equal(paper.primary_category, "cs.CL");
+    assert.deepEqual(paper.categories, ["cs.CL", "cs.LG"]);
+});
+
 test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
     mock.method(
         globalThis,

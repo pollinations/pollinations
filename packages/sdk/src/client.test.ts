@@ -12,6 +12,7 @@ import {
     generateVideo,
     getModels,
     resetClient,
+    transcribe,
 } from "./helpers.js";
 import type { EmbeddingInput } from "./index.js";
 import { PollinationsError } from "./types.js";
@@ -662,6 +663,39 @@ describe("Pollinations server-owned defaults", () => {
             Array(7).fill(undefined),
         );
         expect(bodyOf(fetchMock.mock.calls[6]).voice).toBeUndefined();
+    });
+
+    it("sends the speaker hint and returns typed diarized segments", async () => {
+        configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
+        const result = {
+            text: "Hello.",
+            segments: [
+                {
+                    type: "transcript.text.segment",
+                    id: "seg_001",
+                    speaker: "A",
+                    text: "Hello.",
+                    start: 0,
+                    end: 1,
+                },
+            ],
+        };
+        fetchMock.mockResolvedValue(makeResponse(result));
+        const audio = new Blob(["audio"], { type: "audio/wav" });
+        const options = {
+            responseFormat: "diarized_json",
+            speakersExpected: 2,
+        } as const;
+
+        const direct = await newClient().transcribe(audio, options);
+        const helper = await transcribe(audio, options);
+        expect(direct.segments[0].speaker).toBe("A");
+        expect(helper.segments[0].speaker).toBe("A");
+        for (const [, request] of fetchMock.mock.calls) {
+            const form = request.body as FormData;
+            expect(form.get("response_format")).toBe("diarized_json");
+            expect(form.get("speakers_expected")).toBe("2");
+        }
     });
 
     it("omits an unset transcription model", async () => {

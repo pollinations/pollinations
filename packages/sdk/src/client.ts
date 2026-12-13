@@ -55,6 +55,7 @@ import type {
     StemSeparationOptions,
     TextGenerateOptions,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionResponse,
     TranscriptionVerboseResponse,
     UploadOptions,
@@ -1565,6 +1566,10 @@ export class Pollinations {
      */
     async transcribe(
         audio: ArrayBuffer | Blob,
+        options: TranscribeOptions & { responseFormat: "diarized_json" },
+    ): Promise<TranscriptionDiarizedResponse>;
+    async transcribe(
+        audio: ArrayBuffer | Blob,
         options: TranscribeOptions & { responseFormat: "verbose_json" },
     ): Promise<TranscriptionVerboseResponse>;
     async transcribe(
@@ -1574,7 +1579,7 @@ export class Pollinations {
     async transcribe(
         audio: ArrayBuffer | Blob,
         options: TranscribeOptions = {},
-    ): Promise<TranscriptionResponse | TranscriptionVerboseResponse> {
+    ): Promise<TranscriptionResponse> {
         const formData = new FormData();
 
         // Convert ArrayBuffer to Blob if needed
@@ -1603,6 +1608,11 @@ export class Pollinations {
         if (options.prompt) formData.append("prompt", options.prompt);
         if (options.temperature !== undefined)
             formData.append("temperature", String(options.temperature));
+        if (options.speakersExpected !== undefined)
+            formData.append(
+                "speakers_expected",
+                String(options.speakersExpected),
+            );
 
         const headers = this.getHeaders();
         // Don't set Content-Type - fetch sets it with boundary for FormData
@@ -1630,9 +1640,7 @@ export class Pollinations {
                     return { text };
                 }
 
-                return response.json() as Promise<
-                    TranscriptionResponse | TranscriptionVerboseResponse
-                >;
+                return response.json() as Promise<TranscriptionResponse>;
             },
         );
     }

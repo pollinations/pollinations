@@ -195,6 +195,7 @@ export type {
     Tool,
     ToolCall,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionModel,
     TranscriptionResponse,
     TranscriptionResponseFormat,

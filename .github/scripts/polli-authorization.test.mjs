@@ -52,11 +52,19 @@ test("write authorizes all four IDs on each supported event", () => {
     ];
     for (const id of writeIds) {
         for (const [eventName, event] of events) {
+            const enriched =
+                eventName === "issues"
+                    ? {
+                          ...event,
+                          issue: { ...event.issue, user: { id } },
+                          sender: { id, login: "maintainer" },
+                      }
+                    : { ...event, sender: { id, login: "maintainer" } };
             assert.equal(
                 invoke({
                     id,
                     eventName,
-                    event: { ...event, sender: { id, login: "maintainer" } },
+                    event: enriched,
                 }),
                 true,
             );
@@ -228,5 +236,88 @@ test("rejects malformed identities and cross-mode commands", () => {
             },
         }),
         false,
+    );
+});
+
+
+test("issues.assigned denies external issue authors even when assigned by a write maintainer", () => {
+    for (const [mode, cmd] of [
+        ["write", "!polli"],
+        ["read", "!askpolli"],
+    ]) {
+        assert.equal(
+            invoke({
+                id: writeIds[0],
+                mode,
+                eventName: "issues",
+                event: {
+                    action: "assigned",
+                    sender: { id: writeIds[0], login: "maintainer" },
+                    issue: {
+                        number: 42,
+                        user: { id: 999999 },
+                        title: `Triage me ${cmd}`,
+                        body: `<!-- ${cmd} -->`,
+                    },
+                },
+            }),
+            false,
+        );
+    }
+});
+
+test("issues.opened requires issue.user.id to match sender.id and issues.assigned allows maintainer-authored issues", () => {
+    assert.equal(
+        invoke({
+            id: writeIds[0],
+            mode: "write",
+            eventName: "issues",
+            event: {
+                action: "opened",
+                sender: { id: writeIds[0], login: "maintainer" },
+                issue: {
+                    number: 43,
+                    user: { id: 999999 },
+                    title: "!polli",
+                    body: null,
+                },
+            },
+        }),
+        false,
+    );
+    assert.equal(
+        invoke({
+            id: writeIds[0],
+            mode: "write",
+            eventName: "issues",
+            event: {
+                action: "opened",
+                sender: { id: writeIds[0], login: "maintainer" },
+                issue: {
+                    number: 44,
+                    title: "!polli",
+                    body: null,
+                },
+            },
+        }),
+        false,
+    );
+    assert.equal(
+        invoke({
+            id: writeIds[0],
+            mode: "write",
+            eventName: "issues",
+            event: {
+                action: "assigned",
+                sender: { id: writeIds[0], login: "maintainer" },
+                issue: {
+                    number: 45,
+                    user: { id: writeIds[1] },
+                    title: "!polli",
+                    body: null,
+                },
+            },
+        }),
+        true,
     );
 });

@@ -59,8 +59,21 @@ function commandTarget(eventName, event, command) {
         if (
             !["opened", "assigned"].includes(event.action) ||
             !validId(event.issue?.number) ||
+            !validId(event.issue?.user?.id) ||
             typeof event.issue?.title !== "string" ||
             (event.issue.body !== null && typeof event.issue.body !== "string")
+        ) {
+            return null;
+        }
+        if (
+            event.action === "opened" &&
+            event.issue.user.id !== event.sender?.id
+        ) {
+            return null;
+        }
+        if (
+            event.action === "assigned" &&
+            !WRITE_USER_IDS.has(event.issue.user.id)
         ) {
             return null;
         }

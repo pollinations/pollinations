@@ -8,9 +8,9 @@ import {
     imageProbeResult,
     MAX_TEXT_PROBE_BYTES,
     nextImageOperation,
-    probe,
     nextProbeAt,
     parseChatStream,
+    probe,
     recordProbe,
     textProbeResult,
 } from "./probes.js";

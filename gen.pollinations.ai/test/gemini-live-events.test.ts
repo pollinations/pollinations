@@ -405,18 +405,19 @@ describe("Gemini Live realtime events", () => {
 describe("Gemini streaming transcription", () => {
     function transcriptionSession() {
         const sendClient = vi.fn(),
+            sendGoogle = vi.fn(),
             onUsage = vi.fn(),
             onCommit = vi.fn();
         const s = createGeminiTranscribeEvents({
             model: "google/gemini-3.5-transcribe-live",
             sendClient,
             onUsage,
-            sendGoogle: vi.fn(),
+            sendGoogle,
             requestSetup: vi.fn(),
             cancelUnsentTurn: () => false,
             onCommit,
         });
-        return { s, sendClient, onUsage, onCommit };
+        return { s, sendClient, sendGoogle, onUsage, onCommit };
     }
 
     it("recovers from silence and requires a provider receipt for final text", () => {
@@ -500,4 +501,58 @@ describe("Gemini streaming transcription", () => {
             expect(s.pendingTurn()).toBe(true);
         },
     );
+
+    it("caps cumulative uncommitted audio bytes and resets after commit settlement", () => {
+        const { s, sendClient, sendGoogle, onUsage } = transcriptionSession();
+        // 4 MiB valid base64 (represents 3 MiB of whole PCM16 samples)
+        const fourMiB = "AAAAAAAA".repeat(512 * 1024);
+        s.client({ type: "input_audio_buffer.append", audio: fourMiB });
+        s.client({ type: "input_audio_buffer.append", audio: fourMiB });
+        const callsAtCap = sendGoogle.mock.calls.length;
+        // Third append pushes cumulative uncommitted input past 8 MiB
+        s.client({ type: "input_audio_buffer.append", audio: "AAA=" });
+        expect(sendGoogle).toHaveBeenCalledTimes(callsAtCap);
+        expect(sendClient).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                type: "error",
+                error: expect.objectContaining({
+                    code: "invalid_event",
+                }),
+            }),
+        );
+        // Commit & settle resets the per-utterance budget
+        s.client({ type: "input_audio_buffer.commit" });
+        s.google({
+            serverContent: { inputTranscription: { text: "Bounded" } },
+            usageMetadata: {
+                promptTokenCount: 100,
+                candidatesTokenCount: 2,
+                totalTokenCount: 102,
+                promptTokensDetails: [{ modality: "AUDIO", tokenCount: 100 }],
+                candidatesTokensDetails: [{ modality: "TEXT", tokenCount: 2 }],
+            },
+        });
+        expect(onUsage).toHaveBeenCalledOnce();
+        const afterSettleCalls = sendGoogle.mock.calls.length;
+        s.client({ type: "input_audio_buffer.append", audio: "AAA=" });
+        expect(sendGoogle.mock.calls.length).toBeGreaterThan(afterSettleCalls);
+    });
+
+    it("caps cumulative uncommitted audio frame count at 1024 frames", () => {
+        const { s, sendClient, sendGoogle } = transcriptionSession();
+        for (let i = 0; i < 1024; i++) {
+            s.client({ type: "input_audio_buffer.append", audio: "AAA=" });
+        }
+        const callsAtCap = sendGoogle.mock.calls.length;
+        s.client({ type: "input_audio_buffer.append", audio: "AAA=" });
+        expect(sendGoogle).toHaveBeenCalledTimes(callsAtCap);
+        expect(sendClient).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                type: "error",
+                error: expect.objectContaining({
+                    code: "invalid_event",
+                }),
+            }),
+        );
+    });
 });

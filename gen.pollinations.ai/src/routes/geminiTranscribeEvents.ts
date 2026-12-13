@@ -74,6 +74,10 @@ export function createGeminiTranscribeEvents({
     let upstreamItem: string | undefined;
     let previous: string | null = null;
     let emitted = "";
+    const maxUtteranceInput = 8 * 1024 * 1024;
+    const maxUtteranceFrames = 1024;
+    let utteranceInput = 0;
+    let utteranceFrames = 0;
     const emit = (type: string, fields: object) =>
         sendClient({
             type,
@@ -116,6 +120,8 @@ export function createGeminiTranscribeEvents({
         item = undefined;
         emitted = "";
         committed = false;
+        utteranceInput = 0;
+        utteranceFrames = 0;
     };
     const noTranscript = () => {
         emit("conversation.item.input_audio_transcription.failed", {
@@ -184,7 +190,7 @@ export function createGeminiTranscribeEvents({
                 return error(
                     "Wait for the completed transcript before appending audio.",
                 );
-            if (!audio || audio.length > 8 * 1024 * 1024)
+            if (!audio || audio.length > maxUtteranceInput)
                 return error("Expected base64 PCM16 audio within 8 MiB.");
             try {
                 const n = atob(audio).length;
@@ -192,12 +198,21 @@ export function createGeminiTranscribeEvents({
             } catch {
                 return error("Expected whole PCM16 samples in base64.");
             }
+            if (
+                utteranceFrames >= maxUtteranceFrames ||
+                utteranceInput + audio.length > maxUtteranceInput
+            )
+                return error(
+                    "Pending transcription utterance is full; commit before appending more audio.",
+                );
             if (!item) {
                 item = `item_${crypto.randomUUID()}`;
                 started = true;
                 requestSetup();
                 sendGoogle({ realtimeInput: { activityStart: {} } });
             }
+            utteranceFrames += 1;
+            utteranceInput += audio.length;
             sendGoogle({
                 realtimeInput: {
                     audio: { mimeType: `audio/pcm;rate=${rate}`, data: audio },

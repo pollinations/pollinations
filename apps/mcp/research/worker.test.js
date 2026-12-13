@@ -5,6 +5,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { abstractToText } from "./tools/europe-pmc.js";
+import { extractSection } from "./tools/rfc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -307,6 +308,73 @@ test("Wikidata counts only valued statements toward the per-property cap", async
     assert.equal(value(result).returned_properties, 1);
 });
 
+test("Wikidata keeps the preferred statement and dates when it caps claims", async (t) => {
+    const population = (amount, rank, time) => ({
+        rank,
+        mainsnak: {
+            datatype: "quantity",
+            datavalue: { value: { amount, unit: "1" } },
+        },
+        qualifiers: {
+            P585: [
+                {
+                    datatype: "time",
+                    datavalue: {
+                        value: {
+                            time,
+                            precision: 9,
+                            calendarmodel:
+                                "http://www.wikidata.org/entity/Q1985727",
+                        },
+                    },
+                },
+            ],
+        },
+    });
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.searchParams.get("action") === "wbgetentities")
+            return Response.json({ entities: { Q30: { type: "item" } } });
+        return Response.json({
+            claims: {
+                P1082: [
+                    population("+1", "deprecated", "+1780-00-00T00:00:00Z"),
+                    population("+3929214", "normal", "+1790-00-00T00:00:00Z"),
+                    population("+5308483", "normal", "+1800-00-00T00:00:00Z"),
+                    population("+340", "preferred", "+2024-00-00T00:00:00Z"),
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q30",
+        properties: ["P1082"],
+        max_claims_per_property: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).claims.P1082, [
+        {
+            value: { amount: "+340", unit: null },
+            rank: "preferred",
+            point_in_time: {
+                time: "+2024-00-00T00:00:00Z",
+                precision: 9,
+                calendar: "http://www.wikidata.org/entity/Q1985727",
+            },
+        },
+        {
+            value: { amount: "+3929214", unit: null },
+            rank: "normal",
+            point_in_time: {
+                time: "+1790-00-00T00:00:00Z",
+                precision: 9,
+                calendar: "http://www.wikidata.org/entity/Q1985727",
+            },
+        },
+    ]);
+});
+
 test("Wikidata uses the base language for labels and sitelinks on variants", async (t) => {
     let sitefilter;
     let languages;
@@ -524,6 +592,11 @@ test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).id, "math.GT/0309136");
     assert.equal(value(result).version, 2);
+    assert.equal(value(result).url, "https://arxiv.org/abs/math.GT/0309136v2");
+    assert.equal(
+        value(result).pdf_url,
+        "https://arxiv.org/pdf/math.GT/0309136v2",
+    );
 });
 
 test("arXiv error entries pass on arXiv's message", async (t) => {
@@ -1354,6 +1427,31 @@ test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", 
     assert.match(urls[0], /^https:\/\/openlibrary\.org\/search\.json\?q=/);
 });
 
+test("DataCite search finds a title with a colon and keeps field searches", async (t) => {
+    const queries = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const query = new URL(input).searchParams.get("query");
+        queries.push(query);
+        const found = query !== "Data from: soil";
+        return Response.json({
+            meta: { total: found ? 1 : 0 },
+            data: found ? [{ id: "10.5061/dryad.1", attributes: {} }] : [],
+        });
+    });
+    const c = await client(t);
+    const search = async (query) =>
+        value(await call(c, "datacite_search", { query }));
+    const title = await search("Data from: soil");
+    assert.equal(title.query, "Data from: soil");
+    assert.equal(title.total, 1);
+    await search("publisher: Zenodo");
+    assert.deepEqual(queries, [
+        "Data from: soil",
+        "Data from\\: soil",
+        "publisher: Zenodo",
+    ]);
+});
+
 test("DataCite search supports resource_type filtering and formats dataset and software DOI lookups", async (t) => {
     const requests = [];
     mock.method(globalThis, "fetch", async (input, init) => {
@@ -1711,4 +1809,22 @@ test("get_article accepts legacy publisher DOIs with SICI punctuation", async (t
     const invalid = await call(c, "get_article", { id: '10.1002/a"b' });
     assert.equal(invalid.isError, true);
     assert.equal(request.mock.callCount(), 1);
+});
+
+test("RFC section truncation distinguishes exact boundaries from omitted lines", () => {
+    const section = "1.  Introduction\nText";
+    const next = "\n2.  Next\nOther";
+    for (const text of [section, section + next]) {
+        const result = extractSection(text, { section: "1", maxLines: 2 });
+        assert.equal(result.content, section);
+        assert.equal(result.truncated, false);
+    }
+    for (const extra of ["\nMore text", "\n1.1.  Subsection"]) {
+        const result = extractSection(section + extra + next, {
+            section: "1",
+            maxLines: 2,
+        });
+        assert.equal(result.content, section);
+        assert.equal(result.truncated, true);
+    }
 });

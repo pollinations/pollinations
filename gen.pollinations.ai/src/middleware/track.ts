@@ -1222,12 +1222,16 @@ function streamErrorObject(event: object): object | undefined {
 }
 
 function streamError(raw: unknown): StreamError {
-    const { code, message } = (raw ?? {}) as {
+    const { code, message, status } = (raw ?? {}) as {
+        status?: unknown;
         code?: unknown;
         message?: unknown;
     };
     return {
-        status: classifyTextApiError(raw ?? {}, 502).status,
+        status:
+            code === "agent_error" && (status === 400 || status === 429)
+                ? status
+                : classifyTextApiError(raw ?? {}, 502).status,
         code: typeof code === "string" ? code : undefined,
         message: typeof message === "string" ? message : undefined,
     };

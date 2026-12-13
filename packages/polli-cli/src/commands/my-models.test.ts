@@ -342,3 +342,67 @@ describe("modelBody", () => {
         });
     });
 });
+
+describe("my-models price flag validation", () => {
+    const createArgs = [
+        "create",
+        "--name",
+        "price-test",
+        "--title",
+        "Price Test",
+        "--api",
+        "chat_completions",
+        "--url",
+        "https://example.test/v1/chat/completions",
+        "--bearer-token",
+        "upstream-token",
+    ];
+
+    function prepareCreate() {
+        setKeyOverride("sk_test");
+        vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+            Response.json({}),
+        );
+        vi.stubGlobal("fetch", fetch);
+        return { fetch };
+    }
+
+    it.each(["", " "])(
+        "rejects a blank --prompt-text-price %j instead of silently publishing a $0 price",
+        async (value) => {
+            const { fetch } = prepareCreate();
+            await expect(
+                myModelsCommand.parseAsync(
+                    [...createArgs, "--prompt-text-price", value],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow();
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["-1", "abc"])(
+        "rejects an invalid --prompt-text-price %j",
+        async (value) => {
+            const { fetch } = prepareCreate();
+            await expect(
+                myModelsCommand.parseAsync(
+                    [...createArgs, "--prompt-text-price", value],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow();
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it("still sends a valid price through to the API", async () => {
+        const { fetch } = prepareCreate();
+        await myModelsCommand.parseAsync(
+            [...createArgs, "--prompt-text-price", "0.5"],
+            { from: "user" },
+        );
+        expect(fetch).toHaveBeenCalledOnce();
+    });
+});

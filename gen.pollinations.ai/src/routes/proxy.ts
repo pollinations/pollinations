@@ -1242,6 +1242,7 @@ export const proxyRoutes = new Hono<Env>()
                 })
                 .strict(),
         ),
+        textBodyLimit,
         validator("json", Generate3dRequestBodySchema),
         resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
         track("generate.image"),
@@ -1332,6 +1333,7 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
+        textBodyLimit,
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),

@@ -55,7 +55,7 @@ async function fetchSource(source, fetchImpl, createFixedLengthStream) {
     let url = validateSourceUrl(source);
     let response;
     for (let redirects = 0; ; redirects += 1) {
-        response = await fetchImpl(url, { redirect: "manual" });
+        response = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
         if (response.status < 300 || response.status >= 400) break;
 
         const location = response.headers.get("location");

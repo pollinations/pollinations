@@ -27,26 +27,6 @@
         "deploy-cloudflare-production.yml:Deploy apps/visuals-mcp",
         "deploy-portkey-cloudflare.yml:deploy"
       ]
-    },
-    "22185": {
-      "merge_sha": "3e38ece002c8a799fb47a0491599baae18e244aa",
-      "merged_at": "2026-12-13T19:33:37Z",
-      "required": []
-    },
-    "22321": {
-      "merge_sha": "f0deadaee526a12609b41b15e6b515217ad07809",
-      "merged_at": "2026-12-13T20:00:56Z",
-      "required": []
-    },
-    "22406": {
-      "merge_sha": "19918ad6737953a6651e0c8385828ea1031f405f",
-      "merged_at": "2026-12-13T19:58:35Z",
-      "required": []
-    },
-    "22410": {
-      "merge_sha": "a65be9beae7e7990a3f955b4a92eaa8659ae4fcb",
-      "merged_at": "2026-12-13T19:33:37Z",
-      "required": []
     }
   },
   "production": "c5b6d55dbc250035bb1b035ad2c8f7b958eebf49",

@@ -419,6 +419,36 @@ describe("gen worker routing", () => {
         expect(await llms.text()).toContain("/llms-full.txt");
     });
 
+    it.each([
+        ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
+        [
+            "https://staging.gen.pollinations.ai",
+            "https://staging.enter.pollinations.ai",
+        ],
+        [
+            "https://dev.gen.pollinations.ai",
+            "https://dev.enter.pollinations.ai",
+        ],
+    ])(
+        "keeps agent index account links on the same tier as %s",
+        async (origin, enterOrigin) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`${origin}/llms.txt`),
+                envWithEnter(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            expect(body).toContain(
+                `[Create a secret key](${enterOrigin}/keys)`,
+            );
+            expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
+            expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+        },
+    );
+
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");
         expect(index.status).toBe(200);

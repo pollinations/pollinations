@@ -94,7 +94,10 @@ test("earthquakes use inclusive UTC dates, GeoJSON coordinates, fixed USGS egres
         assert.ok(init.signal instanceof AbortSignal);
         if (url.searchParams.has("eventid")) return Response.json(feature);
         assert.equal(url.searchParams.get("starttime"), "2026-01-01");
-        assert.equal(url.searchParams.get("endtime"), "2026-01-03");
+        assert.equal(
+            url.searchParams.get("endtime"),
+            "2026-01-02T23:59:59.999Z",
+        );
         assert.equal(url.searchParams.get("latitude"), "35.6");
         assert.equal(url.searchParams.get("maxradiuskm"), "100");
         return Response.json({ features: [feature] });
@@ -635,6 +638,50 @@ test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
     assert.equal(selfClosing.entries[0].title, "Empty");
     assert.equal(selfClosing.entries[1].title, "Next");
     assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("feed XML keeps its own title and description beside media and iTunes ones", () => {
+    const entry = (item) =>
+        parseFeed(
+            `<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>T</title><item>${item}</item></channel></rss>`,
+            "https://example.com/feed",
+            10,
+        ).entries[0];
+    const both = entry(
+        "<media:description>Photo</media:description><itunes:title>Short</itunes:title><title>Episode</title><description>Story</description>",
+    );
+    assert.equal(both.title, "Episode");
+    assert.equal(both.summary, "Story");
+    const extensionOnly = entry(
+        "<itunes:title>Short</itunes:title><itunes:summary>Notes</itunes:summary>",
+    );
+    assert.equal(extensionOnly.title, "Short");
+    assert.equal(extensionOnly.summary, "Notes");
+});
+
+test("feed XML reads an RSS link that carries a namespace declaration", () => {
+    const feed = parseFeed(
+        '<rss version="2.0"><channel><title>T</title><link xmlns="">https://example.com/</link><item><title>E</title><link xmlns:q="q">https://example.com/1</link></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(feed.link, "https://example.com/");
+    assert.equal(feed.entries[0].link, "https://example.com/1");
+});
+
+test("feed XML skips an empty summary element", () => {
+    const rss = parseFeed(
+        '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>T</title><item><title>E</title><description/><content:encoded><![CDATA[Full content]]></content:encoded></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(rss.entries[0].summary, "Full content");
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><entry><title>E</title><summary type="xhtml"/><content type="text">Full content</content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].summary, "Full content");
 });
 
 test("a self-closing Atom XHTML content does not swallow the next entry", () => {
@@ -1390,4 +1437,69 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     const result = await c.callTool({ name: "github_trending", arguments: {} });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /10 searches a minute/);
+});
+
+test("earthquake_search excludes midnight of the day after end_date", async (t) => {
+    const features = [
+        ["last-ms", "2026-01-02T23:59:59.999Z"],
+        ["next-day", "2026-01-03T00:00:00.000Z"],
+    ].map(([id, time]) => ({
+        id,
+        geometry: { coordinates: [0, 0, 10] },
+        properties: { time: Date.parse(time), mag: 5 },
+    }));
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const end = Date.parse(url.searchParams.get("endtime"));
+        // USGS includes events exactly at endtime.
+        return Response.json({
+            features: features.filter((event) => event.properties.time <= end),
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_search",
+        arguments: { start_date: "2026-01-02", end_date: "2026-01-02" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(
+        JSON.parse(result.content[0].text).map((event) => event.id),
+        ["last-ms"],
+    );
+});
+
+test("earthquake_event accepts longer historical catalogue identifiers", async (t) => {
+    const id = "iscgemsup16957820";
+    const feature = {
+        id: "iscgem16957820",
+        geometry: { coordinates: [160, 52, 35] },
+        properties: {
+            time: Date.parse("1904-06-25T14:45:39Z"),
+            mag: 7.5,
+            status: "reviewed",
+        },
+    };
+    const stub = t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "earthquake.usgs.gov");
+        assert.equal(url.searchParams.get("eventid"), id);
+        return Response.json(feature);
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_event",
+        arguments: { id },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).id, feature.id);
+    for (const invalid of ["us12345", "us123456&x=1", "us" + "a".repeat(31)]) {
+        const rejected = await c.callTool({
+            name: "earthquake_event",
+            arguments: { id: invalid },
+        });
+        assert.equal(rejected.isError, true);
+    }
+    assert.equal(stub.mock.callCount(), 1);
 });

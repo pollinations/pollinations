@@ -1439,6 +1439,40 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     assert.match(result.content[0].text, /10 searches a minute/);
 });
 
+for (const status of [204, 404]) {
+    test(`earthquake_search returns no events on USGS HTTP ${status}`, async (t) => {
+        t.mock.method(
+            globalThis,
+            "fetch",
+            async () => new Response(null, { status }),
+        );
+        const c = await client();
+        t.after(() => c.close());
+        const result = await c.callTool({
+            name: "earthquake_search",
+            arguments: { start_date: "2026-01-02", end_date: "2026-01-02" },
+        });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.deepEqual(JSON.parse(result.content[0].text), []);
+    });
+
+    test(`earthquake_event reports no matching id on USGS HTTP ${status}`, async (t) => {
+        t.mock.method(
+            globalThis,
+            "fetch",
+            async () => new Response(null, { status }),
+        );
+        const c = await client();
+        t.after(() => c.close());
+        const result = await c.callTool({
+            name: "earthquake_event",
+            arguments: { id: "us6000tytg" },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /No earthquake with id/);
+    });
+}
+
 test("earthquake_search excludes midnight of the day after end_date", async (t) => {
     const features = [
         ["last-ms", "2026-01-02T23:59:59.999Z"],

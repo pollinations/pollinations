@@ -28,6 +28,9 @@ export const ModelListQueryParamsSchema = z.object({
     category: z.enum(MODEL_CATEGORIES).optional().meta({
         description: "Filter by model category.",
     }),
+    type: z.enum(MODEL_CATEGORIES).optional().meta({
+        description: "Alias for `category`.",
+    }),
     capabilities: z
         .string()
         .optional()

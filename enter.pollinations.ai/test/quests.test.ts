@@ -2590,7 +2590,7 @@ test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or be
 });
 
 // The user's PR and quest bounty rewards after a quest check.
-async function checkPrRewards(userId: string) {
+async function checkPrRewards(userId: string, prefix?: string) {
     await checkQuestsForUser(env, userId);
     const rewards = await drizzle(env.DB, { schema })
         .select({
@@ -2600,10 +2600,11 @@ async function checkPrRewards(userId: string) {
         .from(schema.rewards)
         .where(eq(schema.rewards.userId, userId));
     return rewards
-        .filter(
-            (reward) =>
-                reward.questId.includes("merged_pr") ||
-                reward.questId.startsWith("github:issue:"),
+        .filter((reward) =>
+            prefix
+                ? reward.questId.startsWith(prefix)
+                : reward.questId.includes("merged_pr") ||
+                  reward.questId.startsWith("github:issue:"),
         )
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
@@ -2707,6 +2708,118 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         { questId: "github:issue:9401", pollenAmount: 3 },
         ...paid.slice(1),
         { questId: "merged_pr", pollenAmount: 5 },
+    ]);
+});
+
+test("a maintainer's merged PR pays the contributors it credits as co-authors", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    if (user.githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const coAuthors = [
+        { login: user.githubUsername ?? "", databaseId: user.githubId },
+    ];
+    const pr = (number: number, rest: object = {}) => ({
+        number,
+        authorLogin: "maintainer",
+        authorId: 777,
+        authorAssociation: "MEMBER",
+        mergedAt: "2026-11-06T00:00:00Z",
+        coAuthors,
+        ...rest,
+    });
+    mocks.github.state.mergedPullRequests.push(
+        pr(9601, { labels: ["reward-10"] }),
+        pr(9602),
+        // Only maintainers' PRs, merged into main since the start date, pay.
+        pr(9603, { authorAssociation: "CONTRIBUTOR" }),
+        pr(9604, { mergedAt: "2026-11-04T23:59:59Z" }),
+        pr(9605, { base: "production" }),
+        // Co-authors already paid by hand.
+        pr(9607, { labels: ["CO-AUTHORS-PAID"] }),
+        // The login matches, but the commit names another GitHub account.
+        pr(9606, {
+            coAuthors: [{ login: coAuthors[0].login, databaseId: 888 }],
+        }),
+    );
+
+    const paid = [
+        { questId: "github:merged_pr:9601", pollenAmount: 10 },
+        { questId: "github:merged_pr:9602", pollenAmount: 5 },
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+});
+
+test("a published security advisory pays each credited finder by its severity, once", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    const githubId = user.githubId;
+    if (githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const advisory = (
+        ghsa_id: string,
+        severity: string | null,
+        rest: object = {},
+    ) => ({
+        ghsa_id,
+        state: "published" as const,
+        severity,
+        credits: [{ id: githubId, type: "finder", state: "accepted" }],
+        ...rest,
+    });
+    mocks.github.state.advisories.push(
+        advisory("GHSA-aaaa-aaaa-aaaa", "medium"),
+        advisory("GHSA-dddd-dddd-dddd", "low"),
+        advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
+            credits: [{ id: githubId, type: "reporter", state: "accepted" }],
+        }),
+        // Unpublished, unrated, someone else's, a pending credit,
+        // or a credit for fixing it: nothing.
+        advisory("GHSA-cccc-cccc-cccc", "high", { state: "triage" }),
+        advisory("GHSA-ffff-ffff-ffff", null),
+        advisory("GHSA-gggg-gggg-gggg", "high", {
+            credits: [{ id: 888, type: "finder", state: "accepted" }],
+        }),
+        advisory("GHSA-hhhh-hhhh-hhhh", "high", {
+            credits: [{ id: githubId, type: "finder", state: "pending" }],
+        }),
+        advisory("GHSA-iiii-iiii-iiii", "high", {
+            credits: [
+                {
+                    id: githubId,
+                    type: "remediation_developer",
+                    state: "accepted",
+                },
+            ],
+        }),
+    );
+
+    const advisoryRewards = () => checkPrRewards(user.id, "github:advisory:");
+    const paid = [
+        { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 10 },
+        { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 25 },
+        { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
+    ];
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A severity changed after payout pays nothing more.
+    const first = mocks.github.state.advisories[0];
+    if (first) first.severity = "critical";
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A credit accepted after publication pays on the next check.
+    const pending = mocks.github.state.advisories.find(
+        (advisory) => advisory.ghsa_id === "GHSA-hhhh-hhhh-hhhh",
+    );
+    if (pending) pending.credits[0].state = "accepted";
+    expect(await advisoryRewards()).toEqual([
+        ...paid,
+        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 25 },
     ]);
 });
 

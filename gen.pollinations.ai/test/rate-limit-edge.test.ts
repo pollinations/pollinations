@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { rateLimit } from "@shared/rate-limit.ts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -209,5 +210,84 @@ describe("enter rate limit", () => {
             );
         }
         expect(statuses).toEqual(Array(10).fill(200));
+    });
+});
+
+// A hosted agent run mints a fresh `ag_` run token per run, and its model and
+// MCP hops bill to the parent key, so they count against the parent key rather
+// than a new bucket per run token.
+describe("hosted agent run tokens", () => {
+    const secret = "rate-limit-test-secret";
+    const runBindings = () => ({ ...bindings(), BETTER_AUTH_SECRET: secret });
+
+    /** A genuinely signed run token, a distinct one per call like the runtime mints. */
+    const runToken = (parentKeyId: string) =>
+        signAgentRunToken({
+            secret,
+            parentApiKeyId: parentKeyId,
+            parentRequestId: crypto.randomUUID(),
+        });
+
+    /** An `ag_` bearer that claims `parentKeyId` but whose signature no secret verifies. */
+    function forgedToken(parentKeyId: string) {
+        const b64url = (value: object) =>
+            btoa(JSON.stringify(value))
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_")
+                .replace(/=+$/, "");
+        return `ag_${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({
+            sub: parentKeyId,
+            jti: crypto.randomUUID(),
+            parentRequestId: "forged",
+            iat: 1,
+            exp: 9999999999,
+            iss: "gen.pollinations.ai",
+            aud: "pollinations-api",
+        })}.forged`;
+    }
+
+    it("counts every run against the parent key, not a fresh bucket per run token", async () => {
+        const env = runBindings();
+        const statuses = [];
+        for (let run = 0; run < 4; run++) {
+            const key = await runToken("parent-1");
+            statuses.push(
+                (await send(env, { key, ip: `203.0.113.${run}` })).status,
+            );
+        }
+        // The fourth run for the same parent key is over the key limit (3)...
+        expect(statuses).toEqual([200, 200, 200, 429]);
+        // ...while another parent key still has its own budget.
+        const other = await runToken("parent-2");
+        expect((await send(env, { key: other })).status).toBe(200);
+    });
+
+    it("limits a forged run token as its own key, not the parent it names", async () => {
+        const env = runBindings();
+        for (let i = 0; i < 3; i++) {
+            const key = forgedToken("parent-1");
+            expect(
+                (await send(env, { key, ip: `203.0.113.${i}` })).status,
+            ).toBe(200);
+        }
+        // parent-1's genuine runs still have their full budget.
+        for (let i = 0; i < 3; i++) {
+            const key = await runToken("parent-1");
+            expect(
+                (await send(env, { key, ip: `198.51.100.${i}` })).status,
+            ).toBe(200);
+        }
+    });
+
+    it("counts run tokens as plain keys without a signing secret", async () => {
+        const env = bindings();
+        const statuses = [];
+        for (let run = 0; run < 4; run++) {
+            const key = await runToken("parent-1");
+            statuses.push(
+                (await send(env, { key, ip: `203.0.113.${run}` })).status,
+            );
+        }
+        expect(statuses).toEqual([200, 200, 200, 200]);
     });
 });

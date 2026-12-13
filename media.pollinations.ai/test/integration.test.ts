@@ -1111,6 +1111,20 @@ describe("media.pollinations.ai", () => {
         }
     });
 
+    it("percent-encodes RFC 8187 delimiters in a filename", async () => {
+        const name = "it's (1)*.png";
+        const { status, body } = await uploadViaForm(VALID_KEY, {
+            fileName: name,
+        });
+        expect(status).toBe(200);
+        const upload = body as UploadResponse;
+
+        const getRes = await SELF.fetch(upload.url);
+        expect(getRes.headers.get("content-disposition")).toBe(
+            "inline; filename*=UTF-8''it%27s%20%281%29%2A.png",
+        );
+    });
+
     it("reads raw-upload filenames from filename* before X-File-Name", () => {
         const name = (headers: Record<string, string>) =>
             rawUploadFileName(new Headers(headers));

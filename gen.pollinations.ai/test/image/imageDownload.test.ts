@@ -1,6 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+    downloadImageAsBase64,
     downloadUserImage,
     readImageDimensions,
     toDataUri,
@@ -247,6 +248,11 @@ describe("toDataUri", () => {
         const output = await Promise.all(inputs.map(toDataUri));
 
         expect(output).toEqual(inputs);
+        for (const input of inputs) {
+            const { mimeType, base64 } = await downloadImageAsBase64(input);
+            expect(mimeType).toBe("image/png");
+            expect(base64).toBe(input.slice(input.indexOf(",") + 1));
+        }
         expect(decode.mock.calls.every(([input]) => input.length <= 4)).toBe(
             true,
         );

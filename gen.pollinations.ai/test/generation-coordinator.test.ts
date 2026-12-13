@@ -948,45 +948,6 @@ describe("GenerationCoordinator", () => {
         }
     });
 
-    it("reads a job record left in the pre-V2 namespace until it expires", async () => {
-        const owner = await createTestApiKey();
-        const other = await createTestApiKey();
-        const id = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-            b.toString(16).padStart(2, "0"),
-        ).join("");
-        const legacy = env.GENERATION_COORDINATOR_LEGACY;
-        if (!legacy) throw new Error("Legacy coordinator binding is missing");
-        await runInDurableObject(
-            legacy.getByName(id),
-            async (_coordinator, state) => {
-                await state.storage.put("async", {
-                    ownerIds: [owner.userId],
-                    cache: { storage: "media", key: `legacy-${id}` },
-                    status: "pending",
-                    createdAt: Date.now(),
-                });
-            },
-        );
-        const status = (key: string) =>
-            SELF.fetch(`https://gen.pollinations.ai/v1/jobs/${id}`, {
-                headers: { authorization: `Bearer ${key}` },
-            });
-
-        const ownerResponse = await status(owner.key);
-        expect(ownerResponse.status).toBe(200);
-        expect(await ownerResponse.json()).toMatchObject({
-            id,
-            status: "pending",
-        });
-        const otherResponse = await status(other.key);
-        expect(otherResponse.status).toBe(404);
-        await otherResponse.text();
-        // The new namespace never saw this job.
-        expect(
-            await env.GENERATION_COORDINATOR.getByName(id).status(owner.userId),
-        ).toBeNull();
-    });
-
     it("hands a failed job to the public origin with the alarm's outcome, once", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
         const inAlarm = await runAlarmJob();

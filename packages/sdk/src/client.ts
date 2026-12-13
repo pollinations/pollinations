@@ -1156,6 +1156,13 @@ export class Pollinations {
                 }
                 const error = chatCompletionError(data);
                 if (error) throw error;
+                if (!Array.isArray(data.choices)) {
+                    throw new PollinationsError(
+                        "Invalid chat completion response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 return data;
             },
         );

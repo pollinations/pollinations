@@ -2198,6 +2198,19 @@ describe("3D, model status and timestamped speech", () => {
         );
     });
 
+    it.each([{}, { choices: null }, { choices: {} }])(
+        "rejects an invalid non-streaming choices field: %j",
+        async (body) => {
+            fetchMock.mockResolvedValue(makeResponse(body));
+            const client = newClient();
+            const expected = { code: "INVALID_RESPONSE", status: 502 };
+            await expect(
+                client.chat([{ role: "user", content: "test" }]),
+            ).rejects.toMatchObject(expected);
+            await expect(client.text("test")).rejects.toMatchObject(expected);
+        },
+    );
+
     it.each([
         [{ timeout: 50 }, 50],
         [{ timeout: 50, videoTimeout: 20 }, 20],

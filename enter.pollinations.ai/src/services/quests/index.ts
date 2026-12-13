@@ -1,3 +1,4 @@
+import { type QuestDefinition, questState } from "./definitions.ts";
 import * as accountSetup from "./groups/account-setup.ts";
 import * as agentUsage from "./groups/agent-usage.ts";
 import * as appGrowth from "./groups/app-growth.ts";
@@ -7,6 +8,24 @@ import * as githubProfile from "./groups/github-profile.ts";
 import * as modelUsage from "./groups/model-usage.ts";
 import * as referrals from "./groups/referrals.ts";
 import type { QuestCard, QuestEvaluationContext, QuestGroup } from "./types.ts";
+
+// Only these quests can be earned through either sign-in provider.
+const crossProviderQuests: QuestDefinition[] = [
+    ...accountSetup.QUESTS,
+    ...agentUsage.QUESTS,
+    ...modelUsage.QUESTS,
+    appGrowth.paidAppUsageQuest,
+];
+export const CROSS_PROVIDER_QUEST_IDS = new Set(
+    crossProviderQuests
+        .filter(
+            (q) =>
+                q.scope === "perUser" &&
+                !q.repeatable &&
+                questState(q) === "available",
+        )
+        .map((q) => q.id),
+);
 
 export const ACCOUNT_SETUP_QUEST_GROUP: QuestGroup = {
     id: "account-setup",

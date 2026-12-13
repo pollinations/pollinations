@@ -8,7 +8,7 @@ import {
 import * as schema from "@shared/db/better-auth.ts";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { QUEST_GROUPS } from "./quests/index.ts";
+import { CROSS_PROVIDER_QUEST_IDS, QUEST_GROUPS } from "./quests/index.ts";
 import {
     type QuestEvaluation,
     type QuestEvaluationContext,
@@ -48,39 +48,29 @@ export async function checkQuestsForUser(
         log.warn("QUEST_CHECK_USER_NOT_FOUND: userId={userId}", { userId });
         throw new Error(`Quest user not found: ${userId}`);
     }
-    log.info(
-        "QUEST_CHECK_USER_LOADED: userId={userId} githubId={githubId} githubUsername={githubUsername}",
-        {
-            userId: user.id,
-            githubId: user.githubId,
-            githubUsername: user.githubUsername,
-        },
-    );
 
     const ctx: QuestEvaluationContext = { db, env };
     const sourceResults = await Promise.all(
         groups.map((group) => evaluateGroup(ctx, group, user)),
     );
     const candidates = sourceResults.flatMap((entry) => entry.proposals);
-    const identities = await questIdentities(
-        ctx,
-        user,
-        new Set(candidates.map(({ quest }) => quest.id)),
+    const keys = candidates.flatMap(({ quest }) =>
+        providerKeys(quest.id, user),
     );
-    const keys = [...identities.keys()];
     const markers = keys.map((key) => linkedKey(env, key));
     const { rewards } = schema;
+    const owned = eq(rewards.userId, user.id);
     const rows = await db
         .select({ questId: rewards.questId })
         .from(rewards)
         .where(
-            or(
-                eq(rewards.userId, user.id),
-                keys.length ? inArray(rewards.idempotencyKey, keys) : undefined,
-                markers.length
-                    ? inArray(rewards.linkedIdentityKey, markers)
-                    : undefined,
-            ),
+            keys.length
+                ? or(
+                      owned,
+                      inArray(rewards.idempotencyKey, keys),
+                      inArray(rewards.linkedIdentityKey, markers),
+                  )
+                : owned,
         );
     const earned = new Set(rows.map((row) => row.questId));
     const proposals = candidates.filter(
@@ -91,37 +81,24 @@ export async function checkQuestsForUser(
     );
     const rewardInputs = proposals.map((proposal) => {
         const reward = toReward(proposal, user);
-        const other = identities.get(reward.idempotencyKey);
-        if (other) reward.linkedIdentityKey = linkedKey(env, other);
+        reward.linkedIdentityKey = otherMarker(env, user, reward);
         return reward;
     });
-    log.info(
-        "QUEST_CHECK_PROPOSALS: userId={userId} count={count} proposals={proposals}",
-        {
-            userId: user.id,
-            count: rewardInputs.length,
-            proposals: rewardInputs.map((r) => ({
-                questId: r.questId,
-                amount: r.amount,
-                bucket: r.bucket,
-            })),
-        },
-    );
 
-    const recorded = await recordRewards(ctx.db, rewardInputs);
+    const recorded = await recordRewards(db, rewardInputs);
     if (proposals.some(({ quest }) => quest.id === AUTO_CLAIM_QUEST_ID)) {
-        const pending = await ctx.db
-            .select({ id: schema.rewards.id })
-            .from(schema.rewards)
+        const pending = await db
+            .select({ id: rewards.id })
+            .from(rewards)
             .where(
                 and(
-                    eq(schema.rewards.userId, user.id),
-                    isNull(schema.rewards.claimedAt),
-                    eq(schema.rewards.questId, AUTO_CLAIM_QUEST_ID),
+                    owned,
+                    isNull(rewards.claimedAt),
+                    eq(rewards.questId, AUTO_CLAIM_QUEST_ID),
                 ),
             );
         for (const reward of pending) {
-            await claimReward(ctx.db, {
+            await claimReward(db, {
                 rewardId: reward.id,
                 userId: user.id,
             });
@@ -142,39 +119,27 @@ export async function checkQuestsForUser(
     return result;
 }
 
-// Each eligible provider key points to the other verified key, if any.
-// Only enumerate static, cross-provider quests. No provider calls on deletion.
-async function questIdentities(
-    ctx: QuestEvaluationContext,
-    user: QuestUser,
-    questIds: Set<string>,
-) {
-    const keys = new Map<string, string | undefined>();
-    if (!questIds.size) return keys;
-    const groups = QUEST_GROUPS.filter((group) =>
-        ["account-setup", "agent-usage", "app-growth", "model-usage"].includes(
-            group.id,
-        ),
-    );
-    const cards = await Promise.all(
-        groups.map((group) => group.listQuestCards(ctx)),
-    );
-    for (const { id, state, repeatable } of cards.flat()) {
-        if (
-            !questIds.has(id) ||
-            state !== "available" ||
-            repeatable ||
-            id === "app_listed"
-        )
-            continue;
-        const github = user.githubId != null ? rewardKey(id, user) : undefined;
-        const google = user.googleId
-            ? rewardKey(id, { googleId: user.googleId })
-            : undefined;
-        if (github) keys.set(github, google);
-        if (google) keys.set(google, github);
-    }
+type Identity = Pick<QuestUser, "githubId" | "googleId">;
+
+function providerKeys(id: string | null, { githubId, googleId }: Identity) {
+    if (!id || !CROSS_PROVIDER_QUEST_IDS.has(id)) return [];
+    const keys = [];
+    if (githubId != null) keys.push(rewardKey(id, { githubId }));
+    if (googleId) keys.push(rewardKey(id, { googleId }));
     return keys;
+}
+
+// Only protect a reward whose original key matches one of these two identities.
+function otherMarker(
+    env: CloudflareBindings,
+    user: Identity,
+    reward: { questId?: string | null; idempotencyKey: string },
+) {
+    if (user.githubId == null || !user.googleId) return;
+    const keys = providerKeys(reward.questId ?? null, user);
+    if (!keys.includes(reward.idempotencyKey)) return;
+    const other = keys.find((key) => key !== reward.idempotencyKey);
+    return other && linkedKey(env, other);
 }
 
 function linkedKey(env: CloudflareBindings, key: string) {
@@ -184,41 +149,33 @@ function linkedKey(env: CloudflareBindings, key: string) {
         .digest("base64url");
 }
 
-// A provider may have been connected after earning, or before this protection
-// existed. Save only the missing marker while the link can still be verified.
+// Cover older rewards and providers linked after earning, before the link disappears.
 export async function protectLinkedRewards(
     env: CloudflareBindings,
-    userId: string,
+    { userId, accountId: googleId }: { userId: string; accountId: string },
 ) {
-    const db = drizzle(env.DB, { schema });
-    const user = await loadQuestUser(db, userId);
-    if (user?.githubId == null || !user.googleId) return;
-    const { rewards } = schema;
+    const db = drizzle(env.DB);
+    const { rewards, user } = schema;
+    const missing = isNull(rewards.linkedIdentityKey);
     const rows = await db
         .select({
             id: rewards.id,
             questId: rewards.questId,
-            key: rewards.idempotencyKey,
+            idempotencyKey: rewards.idempotencyKey,
+            githubId: user.githubId,
         })
         .from(rewards)
-        .where(
-            and(eq(rewards.userId, userId), isNull(rewards.linkedIdentityKey)),
-        );
-    const questIds = new Set(
-        rows.flatMap(({ questId }) => (questId ? [questId] : [])),
-    );
-    const identities = await questIdentities({ db, env }, user, questIds);
+        .innerJoin(user, eq(user.id, rewards.userId))
+        .where(and(eq(rewards.userId, userId), missing));
     const updates = [];
-    for (const { id, key } of rows) {
-        const other = identities.get(key);
-        if (!other) continue;
+    for (const { githubId, ...reward } of rows) {
+        const marker = otherMarker(env, { githubId, googleId }, reward);
+        if (!marker) continue;
         updates.push(
             db
                 .update(rewards)
-                .set({ linkedIdentityKey: linkedKey(env, other) })
-                .where(
-                    and(eq(rewards.id, id), isNull(rewards.linkedIdentityKey)),
-                ),
+                .set({ linkedIdentityKey: marker })
+                .where(and(eq(rewards.id, reward.id), missing)),
         );
     }
     const [first, ...rest] = updates;

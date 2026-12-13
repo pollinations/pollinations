@@ -394,7 +394,7 @@ export function createAuth(
                     // removes the provider rows during user deletion.
                     before: async (account) => {
                         if (account.providerId === "google")
-                            await protectLinkedRewards(env, account.userId);
+                            await protectLinkedRewards(env, account);
                     },
                 },
                 create: {

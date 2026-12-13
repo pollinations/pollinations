@@ -11,13 +11,69 @@ const DEFAULT_BASE_URL = "https://gen.pollinations.ai";
 const DEFAULT_TEMPLATE = "pollinations";
 const KEEP_SECONDS = 2 ** 31 - 1;
 const OUTPUT_LIMIT = 100_000;
+const MAX_READ_BYTES = OUTPUT_LIMIT * 4;
+const MIN_COMMAND_TIMEOUT_MS = 1_000;
+const MAX_COMMAND_TIMEOUT_MS = 300_000;
+const MAX_LIST_PAGES = 20;
+const MAX_LIST_SANDBOXES = 500;
 
 export const cut = (text) => {
-    const characters = [...text];
-    return characters.length > OUTPUT_LIMIT
-        ? `${characters.slice(0, OUTPUT_LIMIT).join("")}\n[cut at ${OUTPUT_LIMIT} characters]`
-        : text;
+    if (typeof text !== "string" || text.length <= OUTPUT_LIMIT) {
+        return text;
+    }
+    let count = 0;
+    let endIndex = 0;
+    for (const ch of text) {
+        if (count === OUTPUT_LIMIT) {
+            return `${text.slice(0, endIndex)}\n[cut at ${OUTPUT_LIMIT} characters]`;
+        }
+        endIndex += ch.length;
+        count += 1;
+    }
+    return text;
 };
+
+async function readBoundedTextStream(stream, maxBytes = MAX_READ_BYTES) {
+    if (typeof stream === "string") return cut(stream);
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let totalBytes = 0;
+    let text = "";
+    let truncatedByBytes = false;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk =
+                value instanceof Uint8Array
+                    ? value
+                    : new Uint8Array(value);
+            if (totalBytes + chunk.byteLength > maxBytes) {
+                const remaining = maxBytes - totalBytes;
+                if (remaining > 0) {
+                    text += decoder.decode(chunk.subarray(0, remaining), {
+                        stream: false,
+                    });
+                }
+                truncatedByBytes = true;
+                await reader.cancel();
+                break;
+            }
+            totalBytes += chunk.byteLength;
+            text += decoder.decode(chunk, { stream: true });
+        }
+        if (!truncatedByBytes) {
+            text += decoder.decode();
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const clipped = cut(text);
+    if (truncatedByBytes && !clipped.endsWith(`[cut at ${OUTPUT_LIMIT} characters]`)) {
+        return `${clipped}\n[cut at ${maxBytes} bytes]`;
+    }
+    return clipped;
+}
 
 function resolveApiUrl(env) {
     const baseUrl = (
@@ -143,8 +199,17 @@ function buildServer(token, env) {
                 ...(state ? { query: { state } } : {}),
             });
             const sandboxes = [];
-            while (paginator.hasNext) {
-                sandboxes.push(...(await paginator.nextItems()));
+            let pages = 0;
+            while (
+                paginator.hasNext &&
+                pages < MAX_LIST_PAGES &&
+                sandboxes.length < MAX_LIST_SANDBOXES
+            ) {
+                pages += 1;
+                const items = await paginator.nextItems();
+                sandboxes.push(
+                    ...items.slice(0, MAX_LIST_SANDBOXES - sandboxes.length),
+                );
             }
             return jsonResult(sandboxes);
         },
@@ -249,10 +314,11 @@ function buildServer(token, env) {
                 timeoutMs: z
                     .number()
                     .int()
-                    .min(0)
+                    .min(MIN_COMMAND_TIMEOUT_MS)
+                    .max(MAX_COMMAND_TIMEOUT_MS)
                     .optional()
                     .describe(
-                        "Command timeout in milliseconds (0 disables the timeout).",
+                        `Command timeout in milliseconds (${MIN_COMMAND_TIMEOUT_MS}–${MAX_COMMAND_TIMEOUT_MS}).`,
                     ),
             }),
         },
@@ -338,12 +404,13 @@ function buildServer(token, env) {
         },
         async ({ sandboxId, path, user }) => {
             const sandbox = await Sandbox.connect(sandboxId, apiOpts);
-            const content = await sandbox.files.read(path, {
-                format: "text",
+            const stream = await sandbox.files.read(path, {
+                format: "stream",
                 user,
             });
+            const text = await readBoundedTextStream(stream, MAX_READ_BYTES);
             return {
-                content: [{ type: "text", text: cut(content) }],
+                content: [{ type: "text", text }],
             };
         },
     );

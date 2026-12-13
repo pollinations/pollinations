@@ -4,6 +4,7 @@ import { getPollenPackByKey } from "@shared/pollen-packs.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type Stripe from "stripe";
 import type { Env } from "../env.ts";
@@ -266,6 +267,42 @@ async function creditCheckoutSessionOnce({
     }
 }
 
+export const MAX_STRIPE_WEBHOOK_BODY_BYTES = 1024 * 1024;
+export const STRIPE_TINYBIRD_INGEST_TIMEOUT_MS = 5_000;
+export const MAX_STRIPE_TINYBIRD_ERROR_BYTES = 16 * 1024;
+
+export async function readBoundedStripeTinybirdError(
+    response: Response,
+    maxBytes = MAX_STRIPE_TINYBIRD_ERROR_BYTES,
+): Promise<string> {
+    const body = response.body;
+    if (!body) return "";
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let out = "";
+    try {
+        while (total < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value || value.byteLength === 0) continue;
+            const remaining = maxBytes - total;
+            const chunk =
+                value.byteLength > remaining
+                    ? value.subarray(0, remaining)
+                    : value;
+            out += decoder.decode(chunk, { stream: true });
+            total += chunk.byteLength;
+            if (total >= maxBytes) break;
+        }
+        out += decoder.decode();
+        return out;
+    } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
+}
+
 async function sendStripeEventToTinybird(
     env: CloudflareBindings,
     data: StripeEventData,
@@ -312,13 +349,19 @@ async function sendStripeEventToTinybird(
                 "Content-Type": "application/x-ndjson",
             },
             body: JSON.stringify(event),
+            redirect: "manual",
+            signal: AbortSignal.timeout(STRIPE_TINYBIRD_INGEST_TIMEOUT_MS),
         });
 
         if (!response.ok) {
-            const errorText = await response.text();
+            const errorText = await readBoundedStripeTinybirdError(
+                response,
+            ).catch(() => "");
             console.error(
-                `Failed to send Stripe event to Tinybird: ${response.status} ${errorText}`,
+                `Failed to send Stripe event to Tinybird: ${response.status} ${errorText.slice(0, 500)}`,
             );
+        } else {
+            await response.body?.cancel().catch(() => {});
         }
     } catch (error) {
         console.error("Error sending Stripe event to Tinybird:", error);
@@ -563,24 +606,31 @@ export const stripeWebhooksRoutes = new Hono<Env>()
      * POST /webhooks/stripe
      * Stripe webhook endpoint for payment events
      */
-    .post("/stripe", async (c) => {
-        const stripe = createStripeClient(c.env);
-        const webhookSecret = c.env.STRIPE_WEBHOOK_SECRET;
+    .post(
+        "/stripe",
+        bodyLimit({
+            maxSize: MAX_STRIPE_WEBHOOK_BODY_BYTES,
+            onError: (c) => c.json({ error: "Payload too large" }, 413),
+        }),
+        async (c) => {
+            const stripe = createStripeClient(c.env);
+            const webhookSecret = c.env.STRIPE_WEBHOOK_SECRET;
 
-        if (!webhookSecret) {
-            throw new HTTPException(500, {
-                message: "Webhook secret not configured",
-                cause: "STRIPE_WEBHOOK_SECRET is not set",
-            });
-        }
+            if (!webhookSecret) {
+                throw new HTTPException(500, {
+                    message: "Webhook secret not configured",
+                    cause: "STRIPE_WEBHOOK_SECRET is not set",
+                });
+            }
 
-        const payload = await c.req.text();
-        const signature = c.req.header("stripe-signature");
+            const signature = c.req.header("stripe-signature");
 
-        if (!signature) {
-            console.error("Missing stripe-signature header");
-            return c.json({ error: "Missing signature" }, 400);
-        }
+            if (!signature) {
+                console.error("Missing stripe-signature header");
+                return c.json({ error: "Missing signature" }, 400);
+            }
+
+            const payload = await c.req.text();
 
         let event: Stripe.Event;
 
@@ -869,4 +919,5 @@ export const stripeWebhooksRoutes = new Hono<Env>()
         }
 
         return c.json({ received: true });
-    });
+        },
+    );

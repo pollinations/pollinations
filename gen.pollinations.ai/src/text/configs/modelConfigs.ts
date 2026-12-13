@@ -243,6 +243,18 @@ export const portkeyConfig: PortkeyConfigMap = {
         authKey: textEnvironmentValue("PERPLEXITY_API_KEY"),
         model: "pplx-decider-v1.2",
     }),
+    "cloudflare/clef-2": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "cloudflare/clef-2",
+        defaultOptions: {
+            provider: {
+                only: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:

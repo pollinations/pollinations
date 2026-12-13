@@ -1,5 +1,7 @@
 import { COMMUNITY_MODEL_PREFIX } from "@shared/community-endpoints.ts";
+import { UpstreamError } from "@shared/error.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -13,6 +15,10 @@ import {
 // is documented for client-side use in docs/public-stats.md.
 const MODEL_ROUTE_HEALTH_URL =
     "https://api.europe-west2.gcp.tinybird.co/v0/pipes/model_route_health.json?token=p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
+
+// One rollup row per model plus one row per route is a few hundred KB, so
+// 2 MiB bounds a runaway pipe without rejecting a legitimate response.
+const MAX_MODEL_STATUS_BYTES = 2 * 1024 * 1024;
 
 async function fetchHealthRows(url: URL): Promise<ModelHealthRow[]> {
     const upstream = await fetch(url, {
@@ -122,8 +128,14 @@ export const modelStatusRoutes = new Hono<Env>().get(
                 );
             url.searchParams.set("minutes", String(parsed));
         }
+        // The route is public and unthrottled, so a slow or redirecting pipe
+        // must fail fast instead of pinning the Worker request. The 5s
+        // deadline matches fetchHealthRows; redirects are refused because the
+        // pipe URL is pinned.
         const upstream = await fetch(url, {
             cf: { cacheTtl: 60, cacheEverything: true },
+            redirect: "manual",
+            signal: AbortSignal.timeout(5_000),
         });
         const headers = {
             "Content-Type": "application/json",
@@ -134,7 +146,16 @@ export const modelStatusRoutes = new Hono<Env>().get(
                 status: upstream.status,
                 headers,
             });
-        const body = (await upstream.json()) as {
+        // The success path is filtered before being re-served, so bound the
+        // read: a giant response must abort the request instead of buffering.
+        const body = JSON.parse(
+            await readResponseText(upstream, MAX_MODEL_STATUS_BYTES, (total) =>
+                UpstreamError.fromProvider(502, {
+                    message: `model_route_health response exceeded ${MAX_MODEL_STATUS_BYTES} bytes after reading ${total}`,
+                    requestUrl: url,
+                }),
+            ),
+        ) as {
             data?: { model?: string; model_used?: string }[];
         };
         const registry = await getGenerationModelRegistry(c.env);

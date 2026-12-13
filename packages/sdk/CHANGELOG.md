@@ -2,6 +2,16 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.52] - 2026-12-13
+
+### Fixed
+
+- A JSON GET response whose body is `null` gets the typed invalid-response
+  error instead of failing later on a property read (#22168 by @kreggscode).
+- Device login stops polling once the device code expires and stops at once
+  when cancelled, including during the wait between polls; a token that
+  arrives right at expiry is kept (#21526 by @csimplicio10).
+
 ## [5.1.0-alpha.51] - 2026-12-12
 
 ### Fixed

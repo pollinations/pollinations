@@ -273,7 +273,7 @@ export async function createApiKeyForUser({
     // An App Key (pk_) never authenticates requests, so it holds no scopes.
     const permissions: Record<string, string[]> = {};
     if (allowedModels && !isPublishable) {
-        permissions.models = await toModelPermissions(dbBinding, allowedModels);
+        permissions.models = await toModelPermissions(dbBinding, allowedModels, userId);
     }
     if (safeAccountPerms && safeAccountPerms.length > 0 && !isPublishable) {
         permissions.account = safeAccountPerms;

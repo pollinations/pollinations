@@ -7,8 +7,13 @@ import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { EXA_MAX_FETCH_URLS } from "../../../shared/registry/mcp.ts";
+import { readResponseText } from "../../../shared/response-bytes.ts";
 
 const EXA_API_URL = "https://api.exa.ai";
+const EXA_TIMEOUT_MS = 30_000;
+const MAX_EXA_RESPONSE_BYTES = 4 * 1024 * 1024;
+const EXA_MAX_QUERY_LENGTH = 2_000;
+const EXA_MAX_CHARACTERS = 50_000;
 
 class ExaFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -18,19 +23,48 @@ class ExaFailure extends Error {
     }
 }
 
-async function callExa(path, payload, env, fetchImpl) {
+export async function callExa(path, payload, env, fetchImpl, limits = {}) {
     if (!env.EXA_API_KEY) {
         throw new ExaFailure(500, "Exa API key is not configured");
     }
-    const response = await fetchImpl(`${EXA_API_URL}${path}`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "x-api-key": env.EXA_API_KEY,
-        },
-        body: JSON.stringify(payload),
-    });
-    const body = await response.json().catch(() => null);
+    const timeoutMs = limits.timeoutMs ?? EXA_TIMEOUT_MS;
+    const maxResponseBytes = limits.maxResponseBytes ?? MAX_EXA_RESPONSE_BYTES;
+    let response;
+    try {
+        response = await fetchImpl(`${EXA_API_URL}${path}`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-api-key": env.EXA_API_KEY,
+            },
+            body: JSON.stringify(payload),
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+        });
+    } catch {
+        throw new ExaFailure(502, "Exa request failed");
+    }
+    let raw;
+    try {
+        raw = await readResponseText(
+            response,
+            maxResponseBytes,
+            () => new ExaFailure(502, "Exa response exceeded size limit"),
+        );
+    } catch (error) {
+        if (error instanceof ExaFailure) throw error;
+        throw new ExaFailure(502, "Exa response read failed");
+    } finally {
+        await response.body?.cancel().catch(() => {});
+    }
+    let body = null;
+    if (raw) {
+        try {
+            body = JSON.parse(raw);
+        } catch {
+            body = null;
+        }
+    }
     const cost = body?.costDollars?.total;
     if (!response.ok) {
         throw new ExaFailure(
@@ -119,7 +153,7 @@ async function runWithUsage(reportUsage, tool, adjustmentId, units, run) {
     }
 }
 
-function buildServer(env, fetchImpl, reportUsage) {
+function buildServer(env, fetchImpl, reportUsage, limits = {}) {
     const server = new McpServer(
         { name: "pollinations-exa-mcp", version: "0.1.0" },
         {
@@ -135,7 +169,7 @@ function buildServer(env, fetchImpl, reportUsage) {
             description:
                 "Search the live web for current information and return relevant pages with highlights.",
             inputSchema: z.object({
-                query: z.string().min(1),
+                query: z.string().min(1).max(EXA_MAX_QUERY_LENGTH),
                 numResults: z.number().int().min(1).max(10).optional(),
             }),
         },
@@ -156,6 +190,7 @@ function buildServer(env, fetchImpl, reportUsage) {
                         },
                         env,
                         fetchImpl,
+                        limits,
                     );
                     return {
                         cost,
@@ -172,7 +207,7 @@ function buildServer(env, fetchImpl, reportUsage) {
                 "Read one or more known webpages as clean text. Use after search when highlights are insufficient.",
             inputSchema: z.object({
                 urls: z.array(z.url()).min(1).max(EXA_MAX_FETCH_URLS),
-                maxCharacters: z.number().int().positive().optional(),
+                maxCharacters: z.number().int().positive().max(EXA_MAX_CHARACTERS).optional(),
             }),
         },
         (params) =>
@@ -192,6 +227,7 @@ function buildServer(env, fetchImpl, reportUsage) {
                         },
                         env,
                         fetchImpl,
+                        limits,
                     );
                     return {
                         cost,
@@ -203,7 +239,8 @@ function buildServer(env, fetchImpl, reportUsage) {
     return server;
 }
 
-export function createWorker({ fetchImpl }) {
+export function createWorker({ fetchImpl, timeoutMs, maxResponseBytes }) {
+    const limits = { timeoutMs, maxResponseBytes };
     return {
         async fetch(request, env) {
             if (new URL(request.url).pathname !== "/") {
@@ -220,7 +257,7 @@ export function createWorker({ fetchImpl }) {
                 () =>
                     buildServer(env, fetchImpl, (reportedUsage) => {
                         usage = reportedUsage;
-                    }),
+                    }, limits),
                 { onerror: (error) => console.error(error) },
             );
             const response = await handler.fetch(request, requestBody);

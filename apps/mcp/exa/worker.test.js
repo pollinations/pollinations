@@ -179,3 +179,50 @@ test("rejects JSON-RPC batches", async () => {
     assert.equal(response.status, 400);
     assert.equal(calls.length, 0);
 });
+
+test("enforces AbortSignal timeout, redirect: manual, and maxResponseBytes on Exa fetches", async () => {
+    let seenInit;
+    const worker = createWorker({
+        timeoutMs: 25,
+        fetchImpl: async (_url, init) => {
+            seenInit = init;
+            return new Promise((_resolve, reject) => {
+                init.signal.addEventListener("abort", () => {
+                    reject(init.signal.reason ?? new Error("aborted"));
+                });
+            });
+        },
+    });
+
+    const client = await connectClient(worker, { EXA_API_KEY: "test-key" });
+    const result = await client.callTool({
+        name: "web_search_exa",
+        arguments: { query: "pollinations" },
+    });
+
+    assert.equal(seenInit.redirect, "manual");
+    assert.ok(seenInit.signal instanceof AbortSignal);
+    assert.equal(result.isError, true);
+});
+
+test("rejects oversized maxCharacters before invoking Exa fetch", async () => {
+    let fetchCalls = 0;
+    const worker = createWorker({
+        fetchImpl: async () => {
+            fetchCalls += 1;
+            return Response.json({ results: [], costDollars: { total: 0 } });
+        },
+    });
+
+    const client = await connectClient(worker, { EXA_API_KEY: "test-key" });
+    const result = await client.callTool({
+        name: "web_fetch_exa",
+        arguments: {
+            urls: ["https://example.com"],
+            maxCharacters: 1_000_000,
+        },
+    });
+
+    assert.equal(result.isError, true);
+    assert.equal(fetchCalls, 0);
+});

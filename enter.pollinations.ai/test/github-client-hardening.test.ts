@@ -11,7 +11,11 @@
  * solution264 / solution261 / solution265; this suite pins the shared core.
  */
 
-import { __resetGithubAppAuthCache, getInstallationToken, type GithubAppCredentials } from "@shared/github/app-auth.ts";
+import {
+    __resetGithubAppAuthCache,
+    type GithubAppCredentials,
+    getInstallationToken,
+} from "@shared/github/app-auth.ts";
 import { graphql, rest } from "@shared/github/client.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -79,14 +83,18 @@ afterEach(() => {
 describe("GitHub client family hardening", () => {
     it("graphql() and rest() pass an AbortSignal deadline and pin redirects", async () => {
         const inits: SeenInit[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-            inits.push(init);
-            const url = String(input);
-            if (url.endsWith("/graphql")) {
-                return Response.json({ data: { viewer: { login: "octocat" } } });
-            }
-            return Response.json({ login: "octocat" });
-        });
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                inits.push(init);
+                const url = String(input);
+                if (url.endsWith("/graphql")) {
+                    return Response.json({
+                        data: { viewer: { login: "octocat" } },
+                    });
+                }
+                return Response.json({ login: "octocat" });
+            },
+        );
 
         await expect(
             graphql("token", "query { viewer { login } }", {}),
@@ -139,22 +147,26 @@ describe("GitHub client family hardening", () => {
 
     it("mints an installation token with deadlines and pinned redirects on both GitHub App fetches", async () => {
         const inits: SeenInit[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-            inits.push(init);
-            const url = String(input);
-            if (url.endsWith("/app/installations")) {
-                return Response.json([
-                    { id: 42, account: { login: "pollinations" } },
-                ]);
-            }
-            return new Response(
-                JSON.stringify({
-                    token: "ghs_test_installation",
-                    expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-                }),
-                { status: 201 },
-            );
-        });
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                inits.push(init);
+                const url = String(input);
+                if (url.endsWith("/app/installations")) {
+                    return Response.json([
+                        { id: 42, account: { login: "pollinations" } },
+                    ]);
+                }
+                return new Response(
+                    JSON.stringify({
+                        token: "ghs_test_installation",
+                        expires_at: new Date(
+                            Date.now() + 3_600_000,
+                        ).toISOString(),
+                    }),
+                    { status: 201 },
+                );
+            },
+        );
 
         const token = await getInstallationToken(
             await appCredentials(),
@@ -199,39 +211,34 @@ describe("GitHub client family hardening", () => {
         expect(mintError.message.length).toBeLessThan(200);
     });
 
-    it(
-        "rejects a never-settling GitHub fetch at the deadline",
-        { timeout: 30_000 },
-        async () => {
-            // Fake timers cannot drive AbortSignal.timeout (it uses a host
-            // timer; verified in both the node and workerd pools), so this
-            // runs against the real 10 s deadline — the only assertion that
-            // proves the signal actually fires rather than merely existing.
-            vi.spyOn(globalThis, "fetch").mockImplementation(
-                (_input, init) =>
-                    new Promise<Response>((_resolve, reject) => {
-                        const signal = init?.signal;
-                        // Without a signal this never settles and the test
-                        // times out — the regression we guard against.
-                        if (signal instanceof AbortSignal) {
-                            if (signal.aborted) {
+    it("rejects a never-settling GitHub fetch at the deadline", {
+        timeout: 30_000,
+    }, async () => {
+        // Fake timers cannot drive AbortSignal.timeout (it uses a host
+        // timer; verified in both the node and workerd pools), so this
+        // runs against the real 10 s deadline — the only assertion that
+        // proves the signal actually fires rather than merely existing.
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            (_input, init) =>
+                new Promise<Response>((_resolve, reject) => {
+                    const signal = init?.signal;
+                    // Without a signal this never settles and the test
+                    // times out — the regression we guard against.
+                    if (signal instanceof AbortSignal) {
+                        if (signal.aborted) {
+                            reject(signal.reason ?? new Error("aborted"));
+                        } else {
+                            signal.addEventListener("abort", () => {
                                 reject(signal.reason ?? new Error("aborted"));
-                            } else {
-                                signal.addEventListener("abort", () => {
-                                    reject(
-                                        signal.reason ?? new Error("aborted"),
-                                    );
-                                });
-                            }
+                            });
                         }
-                    }),
-            );
-            const startedAt = Date.now();
-            await expect(graphql("t", "q", {})).rejects.toThrow();
-            const elapsed = Date.now() - startedAt;
-            expect(elapsed).toBeGreaterThanOrEqual(9_000);
-            expect(elapsed).toBeLessThan(20_000);
-        },
-    );
-
+                    }
+                }),
+        );
+        const startedAt = Date.now();
+        await expect(graphql("t", "q", {})).rejects.toThrow();
+        const elapsed = Date.now() - startedAt;
+        expect(elapsed).toBeGreaterThanOrEqual(9_000);
+        expect(elapsed).toBeLessThan(20_000);
+    });
 });

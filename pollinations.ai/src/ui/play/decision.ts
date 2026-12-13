@@ -3,66 +3,68 @@ import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import type { PlaySearch } from "../../routes/-play-search";
 
 export const URGENCY_EXAMPLE =
-	"My export failed twice, and I need it for a meeting in ten minutes.";
+    "My export failed twice, and I need it for a meeting in ten minutes.";
 
 const questionTypes = ["noul", "choice", "score"] as const;
 type QuestionType = DecisionQuestion["type"];
 const labels: Record<QuestionType, string> = {
-	noul: "Yes / No",
-	choice: "Choose one",
-	score: "Score",
+    noul: "Yes / No",
+    choice: "Choose one",
+    score: "Score",
 };
 export function questionTypeLabel(type: string) {
-	return labels[type as QuestionType];
+    return labels[type as QuestionType];
 }
 
 function decisionQuestionTypes(model: string) {
-	const verified = playgroundModelOverride(model)?.decisionQuestionTypes;
-	return verified
-		? questionTypes.filter((type) => verified.includes(type))
-		: ["noul" as const];
+    const verified = playgroundModelOverride(model)?.decisionQuestionTypes;
+    return verified
+        ? questionTypes.filter((type) => verified.includes(type))
+        : ["noul" as const];
 }
 
 export function decisionForm(model: string, params: PlaySearch) {
-	const types = decisionQuestionTypes(model);
-	const type = types.find((type) => type === params.questionType) ?? types[0];
-	const instructions =
-		params.question ??
-		(type === "choice"
-			? "Which team should handle this?"
-			: type === "score"
-				? "How urgent is this?"
-				: "Does this need urgent attention?");
-	const criteria = (
-		type === "score"
-			? (params.levels ?? "Low\nMedium\nHigh")
-			: (params.choices ?? "Billing\nTechnical support")
-	).split("\n");
-	const options = criteria.map((s) => s.trim()).filter(Boolean);
-	let question: (DecisionQuestion & { instructions: string }) | undefined;
-	let error: string | undefined;
-	if (!type) error = "No verified question types for this model.";
-	else if (!instructions.trim()) error = "Enter a question.";
-	else if (type === "noul")
-		question = { type, instructions: instructions.trim() };
-	else if (new Set(options).size !== options.length || options.length < 2)
-		error = "Enter at least two distinct options.";
-	// Keep the form and the copyable request within the Decisions API limits.
-	else if (type === "score" && options.length > 10)
-		error = "Enter at most 10 scale levels.";
-	else if (type === "choice" && options.length > 255)
-		error = "Enter at most 255 choices.";
-	else if (type === "choice")
-		question = {
-			type,
-			instructions: instructions.trim(),
-			criteria: Object.fromEntries(options.map((option) => [option, option])),
-		};
-	else
-		question = {
-			type,
-			instructions: instructions.trim(),
-			criteria: options,
-		};
-	return { types, type, instructions, criteria, question, error };
+    const types = decisionQuestionTypes(model);
+    const type = types.find((type) => type === params.questionType) ?? types[0];
+    const instructions =
+        params.question ??
+        (type === "choice"
+            ? "Which team should handle this?"
+            : type === "score"
+              ? "How urgent is this?"
+              : "Does this need urgent attention?");
+    const criteria = (
+        type === "score"
+            ? (params.levels ?? "Low\nMedium\nHigh")
+            : (params.choices ?? "Billing\nTechnical support")
+    ).split("\n");
+    const options = criteria.map((s) => s.trim()).filter(Boolean);
+    let question: (DecisionQuestion & { instructions: string }) | undefined;
+    let error: string | undefined;
+    if (!type) error = "No verified question types for this model.";
+    else if (!instructions.trim()) error = "Enter a question.";
+    else if (type === "noul")
+        question = { type, instructions: instructions.trim() };
+    else if (new Set(options).size !== options.length || options.length < 2)
+        error = "Enter at least two distinct options.";
+    // Keep the form and the copyable request within the Decisions API limits.
+    else if (type === "score" && options.length > 10)
+        error = "Enter at most 10 scale levels.";
+    else if (type === "choice" && options.length > 255)
+        error = "Enter at most 255 choices.";
+    else if (type === "choice")
+        question = {
+            type,
+            instructions: instructions.trim(),
+            criteria: Object.fromEntries(
+                options.map((option) => [option, option]),
+            ),
+        };
+    else
+        question = {
+            type,
+            instructions: instructions.trim(),
+            criteria: options,
+        };
+    return { types, type, instructions, criteria, question, error };
 }

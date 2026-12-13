@@ -360,3 +360,70 @@ class RewardCommentTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InvalidDateAndLargeEventTests(unittest.TestCase):
+    def test_deadline_near_ignores_invalid_calendar_dates(self):
+        for bad_title in (
+            "🕒 0000-00-00 | external draft",
+            "🕒 2026-02-31 | impossible date",
+            "🕒 2026-99-99 | out of range",
+        ):
+            with (
+                patch.object(manager, "IS_PULL_REQUEST", True),
+                patch.object(manager, "ITEM_DATA", {"draft": True}),
+                patch.object(manager, "ISSUE_TITLE", bad_title),
+            ):
+                self.assertFalse(manager.deadline_near(), bad_title)
+                self.assertEqual(manager.with_customer_boost("Low", "Team"), "Low")
+
+    def test_run_sh_handles_event_payload_above_128kib_without_e2big(self):
+        import os
+        import stat
+        import subprocess
+        import tempfile
+        from pathlib import Path as _Path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = _Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+
+            gh_stub = bin_dir / "gh"
+            gh_stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "args = sys.argv[1:]\n"
+                "if '--jq' in args and 'has(\"pull_request\")' in args:\n"
+                "    print('false')\n"
+                "else:\n"
+                "    print(json.dumps({'issue': {'number': 999, 'title': 'big', 'body': 'x' * 160000}}))\n"
+            )
+            gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IEXEC)
+
+            py_stub = bin_dir / "python"
+            py_stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os\n"
+                "path = os.environ.get('WEAVER_EVENT_PATH')\n"
+                "assert path and os.path.isfile(path), 'expected WEAVER_EVENT_PATH file'\n"
+                "assert 'GITHUB_EVENT' not in os.environ, 'must not pass large payload in GITHUB_EVENT'\n"
+                "data = json.loads(open(path).read())\n"
+                "assert len(data['issue']['body']) == 160000\n"
+            )
+            py_stub.chmod(py_stub.stat().st_mode | stat.S_IEXEC)
+
+            env = {
+                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                "GITHUB_TOKEN": "stub",
+                "GITHUB_REPOSITORY": "pollinations/pollinations",
+                "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "NUMBER": "999",
+            }
+            proc = subprocess.run(
+                ["bash", str(_Path(__file__).with_name("run.sh"))],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)

@@ -123,6 +123,7 @@ import {
     type ModelRunStat,
 } from "./run-stats";
 import { createRunStore } from "./run-store";
+import { textResult } from "./text-result";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import { videoOptions } from "./video-options";
 
@@ -271,10 +272,7 @@ type MediaResult =
           url: string;
           filename: string;
       }
-    | {
-          type: "text";
-          text: string;
-      };
+    | ReturnType<typeof textResult>;
 
 type PlaygroundResult =
     | MediaResult
@@ -969,16 +967,8 @@ function ResultDownloadButton({
     return (
         <Button
             as="a"
-            href={
-                result.type === "text"
-                    ? `data:text/plain;charset=utf-8,${encodeURIComponent(result.text)}`
-                    : result.url
-            }
-            download={
-                result.type === "text"
-                    ? "pollinations-playground.txt"
-                    : result.filename
-            }
+            href={result.url}
+            download={result.filename}
             size="icon"
             aria-label={label}
             title={label}
@@ -2086,7 +2076,7 @@ export function Playground({
                 runStore.set({
                     result:
                         response.type === "text"
-                            ? response
+                            ? textResult(response.text)
                             : response.type === "stems"
                               ? {
                                     type: "stems",

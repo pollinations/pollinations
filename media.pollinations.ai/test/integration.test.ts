@@ -4,10 +4,12 @@ import {
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { createHash } from "node:crypto";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { storedInputId } from "@shared/stored-input.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -42,6 +44,7 @@ import {
     rawUploadFileName,
     uploadUnlistedMedia,
 } from "../src/media-upload.ts";
+import { readMultipart } from "../src/multipart-upload.ts";
 
 // 1x1 red PNG (67 bytes)
 const TINY_PNG = new Uint8Array([
@@ -247,6 +250,10 @@ function chatInputUploader() {
             userId: "user_alice",
             appKeyId: "app-1",
         });
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+    return createHash("sha256").update(bytes).digest("hex");
 }
 
 function pngFile(name: string, bytes: Uint8Array = TINY_PNG): File {
@@ -4014,6 +4021,279 @@ describe("media.pollinations.ai", () => {
             }
             expect(statuses).toEqual([200, 200, 429]);
             expect((await list("198.51.100.1")).status).toBe(200);
+        });
+    });
+
+    describe("ingestMultipart", () => {
+        const owner = {
+            userId: "user_alice",
+            appKeyId: "pk_app_1",
+            idKey: "alice-input-key",
+        };
+        const limits = {
+            fileFields: ["image", "image[]"],
+            maxFiles: 16,
+            maxFileSize: 20 * 1024 * 1024,
+        };
+
+        async function ingest(form: FormData | Uint8Array, type?: string) {
+            const request = new Request("https://example.test", {
+                method: "POST",
+                body: form,
+            });
+            return new MediaUpload(
+                createExecutionContext(),
+                env,
+            ).ingestMultipart(
+                request.body as ReadableStream<Uint8Array>,
+                type ?? request.headers.get("content-type") ?? "",
+                owner,
+                limits,
+            );
+        }
+
+        async function libraryRows(id: string) {
+            return drizzle(env.DB)
+                .select({
+                    owner: mediaItem.ownerUserId,
+                    app: mediaItem.appKeyId,
+                })
+                .from(mediaItem)
+                .where(eq(mediaItem.id, id));
+        }
+
+        it("stores each file in the owner's library and keeps the form order", async () => {
+            const form = new FormData();
+            form.append("prompt", "make it blue");
+            form.append("image", pngFile("a.png", variant(1)));
+            form.append("image[]", new File([variant(2)], "b"));
+            form.append("image", pngFile("again.png", variant(1)));
+            form.append("size", "1024x1024");
+
+            const result = await ingest(form);
+            if (!("parts" in result)) throw new Error(result.error.message);
+            expect(result.parts.map((part) => part.kind)).toEqual([
+                "field",
+                "file",
+                "file",
+                "file",
+                "field",
+            ]);
+            const [, a, b, again] = result.parts;
+            if (a.kind !== "file" || b.kind !== "file" || again.kind !== "file")
+                throw new Error("expected files");
+            expect(b).toMatchObject({
+                field: "image[]",
+                contentType: "image/png",
+            });
+            // The same content from the same owner is one stored file.
+            expect(again.url).toBe(a.url);
+            expect(b.url).not.toBe(a.url);
+            const id = a.url.split("/").pop() as string;
+            const stored = await SELF.fetch(a.url);
+            expect(new Uint8Array(await stored.arrayBuffer())).toEqual(
+                variant(1),
+            );
+            expect(stored.headers.get("cache-control")).toBe(
+                DELETABLE_CACHE_CONTROL,
+            );
+            expect(await libraryRows(id)).toEqual([
+                { owner: "user_alice", app: "pk_app_1" },
+            ]);
+        });
+
+        it("stores simultaneous identical uploads once", async () => {
+            const forms = [1, 2].map(() => {
+                const form = new FormData();
+                form.append("image", pngFile("same.png", variant(7)));
+                return form;
+            });
+            const results = await Promise.all(
+                forms.map((form) => ingest(form)),
+            );
+            const urls = results.map((result) =>
+                "parts" in result && result.parts[0].kind === "file"
+                    ? result.parts[0].url
+                    : undefined,
+            );
+            expect(urls[0]).toBeDefined();
+            expect(urls[1]).toBe(urls[0]);
+            expect(
+                await libraryRows(urls[0]?.split("/").pop() as string),
+            ).toHaveLength(1);
+        });
+
+        it("refuses a file outside the image fields before storing it", async () => {
+            const form = new FormData();
+            form.append("prompt", pngFile("prompt.png", variant(9)));
+            expect(await ingest(form)).toEqual({
+                error: {
+                    status: 400,
+                    message: "Field prompt cannot be a file",
+                },
+            });
+            expect(
+                (await env.MEDIA_BUCKET.list({ prefix: "pending/" })).objects,
+            ).toEqual([]);
+        });
+
+        it("accepts a 32,000-character prompt in any script", async () => {
+            const form = new FormData();
+            form.append("prompt", "€".repeat(32_000));
+            const result = await ingest(form);
+            expect(result).toEqual({
+                parts: [
+                    {
+                        kind: "field",
+                        name: "prompt",
+                        value: "€".repeat(32_000),
+                    },
+                ],
+            });
+        });
+
+        it("refuses more files than any model takes", async () => {
+            const form = new FormData();
+            for (let i = 0; i <= limits.maxFiles; i++)
+                form.append("image", pngFile(`${i}.png`, variant(i)));
+            expect(await ingest(form)).toEqual({
+                error: {
+                    status: 400,
+                    message: "Too many multipart fields or files",
+                },
+            });
+        });
+
+        it("detects an untyped image whose first bytes arrive one at a time", async () => {
+            const form = new FormData();
+            form.append("image", new File([variant(21)], "untyped"));
+            const whole = await ingest(form);
+            // One serialization, so the body and its boundary match.
+            const request = new Request("https://example.test", {
+                method: "POST",
+                body: form,
+            });
+            const bytes = new Uint8Array(await request.arrayBuffer());
+            let offset = 0;
+            const trickle = new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    if (offset < bytes.length)
+                        controller.enqueue(bytes.slice(offset, ++offset));
+                    else controller.close();
+                },
+            });
+            const type = request.headers.get("content-type") ?? "";
+            const split = await new MediaUpload(
+                createExecutionContext(),
+                env,
+            ).ingestMultipart(trickle, type, owner, limits);
+            expect(whole).toMatchObject({
+                parts: [{ contentType: "image/png" }],
+            });
+            expect(split).toEqual(whole);
+        });
+
+        it("stops reading the body while a file is being stored", async () => {
+            const form = new FormData();
+            for (const name of ["a", "b"])
+                form.append(
+                    "image",
+                    new File([new Uint8Array(2 * 1024 * 1024)], name),
+                );
+            const request = new Request("https://example.test", {
+                method: "POST",
+                body: form,
+            });
+            const bytes = new Uint8Array(await request.arrayBuffer());
+            let pulled = 0;
+            const body = new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    if (pulled >= bytes.length) return controller.close();
+                    const chunk = bytes.slice(pulled, pulled + 64 * 1024);
+                    pulled += chunk.length;
+                    controller.enqueue(chunk);
+                },
+            });
+            let release!: () => void;
+            const storing = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const read = readMultipart(
+                body,
+                request.headers.get("content-type") ?? "",
+                { fieldSize: 1024, fields: 1, files: 2 },
+                async (_field, file) => {
+                    for await (const _ of file);
+                    await storing;
+                    return true;
+                },
+            );
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            // The second file waits for the first to be stored.
+            expect(pulled).toBeLessThan(bytes.length);
+            release();
+            expect(await read).toHaveLength(2);
+            expect(pulled).toBe(bytes.length);
+        });
+
+        it("settles a cut-off file queued behind a slow one", async () => {
+            const form = new FormData();
+            form.append("image", pngFile("done.png", variant(31)));
+            form.append("image", pngFile("cut.png", new Uint8Array(4096)));
+            const request = new Request("https://example.test", {
+                method: "POST",
+                body: form,
+            });
+            const bytes = new Uint8Array(await request.arrayBuffer());
+            const stored: number[] = [];
+            const read = readMultipart(
+                new Blob([bytes.slice(0, bytes.length - 2048)]).stream(),
+                request.headers.get("content-type") ?? "",
+                { fieldSize: 1024, fields: 1, files: 2 },
+                async (_field, file) => {
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                    for await (const _ of file);
+                    stored.push(stored.length);
+                    return true;
+                },
+            );
+            await expect(read).rejects.toMatchObject({
+                status: 400,
+                message: "Invalid multipart body",
+            });
+            // Only the complete file was handled.
+            expect(stored).toEqual([0]);
+        });
+
+        it("keeps finished files and drops unfinished staging when the form breaks", async () => {
+            const form = new FormData();
+            form.append("image", pngFile("done.png", variant(11)));
+            const large = new Uint8Array(9 * 1024 * 1024);
+            large.set(variant(12));
+            form.append(
+                "image",
+                new File([large], "cut.png", { type: "image/png" }),
+            );
+            const request = new Request("https://example.test", {
+                method: "POST",
+                body: form,
+            });
+            const bytes = new Uint8Array(await request.arrayBuffer());
+            // The connection drops partway through the second file.
+            const result = await ingest(
+                bytes.slice(0, bytes.length - 1024 * 1024),
+                request.headers.get("content-type") ?? "",
+            );
+            expect(result).toMatchObject({ error: { status: 400 } });
+            expect(
+                (await env.MEDIA_BUCKET.list({ prefix: "pending/" })).objects,
+            ).toEqual([]);
+            const done = await storedInputId(
+                owner.idKey,
+                "image/png",
+                sha256Hex(variant(11)),
+            );
+            expect(await libraryRows(done)).toHaveLength(1);
         });
     });
 });

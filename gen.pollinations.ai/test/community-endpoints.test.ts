@@ -6891,6 +6891,15 @@ fixtureTest(
                 });
             }
 
+            // An uploaded edit image is read back from media.
+            if (request.url.startsWith("https://media.pollinations.ai/")) {
+                return (
+                    (await env.MEDIA.get(
+                        new URL(request.url).pathname.slice(1),
+                    )) ?? new Response(null, { status: 404 })
+                );
+            }
+
             if (request.url === TEST_COMMUNITY_IMAGE_URL) {
                 expect(request.headers.get("authorization")).toBeNull();
                 expect(request.redirect).toBe("manual");
@@ -7170,11 +7179,13 @@ fixtureTest(
         });
 
         // Changing the response format does not create another edit, even
-        // for multipart requests without an explicit seed or authentication.
+        // for multipart requests without an explicit seed. Uploaded files
+        // belong to an account, so a multipart edit needs one.
         editFormData.set("response_format", "url");
         const cachedEditResponse = await fetchGen(
             new Request("https://gen.pollinations.ai/v1/images/edits", {
                 method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}` },
                 body: editFormData,
             }),
         );

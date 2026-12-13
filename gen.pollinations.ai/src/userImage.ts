@@ -1,7 +1,10 @@
 import type { ImageInputErrorCode } from "@shared/error.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
-import { readResponseBytes } from "@shared/response-bytes.ts";
+import {
+    readResponseBytes,
+    readResponsePrefix,
+} from "@shared/response-bytes.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
 /**
@@ -96,6 +99,8 @@ export type FetchUserImageOptions = {
      */
     redirect?: RequestRedirect;
     signal?: AbortSignal;
+    /** Read only this many leading bytes, e.g. to find an image's size. */
+    prefixBytes?: number;
 };
 
 /**
@@ -121,9 +126,8 @@ function resolveMimeType(
 }
 
 /**
- * Decodes a `data:` image, which is what a multipart upload becomes before it
- * reaches here (see the `/v1/images/edits` form parser). The bytes are already
- * in hand, so only the size cap and the media type apply.
+ * Decodes a `data:` image inlined in a JSON request. The bytes are already in
+ * hand, so only the size cap and the media type apply.
  */
 function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
     const comma = imageUrl.indexOf(",");
@@ -170,7 +174,12 @@ export async function fetchUserImage(
     imageUrl: string,
     options: FetchUserImageOptions = {},
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {
-    const { maxBytes = MAX_IMAGE_SIZE, redirect, signal } = options;
+    const {
+        maxBytes = MAX_IMAGE_SIZE,
+        redirect,
+        signal,
+        prefixBytes,
+    } = options;
 
     if (imageUrl.startsWith("data:")) {
         const bytes = decodeDataUri(
@@ -241,15 +250,17 @@ export async function fetchUserImage(
 
     let bytes: Uint8Array;
     try {
-        bytes = await readResponseBytes(
-            response,
-            cap,
-            (total) =>
-                new UserImageError(
-                    `Media too large: ${total} bytes (max ${cap} bytes remaining). Please use a smaller file.`,
-                    "image_too_large",
-                ),
-        );
+        bytes = prefixBytes
+            ? await readResponsePrefix(response, prefixBytes)
+            : await readResponseBytes(
+                  response,
+                  cap,
+                  (total) =>
+                      new UserImageError(
+                          `Media too large: ${total} bytes (max ${cap} bytes remaining). Please use a smaller file.`,
+                          "image_too_large",
+                      ),
+              );
     } catch (thrown) {
         if (thrown instanceof UserImageError) throw thrown;
         const error =

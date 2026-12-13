@@ -12,6 +12,7 @@ import {
 } from "@shared/schemas/openai.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { describe, expect, it } from "vitest";
 import type { Env } from "@/env.ts";
 import {
@@ -22,6 +23,7 @@ import {
 import { imageCache } from "@/middleware/media-cache.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
+import { ingestMultipartInputs } from "../src/middleware/multipart-inputs.ts";
 import {
     formatOpenAIImageResponse,
     prepareOpenAIImageEdit,
@@ -36,6 +38,24 @@ const testLog = {
     warn() {},
     error() {},
 } as unknown as Logger;
+
+// Media stores multipart files for the edits route before it parses the form.
+function ingestAs() {
+    return [
+        createMiddleware<Env>(async (c, next) => {
+            const id = c.req.header("x-test-user") ?? "user_a";
+            c.set("auth", {
+                requireUser: () => ({ id }),
+            } as unknown as Env["Variables"]["auth"]);
+            await next();
+        }),
+        ingestMultipartInputs({
+            fileFields: ["image", "image[]"],
+            maxFiles: 16,
+            maxFileSize: 1024,
+        }),
+    ] as const;
+}
 
 function generationIdentityApp() {
     return new Hono<Env>()
@@ -299,8 +319,11 @@ describe("OpenAI image cache", () => {
                     });
                     await next();
                 })
-                .post("/v1/images/edits", prepareOpenAIImageEdit, (c) =>
-                    c.json({ input: c.req.valid("json" as never) }),
+                .post(
+                    "/v1/images/edits",
+                    ...ingestAs(),
+                    prepareOpenAIImageEdit,
+                    (c) => c.json({ input: c.req.valid("json" as never) }),
                 );
             const form = new FormData();
             form.set("prompt", "make it blue");
@@ -329,7 +352,7 @@ describe("OpenAI image cache", () => {
                           }
                         : { body: form }),
                 }),
-                {} as CloudflareBindings,
+                env,
             );
             expect(response.status).toBe(200);
             const result = await response.json<{ input: { seed?: number } }>();
@@ -407,6 +430,7 @@ describe("OpenAI image cache", () => {
                 })
                 .post(
                     "/v1/images/edits",
+                    ...ingestAs(),
                     prepareOpenAIImageEdit,
                     prepareGenerationRequest,
                     (c) =>
@@ -421,10 +445,18 @@ describe("OpenAI image cache", () => {
                     "/generation-executor/v1/images/edits",
                     prepareOpenAIImageEditReplay,
                     prepareGenerationRequest,
-                    (c) => c.json({ identity: c.var.generationCacheBody }),
+                    (c) =>
+                        c.json({
+                            identity: c.var.generationCacheBody,
+                            input: c.req.valid("json" as never),
+                        }),
                 );
             const results = [];
-            for (const response_format of ["b64_json", "url"]) {
+            for (const [response_format, user] of [
+                ["b64_json", "user_a"],
+                ["url", "user_a"],
+                ["url", "user_b"],
+            ]) {
                 const form = new FormData();
                 form.set("prompt", "make it blue");
                 form.set("duration", "3");
@@ -448,6 +480,7 @@ describe("OpenAI image cache", () => {
                             ? {
                                   headers: {
                                       "Content-Type": "application/json",
+                                      "x-test-user": user,
                                   },
                                   body: JSON.stringify({
                                       prompt: "make it blue",
@@ -466,13 +499,10 @@ describe("OpenAI image cache", () => {
                                       response_format,
                                   }),
                               }
-                            : { body: form }),
+                            : { headers: { "x-test-user": user }, body: form }),
                     },
                 );
-                const response = await app.fetch(
-                    request,
-                    {} as CloudflareBindings,
-                );
+                const response = await app.fetch(request, env);
                 expect(response.status).toBe(200);
                 const result = await response.json<{
                     body: string;
@@ -491,10 +521,17 @@ describe("OpenAI image cache", () => {
                     "response_format",
                 );
                 if (encoding === "multipart") {
-                    expect(result.input.image).toEqual([
-                        `data:image/png;base64,${btoa("first")}`,
-                        `data:image/png;base64,${btoa("second")}`,
-                    ]);
+                    // The files are stored; the replay carries their URLs.
+                    for (const url of result.input.image)
+                        expect(url).toMatch(
+                            /^https:\/\/media\.pollinations\.ai\/[0-9a-f]{64}$/,
+                        );
+                    expect(
+                        JSON.parse(result.body).image.map(
+                            ({ image_url }: { image_url: string }) => image_url,
+                        ),
+                    ).toEqual(result.input.image);
+                    expect(result.identity).not.toContain("media.pollinations");
                 }
                 const replay = await app.fetch(
                     new Request(
@@ -505,15 +542,29 @@ describe("OpenAI image cache", () => {
                             body: result.body,
                         },
                     ),
-                    {} as CloudflareBindings,
+                    env,
                 );
                 expect(replay.status).toBe(200);
-                expect(
-                    (await replay.json<{ identity: string }>()).identity,
-                ).toBe(result.identity);
+                const replayed = await replay.json<{
+                    identity: string;
+                    input: { image: string[] };
+                }>();
+                expect(replayed.input.image).toEqual(result.input.image);
+                // The executor reuses the entry's cache key, so only a JSON
+                // replay must rebuild the same identity.
+                if (encoding === "json")
+                    expect(replayed.identity).toBe(result.identity);
                 results.push(result);
             }
             expect(results[0].identity).toBe(results[1].identity);
+            // Another account's copy of the same images shares the cache entry.
+            expect(results[2].identity).toBe(results[0].identity);
+            if (encoding === "multipart") {
+                expect(results[1].input.image).toEqual(results[0].input.image);
+                expect(results[2].input.image).not.toEqual(
+                    results[0].input.image,
+                );
+            }
             const changedInput = JSON.parse(results[0].body);
             changedInput.image[0].image_url =
                 "https://example.com/different.png";
@@ -523,7 +574,7 @@ describe("OpenAI image cache", () => {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(changedInput),
                 }),
-                {} as CloudflareBindings,
+                env,
             );
             expect(
                 (await changed.json<{ identity: string }>()).identity,

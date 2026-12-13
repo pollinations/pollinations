@@ -1,8 +1,9 @@
-import { createHmac } from "node:crypto";
+import { bytesToHex } from "@shared/client-ip.ts";
 import {
     getRegistryModelDefinition,
     resolveModelName,
 } from "@shared/registry/registry.ts";
+import { inputIdKey, storedInputId } from "@shared/stored-input.ts";
 import { JSONParser } from "@streamparser/json";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -204,7 +205,6 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
 
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
         const user = c.var.auth.requireUser();
-        // An app's key keeps its inputs apart from the account's other apps.
         const appKeyId = c.var.auth.apiKey?.byopClientKeyId ?? null;
         const match =
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
@@ -225,16 +225,11 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             });
         }
         const bytes = Buffer.from(match[2], "base64");
-        const id = createHmac("sha256", c.env.BETTER_AUTH_SECRET)
-            .update("chat-input\0")
-            .update(user.id)
-            .update("\0")
-            .update(appKeyId ?? "")
-            .update("\0")
-            .update(match[1])
-            .update("\0")
-            .update(bytes)
-            .digest("hex");
+        const id = await storedInputId(
+            await inputIdKey(c.env.BETTER_AUTH_SECRET, user.id, appKeyId),
+            match[1],
+            bytesToHex(await crypto.subtle.digest("SHA-256", bytes)),
+        );
         // Media skips the bytes of a file it already has, and records it in
         // the library again in case an earlier attempt stopped before that.
         const upload = await c.env.MEDIA.upload(new Blob([bytes]).stream(), {

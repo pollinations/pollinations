@@ -6,7 +6,7 @@
 
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
-import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
@@ -34,6 +34,13 @@ import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
+
+/** The most reference images any image model takes in one edit. */
+export const MAX_EDIT_IMAGES = Math.max(
+    ...Object.values(IMAGE_SERVICES).map(
+        (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
+    ),
+);
 
 // --- Helpers ---
 
@@ -163,14 +170,12 @@ async function parseEditInput(c: Context): Promise<{
     const contentType = c.req.header("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
-        let formData: FormData;
-        try {
-            formData = c.get("formData") || (await c.req.formData());
-        } catch {
+        // Media has already stored the uploaded files; their fields hold URLs.
+        const formData = c.get("formData");
+        if (!formData)
             throw new UpstreamError(400, {
                 message: "Invalid multipart form data",
             });
-        }
         const promptField = formData.get("prompt");
         // A file in the prompt field is not a prompt: passing it on reaches
         // string helpers and used to surface as a 500.
@@ -180,20 +185,10 @@ async function parseEditInput(c: Context): Promise<{
             });
         const prompt = promptField;
 
-        const imageUrls: string[] = [];
-        for (const entry of [
+        const imageUrls = [
             ...formData.getAll("image"),
             ...formData.getAll("image[]"),
-        ]) {
-            if (typeof entry === "string") {
-                imageUrls.push(entry);
-            } else if (entry instanceof File) {
-                const base64 = arrayBufferToBase64(await entry.arrayBuffer());
-                imageUrls.push(
-                    `data:${entry.type || "image/png"};base64,${base64}`,
-                );
-            }
-        }
+        ].filter((entry) => typeof entry === "string");
         if (!imageUrls.length)
             throw new UpstreamError(400, {
                 message: "Missing required field: image",
@@ -314,9 +309,24 @@ export async function prepareImageEditRequest(
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
     // Leave random seed selection to execution so retries without a seed still join.
-    const identity = normalizedJsonBody(JSON.stringify(body));
-    c.set("generationRequestBody", identity);
-    c.set("generationCacheBody", identity);
+    // A stored upload counts by its content, so the same image shares one
+    // cache entry whoever uploaded it.
+    const stored = c.var.storedInputs;
+    const replay = JSON.stringify(body);
+    c.set("generationRequestBody", replay);
+    c.set(
+        "generationCacheBody",
+        normalizedJsonBody(
+            stored
+                ? JSON.stringify({
+                      ...body,
+                      image: body.image.map(({ image_url }) => ({
+                          image_url: stored.get(image_url) ?? image_url,
+                      })),
+                  })
+                : replay,
+        ),
+    );
     c.set("generationRequestContentType", "application/json");
     return body;
 }

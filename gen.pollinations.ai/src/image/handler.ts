@@ -14,7 +14,7 @@ import {
     isRetryableFallbackError,
     withModelFallback,
 } from "../fallback.ts";
-import { UserImageError } from "../userImage.ts";
+import { fetchUserImage, UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
     getRegisteredServers,
@@ -57,7 +57,6 @@ import {
 import {
     bufferToUint8Array,
     detectMimeType,
-    downloadUserImage,
     readImageDimensions,
 } from "./utils/imageDownload.ts";
 import { setImagesBinding } from "./utils/imageTransform.ts";
@@ -67,6 +66,8 @@ type ImageContext = Context<Env>;
 type RuntimeImageParams = Omit<ImageParams, "model"> & { model: string };
 
 const EDIT_IMAGE_PROBE_TIMEOUT_MS = 10_000;
+// Room for a JPEG's EXIF and colour profile before its size marker.
+const EDIT_IMAGE_PROBE_BYTES = 256 * 1024;
 const EDIT_DIMENSION_STEP = 16;
 const MIN_EDIT_DIMENSION = 256;
 
@@ -425,11 +426,12 @@ export async function resolveEditDimensionsForImage(
     const imageUrls = safeParams.image;
     if (!imageUrls?.length) return safeParams;
     try {
-        const { buffer, mimeType } = await downloadUserImage(
-            imageUrls[0],
-            AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS),
-        );
-        const source = readImageDimensions(buffer, mimeType);
+        // The header holds the size, so the rest of the file is never read.
+        const { bytes, mimeType } = await fetchUserImage(imageUrls[0], {
+            signal: AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS),
+            prefixBytes: EDIT_IMAGE_PROBE_BYTES,
+        });
+        const source = readImageDimensions(bytes, mimeType);
         if (!source) return safeParams;
 
         const targetLongEdge = Math.max(safeParams.width, safeParams.height);

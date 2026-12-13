@@ -11,11 +11,18 @@ import {
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
+import { storedInputId } from "@shared/stored-input.ts";
 import {
     deferUploadRecord,
     dropUploadMarker,
     recordUpload,
 } from "./catalog-maintenance.ts";
+import {
+    multipartUploadError,
+    readMultipart,
+    type StagedFile,
+    stageFile,
+} from "./multipart-upload.ts";
 
 const DEFAULT_MAX_SIZE = 100 * 1024 * 1024;
 
@@ -56,6 +63,28 @@ export type UnlistedMediaUpload = {
     /** Defaults to immutable: only an owner's upload can be deleted. */
     cacheControl?: string;
 };
+
+/** Whose library an input joins; `idKey` names the owner's stored inputs. */
+export type InputOwner = {
+    userId: string;
+    appKeyId: string | null;
+    idKey: string;
+};
+
+export type IngestedPart =
+    | { kind: "field"; name: string; value: string }
+    | {
+          kind: "file";
+          field: string;
+          url: string;
+          sha256: string;
+          contentType: string;
+          size: number;
+      };
+
+// A generation form: prompts up to 32,000 characters, up to 16 images.
+// Room for a 32,000-character prompt in any script.
+const INPUT_FIELD_LIMITS = { fieldSize: 128 * 1024, fields: 50 };
 
 export type UnlistedMediaUploadResult = {
     id: string;
@@ -461,6 +490,128 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         if (storedAt) await recordUpload(this.env, { ...params, storedAt });
         await dropUploadMarker(this.env, marker);
         return result;
+    }
+
+    /**
+     * Stores each file of a multipart generation request in the owner's
+     * library as it streams in, and returns the form in order with files
+     * replaced by their URLs. Nothing holds a whole file in memory.
+     */
+    ingestMultipart(
+        body: ReadableStream<Uint8Array> | null,
+        contentType: string,
+        owner: InputOwner,
+        limits: { fileFields: string[]; maxFiles: number; maxFileSize: number },
+    ): Promise<
+        | { parts: IngestedPart[] }
+        | { error: { status: 400 | 413; message: string } }
+    > {
+        return withD1Calls(
+            "media",
+            this.env,
+            this.ctx,
+            rpcCaller("MediaUpload.ingestMultipart"),
+            async () => {
+                const bucket = this.env.MEDIA_BUCKET;
+                const maxSize = Math.min(
+                    limits.maxFileSize,
+                    parseInt(this.env.MAX_FILE_SIZE, 10) || DEFAULT_MAX_SIZE,
+                );
+                try {
+                    const parts = await readMultipart(
+                        body,
+                        contentType,
+                        { ...INPUT_FIELD_LIMITS, files: limits.maxFiles },
+                        async (field, file, info) => {
+                            if (!limits.fileFields.includes(field))
+                                throw multipartUploadError(
+                                    400,
+                                    `Field ${field} cannot be a file`,
+                                );
+                            const staged = await stageFile(
+                                file,
+                                bucket,
+                                maxSize,
+                            );
+                            try {
+                                return {
+                                    field,
+                                    ...(await this.storeInput(
+                                        staged,
+                                        info,
+                                        owner,
+                                    )),
+                                };
+                            } finally {
+                                if (staged.temporaryKey)
+                                    await bucket
+                                        .delete(staged.temporaryKey)
+                                        .catch(() => {});
+                            }
+                        },
+                    );
+                    return {
+                        parts: parts.map((part) =>
+                            part.kind === "field"
+                                ? part
+                                : { kind: "file" as const, ...part.file },
+                        ),
+                    };
+                } catch (error) {
+                    if (error instanceof Error && "status" in error)
+                        return {
+                            error: {
+                                status: error.status as 400 | 413,
+                                message: error.message,
+                            },
+                        };
+                    throw error;
+                }
+            },
+        );
+    }
+
+    private async storeInput(
+        staged: StagedFile,
+        info: { filename: string; mimeType: string },
+        owner: InputOwner,
+    ) {
+        // Untyped parts reach busboy as text/plain (RFC 7578) or as
+        // octet-stream; an image says what it is in its first bytes.
+        const contentType = /^(text\/plain|application\/octet-stream)?$/.test(
+            info.mimeType,
+        )
+            ? (detectImageMimeType(staged.head) ?? "application/octet-stream")
+            : info.mimeType;
+        const body = staged.bytes
+            ? new Blob([staged.bytes]).stream()
+            : (await this.env.MEDIA_BUCKET.get(staged.temporaryKey))?.body;
+        if (!body) throw new Error("Staged media upload disappeared");
+        try {
+            const { url } = await this.recordedUpload(body, {
+                id: await storedInputId(
+                    owner.idKey,
+                    contentType,
+                    staged.sha256,
+                ),
+                contentType,
+                fileName: info.filename,
+                size: staged.size,
+                uploadedBy: owner.userId,
+                keyType: "input",
+                userId: owner.userId,
+                appKeyId: owner.appKeyId,
+            });
+            return {
+                url,
+                sha256: staged.sha256,
+                contentType,
+                size: staged.size,
+            };
+        } finally {
+            // A file stored before leaves the staged copy unread.
+            if (!body.locked) await body.cancel().catch(() => {});
+        }
     }
 
     get(

@@ -4508,12 +4508,13 @@ test("malformed image edit multipart bodies return tracked 400", async ({
         body: malformedMultipart,
     });
 
+    // The unnamed part carries no prompt.
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
         success: false,
         error: {
             code: "BAD_REQUEST",
-            message: "Invalid multipart form data",
+            message: "Missing required field: prompt",
         },
     });
     await wait();

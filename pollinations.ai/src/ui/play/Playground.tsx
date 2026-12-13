@@ -1902,7 +1902,15 @@ export function Playground({
             sound: undefined,
             ...selection,
         }));
-        setAudioFiles([]);
+        setAudioFiles((files) =>
+            task.id === "transcription"
+                ? files.filter((file) =>
+                      model.inputModalities.includes(
+                          isVideo(file) ? "video" : "audio",
+                      ),
+                  )
+                : [],
+        );
         setReferenceQueue([]);
     }
 

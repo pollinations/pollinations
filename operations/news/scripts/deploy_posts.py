@@ -36,6 +36,7 @@ from common import (
     get_env,
     get_repo_root,
     github_api_request,
+    retry_transient,
     load_prompt,
     pr_context,
     prompt_text,
@@ -84,37 +85,6 @@ query($owner: String!, $name: String!, $number: Int!) {
     } }
   } }
 }"""
-
-
-# GitHub's API answers a transient 502 often enough that one request cost a
-# whole deploy-post run (and kept issue #18538 open). Reads and the held-state
-# PUT are safe to repeat: a repeated PUT with the same sha either finishes the
-# write or conflicts instead of overwriting another writer. Honor Retry-After
-# when it is a number; otherwise back off.
-GITHUB_RETRY_ATTEMPTS = 5
-GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
-
-
-def retry_transient(request):
-    """Run a GitHub request until it stops failing transiently."""
-    for attempt in range(GITHUB_RETRY_ATTEMPTS):
-        try:
-            response = request()
-        except requests.RequestException:
-            # A reset or dropped connection says nothing about the write, and
-            # the same retry rules apply as for a transient status.
-            if attempt == GITHUB_RETRY_ATTEMPTS - 1:
-                raise
-            time.sleep(min(2**attempt, 30))
-            continue
-        if (
-            response.status_code not in GITHUB_RETRY_STATUSES
-            or attempt == GITHUB_RETRY_ATTEMPTS - 1
-        ):
-            return response
-        retry_after = response.headers.get("retry-after", "")
-        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
-        time.sleep(min(delay, 30))
 
 
 def github(path: str, **params):

@@ -30,8 +30,6 @@ export type MockGithubState = {
         created_at: string;
         updated_at: string;
         closed_at: string | null;
-        /** GitHub id of whoever closed the issue last; null for a bot. */
-        closedById?: number | null;
         user: { login: string; databaseId?: number | null } | null;
         assignees?: { login: string; databaseId?: number | null }[];
         labels?: Array<{ name: string }>;
@@ -317,23 +315,6 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 title: issue.title,
                 url: issue.html_url,
                 createdAt: issue.created_at,
-                closedAt: issue.closed_at,
-                lastClose: {
-                    nodes:
-                        issue.closedById === undefined
-                            ? []
-                            : [
-                                  {
-                                      actor:
-                                          issue.closedById === null
-                                              ? {}
-                                              : {
-                                                    databaseId:
-                                                        issue.closedById,
-                                                },
-                                  },
-                              ],
-                },
                 body: issue.body,
                 authorAssociation: issue.authorAssociation ?? "MEMBER",
                 author: issue.user

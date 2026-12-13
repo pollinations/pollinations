@@ -158,7 +158,14 @@ export const dataciteTools = [
             if (resource_type) {
                 params.set("resource-type-id", resource_type);
             }
-            const data = await fetchJson(`${API_ROOT}?${params}`);
+            let data = await fetchJson(`${API_ROOT}?${params}`);
+            // DataCite reads "Data from: soil" as a search of a field named
+            // "from" and finds nothing. Search again with the colon as text.
+            const literal = query.replace(/(?<!\\):(?=\s)/g, "\\:");
+            if (data?.meta?.total === 0 && literal !== query) {
+                params.set("query", literal);
+                data = await fetchJson(`${API_ROOT}?${params}`);
+            }
             const items = Array.isArray(data?.data) ? data.data : [];
             return {
                 query,

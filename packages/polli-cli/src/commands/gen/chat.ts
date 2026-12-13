@@ -79,6 +79,7 @@ export function createChatCommand() {
                 prompt: isJson ? "" : chalk.cyan("you > "),
             });
 
+            const interrupt = new AbortController();
             const sendMessage = async (userMsg: string) => {
                 messages.push({ role: "user", content: userMsg });
 
@@ -99,6 +100,7 @@ export function createChatCommand() {
                             "X-Polli-Client": POLLI_CLIENT,
                         },
                         body: JSON.stringify(body),
+                        signal: interrupt.signal,
                     });
 
                     if (!res.ok) {
@@ -150,8 +152,9 @@ export function createChatCommand() {
                     process.stderr.write("\n\n");
                     messages.push({ role: "assistant", content });
                 } catch (err) {
-                    process.exitCode = 1;
                     messages.pop();
+                    if (interrupt.signal.aborted) return;
+                    process.exitCode = 1;
                     printError(
                         err instanceof Error ? err.message : "Request failed",
                     );
@@ -261,6 +264,14 @@ export function createChatCommand() {
                 return turn;
             });
 
+            // Ctrl+C cancels work; ordinary EOF still drains lines from a pipe.
+            rl.on("SIGINT", () => {
+                stopped = true;
+                process.exitCode = 130;
+                interrupt.abort();
+                rl.close();
+            });
+
             rl.on("close", () => {
                 closed = true;
                 const finish = () => {
@@ -271,7 +282,9 @@ export function createChatCommand() {
                     process.exitCode ??= 0;
                 };
                 // EOF closes input, not the conversation: drain accepted turns.
-                if (pending && !stopped) void pending.then(finish);
+                // On Ctrl+C, let the aborted turn remove itself before autosave.
+                if (pending && (!stopped || interrupt.signal.aborted))
+                    void pending.then(finish);
                 else finish();
             });
         });

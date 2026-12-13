@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 function fixedPayment(principal, rate, periods) {
-    if (rate === 0) return principal / periods;
+    // Subnormal rates can round principal * rate to a different value or zero.
+    // Their interest is negligible even at the maximum principal and term.
+    if (rate < 2 ** -1022) return principal / periods;
     const logGrowth = periods * Math.log1p(rate);
     // expm1 keeps the denominator accurate when the rate is tiny; 1 - exp(x)
     // cancels to 0 and can make the payment infinite instead of ~principal/periods.

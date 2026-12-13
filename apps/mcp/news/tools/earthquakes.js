@@ -61,7 +61,7 @@ async function usgs(params) {
         },
     );
     try {
-        if (response.status === 404) return null;
+        if (response.status === 204 || response.status === 404) return null;
         if (!response.ok)
             throw new Error(`USGS answered HTTP ${response.status}`);
         return JSON.parse(
@@ -132,7 +132,7 @@ export const earthquakeTools = [
                 orderby: order,
                 limit,
             });
-            return collection.features.map(toEvent);
+            return collection ? collection.features.map(toEvent) : [];
         },
     ],
     [

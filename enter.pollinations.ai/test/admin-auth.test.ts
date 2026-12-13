@@ -164,6 +164,30 @@ describe("Admin authentication", () => {
         expect(body.done).toBe(true);
     });
 
+    test("should reject the sync token on non-POST or non-sync admin routes", async () => {
+        const getResponse = await SELF.fetch(
+            `${baseUrl}/api/admin/trigger-d1-sync`,
+            {
+                method: "GET",
+                headers: {
+                    Authorization: "Bearer test_d1_export_token",
+                },
+            },
+        );
+        expect(getResponse.status).toBe(401);
+
+        const nestedResponse = await SELF.fetch(
+            `${baseUrl}/api/admin/sites/trigger-d1-sync`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: "Bearer test_d1_export_token",
+                },
+            },
+        );
+        expect(nestedResponse.status).toBe(401);
+    });
+
     test.each([
         ["unknown datasource", { datasource: "unknown" }],
         [

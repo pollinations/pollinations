@@ -21,6 +21,11 @@ import { promoCodeAdminRoutes } from "./promo-codes.ts";
 import { questGrantAdminRoutes } from "./quest-grants.ts";
 import { statusNoticeAdminRoutes } from "./status-notice.ts";
 
+const D1_SYNC_PATHS = new Set([
+    "/api/admin/trigger-d1-sync",
+    "/trigger-d1-sync",
+]);
+
 export const adminRoutes = new Hono<Env>()
     .use("*", async (c, next) => {
         const authHeader = c.req.header("Authorization");
@@ -42,8 +47,12 @@ export const adminRoutes = new Hono<Env>()
         const exportTokenHash = c.env.D1_EXPORT_TOKEN_SHA256;
         if (
             exportTokenHash &&
-            c.req.path.endsWith("/trigger-d1-sync") &&
-            (await sha256(providedKey)) === exportTokenHash
+            c.req.method === "POST" &&
+            D1_SYNC_PATHS.has(c.req.path) &&
+            (await secretEquals(
+                await sha256(providedKey),
+                exportTokenHash.toLowerCase(),
+            ))
         ) {
             return await next();
         }

@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { FREE_MODEL_RPM } from "./free-model-limits.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     ASPECT_RATIOS,
     type BillingAdjustmentRule,
-    FREE_MODEL_RPM,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
     getVisibleAudioModels,

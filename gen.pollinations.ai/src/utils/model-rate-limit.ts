@@ -1,14 +1,15 @@
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
-import { FREE_MODEL_RPM } from "@shared/registry/registry.ts";
+import {
+    FREE_MODEL_DAILY_LIMIT,
+    FREE_MODEL_RPM,
+} from "@shared/registry/free-model-limits.ts";
+import { isFreeCatalogModel } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { CommunityModelRateLimiter } from "../durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../env.ts";
-import {
-    type FallbackCandidate,
-    isFreeCatalogCandidate,
-    skipsModel,
-} from "../fallback.ts";
+import { type FallbackCandidate, skipsModel } from "../fallback.ts";
 
 export async function enforceModelRateLimit(
     c: Context<Env>,
@@ -24,7 +25,14 @@ export async function enforceModelRateLimit(
     // A provider fallback serves the original request. A caller's list can
     // enter the free pool later, but still uses only one slot per request.
     if (c.var.freeModelAdmitted || (!inList && candidate.entry)) return;
-    if (isFreeCatalogCandidate(candidate)) {
+    const { definition, communityEndpoint } = candidate;
+    if (
+        definition &&
+        isFreeCatalogModel(
+            definition,
+            communityEndpoint && usesAgentRunToken(communityEndpoint),
+        )
+    ) {
         await checkLimit(c, null, FREE_MODEL_RPM, inList);
         c.set("freeModelAdmitted", true);
     }
@@ -41,14 +49,19 @@ async function checkLimit(
     const stub = namespace.get(
         namespace.idFromName(`${model ?? "free-models"}:${userId}`),
     ) as DurableObjectStub<CommunityModelRateLimiter>;
-    const result = await stub.check(limit);
+    const result = await stub.check(
+        limit,
+        model === null ? FREE_MODEL_DAILY_LIMIT : undefined,
+    );
     if (result.allowed) return;
 
     recordRateLimitRefusal(c, "COMMUNITY_MODEL_RATE_LIMITER");
     const error = new UpstreamError(429, {
         message: model
             ? `Per-user limit of ${limit} RPM exceeded for model ${model}`
-            : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
+            : result.daily
+              ? `This account has reached the shared limit of ${FREE_MODEL_DAILY_LIMIT.toLocaleString("en-US")} requests in the past 24 hours across all free models and API keys.`
+              : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
         // Kept for API compatibility and the existing model-health exclusion.
         errorCode: "community_model_rate_limit",
     });

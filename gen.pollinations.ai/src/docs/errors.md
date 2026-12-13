@@ -31,6 +31,8 @@ budget codes below, `unsupported_parameter` on `400`,
 `community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`,
 `content_policy_violation` on `422`, and `empty_response` on `502`.
 
+A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. All free models share 10 requests per minute and 2,000 requests per rolling 24 hours per account. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying.
+
 ### Text input size and provider capacity
 
 If a provider reports that the input exceeds the model’s context window, the request returns `400 context_length_exceeded`. Shorten the input before resubmitting. A confirmed temporary provider rate limit allows the configured fallback to run. If the final attempt is throttled, the request returns `503 provider_rate_limit`. Reduce concurrency and retry with backoff. The `Retry-After` header carries the provider’s delay when available. These codes apply to HTTP errors before streaming begins. Messages uses its protocol’s `invalid_request_error` and `overloaded_error` types.
@@ -42,7 +44,7 @@ Requests refused before generation incur no charge. Read `error.message` for the
 | `error.code` | What to do |
 |---|---|
 | `KEY_BUDGET_EXHAUSTED` | Increase the key budget, or buy a new x402 prepaid key. If another request holds a reservation, retry when it finishes. |
-| `INSUFFICIENT_BALANCE` | Free models require at least $0.10 in either quest credit or paid credit. For priced models, one eligible balance must cover the estimate. Paid-only models require paid credit. |
+| `INSUFFICIENT_BALANCE` | Free models require a positive Quest or paid balance. For priced models, one eligible balance must cover the estimate. Paid-only models require a paid balance. |
 | `QUEST_POLLEN_ONLY` | Allow this key to use paid balance, or earn Quest balance if the model accepts it. |
 | `QUEST_POLLEN_RESTRICTED` | Unlock the Quest balance with a first purchase, or contact `hello@pollinations.ai`. |
 

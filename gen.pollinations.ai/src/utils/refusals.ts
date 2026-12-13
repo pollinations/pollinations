@@ -64,7 +64,6 @@ type FundsOptions = {
     paidOnly?: boolean;
     reservesFunds?: boolean;
     free?: boolean;
-    minimumCredit?: number;
     realtimeMedian?: boolean;
 };
 
@@ -160,10 +159,7 @@ export async function requireFunds(
     const spendable = c.var.auth?.apiKey?.questPollenOnly
         ? { ...balance, packBalance: 0 }
         : balance;
-    // The minimum is an account eligibility check only. Key budgets and holds
-    // use the actual price, which stays zero for free models.
-    const required = Math.max(cost, options.minimumCredit ?? 0);
-    if (canCoverEstimatedCharge(spendable, required, options)) return balance;
+    if (canCoverEstimatedCharge(spendable, cost, options)) return balance;
     throw balanceRefusal(c, cost, balance, options);
 }
 
@@ -180,8 +176,6 @@ function balanceRefusal(
     running = false,
 ): PaymentRequiredError {
     const { paidOnly = false, free = false } = options;
-    const minimum =
-        options.minimumCredit && `$${options.minimumCredit.toFixed(2)}`;
     const apiKey = c.var.auth?.apiKey;
     const questOnly = apiKey?.questPollenOnly ?? false;
     const canViewAccount = hasAccountPermission(apiKey, "usage");
@@ -227,8 +221,6 @@ function balanceRefusal(
                 if (paidOnly)
                     return `${paidOnlyModel} This key only spends Quest balance. ${link("Allow paid balance", allowPaidUrl)} for this key.`;
                 const fix = `${link("Complete a Quest", quests)} or ${link("allow paid balance", allowPaidUrl)} for this key.`;
-                if (minimum)
-                    return `This key needs at least ${minimum} in quest credit to use free models. No credit is deducted. ${fix}`;
                 if (free)
                     return `Free requests need a positive Quest balance. ${fix}`;
                 if (cost <= 0)
@@ -266,8 +258,6 @@ function balanceRefusal(
                 return `${paidOnlyModel} ${needs(c, cost, options, ...shown)}${reason} ${fix}`;
             }
             const fix = `${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`;
-            if (minimum)
-                return `Free models require at least ${minimum} in either quest credit or paid credit. No credit is deducted. ${fix}`;
             if (free)
                 return `Free requests need a positive Quest or paid balance. ${fix}`;
             if (cost <= 0) return `Your balance is empty. ${fix}`;

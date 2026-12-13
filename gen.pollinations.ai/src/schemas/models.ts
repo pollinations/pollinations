@@ -1,9 +1,6 @@
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import { ModelCapabilitySchema } from "@shared/registry/model-info.ts";
-import {
-    FREE_MODEL_MIN_CREDIT,
-    FREE_MODEL_RPM,
-    MODEL_CATEGORIES,
-} from "@shared/registry/registry.ts";
+import { MODEL_CATEGORIES } from "@shared/registry/registry.ts";
 import { z } from "zod";
 
 export const splitList = (value: string) =>
@@ -56,7 +53,7 @@ export const ModelListQueryParamsSchema = z.object({
         .enum(["true", "false", "1", "0"])
         .optional()
         .meta({
-            description: `\`true\`/\`1\` returns only free models. Every price must be zero, with no surcharge. Agents and paid-only models are excluded. Generation requires at least $${FREE_MODEL_MIN_CREDIT.toFixed(2)} in either quest credit or paid credit. All free models share ${FREE_MODEL_RPM} requests per minute per account. \`false\`/\`0\` returns the rest. Prices can change before a request is made.`,
+            description: `\`true\`/\`1\` returns only free models. Every price must be zero, with no surcharge. Agents and paid-only models are excluded. Generation requires a positive Quest or paid balance. ${FREE_MODEL_LIMITS} \`false\`/\`0\` returns the rest. Prices can change before a request is made.`,
         }),
     min_success_rate: z.coerce.number().min(0).max(100).optional().meta({
         description:

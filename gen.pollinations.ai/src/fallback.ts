@@ -7,10 +7,7 @@ import {
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
-import {
-    isFreeCatalogModel,
-    type ModelDefinition,
-} from "@shared/registry/registry.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
 import {
     firstContentPolicyMessage,
@@ -241,19 +238,6 @@ export type FallbackCandidate = {
     /** Serving registry entry. Absent on the model the caller asked for. */
     entry?: GenerationModelEntry;
 };
-
-export function isFreeCatalogCandidate({
-    definition,
-    communityEndpoint,
-}: Pick<FallbackCandidate, "definition" | "communityEndpoint">): boolean {
-    return (
-        !!definition &&
-        isFreeCatalogModel(
-            definition,
-            communityEndpoint && usesAgentRunToken(communityEndpoint),
-        )
-    );
-}
 
 type PrimaryModel = {
     resolved: string;

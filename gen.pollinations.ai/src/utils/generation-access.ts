@@ -12,11 +12,7 @@ import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
-import {
-    FREE_MODEL_MIN_CREDIT,
-    isFlatRateModel,
-    isFreeModel,
-} from "@shared/registry/registry.ts";
+import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
@@ -28,11 +24,7 @@ import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
-import {
-    type FallbackCandidate,
-    fallbackCandidates,
-    isFreeCatalogCandidate,
-} from "../fallback.ts";
+import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
@@ -67,7 +59,7 @@ export async function checkBalance(
     env: CloudflareBindings,
     model: Pick<
         ModelVariables["model"],
-        "resolved" | "definition" | "communityEndpoint"
+        "resolved" | "definition"
     > = vars.model,
     /** Every provider call on this route reserves its cost first. */
     reservesAttempts = false,
@@ -104,7 +96,10 @@ export async function checkBalance(
         ? vars.attemptCost?.({
               id: model.resolved,
               definition: model.definition,
-              communityEndpoint: model.communityEndpoint,
+              communityEndpoint:
+                  model.resolved === vars.model.resolved
+                      ? vars.model.communityEndpoint
+                      : undefined,
           })
         : undefined;
     const estimatedCost = withByopMarkup(
@@ -130,9 +125,6 @@ export async function checkBalance(
             paidOnly: isPaidOnly,
             reservesFunds: reservesAttempts,
             free: isFreeModel(model.definition),
-            minimumCredit: isFreeCatalogCandidate(model)
-                ? FREE_MODEL_MIN_CREDIT
-                : undefined,
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
@@ -210,11 +202,7 @@ export async function requireModelAttemptAccess(
         await checkBalance(
             c.var,
             c.env,
-            {
-                resolved: candidate.id,
-                definition: candidate.definition,
-                communityEndpoint: candidate.communityEndpoint,
-            },
+            { resolved: candidate.id, definition: candidate.definition },
             true,
         );
         await reserveApiKeyBudget(c.var, c.env);
@@ -337,7 +325,6 @@ async function requireListAccess(
         ...(vars.model.fallbackEntries ?? []).map((entry) => ({
             resolved: entry.id,
             definition: entry.definition,
-            communityEndpoint: entry.communityEndpoint,
         })),
     ];
     let refusal: unknown;

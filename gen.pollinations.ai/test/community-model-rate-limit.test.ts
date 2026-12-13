@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { modelInfoFromDefinition } from "@shared/registry/model-info.ts";
@@ -95,13 +95,13 @@ describe("model rate limiting", () => {
     };
 
     it("publishes the shared ceiling or a lower publisher limit only for free models", () => {
-        expect(modelInfoFromDefinition("test", free).per_user_rpm).toBe(5);
+        expect(modelInfoFromDefinition("test", free).per_user_rpm).toBe(10);
         expect(
             modelInfoFromDefinition("test", { ...free, perUserRpm: 0.5 })
                 .per_user_rpm,
         ).toBe(0.5);
         const higher = { ...free, perUserRpm: 20 };
-        expect(modelInfoFromDefinition("test", higher).per_user_rpm).toBe(5);
+        expect(modelInfoFromDefinition("test", higher).per_user_rpm).toBe(10);
         expect(
             modelInfoFromDefinition("test", higher, { agent: true })
                 .per_user_rpm,
@@ -112,7 +112,7 @@ describe("model rate limiting", () => {
         ).toBe(20);
     });
 
-    it("shares five free requests across models and keys, keeping other accounts and paid choices independent", async () => {
+    it("shares ten free requests across models and keys, keeping other accounts and paid choices independent", async () => {
         const user = crypto.randomUUID();
         const models: Record<string, ModelDefinition> = {
             first: { ...free, perUserRpm: 0.5 },
@@ -153,7 +153,7 @@ describe("model rate limiting", () => {
         // A retry uses one free slot. A stricter publisher refusal uses none.
         expect(await (await get("key1/first,second")).text()).toBe("second");
         expect((await get("key2/first")).status).toBe(429);
-        for (let i = 0; i < 4; i++)
+        for (let i = 0; i < 9; i++)
             expect((await get("key1/second")).status).toBe(200);
         const blocked = await get("key2/third");
         expect(blocked.status).toBe(429);
@@ -167,6 +167,70 @@ describe("model rate limiting", () => {
             (await app.request(`/${crypto.randomUUID()}/key3/third`, {}, env))
                 .status,
         ).toBe(200);
+    });
+
+    it("expires free requests individually after 24 hours, including across eviction", async () => {
+        const user = crypto.randomUUID();
+        const namespace = env.COMMUNITY_MODEL_RATE_LIMITER;
+        const stub = namespace.get(
+            namespace.idFromName(`free-models:${user}`),
+        ) as DurableObjectStub<CommunityModelRateLimiter>;
+        const now = Date.now();
+        const day = 86_400_000;
+        // One slot just expired. The next one expires in an hour.
+        await runInDurableObject(stub, async (_, state) => {
+            await state.storage.put("state", {
+                rpm: 10,
+                tokens: 10,
+                updatedAt: now,
+                admissions: [
+                    now - day,
+                    ...Array.from(
+                        { length: 1999 },
+                        (_, i) => now - day + 3_600_000 + i * 30_000,
+                    ),
+                ],
+            });
+        });
+        await evictDurableObject(stub);
+
+        const app = new Hono<Env>();
+        app.get("/:key/:model", async (c) => {
+            c.set("auth", {
+                requireUser: () => ({ id: user }),
+                apiKey: { id: c.req.param("key") },
+            } as never);
+            await enforceModelRateLimit(c, {
+                id: c.req.param("model"),
+                definition: free,
+            });
+            return c.text("ok");
+        });
+        app.onError((error, c) => {
+            if (!(error instanceof UpstreamError)) throw error;
+            return c.text(error.message, error.status);
+        });
+        expect((await app.request("/key1/first", {}, env)).status).toBe(200);
+        await evictDurableObject(stub);
+        const denied = await app.request("/key2/second", {}, env);
+        expect(denied.status).toBe(429);
+        expect(await denied.text()).toContain(
+            "2,000 requests in the past 24 hours",
+        );
+        const delay = Number(denied.headers.get("Retry-After"));
+        expect(delay).toBeGreaterThan(3590);
+        expect(delay).toBeLessThanOrEqual(3600);
+        await runInDurableObject(stub, async (_, state) => {
+            const saved = await state.storage.get<{
+                admissions: number[];
+                tokens: number;
+            }>("state");
+            expect(saved?.admissions).toHaveLength(2000);
+            expect(saved?.tokens).toBe(9);
+            expect(await state.storage.getAlarm()).toBeGreaterThanOrEqual(
+                now + day,
+            );
+        });
     });
 
     it("enforces whole and fractional limits independently per object", async () => {

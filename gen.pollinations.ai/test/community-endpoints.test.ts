@@ -3845,7 +3845,8 @@ fixtureTest(
         const ownerUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
-            // The owner also needs enough credit to use the free model.
+            // Owner-only private models have no Pollinations charge, but every
+            // request still needs a positive balance in some bucket.
             tierBalance: 1,
         });
         // A key belonging to the endpoint owner — its calls are owner calls.
@@ -3968,7 +3969,8 @@ fixtureTest(
         await expect(catalogIncludesModel()).resolves.toBe(false);
 
         // Publishing the same zero-priced endpoint makes it globally callable.
-        // The credit minimum applies before generation, without a charge.
+        // It is never charged, but preflight still requires a positive balance
+        // in some bucket, so an empty wallet is rejected before the call.
         await db
             .update(communityEndpointTable)
             .set({ visibility: "public" })
@@ -4016,17 +4018,9 @@ fixtureTest(
                 "private, no-store",
             );
         }
-        const split = await createTestApiKey({
-            user: { tierBalance: 0.09999999, packBalance: 0.05 },
-        });
-        const below = await callFreePublicModel(split.key, "below minimum");
-        expect(below.status).toBe(TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402);
-        expect(await below.text()).toContain(
-            "at least $0.10 in either quest credit or paid credit",
-        );
         const { key: fundedCallerKey, userId: fundedId } =
             await createTestApiKey({
-                user: { tierBalance: 0.1, packBalance: 0 },
+                user: { tierBalance: 0.001, packBalance: 0 },
             });
         const freePublicResponse = await callFreePublicModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
@@ -4035,13 +4029,13 @@ fixtureTest(
         });
         expect(privateModelFlags().at(-1)).toBe(false);
         expect(await getUserBalance(db, fundedId)).toMatchObject({
-            tierBalance: 0.1,
+            tierBalance: 0.001,
             packBalance: 0,
         });
         // Its charge is known to be 0, so a key with no budget left may call
         // it; a new prompt keeps the text cache out of it.
         const { key: noBudgetKey } = await createTestApiKey({
-            user: { tierBalance: 0, packBalance: 0.1 },
+            user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
         const noBudgetResponse = await callFreePublicModel(

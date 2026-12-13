@@ -14,10 +14,7 @@ import {
 } from "@pollinations/ui/gen";
 import { isNewModel } from "@shared/model-recency.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
-import {
-    FREE_MODEL_MIN_CREDIT,
-    FREE_MODEL_RPM,
-} from "@shared/registry/registry.ts";
+import { freeModelAccess } from "@shared/registry/free-model-limits.ts";
 import { type FC, Fragment } from "react";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
@@ -87,12 +84,6 @@ type ModelRowProps = {
     model: ModelPrice;
 };
 
-function freeModelAccess(model: ModelPrice): string {
-    return isPaidOnly(model)
-        ? "No charge per request. You need a positive paid credit balance."
-        : `No charge per request. You need at least $${FREE_MODEL_MIN_CREDIT.toFixed(2)} in either quest credit or paid credit. All free models share ${FREE_MODEL_RPM} requests per minute per account.`;
-}
-
 export const PerPollenEstimate: FC<{
     model: ModelPrice;
     ledger?: boolean;
@@ -102,7 +93,7 @@ export const PerPollenEstimate: FC<{
     const isUnavailable = value === "—";
     const requestLabel = value === "1" ? "request" : "requests";
     const tooltipLabel = isFree
-        ? freeModelAccess(model)
+        ? freeModelAccess(isPaidOnly(model))
         : isUnavailable
           ? "Usage data from the last 7 days is unavailable, so this estimate cannot be calculated."
           : `About ${value} ${requestLabel} per $1. Estimated from the median observed cost over the last 7 days.`;
@@ -269,7 +260,9 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                         <BalanceAccessChip
                             access={balanceAccess}
                             explanation={
-                                model.free ? freeModelAccess(model) : undefined
+                                model.free
+                                    ? freeModelAccess(isPaidOnly(model))
+                                    : undefined
                             }
                         />
                     }

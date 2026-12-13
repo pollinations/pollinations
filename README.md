@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
 | [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
 | [🎬 Pollen Mixtape](https://github.com/rekty/pollen-mixtape) | Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model. | [@rekty](https://github.com/rekty) |
 | [🎮 Doodle Dungeon](https://polli-doodle-dungeon.surge.sh) | Draw a level on screen, or photograph one on paper, and play it. A pixel reader builds the level and a solver checks it can be won. Optional AI names it and paints a backdrop using your balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
@@ -30,7 +31,6 @@
 | [🎮 Pocket Arcade](https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site) | Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game. | [@MrBRolz](https://github.com/MrBRolz) |
 | [📚 Say Again](https://say-again-mrbrolz.glazeddog2.chatgpt.site) | Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Field Journal](https://github.com/MrBRolz/pollinations-field-journal) | An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance. | [@MrBRolz](https://github.com/MrBRolz) |
-| [💬 Dotti — DANCA Media Concierge](https://dancamedia.danca.world/dotti) | Dotti is DANCA Media's live AI concierge and customer service chat, powered by the Pollinations API (gen.pollinations.ai, model 'openai') from a server-side endpoint. | [@blackadidanca](https://github.com/blackadidanca) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

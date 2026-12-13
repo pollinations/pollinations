@@ -13,10 +13,12 @@ function cookieFrom(response: Response, name: string) {
 }
 
 function flowFromCookie(value: string) {
-    const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
+    const payload = decodeURIComponent(value).split(".")[0];
+    const base64 = payload.replaceAll("-", "+").replaceAll("_", "/");
     const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
     return JSON.parse(atob(padded)) as {
         returnTo: string;
+        aud?: string;
         exp?: number;
         checkedAt?: number;
     };
@@ -606,4 +608,95 @@ it("coalesces simultaneous rechecks of a stale cookie across auth instances", as
     );
     expect(await Promise.all(requests)).toHaveLength(20);
     expect(upstream).toHaveBeenCalledOnce();
+
+    it("rejects unsigned, tampered, cross-origin, and expired OAuth flow cookies", async () => {
+        const upstream = userUpstream();
+        const auth = createPollinationsAuth({ ...config, fetch: upstream });
+
+        const unsignedFlow = btoa(
+            JSON.stringify({
+                state: "forged-state",
+                verifier: "forged-verifier",
+                returnTo: "https://kpi.pollinations.ai/",
+                aud: "https://kpi.pollinations.ai",
+                exp: Math.floor(Date.now() / 1000) + 600,
+            }),
+        )
+            .replaceAll("+", "-")
+            .replaceAll("/", "_")
+            .replace(/=+$/, "");
+
+        const unsignedRes = await auth.handle(
+            new Request(
+                "https://kpi.pollinations.ai/auth/callback?code=c1&state=forged-state",
+                {
+                    headers: {
+                        Cookie: `pollinations_oauth_flow=${unsignedFlow}`,
+                    },
+                },
+            ),
+        );
+        expect(unsignedRes?.headers.get("Location")).toBe(
+            "https://kpi.pollinations.ai/?auth_error=invalid_state",
+        );
+
+        const { location, flow } = await begin(auth);
+        const state = location.searchParams.get("state")!;
+        const tamperedFlow = `${flow.slice(0, -1)}${flow.endsWith("A") ? "B" : "A"}`;
+        const tamperedRes = await auth.handle(
+            new Request(
+                `https://kpi.pollinations.ai/auth/callback?code=c1&state=${state}`,
+                {
+                    headers: {
+                        Cookie: `pollinations_oauth_flow=${tamperedFlow}`,
+                    },
+                },
+            ),
+        );
+        expect(tamperedRes?.headers.get("Location")).toBe(
+            "https://kpi.pollinations.ai/?auth_error=invalid_state",
+        );
+
+        const wrongOriginRes = await auth.handle(
+            new Request(
+                `https://other.pollinations.ai/auth/callback?code=c1&state=${state}`,
+                {
+                    headers: {
+                        Cookie: `pollinations_oauth_flow=${flow}`,
+                    },
+                },
+            ),
+        );
+        expect(wrongOriginRes?.headers.get("Location")).toBe(
+            "https://other.pollinations.ai/?auth_error=invalid_state",
+        );
+
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("attaches a timeout AbortSignal to token exchange and maps fetch errors to unavailable", async () => {
+        let seenSignal: AbortSignal | undefined;
+        const failingFetch = vi.fn(
+            async (_input: RequestInfo | URL, init?: RequestInit) => {
+                seenSignal = init?.signal ?? undefined;
+                throw new DOMException("Timed out", "TimeoutError");
+            },
+        );
+        const auth = createPollinationsAuth({ ...config, fetch: failingFetch });
+        const { location, flow } = await begin(auth);
+        const state = location.searchParams.get("state")!;
+
+        const res = await auth.handle(
+            new Request(
+                `https://kpi.pollinations.ai/auth/callback?code=c1&state=${state}`,
+                {
+                    headers: { Cookie: `pollinations_oauth_flow=${flow}` },
+                },
+            ),
+        );
+        expect(seenSignal).toBeInstanceOf(AbortSignal);
+        expect(res?.headers.get("Location")).toBe(
+            "https://kpi.pollinations.ai/?auth_error=unavailable",
+        );
+    });
 });

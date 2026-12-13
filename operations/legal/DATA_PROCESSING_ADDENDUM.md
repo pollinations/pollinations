@@ -82,7 +82,7 @@ Pollinations will make available all information necessary to demonstrate compli
 
 ### Retention and delivery
 
-The following reflects the published Privacy Policy and must be reconciled with operational and provider evidence before publication of this DPA:
+The following reflects the published Privacy Policy and must be reconciled with operational and provider evidence before publication of this DPA. Before publication, verify the 24-month expiry rule on both current and historical request records in production and check retention separately for derived reports. Website analytics use a separate expiry rule.
 
 - Generated response caches: **typically up to 30 days**. This is not a universal maximum for provider logs or downstream public/browser caches.
 - Uploaded media: a **30-day lifecycle from upload or latest refresh**. A body retrieval refreshes it when the upload is at least 15 days old; actively accessed files can remain longer.

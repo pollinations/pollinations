@@ -139,9 +139,7 @@ async function readBoundedBytes(
             if (total + value.byteLength > maxBytes) {
                 if (onOverflow === "throw") {
                     await reader.cancel().catch(() => {});
-                    throw new Error(
-                        `envd response exceeded ${maxBytes} bytes`,
-                    );
+                    throw new Error(`envd response exceeded ${maxBytes} bytes`);
                 }
                 const remaining = maxBytes - total;
                 if (remaining > 0) {

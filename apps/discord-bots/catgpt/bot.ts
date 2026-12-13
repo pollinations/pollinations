@@ -73,7 +73,7 @@ async function generateCatReply(
                 { role: "user", content: userContent },
             ],
         },
-        { headers: AUTH, timeout: 30_000 },
+        { headers: AUTH, timeout: 30_000, maxRedirects: 0, maxContentLength: 1 * 1024 * 1024 },
     );
     const reply = res.data.choices[0].message.content
         .trim()
@@ -110,6 +110,8 @@ async function fetchImage(url: string): Promise<Buffer> {
         headers: AUTH,
         responseType: "arraybuffer",
         timeout: 120_000,
+        maxRedirects: 0,
+        maxContentLength: 20 * 1024 * 1024,
     });
     log(`Image API response: ${res.status}, ${res.data.length} bytes`);
     return Buffer.from(res.data);
@@ -129,10 +131,15 @@ async function publishImage(image: Buffer): Promise<void> {
             method: "POST",
             headers: AUTH,
             body: form,
+            redirect: "error",
             signal: AbortSignal.timeout(30_000),
         });
-        if (!response.ok) {
-            logError(`Media publish failed: ${response.status}`);
+        try {
+            if (!response.ok) {
+                logError(`Media publish failed: ${response.status}`);
+            }
+        } finally {
+            await response.body?.cancel().catch(() => {});
         }
     } catch (error) {
         logError(`Media publish failed: ${String(error)}`);

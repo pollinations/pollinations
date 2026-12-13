@@ -83,6 +83,10 @@ async function runCode(loader, code, context) {
     });
     let calls = 0;
     let active = true;
+    const controller = new AbortController();
+    const callContext = context
+        ? { ...context, signal: controller.signal }
+        : { signal: controller.signal };
     const binding = {
         async callTool(name, input) {
             if (!active) throw new Error("Code execution has ended");
@@ -95,7 +99,7 @@ async function runCode(loader, code, context) {
             // Connector methods can be called with every optional argument omitted.
             const result = await tool.handle(
                 tool.schema.parse(input ?? {}),
-                context,
+                callContext,
             );
             return JSON.parse(
                 result.content.find((block) => block.type === "text").text,
@@ -106,10 +110,10 @@ async function runCode(loader, code, context) {
     try {
         // Enforce wall time in the host as well as inside the dynamic isolate.
         const deadline = new Promise((_, reject) => {
-            timer = setTimeout(
-                () => reject(new Error("Code execution timed out")),
-                TIMEOUT_MS,
-            );
+            timer = setTimeout(() => {
+                controller.abort();
+                reject(new Error("Code execution timed out"));
+            }, TIMEOUT_MS);
         });
         const { result, error } = await Promise.race([
             executor.execute(boundedCode(code), [], {
@@ -139,6 +143,7 @@ async function runCode(loader, code, context) {
         };
     } finally {
         active = false;
+        controller.abort();
         clearTimeout(timer);
     }
 }

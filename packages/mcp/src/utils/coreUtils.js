@@ -86,18 +86,89 @@ export function buildUrl(path, params = {}) {
  * @param {Object} options - Fetch options
  * @returns {Promise<Response>} - Fetch response
  */
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
+export const MAX_ERROR_BODY_BYTES = 64 * 1024;
+export const MAX_JSON_BODY_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Read a response body as UTF-8 text up to `maxBytes`, cancelling the stream
+ * immediately if the limit is exceeded or on error.
+ */
+export async function readBoundedText(
+    response,
+    maxBytes,
+    label = "Response",
+) {
+    const contentLength = Number(response.headers?.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        await response.body?.cancel();
+        throw new Error(`${label} exceeded maximum size of ${maxBytes} bytes`);
+    }
+    if (!response.body) {
+        const text = await response.text();
+        if (new TextEncoder().encode(text).byteLength > maxBytes) {
+            throw new Error(
+                `${label} exceeded maximum size of ${maxBytes} bytes`,
+            );
+        }
+        return text;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const chunks = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel();
+                throw new Error(
+                    `${label} exceeded maximum size of ${maxBytes} bytes`,
+                );
+            }
+            chunks.push(decoder.decode(value, { stream: true }));
+        }
+        chunks.push(decoder.decode());
+        return chunks.join("");
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+}
+
 export async function fetchWithAuth(url, options = {}, context) {
     const headers = {
         ...options.headers,
         ...getAuthHeaders(context),
     };
-    return fetch(url, { ...options, headers });
+    const signal =
+        options.signal ??
+        context?.signal ??
+        AbortSignal.timeout(DEFAULT_UPSTREAM_TIMEOUT_MS);
+    const redirect = options.redirect ?? "manual";
+    const response = await fetch(url, { ...options, headers, redirect, signal });
+    if (
+        redirect === "manual" &&
+        (response.type === "opaqueredirect" ||
+            (response.status >= 300 && response.status < 400))
+    ) {
+        await response.body?.cancel();
+        throw new Error(
+            `Upstream returned unexpected redirect (HTTP ${response.status})`,
+        );
+    }
+    return response;
 }
 
 export async function fetchResponseWithAuth(url, options = {}, context) {
     const response = await fetchWithAuth(url, options, context);
     if (!response.ok) {
-        const errorText = await response.text().catch(() => "Unknown error");
+        const errorText = await readBoundedText(
+            response,
+            MAX_ERROR_BODY_BYTES,
+            "Error response",
+        ).catch(() => "Unknown error");
         throw new Error(parseApiError(response.status, errorText));
     }
     return response;
@@ -110,7 +181,12 @@ export async function fetchResponseWithAuth(url, options = {}, context) {
  */
 export async function fetchJsonWithAuth(url, options = {}, context) {
     const response = await fetchResponseWithAuth(url, options, context);
-    return response.json();
+    const text = await readBoundedText(
+        response,
+        MAX_JSON_BODY_BYTES,
+        "JSON response",
+    );
+    return JSON.parse(text);
 }
 
 /**
@@ -190,7 +266,7 @@ export async function requestMedia(url, options, context, preferAsync) {
         context,
     );
     if (response.status !== 202) return { response };
-    return { job: await response.json() };
+    return { job: JSON.parse(await readBoundedText(response, MAX_JSON_BODY_BYTES, "Job response")) };
 }
 
 /**

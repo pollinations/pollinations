@@ -22,7 +22,9 @@ const INFERENCEPORT_TITLE = "Lightning Image Turbo";
 const INFERENCEPORT_IMAGE_TIMEOUT_MS = 120_000;
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 
-async function readBoundedErrorBody(response: Response): Promise<string | undefined> {
+async function readBoundedErrorBody(
+    response: Response,
+): Promise<string | undefined> {
     const reader = response.body?.getReader();
     if (!reader) return undefined;
     const chunks: Uint8Array[] = [];

@@ -332,8 +332,19 @@ export class Pollinations {
     private async getJson<T>(
         url: string,
         signal?: AbortSignal,
-        read: (response: Response) => Promise<T> = (response) =>
-            response.json() as Promise<T>,
+        read: (response: Response) => Promise<T> = async (response) => {
+            const body = (await response.json()) as T;
+            // Every default-read caller expects an object or array; a null
+            // body is a malformed envelope, not a value of type T.
+            if (body === null) {
+                throw new PollinationsError(
+                    "Invalid response",
+                    "INVALID_RESPONSE",
+                    502,
+                );
+            }
+            return body;
+        },
     ): Promise<T> {
         return fetchWithTimeout(
             url,

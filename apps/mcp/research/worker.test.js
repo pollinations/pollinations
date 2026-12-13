@@ -1826,6 +1826,14 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("abstract entity decoding preserves unknown names from Object.prototype", () => {
+    assert.equal(
+        abstractToText("<p>A &constructor; &amp; &unknown; B</p>"),
+        "A &constructor; & &unknown; B",
+    );
+    assert.equal(abstractToText("&#65; &#x42; &lt;"), "A B <");
+});
+
 test("get_article accepts legacy publisher DOIs with SICI punctuation", async (t) => {
     const doi =
         "10.1002/(sici)1522-2683(20000301)21:5<889::aid-elps889>3.0.co;2-u";

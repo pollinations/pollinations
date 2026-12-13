@@ -12,6 +12,8 @@ import {
     heartbeat,
     jobsStale,
     legacyDown,
+    lockedOut,
+    memoryKills,
     noteworthy,
     paymentsFailing,
     pings,
@@ -1081,4 +1083,167 @@ test("GPU pool counts flag capacity below the expected fleet and allow replaceme
         gpuPoolsMissing({ flux: [{}], zimage: [{}], sana: [{}, {}, {}] }),
         {},
     );
+});
+
+// The staging gen Worker on 11 Dec 2026: kills from 16:06 to 16:11 UTC, and
+// one more at 16:57.
+const kill = (minute, kills = 1, worker = "pollinations-gen-production") => ({
+    at: Date.UTC(2026, 11, 11, 16, minute),
+    worker,
+    version: "v1",
+    kills,
+});
+
+test("a first memory kill opens an orange card; three within 10 minutes make it red", () => {
+    assert.deepEqual(memoryKills([]), {});
+    const lone = memoryKills([kill(57)]);
+    assert.deepEqual(lone, {
+        "memory:pollinations-gen-production": {
+            kind: "MEMORY_EXCEEDED",
+            worker: "pollinations-gen-production",
+            kills: 1,
+            severe: false,
+            versions: ["v1"],
+            lastAt: Date.UTC(2026, 11, 11, 16, 57),
+        },
+    });
+    const r = step({}, lone, 1);
+    assert.deepEqual(
+        r.actions.map((a) => `${a.type} ${a.key}`),
+        ["open memory:pollinations-gen-production"],
+    );
+    const [[key, incident]] = Object.entries(r.state.open);
+    const card = renderCard(key, incident);
+    assert.ok(card.ping);
+    assert.equal(card.color, 0xd85a30);
+    assert.match(plain(card.text), /┌─ OUT OF MEMORY: gen Worker ─/);
+    assert.match(plain(card.text), /KILLED {2}1 invocation in 30 min/);
+    assert.match(plain(card.text), /VERSION v1/);
+
+    // Three spread over more than 10 minutes stay orange.
+    const spread = memoryKills([kill(30), kill(41), kill(52)]);
+    assert.equal(spread["memory:pollinations-gen-production"].severe, false);
+    // 16:06 to 16:11, and another Worker's own lone kill.
+    const found = memoryKills([
+        kill(6),
+        kill(9),
+        kill(11),
+        kill(8, 1, "pollinations-enter-production"),
+    ]);
+    const gen = found["memory:pollinations-gen-production"];
+    assert.equal(gen.kills, 3);
+    assert.equal(gen.severe, true);
+    assert.equal(found["memory:pollinations-enter-production"].severe, false);
+    const red = renderCard("memory:pollinations-gen-production", {
+        kind: "MEMORY_EXCEEDED",
+        openedAt: 0,
+        info: gen,
+    });
+    assert.equal(red.color, 0xe24b4a);
+    assert.match(plain(red.text), /3 or more within 10 minutes/);
+});
+
+test("an account refused at the limit is locked out only with 5 old holds; three such accounts are red", () => {
+    const account = (user_id, holds) => ({
+        user_id,
+        refusals: 40,
+        holds,
+        oldest: Date.UTC(2026, 11, 11, 16, 11) / 1000,
+    });
+    // Busy accounts: refused, but their holds are requests still running.
+    assert.deepEqual(lockedOut([account("busy", 0), account("slow", 4)]), {});
+    const one = lockedOut([account("busy", 0), account("stuck", 5)]);
+    assert.equal(one.lockout.severe, false);
+    assert.deepEqual(
+        one.lockout.accounts.map((a) => a.user_id),
+        ["stuck"],
+    );
+    const r = step({}, one, 1);
+    const card = renderCard("lockout", r.state.open.lockout);
+    assert.ok(card.ping);
+    assert.equal(card.color, 0xd85a30);
+    const text = plain(card.text);
+    assert.match(text, /┌─ POSSIBLE LOCKOUT: paid request limit ─/);
+    assert.match(text, /USER {5}stuck/);
+    assert.match(text, /5 holds since 16:11 UTC/);
+    const many = lockedOut(["a", "b", "c", "d"].map((id) => account(id, 5)));
+    assert.equal(many.lockout.severe, true);
+    const red = renderCard("lockout", {
+        kind: "LOCKOUT",
+        openedAt: 0,
+        info: many.lockout,
+    });
+    assert.equal(red.color, 0xe24b4a);
+    assert.match(plain(red.text), /ACCOUNTS 4 refused every paid request/);
+    assert.match(plain(red.text), /\+1 more/);
+});
+
+test("rolling memory counts keep the peak, escalation and recovery without counting unchanged polls", () => {
+    const key = "memory:pollinations-gen-production";
+    let state = {};
+    const check = (minute, rows) => {
+        const r = step(
+            state,
+            memoryKills(rows),
+            Date.UTC(2026, 11, 11, 16, minute),
+        );
+        state = r.state;
+        return r.actions[0];
+    };
+    check(3, [kill(3, 2)]);
+    check(4, [kill(3, 2)]);
+    check(6, [kill(3, 2), kill(6)]);
+    check(9, [kill(3, 2), kill(6), kill(7), kill(9)]);
+    check(34, [kill(6), kill(7), kill(9)]);
+    check(38, [kill(9)]);
+    const closed = check(39, []).incident;
+    const card = renderCard(key, closed);
+    const text = plain(card.text);
+    assert.equal(card.color, 0x639922);
+    assert.match(text, /RECOVERED: gen Worker/);
+    assert.match(text, /PEAK +5 invocations in 30 min/);
+    assert.match(text, /VERSION v1/);
+    assert.match(
+        text,
+        /Incident updates.*🟠 .*Detected.*🔴 .*Escalated.*5 invocations.*Easing.*🟢 .*Recovered.*Lasted 36 min/s,
+    );
+    assert.deepEqual(
+        closed.timeline.map((entry) => entry.state),
+        ["Detected", "Escalated", "Updated", "Easing"],
+    );
+});
+
+test("extended incidents bound the stored timeline and keep the peak and final recovery on Discord", () => {
+    let state = {};
+    for (let i = 0; i < 80; i++)
+        state = step(state, memoryKills([kill(i, 80 - i)]), i * 60000).state;
+    const closed = step(state, {}, 90 * 60000).actions[0].incident;
+    const card = renderCard("memory:pollinations-gen-production", closed);
+    assert.ok(card.text.length <= 4096);
+    assert.ok(closed.timeline.length <= 12);
+    assert.match(
+        plain(card.text),
+        /80 invocations.*Earlier updates omitted.*Recovered.*No memory failures/s,
+    );
+});
+
+test("lockout recovery shows the peak after fewer accounts are affected", () => {
+    let state = {};
+    for (const [minute, count] of [1, 3, 1, 0].entries()) {
+        const rows = Array.from({ length: count }, (_, i) => ({
+            user_id: `example-${i}`,
+            holds: 5,
+            refusals: 8,
+            oldest: 1,
+        }));
+        const r = step(state, lockedOut(rows), minute * 60000);
+        state = r.state;
+        if (!count) {
+            const card = renderCard("lockout", r.actions[0].incident);
+            assert.match(
+                plain(card.text),
+                /PEAK +3 suspected lockouts at once.*example-2.*Detected.*Escalated.*24 refusals.*Easing.*Recovered.*Lasted 3 min/s,
+            );
+        }
+    }
 });

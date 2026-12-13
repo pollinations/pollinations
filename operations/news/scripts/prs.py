@@ -23,7 +23,7 @@ from common import (
 )
 from contributors import MERGED_BASES, search_prs
 
-# The Dev project, where the project manager sets each PR's Area, Work type and Source.
+# The Dev project, where the project manager sets each PR's Area and Source.
 DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
 DAY_QUERY = """
 query($q: String!, $after: String) {
@@ -39,7 +39,6 @@ query($q: String!, $after: String) {
         projectItems(first: 10) { nodes {
           project { id }
           area: fieldValueByName(name: "Area") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-          type: fieldValueByName(name: "Work type") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
           source: fieldValueByName(name: "Source") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
         } }
       }
@@ -240,7 +239,15 @@ def fetch_pr_files(repo: str, pr_number: str, token: str) -> tuple:
         if len(files) < 100:
             break
         page += 1
-    return changes_text(all_files), [f.get("filename", "") for f in all_files]
+    # A rename is a change in both places: the new path needs its service, and
+    # the old path still needs that service to redeploy without the file.
+    names = [
+        name
+        for f in all_files
+        for name in (f.get("filename", ""), f.get("previous_filename", ""))
+        if name
+    ]
+    return changes_text(all_files), names
 
 
 
@@ -276,7 +283,7 @@ def analyze_pr(pr: Dict, changes: str, token: str) -> Optional[Dict]:
 Author: {pr['author']}
 Labels: {', '.join(pr['labels']) or 'none'}
 Branch: {pr['branch']} → {pr['base']}
-Area: {pr['area']} · Type: {pr['type']} · Source: {pr['source']}
+Area: {pr['area']} · Source: {pr['source']}
 
 Description:
 {body[:6000] if body else 'No description provided.'}
@@ -291,7 +298,7 @@ Changed files and their diff:
 
 def dev_fields(node: Dict) -> Dict:
     item = next((i for i in node["projectItems"]["nodes"] if i["project"]["id"] == DEV_PROJECT_ID), {})
-    return {field: (item.get(field) or {}).get("name") for field in ("area", "type", "source")}
+    return {field: (item.get(field) or {}).get("name") for field in ("area", "source")}
 
 
 def merged_on(day: str, token: str, repository: str) -> List[Dict]:
@@ -321,7 +328,7 @@ def note(node: Dict, token: str, github_token: str, repository: str, catalog: Li
     result = {
         "pr_number": pr["number"], "title": pr["title"], "author": pr["author"], "url": node["url"],
         "merged_at": pr["merged_at"], "base": pr["base"], "labels": pr["labels"],
-        "area": pr["area"], "type": pr["type"], "source": pr["source"],
+        "area": pr["area"], "source": pr["source"],
         **{key: analysis.get(key) for key in ("summary", "category", "importance", "user_facing", "keywords")},
         "publish_tier": publish_tier(pr["labels"], analysis),
         **(app_for(pr["branch"], files[1]) or {}),

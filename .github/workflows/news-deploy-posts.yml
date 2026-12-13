@@ -61,6 +61,7 @@ jobs:
             /.github/workflows/
             /operations/infrastructure/deployment/
             /apps/*/deploy.json
+            /apps/*/*/deploy.json
             /operations/*/deploy.json
             /operations/*/*/deploy.json
 
@@ -73,7 +74,7 @@ jobs:
         run: pip install requests pyyaml
 
       - name: Pollinations bot token
-        # Reads each PR's Area, Work type and Source from the Dev project.
+        # Reads each PR's Area and Source from the Dev project.
         id: bot
         uses: actions/create-github-app-token@v3
         with:

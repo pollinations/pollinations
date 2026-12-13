@@ -36,7 +36,7 @@ npm install -D wrangler typescript @cloudflare/workers-types
 # Without the SOPS key it uses your .dev.vars (created from .dev.vars.example).
 npm run dev
 
-# Seed a local API key and give every local account Quest Pollen
+# Seed a local API key and give every local account a Quest balance
 npm run seed:local
 
 # Type check
@@ -63,10 +63,9 @@ curl http://localhost:8788/models
 ```bash
 # Deploy to staging
 npm run deploy:staging
-
-# Deploy to production (requires enter worker deployed first)
-npm run deploy:production
 ```
+
+Deploy production through the [Deploy / Cloudflare production workflow](../.github/workflows/deploy-cloudflare-production.yml) on the `production` branch. Do not run `npm run deploy:production` locally.
 
 **Note:** The target worker (`pollinations-enter`) must be deployed before `pollinations-gen`.
 

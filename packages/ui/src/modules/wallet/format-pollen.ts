@@ -1,4 +1,4 @@
-// 5-digit budget for pollen display. Integer takes its space, decimals fill
+// 5-digit budget for credit display. Integer takes its space, decimals fill
 // the remainder (capped at 4), floor toward -infinity, trailing zeros stripped.
 // Integers needing >=6 digits switch to compact (K/M/B, 3 sig figs).
 // Decimal point and minus sign do not count toward the budget.

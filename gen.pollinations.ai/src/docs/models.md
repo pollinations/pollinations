@@ -31,7 +31,7 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | Parameter | Effect |
 |-----------|--------|
 | `query` | Case-insensitive search of the name, aliases, title, description and publisher; every word must match |
-| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`) |
+| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
 | `limit` | At most this many models (1-500), in catalog order |
@@ -56,16 +56,19 @@ LibreChat administrators can set it in the custom endpoint's `headers` map.
 The client can use any returned model ID for generation without forwarding the
 catalog header.
 
-Lists default to `reliability=reliable`: public community proxy models need more than
+Lists default to `reliability=reliable`: public community models and agents need more than
 80% success across the last 50 eligible final requests within seven days.
-Official models, agents, and owner-only private models are unaffected. There is no minimum sample size.
-Models without observations remain listed. Successful fallbacks count as successes
+Once hidden, a model returns only above 85%, so sample noise near 80% does
+not move it in and out of lists.
+Official models and owner-only private models are unaffected. An agent whose base
+model no longer exists is hidden. Models with fewer than 5 recent requests,
+including models without observations, remain listed. Successful fallbacks count as successes
 for the requested model; final 4xx are excluded, while owner requests and
 monitor probes count. A text answer that reports prompt tokens but no output
 tokens counts as a failure. Each entry includes `health` with `status`,
-`success_rate` (null without observations), and `requests` (at most 50 for
-community proxies). Other models keep their 24-hour health window. Health
-refreshes roughly every 60 seconds; unavailable analytics fails open.
+`success_rate` (null without observations), `requests` (at most 50 for
+community models and agents) and `listed`, whether default lists include it. Other models keep their 24-hour health window. Health
+refreshes roughly every 60 seconds and `listed` every 5 minutes; unavailable analytics fails open.
 
 Use `?reliability=all` or `Pollinations-Model-Reliability: all` to see all
 otherwise accessible models. The query takes precedence over the header.
@@ -74,7 +77,7 @@ remain available. Authentication, key permissions, paid access and manual
 hiding still apply. Owners can manage all their models in My listings.
 
 Time-windowed traffic, latency and fallback breakdowns are served separately by
-`/models/status`, described in [Public Stats](https://gen.pollinations.ai/docs#tag/public-stats).
+`/models/status`, described in [Public Stats](https://gen.pollinations.ai/docs/tag/public-stats).
 
 Rich model endpoints include `capabilities` for agentic/model traits:
 `tool_calling`, `reasoning`, `web_search`, and `code_execution`.
@@ -120,7 +123,7 @@ API key model permissions list model categories and model IDs. A category (`text
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
 
-For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs#tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs#tag/community-models) under Resources.
+For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs/tag/community-models) under Resources.
 
 ## Pollinations-imposed limits
 

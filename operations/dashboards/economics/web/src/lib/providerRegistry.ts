@@ -14,7 +14,9 @@ import type {
 import {
     type Category,
     type CategoryValue,
+    canonicalCategory,
     cloudCategory,
+    forecastCategory,
     isCategory,
     isComputeOrInfrastructureCategory,
 } from "./categories";
@@ -46,7 +48,7 @@ export type ProviderDefinition = {
     // adjustment line (a reimbursement of pre-window costs, for example).
     cashOnly?: boolean;
     meteringBasis: MeteringBasis;
-    // Pollen routing scope for cloud vendors that also sell infrastructure.
+    // Credit usage routing scope for cloud vendors that also sell infrastructure.
     pollenComputeMode?: "managed-inference";
     aliases: string[];
     connector: string | null;
@@ -58,9 +60,9 @@ export type ProviderDefinition = {
     access?: ProviderAccessTarget[];
     accounts?: ProviderAccountDefinition[];
     // Reviewed provider labels (meter names, invoice slugs, dashboard display
-    // names) keyed to Pollen model ids. A string array means one billed line
+    // names) keyed to metered model ids. A string array means one billed line
     // served several ids of the same model at the same provider; null means
-    // the label has no Pollen model; an array of dated rules pins the label to
+    // the label has no metered model; an array of dated rules pins the label to
     // the id it meant in each period.
     modelLabels?: Record<
         string,
@@ -98,7 +100,7 @@ export type ProviderAccountDefinition = {
     activeTo: string | null;
 };
 
-// A reviewed re-attribution of Pollen rows whose provider tag named a vendor
+// A reviewed re-attribution of usage rows whose provider tag named a vendor
 // that never billed them. Bounded by month; evidence is mandatory.
 export type PollenVendorOverride = {
     vendor: string;
@@ -132,7 +134,7 @@ type ProviderRegistryFile = {
     canonicalModelRenames: Record<string, CanonicalModelTarget>;
     pollenVendorOverrides: PollenVendorOverride[];
     pollenComputeModeOverrides: PollenComputeModeOverride[];
-    // Pollen model ids that no longer exist in the shared registry but still
+    // Metered model ids that no longer exist in the shared registry but still
     // identify historical costs. Removing a model from the product does not
     // invalidate what it cost.
     retiredModels: string[];
@@ -279,7 +281,17 @@ export function initializeProviderRegistry(value: unknown): void {
                     `Vendor details: invalid access link for ${provider.id}`,
                 );
         seen.add(provider.id);
-        return { ...provider, ...mappings.get(provider.id) };
+        return {
+            ...provider,
+            ...mappings.get(provider.id),
+            category: forecastCategory(provider),
+            ...(provider.cashRules && {
+                cashRules: provider.cashRules.map((rule) => ({
+                    ...rule,
+                    category: forecastCategory(rule) as Category,
+                })),
+            }),
+        };
     });
     // A new model mapping may precede its private journal. Keep the valid
     // catalog usable; observed vendors without definitions need reconciliation.
@@ -349,7 +361,7 @@ export function transactionCategory(
 ): CategoryValue {
     if (row.kind === "opening_balance") return "balance_sheet";
 
-    const supplied = normalizeProviderName(row.category);
+    const supplied = canonicalCategory(row.category);
     if (supplied === "creator_payout") return "revenue_share";
     // A reviewed deposit/refund or other balance-sheet movement is not a
     // recurring vendor expense (for example a Deel deposit is not payroll).

@@ -23,7 +23,7 @@ Live validation:
 
 Collection steps:
 
-1. Query community pollen settlement for the requested period:
+1. Query community credit settlement for the requested period:
 
    ```sql
    SELECT
@@ -46,7 +46,7 @@ Collection steps:
 
 Known traps:
 
-- There is no external provider invoice for `community`; our pollen ledger is the source of truth.
+- There is no external provider invoice for `community`; our credit ledger is the source of truth.
 - Do not use Wise/card matching for community rows.
 - The legacy Forager connector reads `pollen_monthly`; Economics uses `economics_pollen_usage`.
 - Historical raw `cost_paid` on community rows is the sale price, not a provider bill. `economics_pollen_usage_api` normalizes it to 0, and `economics_pollen_usage_mv` stores 0 for new rows.

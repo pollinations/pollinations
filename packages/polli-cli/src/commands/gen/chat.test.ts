@@ -1,10 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLLI_CLIENT } from "../../lib/client.js";
 import { setKeyOverride } from "../../lib/config.js";
-import { setOutputMode } from "../../lib/output.js";
+import { ExitSignal, setOutputMode } from "../../lib/output.js";
 import { createChatCommand } from "./chat.js";
 
 const STREAM_OK =
@@ -110,6 +116,91 @@ describe("polli gen chat session lifecycle", () => {
         );
     });
 
+    it("emits one compact JSON object per turn in JSON mode", async () => {
+        prepare(async () =>
+            Response.json({
+                choices: [
+                    {
+                        message: { role: "assistant", content: "hi" },
+                        finish_reason: "stop",
+                    },
+                ],
+                model: "test-model",
+                usage: { total_tokens: 7 },
+            }),
+        );
+        setOutputMode("json");
+
+        const line = await startSession();
+        await line("hello");
+        await line("again");
+        await line("/exit");
+
+        const output = vi
+            .mocked(process.stdout.write)
+            .mock.calls.map(([chunk]) => String(chunk))
+            .join("");
+        const lines = output.trim().split("\n");
+        expect(lines).toHaveLength(2);
+        expect(lines.map((value) => JSON.parse(value))).toEqual([
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+        ]);
+    });
+
+    it.each(["human", "json"] as const)(
+        "does not retain a failed HTTP 200 completion in %s chat history",
+        async (mode) => {
+            const failed = {
+                choices: [
+                    {
+                        message: { content: "partial" },
+                        delta: {},
+                        finish_reason: "error",
+                        error: { message: "Provider failed" },
+                    },
+                ],
+            };
+            const fetch = prepare(async () =>
+                mode === "json"
+                    ? Response.json(failed)
+                    : new Response(
+                          `data: ${JSON.stringify(failed)}\n\ndata: [DONE]\n\n`,
+                      ),
+            );
+            setOutputMode(mode);
+            const line = await startSession();
+            await line("failed turn");
+            expect(process.exitCode).toBe(1);
+            expect(process.stderr.write).toHaveBeenCalledWith(
+                expect.stringContaining("Provider failed"),
+            );
+            await line("retry");
+            const request = fetch.mock.calls[1] as unknown as [
+                string,
+                RequestInit,
+            ];
+            expect(
+                JSON.parse(String(request[1].body)).messages,
+            ).not.toContainEqual({ role: "assistant", content: "partial" });
+            expect(
+                JSON.parse(String(request[1].body)).messages,
+            ).not.toContainEqual({ role: "user", content: "failed turn" });
+            await line("/exit");
+            expect(process.exitCode).toBe(1);
+        },
+    );
+
     it("ends on /exit without sending it and without prompting a closed interface", async () => {
         const fetch = prepare(async () => Response.json({ ok: true }));
 
@@ -134,7 +225,7 @@ describe("polli gen chat session lifecycle", () => {
         const line = await startSession();
         await line("hello");
 
-        expect(fetch).toHaveBeenCalledTimes(2); // chat + balance hint lookup
+        expect(fetch).toHaveBeenCalledTimes(1);
         expect(h.state.promptsAfterClose).toBe(0);
         expect(process.exitCode).toBe(1);
     });
@@ -253,6 +344,25 @@ describe("polli gen chat session lifecycle", () => {
         }
     });
 
+    it("stops queued turns when the output pipe closes after stdin ends", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const line = await startSession();
+        // Piped prompts: both lines and EOF arrive before the first reply.
+        const first = line("one");
+        const second = line("two");
+        h.fakeRl.close();
+        const epipe = Object.assign(new Error("write EPIPE"), {
+            code: "EPIPE",
+        });
+        process.stdout.emit("error", epipe);
+
+        await first;
+        await second;
+
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(process.exitCode).toBe(0);
+    });
+
     it("does not prompt a closed interface when stdin ends mid-turn", async () => {
         let release: (() => void) | undefined;
         const gate = new Promise<void>((resolve) => {
@@ -275,6 +385,33 @@ describe("polli gen chat session lifecycle", () => {
         expect(fetch).toHaveBeenCalledTimes(1);
         expect(h.state.promptsAfterClose).toBe(0);
         expect(process.exitCode).toBe(0);
+    });
+
+    it("only treats /save as a standalone slash command", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-command-"));
+        const path = join(dir, "chat.txt");
+        try {
+            const line = await startSession();
+            const prompt = `/save${path}`;
+            await line(prompt);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            const body = vi.mocked(globalThis.fetch).mock.calls[0][1]
+                ?.body as string;
+            expect(JSON.parse(body).messages).toEqual([
+                { role: "user", content: prompt },
+            ]);
+            expect(existsSync(path)).toBe(false);
+
+            await line(`/save ${path}`);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(readFileSync(path, "utf-8")).toBe(
+                `You: ${prompt}\n\nAI: hi`,
+            );
+            await line("/exit");
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it("saves the conversation, without /exit, when /exit meets --save", async () => {
@@ -301,6 +438,24 @@ describe("polli gen chat session lifecycle", () => {
 });
 
 describe("polli gen chat transcript errors", () => {
+    it("rejects an unusable --save path before the first billed turn", async () => {
+        const fetch = vi.fn();
+        prepare(fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-early-"));
+        try {
+            await expect(startSession(["--save", dir])).rejects.toThrow(
+                ExitSignal,
+            );
+
+            expect(fetch).not.toHaveBeenCalled();
+            expect(process.stderr.write).toHaveBeenCalledWith(
+                expect.stringContaining("it is a directory, not a file"),
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("allows retry after a failed /save and reports failed autosave on close", async () => {
         prepare(
             async () =>
@@ -326,16 +481,27 @@ describe("polli gen chat transcript errors", () => {
             expect(readFileSync(path, "utf-8")).toBe("You: hello\n\nAI: hi");
             await line("/exit");
             expect(process.exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 
-            const autosave = await startSession(["--save", dir]);
-            await autosave("hello");
-            vi.mocked(process.stderr.write).mockClear();
-            h.fakeRl.close();
+    it("rejects a --save path whose parent is a file before any turn", async () => {
+        const fetch = vi.fn();
+        prepare(fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-parent-"));
+        try {
+            const blocker = join(dir, "chat.txt");
+            writeFileSync(blocker, "");
+
+            await expect(
+                startSession(["--save", join(blocker, "transcript.txt")]),
+            ).rejects.toThrow(ExitSignal);
+
+            expect(fetch).not.toHaveBeenCalled();
             expect(process.stderr.write).toHaveBeenCalledWith(
-                expect.stringContaining("EISDIR"),
+                expect.stringContaining("Cannot prepare output path"),
             );
-            expect(process.exitCode).toBe(1);
-            expect(h.state.promptsAfterClose).toBe(0);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

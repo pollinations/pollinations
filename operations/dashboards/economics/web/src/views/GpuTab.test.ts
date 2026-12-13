@@ -543,7 +543,7 @@ it("pairs GPU usage and funding with shares and keeps results as amounts", () =>
     );
     const cards = html.slice(0, html.indexOf("<table"));
     expect(cards.match(/<\/section>/g)).toHaveLength(3);
-    expect(cards).toContain('aria-label="Pollen used"');
+    expect(cards).toContain('aria-label="Credits used"');
     expect(cards).toContain('aria-label="GPU costs"');
     expect(cards).toContain('aria-label="Result"');
     expect(cards).toContain("$200 total");

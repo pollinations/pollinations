@@ -82,7 +82,8 @@ function KeysPage() {
             },
         });
 
-        await refreshKeys();
+        // The key is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
         return {
             id: created.id,
             key: created.key,
@@ -96,6 +97,17 @@ function KeysPage() {
         });
         if (!response.ok) throw new Error(await readError(response));
         await refreshKeys();
+    }
+
+    async function handleRotateApiKey(id: string): Promise<string> {
+        const response = await accountClient.keys[":id"].rotate.$post({
+            param: { id },
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        const { key } = await response.json();
+        // The new value is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
+        return key;
     }
 
     async function handleUpdateApiKey(
@@ -115,6 +127,7 @@ function KeysPage() {
                     onCreate={handleCreateApiKey}
                     onUpdate={handleUpdateApiKey}
                     onDelete={handleDeleteApiKey}
+                    onRotate={handleRotateApiKey}
                     onRefresh={refreshKeys}
                     onRetry={refreshKeys}
                 />

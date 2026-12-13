@@ -113,7 +113,7 @@ function home(response) {
         `<!doctype html><meta charset="utf-8"><title>OAuth account linking</title>
         <h1>OAuth account linking</h1>
         <p>${connected ? "Pollinations connected." : "Pollinations not connected."}</p>
-        <p><a href="/connect">Pollinations Connect</a></p>
+        <p><a href="/connect">Connect your Pollinations account</a></p>
         <form method="post" action="/generate"><button ${connected ? "" : "disabled"}>Generate a greeting</button></form>`,
     );
 }
@@ -217,11 +217,11 @@ createServer(async (request, response) => {
         if (request.method === "POST" && url.pathname === "/generate")
             return await generate(response);
         send(response, 404, "Not found.", "text/plain");
-    } catch (error) {
+    } catch {
         send(
             response,
             500,
-            error instanceof Error ? error.message : String(error),
+            "Something went wrong. Please try again.",
             "text/plain",
         );
     }

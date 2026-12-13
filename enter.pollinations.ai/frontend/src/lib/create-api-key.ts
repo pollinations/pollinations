@@ -1,11 +1,14 @@
-import { expiryDaysToExpiresIn } from "@shared/auth/authorize-config.ts";
+import {
+    type ConsentPermission,
+    expiryDaysToExpiresIn,
+} from "@shared/auth/authorize-config.ts";
 import { accountClient } from "../api.ts";
 import { readError } from "../components/community-endpoints/types.ts";
 
 type Permissions = {
     allowedModels?: string[] | null;
     pollenBudget?: number | null;
-    accountPermissions?: string[] | null;
+    accountPermissions?: ConsentPermission[] | null;
     questPollenOnly?: boolean;
 };
 

@@ -153,7 +153,6 @@ describe("Convenience helpers", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json,
-                private: true,
             };
 
             await expect(generateText("hello", options)).resolves.toBe(
@@ -181,7 +180,6 @@ describe("Convenience helpers", () => {
                 frequency_penalty: 0.25,
                 presence_penalty: -0.25,
                 seed: -1,
-                private: true,
                 stream: false,
                 ...(json ? { response_format: { type: "json_object" } } : {}),
             };
@@ -465,6 +463,23 @@ describe("Pollinations media upload", () => {
         expect(result.tags).toEqual(["cats", "gallery"]);
     });
 
+    it("honors explicit upload content type for blobs and files", async () => {
+        fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
+        for (const data of [
+            new Blob(["fixture"]),
+            new File(["fixture"], "sample.png", {
+                type: "application/octet-stream",
+            }),
+        ]) {
+            await newClient().upload(data, { contentType: "image/png" });
+            const form = fetchMock.mock.calls.at(-1)?.[1].body as FormData;
+            const part = form.get("file") as File;
+            expect(part.type).toBe("image/png");
+            expect(part.name).toBe(data instanceof File ? data.name : "upload");
+            expect(await part.text()).toBe("fixture");
+        }
+    });
+
     it("keeps an uploaded file's name", async () => {
         fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
 
@@ -476,6 +491,22 @@ describe("Pollinations media upload", () => {
 });
 
 describe("audio inputs", () => {
+    it("sends a reference video in the speech body", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse(null, { contentType: "audio/mpeg" }),
+        );
+        const referenceVideo = "https://media.pollinations.ai/clip.mp4";
+        await newClient().audioSpeech("footsteps", {
+            model: "sfx-model",
+            referenceVideo,
+        });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+            input: "footsteps",
+            model: "sfx-model",
+            reference_video: referenceVideo,
+        });
+    });
+
     it("sends reference audio, duration and seed in the speech body", async () => {
         fetchMock.mockResolvedValue(
             makeResponse(null, { contentType: "audio/mpeg" }),
@@ -494,6 +525,23 @@ describe("audio inputs", () => {
             duration: 3,
             seed: 42,
         });
+    });
+
+    it("sends the selected stem variation as multipart and returns a ZIP", async () => {
+        fetchMock.mockResolvedValue(
+            new Response(new Blob(["archive"], { type: "application/zip" })),
+        );
+        const zip = await newClient().separateStems(
+            new File(["music"], "music.wav"),
+            { model: "catalog-model", stemVariationId: "two_stems_v1" },
+        );
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("https://example.test/alpha/audio/stem-separation");
+        expect(init.body.get("file").name).toBe("music.wav");
+        expect(init.body.get("stem_variation_id")).toBe("two_stems_v1");
+        expect(init.body.get("model")).toBe("catalog-model");
+        expect(zip.type).toBe("application/zip");
+        expect(await zip.text()).toBe("archive");
     });
 
     it.each(["voice-changer", "voice-isolator"] as const)(
@@ -798,6 +846,29 @@ describe("Pollinations video reference media", () => {
             }
         },
     );
+
+    it("sends animation parameters only when requested", async () => {
+        fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
+        const client = newClient();
+        await client.image("a loop", {
+            outputFormat: "gif",
+            frameCount: 8,
+            frameDurationMs: 120,
+        });
+        await client.image("a loop");
+
+        const queries = fetchMock.mock.calls.map(
+            ([url]) => new URL(url as string).searchParams,
+        );
+        for (const [key, value] of Object.entries({
+            output_format: "gif",
+            frame_count: "8",
+            frame_duration_ms: "120",
+        })) {
+            expect(queries[0].get(key)).toBe(value);
+            expect(queries[1].has(key)).toBe(false);
+        }
+    });
 
     it("serializes multiple reference images using pipe delimiter for image generation", async () => {
         fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
@@ -1460,7 +1531,6 @@ describe("Pollinations simple text facade", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json: true,
-                private: true,
             }),
         ).resolves.toBe("ok");
 
@@ -1476,7 +1546,6 @@ describe("Pollinations simple text facade", () => {
             frequency_penalty: 0.25,
             presence_penalty: -0.25,
             seed: -1,
-            private: true,
             stream: false,
             response_format: { type: "json_object" },
         });
@@ -1501,7 +1570,6 @@ describe("Pollinations simple text facade", () => {
         const chunks: string[] = [];
         for await (const chunk of client.textStream("hello", {
             json: true,
-            private: true,
         })) {
             chunks.push(chunk);
         }
@@ -1511,7 +1579,6 @@ describe("Pollinations simple text facade", () => {
         expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject({
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            private: true,
             response_format: { type: "json_object" },
         });
     });
@@ -1809,6 +1876,28 @@ describe("Pollinations.imageEdit — response resolution (characterization)", ()
             status: 500,
         });
     });
+
+    it("throws NO_IMAGE / status 500 for imageGenerate when the response body is null", async () => {
+        const client = newClient();
+
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(client.imageGenerate("a cat")).rejects.toMatchObject({
+            code: "NO_IMAGE",
+            status: 500,
+        });
+    });
+
+    it("throws NO_IMAGE / status 500 for imageEdit when the response body is null", async () => {
+        const client = newClient();
+
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(client.imageEdit("make it blue")).rejects.toMatchObject({
+            code: "NO_IMAGE",
+            status: 500,
+        });
+    });
 });
 
 describe("Pollinations model discovery", () => {
@@ -1828,6 +1917,22 @@ describe("Pollinations model discovery", () => {
         expect(fetchMock.mock.calls[0]?.[0]).toBe(expectedUrl);
     });
 
+    it.each([
+        ["models", (client: Pollinations) => client.models()],
+        ["accountBalance", (client: Pollinations) => client.accountBalance()],
+    ])(
+        "%s rejects a null response body with INVALID_RESPONSE",
+        async (_name, run) => {
+            const client = newClient();
+            fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+            await expect(run(client)).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("getModels passes the kind through", async () => {
         configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
         fetchMock.mockResolvedValueOnce(makeResponse([]));
@@ -1836,6 +1941,21 @@ describe("Pollinations model discovery", () => {
         expect(fetchMock.mock.calls[0]?.[0]).toBe(
             "https://example.test/video/models",
         );
+    });
+
+    it("keeps an untyped kind or operation inside one path segment", async () => {
+        const client = newClient();
+        const value = "account/keys?" as never;
+        fetchMock.mockResolvedValue(makeResponse([]));
+
+        await client.models(value);
+        await client.audioTransform(new File(["a"], "a.wav"), {
+            operation: value,
+        });
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            "https://example.test/account%2Fkeys%3F/models",
+            "https://example.test/v1/audio/account%2Fkeys%3F",
+        ]);
     });
 });
 
@@ -1945,6 +2065,50 @@ describe("Pollinations sites", () => {
         });
         expect(list?.[0]).toBe("https://example.test/account/sites");
         expect(remove?.[1]).toMatchObject({ method: "DELETE" });
+    });
+});
+
+describe("SDK delete response cleanup", () => {
+    function trackedResponse() {
+        let cancelled = false;
+        const stream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"ok":true}'));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        return {
+            response: new Response(stream, {
+                headers: { "content-type": "application/json" },
+            }),
+            wasCancelled: () => cancelled,
+        };
+    }
+
+    it("cancels the body of a successful deleteSite response", async () => {
+        const tracked = trackedResponse();
+        fetchMock.mockResolvedValueOnce(tracked.response);
+
+        await newClient().deleteSite("my-app");
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            method: "DELETE",
+        });
+        expect(tracked.wasCancelled()).toBe(true);
+    });
+
+    it("cancels the body of a successful revokeKey response", async () => {
+        const tracked = trackedResponse();
+        fetchMock.mockResolvedValueOnce(tracked.response);
+
+        await newClient().revokeKey("key_abc");
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            method: "DELETE",
+        });
+        expect(tracked.wasCancelled()).toBe(true);
     });
 });
 
@@ -2448,10 +2612,11 @@ describe("device login cancellation", () => {
         const result = auth.poll();
         result.catch(() => {});
         await vi.advanceTimersByTimeAsync(5000);
-        expect((fetchMock.mock.calls[1][1] as RequestInit).signal).toBe(
-            controller.signal,
-        );
+        const requestSignal = (fetchMock.mock.calls[1][1] as RequestInit)
+            .signal;
+        expect(requestSignal?.aborted).toBe(false);
         controller.abort();
+        expect(requestSignal?.aborted).toBe(true);
         finishToken(Response.json({ access_token: "sk_device" }));
         await expect(result).rejects.toMatchObject({ code: "CANCELLED" });
     });
@@ -2487,6 +2652,25 @@ describe("refusal-only completions", () => {
             chunks.push(chunk);
         expect(chunks).toEqual([refusal]);
     });
+
+    it("returns the refusal as text from chat() and raw generateText()", async () => {
+        configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
+        fetchMock.mockImplementation(async () =>
+            makeResponse({
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: null, refusal },
+                        finish_reason: "stop",
+                    },
+                ],
+            }),
+        );
+        const response = await chat([{ role: "user", content: "hello" }]);
+        expect(response.text).toBe(refusal);
+        const raw = await generateText("hello", { raw: true });
+        expect(typeof raw === "string" ? raw : raw.text).toBe(refusal);
+    });
 });
 
 describe("buffered chat completion errors", () => {
@@ -2512,5 +2696,203 @@ describe("buffered chat completion errors", () => {
         await expect(
             client.chat([{ role: "user", content: "Write a report" }]),
         ).rejects.toMatchObject({ code: "STREAM_ERROR", status: 502 });
+    });
+
+    it.each([null, [], "text", 42])(
+        "rejects a non-object chat completion body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+            const client = newClient();
+            await expect(
+                client.chat([{ role: "user", content: "Write a report" }]),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+});
+
+describe("device polling deadline", () => {
+    const deviceCode = (expires_in = 60) =>
+        Response.json({
+            device_code: "dev",
+            user_code: "ABCD",
+            verification_uri_complete: "https://example.test/device",
+            expires_in,
+            interval: 5,
+        });
+
+    it("does not poll when the code expires during the first interval", async () => {
+        vi.useFakeTimers();
+        fetchMock.mockResolvedValueOnce(deviceCode(2));
+        fetchMock.mockResolvedValueOnce(
+            Response.json({ access_token: "sk_late" }),
+        );
+        const auth = await Pollinations.authorizeDevice();
+        const result = auth.poll();
+        result.catch(() => {});
+        await vi.advanceTimersByTimeAsync(5000);
+        await expect(result).rejects.toMatchObject({ code: "EXPIRED_TOKEN" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels immediately while waiting for the first poll", async () => {
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        fetchMock.mockResolvedValueOnce(deviceCode());
+        const auth = await Pollinations.authorizeDevice({
+            signal: controller.signal,
+        });
+        let failure: unknown;
+        const result = auth.poll().catch((error) => {
+            failure = error;
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(failure).toMatchObject({ code: "CANCELLED", status: 499 });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        await result;
+    });
+
+    it("bounds a stalled token request by the SDK transport timeout", async () => {
+        vi.useFakeTimers();
+        fetchMock.mockResolvedValueOnce(deviceCode(8));
+        let requestSignal: AbortSignal | null | undefined;
+        fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => {
+            requestSignal = init.signal;
+            return new Promise<Response>((_resolve, reject) => {
+                requestSignal?.addEventListener(
+                    "abort",
+                    () => reject(requestSignal?.reason),
+                    { once: true },
+                );
+            });
+        });
+        const auth = await Pollinations.authorizeDevice();
+        let failure: unknown;
+        const result = auth.poll().catch((error) => {
+            failure = error;
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(requestSignal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(297000);
+        expect(requestSignal?.aborted).toBe(true);
+        expect(failure).toMatchObject({ code: "EXPIRED_TOKEN" });
+        await result;
+    });
+
+    it("does not poll after slow_down extends the interval past expiry", async () => {
+        vi.useFakeTimers();
+        fetchMock
+            .mockResolvedValueOnce(deviceCode(12))
+            .mockResolvedValueOnce(
+                Response.json({ error: "slow_down" }, { status: 400 }),
+            );
+        const auth = await Pollinations.authorizeDevice();
+        const result = auth.poll();
+        result.catch(() => {});
+        await vi.advanceTimersByTimeAsync(12000);
+        await expect(result).rejects.toMatchObject({ code: "EXPIRED_TOKEN" });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the transport timeout active while reading the token body", async () => {
+        vi.useFakeTimers();
+        fetchMock.mockResolvedValueOnce(deviceCode(8));
+        let requestSignal: AbortSignal | null | undefined;
+        fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => {
+            requestSignal = init.signal;
+            return Promise.resolve(
+                new Response(
+                    new ReadableStream({
+                        start(controller) {
+                            requestSignal?.addEventListener(
+                                "abort",
+                                () => controller.error(requestSignal?.reason),
+                                { once: true },
+                            );
+                        },
+                    }),
+                ),
+            );
+        });
+        const auth = await Pollinations.authorizeDevice();
+        const result = auth.poll();
+        result.catch(() => {});
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(requestSignal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(297000);
+        expect(requestSignal?.aborted).toBe(true);
+        await expect(result).rejects.toMatchObject({ code: "EXPIRED_TOKEN" });
+    });
+
+    it.each([2999, 3000, 3001])(
+        "keeps an approved token when the in-flight poll takes %i ms",
+        async (delay) => {
+            vi.useFakeTimers();
+            fetchMock.mockResolvedValueOnce(deviceCode(8));
+            fetchMock.mockImplementationOnce(
+                () =>
+                    new Promise<Response>((resolve) => {
+                        setTimeout(
+                            () =>
+                                resolve(
+                                    Response.json({
+                                        access_token: "sk_device",
+                                    }),
+                                ),
+                            delay,
+                        );
+                    }),
+            );
+            const auth = await Pollinations.authorizeDevice();
+            const result = auth.poll();
+            result.catch(() => {});
+            await vi.advanceTimersByTimeAsync(5000 + delay);
+            await expect(result).resolves.toBe("sk_device");
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        },
+    );
+
+    it("does not retry a pending response received after expiry", async () => {
+        vi.useFakeTimers();
+        fetchMock.mockResolvedValueOnce(deviceCode(8));
+        fetchMock.mockImplementationOnce(
+            () =>
+                new Promise<Response>((resolve) => {
+                    setTimeout(
+                        () =>
+                            resolve(
+                                Response.json(
+                                    { error: "authorization_pending" },
+                                    { status: 400 },
+                                ),
+                            ),
+                        3001,
+                    );
+                }),
+        );
+        const auth = await Pollinations.authorizeDevice();
+        const result = auth.poll();
+        result.catch(() => {});
+        await vi.advanceTimersByTimeAsync(8001);
+        await expect(result).rejects.toMatchObject({ code: "EXPIRED_TOKEN" });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("rejects a pre-cancelled poll without sending a token request", async () => {
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        fetchMock.mockResolvedValueOnce(deviceCode());
+        const auth = await Pollinations.authorizeDevice({
+            signal: controller.signal,
+        });
+        controller.abort();
+        await expect(auth.poll()).rejects.toMatchObject({ code: "CANCELLED" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });

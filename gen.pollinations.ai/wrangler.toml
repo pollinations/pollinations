@@ -16,11 +16,14 @@ account_id = "b6ec751c0862027ba269faf7029b2501"
 # Service binding to enter worker (zero latency - same V8 isolate)
 services = [
     { binding = "RESEARCH_MCP", service = "pollinations-research-mcp" },
+    { binding = "REPO_MCP", service = "pollinations-repo-mcp" },
+    { binding = "VISUALS_MCP", service = "pollinations-visuals-mcp" },
     { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
     { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
+    { binding = "POLLINATIONS_CODE_MCP", service = "pollinations-mcp-code-local" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
     { binding = "FFMPEG_MCP", service = "pollinations-ffmpeg-mcp" },
     { binding = "EXA_MCP", service = "pollinations-exa-mcp" },
@@ -30,6 +33,18 @@ services = [
     { binding = "CALCULATORS_MCP", service = "pollinations-calculators-mcp" },
     { binding = "MEDIA", service = "pollinations-media", entrypoint = "MediaUpload" }
 ]
+
+[[queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-dev"
+
+[[queues.consumers]]
+queue = "pollinations-media-receipts-dev"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dev-dlq"
 
 [images]
 binding = "IMAGES"
@@ -49,12 +64,24 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
+
+[[durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[migrations]]
 tag = "v1"
@@ -72,6 +99,28 @@ new_classes = ["CommunityModelRateLimiter"]
 tag = "v4"
 deleted_classes = ["PollenRateLimiter"]
 
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
+
 [vars]
 ENVIRONMENT = "development"
 LOG_LEVEL = "trace"
@@ -80,6 +129,8 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 # Azure sandboxes: local dev uses staging's login and group (its secret is in
 # secrets/dev.vars.json), so Azure templates can be tried before they ship.
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
@@ -99,6 +150,18 @@ run_worker_first = true
 
 # Production routes
 [env.production]
+
+[[env.production.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts"
+
+[[env.production.queues.consumers]]
+queue = "pollinations-media-receipts"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dlq"
 
 [env.production.images]
 binding = "IMAGES"
@@ -137,6 +200,10 @@ binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
 
 [[env.production.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code"
+
+[[env.production.services]]
 binding = "ASK_JEV_MCP"
 service = "ask-jev-mcp"
 
@@ -169,7 +236,8 @@ binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-production"
 
 [env.production.dispatch_namespaces.outbound]
-service = "pollinations-enter-production"
+# With Enter as the outbound Worker, every Gen deploy unplugged the account API (#20954).
+service = "pollinations-code-agent-outbound-production"
 parameters = ["CODE_AGENT_CONTEXT"]
 
 # User sites (src/sites.ts): enter uploads them, gen serves their hosts.
@@ -180,6 +248,11 @@ namespace = "pollinations-hosting"
 [[env.production.vpc_networks]]
 binding = "KLEIN_VPC"
 tunnel_id = "c340d8d9-c1f3-4a13-8115-38b59faac3d5"
+remote = true
+
+[[env.production.vpc_networks]]
+binding = "ZONOS3_VPC"
+tunnel_id = "0eb4c30b-3f12-453f-ad43-f0c6e810ee72"
 remote = true
 
 [[env.production.d1_databases]]
@@ -202,6 +275,25 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.production.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1036"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1032"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1024"
+simple = { limit = 10, period = 60 }
+
 [[env.production.ratelimits]]
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1001"
@@ -210,10 +302,25 @@ simple = { limit = 600, period = 10 }
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
 # limit; see shared/rate-limit.ts. Oct 20-27 peaks: busiest legitimate IP
 # 472 per 10 s, the shared Workers egress IP 209 per 10 s in one colo.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.production.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1008"
+simple = { limit = 30, period = 60 }
+
 [[env.production.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 1000, period = 10 }
+
+[[env.production.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.production.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -221,7 +328,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
+
+[[env.production.durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[env.production.migrations]]
 tag = "v1"
@@ -239,8 +350,38 @@ new_classes = ["CommunityModelRateLimiter"]
 tag = "v4"
 deleted_classes = ["PollenRateLimiter"]
 
+[[env.production.migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[env.production.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.production.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.production.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
+
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
+BEDROCK_SHIELD_INLINE = "on"
+BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
+D1_CALL_TELEMETRY = "on"
 SITES_HOST_SUFFIX = ".pollinations.app"
 SANDBOX_DOMAIN = "pollinations.app"
 # Public OAuth app identifier; user credentials stay in their browser tab.
@@ -254,6 +395,8 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 # Azure sandboxes (src/routes/azure-sandboxes.ts): gen's own login, whose
 # secret is AZURE_SANDBOX_CLIENT_SECRET, its sandbox group, and the image
 # operations/infrastructure/azure-sandboxes/build.mjs imported there (CI opens
@@ -264,6 +407,18 @@ AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscrip
 AZURE_SANDBOX_IMAGE = "bfc9e318-3cb1-4a00-8c3c-eafb1b671ee8"
 # Staging routes
 [env.staging]
+
+[[env.staging.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-staging"
+
+[[env.staging.queues.consumers]]
+queue = "pollinations-media-receipts-staging"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-staging-dlq"
 
 [env.staging.images]
 binding = "IMAGES"
@@ -294,6 +449,10 @@ service = "pollinations-enter-staging"
 [[env.staging.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp-staging"
+
+[[env.staging.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-staging"
 
 [[env.staging.services]]
 binding = "ASK_JEV_MCP"
@@ -328,7 +487,8 @@ binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-staging"
 
 [env.staging.dispatch_namespaces.outbound]
-service = "pollinations-enter-staging"
+# Keep deploying Gen's outbound bindings independent of the public staging account API.
+service = "pollinations-code-agent-outbound-staging"
 parameters = ["CODE_AGENT_CONTEXT"]
 
 # User sites (src/sites.ts): enter uploads them, gen serves their hosts.
@@ -355,17 +515,51 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.staging.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1037"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1033"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1025"
+simple = { limit = 10, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1042"
 simple = { limit = 600, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
 # limit; see shared/rate-limit.ts.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.staging.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1044"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
+
+[[env.staging.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.staging.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -373,7 +567,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
+
+[[env.staging.durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[env.staging.migrations]]
 tag = "v1"
@@ -391,8 +589,47 @@ new_classes = ["CommunityModelRateLimiter"]
 tag = "v4"
 deleted_classes = ["PollenRateLimiter"]
 
+[[env.staging.migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[env.staging.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+# Staging ran the closed #21244, which created this class. Staging only.
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
+
+[[env.staging.migrations]]
+tag = "v8"
+deleted_classes = ["GenerationAuthAdmission"]
+
+# Production adds the same class as v7; staging's v7 and v8 are taken.
+[[env.staging.migrations]]
+tag = "v9"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.staging.migrations]]
+tag = "v10"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.staging.migrations]]
+tag = "v11"
+deleted_classes = ["GenerationCoordinator"]
+
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
+BEDROCK_SHIELD_INLINE = "on"
+D1_CALL_TELEMETRY = "on"
 SITES_HOST_SUFFIX = "--staging.pollinations.app"
 SANDBOX_DOMAIN = "pollinations.app"
 GENERATION_EXECUTION_ORIGIN = "https://staging.gen.pollinations.ai"
@@ -402,6 +639,8 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 # Azure sandboxes: as in production, with staging's own login and group.
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
 AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
@@ -410,8 +649,12 @@ AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
 # Staging OAuth lockdown — must match enter.pollinations.ai staging allowlist.
 # Request-time gate in shared/auth/api-key.ts fails closed without it. Issue #11137.
 STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
 [env.test]
+
+[[env.test.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-test"
 
 [env.test.images]
 binding = "IMAGES"
@@ -423,6 +666,10 @@ service = "pollinations-enter"
 [[env.test.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.test.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-local"
 
 [[env.test.services]]
 binding = "ASK_JEV_MCP"
@@ -472,16 +719,36 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1050"
+simple = { limit = 10, period = 60 }
+
+[[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1047"
 simple = { limit = 10000, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
 # limit; see shared/rate-limit.ts.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.test.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1049"
+simple = { limit = 3, period = 60 }
+
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1048"
 simple = { limit = 10000, period = 10 }
+
+[[env.test.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.test.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -489,7 +756,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinator"
+class_name = "GenerationCoordinatorV2"
+
+[[env.test.durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[env.test.migrations]]
 tag = "v1"
@@ -506,6 +777,28 @@ new_classes = ["CommunityModelRateLimiter"]
 [[env.test.migrations]]
 tag = "v4"
 deleted_classes = ["PollenRateLimiter"]
+
+[[env.test.migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[env.test.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.test.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.test.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [env.test.vars]
 ENVIRONMENT = "test"
@@ -550,6 +843,8 @@ XAI_API_KEY = "not-a-secret-workers-test-only"
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "test-guardrail"
 BEDROCK_GUARDRAIL_VERSION = "1"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "test-sensitive-guardrail"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 
 [[env.production.services]]
 binding = "NETWORK_MCP"
@@ -618,3 +913,27 @@ service = "pollinations-research-mcp-staging"
 [[env.test.services]]
 binding = "RESEARCH_MCP"
 service = "pollinations-research-mcp"
+
+[[env.production.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp"
+
+[[env.production.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"
+
+[[env.staging.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp-staging"
+
+[[env.staging.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp-staging"
+
+[[env.test.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp"
+
+[[env.test.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"

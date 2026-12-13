@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 const CLIENT_ID = "pk_vVa38CFt1R1gGScW";
@@ -55,7 +55,10 @@ async function authorize(
 
 async function completeFlow(sessionToken: string) {
     const authorization = await authorize(sessionToken);
-    const callback = new URL(authorization.headers.get("Location") || "");
+    const callback = await confirmDashboardAccount(
+        authorization,
+        `better-auth.session_token=${sessionToken}`,
+    );
     const code = callback.searchParams.get("code");
     if (!code) throw new Error("Expected authorization code");
 
@@ -100,11 +103,17 @@ function exchangeCode(code: string, verifier = VERIFIER) {
 describe("Better Auth OAuth Provider", () => {
     test("rejects a wrong PKCE verifier", async ({ sessionToken }) => {
         const response = await authorize(sessionToken);
-        const callback = new URL(response.headers.get("Location") || "");
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
         const code = callback.searchParams.get("code") || "";
         expect(code).toBeTruthy();
-        const tokenResponse = await exchangeCode(code, "wrong-verifier");
-        expect(tokenResponse.status).toBe(401);
+        const tokenResponse = await exchangeCode(code, "x".repeat(43));
+        expect(tokenResponse.status).toBe(400);
+        expect(await tokenResponse.json()).toMatchObject({
+            error: "invalid_grant",
+        });
     });
 
     test("does not exchange the same code twice", async ({ sessionToken }) => {
@@ -316,9 +325,9 @@ for (const [app, clientId] of [
                 redirectUri,
                 clientId,
             );
-            const callback = new URL(
-                response.headers.get("Location") || "",
-                BASE,
+            const callback = await confirmDashboardAccount(
+                response,
+                `better-auth.session_token=${sessionToken}`,
             );
             expect(callback.origin + callback.pathname).toBe(redirectUri);
             expect(callback.searchParams.get("code")).toBeTruthy();
@@ -326,3 +335,26 @@ for (const [app, clientId] of [
         });
     }
 }
+
+test("accepts the registered docs and pitch callbacks", async ({
+    sessionToken,
+}) => {
+    for (const redirectUri of [
+        "https://docs.pollinations.ai/auth/callback",
+        "https://pitch.pollinations.ai/auth/callback",
+        "https://preview.myceli-ai-docs.pages.dev/auth/callback",
+        "https://preview.myceli-ai-pitch.pages.dev/auth/callback",
+    ]) {
+        const response = await authorize(
+            sessionToken,
+            redirectUri,
+            "pk_1cB3vDyI6HNrunSV",
+        );
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
+        expect(callback.origin + callback.pathname).toBe(redirectUri);
+        expect(callback.searchParams.get("code")).toBeTruthy();
+    }
+});

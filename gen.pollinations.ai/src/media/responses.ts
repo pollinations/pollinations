@@ -128,12 +128,14 @@ export function mediaResponses(protocol: MediaProtocol) {
                 }
                 // The edits executor runs image and video (start frame)
                 // models; 3D has its own handler.
+                // A caller's list may start at a later model the key may use.
+                const model = ctx.var.model;
                 if (
                     route !== "/image/" ||
-                    !entry.definition.inputModalities?.includes("image")
+                    !model.definition.inputModalities?.includes("image")
                 )
                     throw new HTTPException(400, {
-                        message: `Model "${entry.id}" does not accept image input on this endpoint.`,
+                        message: `Model "${model.resolved}" does not accept image input on this endpoint.`,
                     });
                 await prepareImageEditRequest(ctx, {
                     prompt,
@@ -170,7 +172,7 @@ export function mediaResponses(protocol: MediaProtocol) {
         await media.body?.cancel();
         const response = createMediaResponse(
             c.var.model.requested.includes(",")
-                ? (media.headers.get("x-model-used") ?? entry.id)
+                ? (media.headers.get("x-model-used") ?? c.var.model.resolved)
                 : entry.id,
             mediaUrl,
             media.headers.get("content-type") ?? "",

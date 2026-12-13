@@ -27,14 +27,14 @@ const SIZES: Record<string, string> = {
 const DEFAULT_SIZE = "pollinations-large";
 // Models that did a whole Barbara turn in Claude Code through gen (a photo,
 // an image, a file reply, a connect link) on 2026-10-22/23. The first is the
-// default: Quest Pollen pays for it, so a new account's Barbara answers.
+// default: the Quest balance covers it, so a new account's Barbara answers.
 const MODELS: Record<string, string> = {
-    "openai/gpt-6.1-sol": "GPT-6.1 Sol · balanced · Quest Pollen",
+    "openai/gpt-6.1-sol": "GPT-6.1 Sol · balanced · Uses Quest balance",
     "anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5 · balanced",
     "anthropic/claude-opus-5.5": "Claude Opus 5.5 · smartest",
     "anthropic/claude-haiku-5.5": "Claude Haiku 5.5 · quick",
     "deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash · cheapest",
-    "z-ai/glm-5.3-flash": "GLM 5.3 Flash · cheap · Quest Pollen",
+    "z-ai/glm-5.3-flash": "GLM 5.3 Flash · cheap · Uses Quest balance",
 };
 const DEFAULT_MODEL = Object.keys(MODELS)[0];
 // E2B's largest timeout: gen keeps the box running and bills the key.
@@ -42,6 +42,8 @@ const KEEP_SECONDS = 2 ** 31 - 1;
 // What a new Barbara's key may spend, and the amounts her settings offer.
 const BUDGET = 10;
 const BUDGETS = [5, 10, 25, 50];
+// What the sign-in page starts with: the most a link may ask for (#18601).
+const SIGN_IN_BUDGET = 10;
 // The commit whose kit new Barbaras get; CI deploys with its own.
 const KIT_REF = process.env.KIT_REF || "main";
 
@@ -135,6 +137,12 @@ async function gen<T>(
     return (body ? JSON.parse(body) : undefined) as T;
 }
 
+// The sign-in page with SIGN_IN_BUDGET filled in. /device drops a budget, so
+// this opens /authorize the way /device does. The quotes keep a code like
+// "2E345678" a string when the page reads its search as JSON.
+export const signInUrl = (userCode: string) =>
+    `${ENTER}/authorize?user_code=${encodeURIComponent(JSON.stringify(userCode))}&scope=${encodeURIComponent(SCOPE)}&budget=${SIGN_IN_BUDGET}`;
+
 // Device sign-in (RFC 8628), as `polli auth login` does it.
 async function signIn(from: TgUser) {
     if (signingIn.has(from.id)) return;
@@ -148,21 +156,21 @@ async function signIn(from: TgUser) {
             (r) =>
                 r.json() as Promise<{
                     device_code: string;
-                    verification_uri_complete: string;
+                    user_code: string;
                     interval: number;
                     expires_in: number;
                 }>,
         );
         await say(
             from.id,
-            "Sign in to Pollinations. Your Barbaras run on your account and use your Pollen. On the next page, clear the expiry and the budget: your Barbaras stop when my access ends or its budget runs out.",
+            `Sign in to Pollinations. Your Barbaras run on your account and use your balance. On the next page, clear the expiry: your Barbaras stop when my access ends. Its budget starts at $${SIGN_IN_BUDGET} for all of them together, computers included; raise or clear it to let them spend more.`,
             {
                 reply_markup: {
                     inline_keyboard: [
                         [
                             {
-                                text: "Pollinations Connect",
-                                url: code.verification_uri_complete,
+                                text: "Connect your Pollinations account",
+                                url: signInUrl(code.user_code),
                             },
                         ],
                     ],
@@ -283,7 +291,7 @@ async function botLinkView(from: TgUser): Promise<View> {
         const size = pricing.templates[template];
         return {
             template,
-            text: `<b>${SIZES[template]}</b>: ${size.cpuCount} CPUs, ${size.memoryMB / 1024} GB, about ${rentPerDay(pricing, size).toFixed(1)} Pollen a day while she runs`,
+            text: `<b>${SIZES[template]}</b>: ${size.cpuCount} CPUs, ${size.memoryMB / 1024} GB, about $${rentPerDay(pricing, size).toFixed(1)} a day while she runs`,
         };
     });
     return {
@@ -402,20 +410,25 @@ async function setUp(owner: TgUser, bot: TgUser) {
         return signIn(owner);
     }
     try {
-        // A sign-in's budget pays both her computer's rent and the BUDGET
-        // her box key gets from it (setBudget), so it needs both, with a day
-        // of rent to start.
+        // A sign-in's budget pays her computer's rent, and Enter takes her
+        // box key's budget (setBudget) out of it up front. So she gets up to
+        // BUDGET of what's left after a day of rent; budgetWarning tells the
+        // owner when the rent runs low.
         const template = user.size ?? DEFAULT_SIZE;
         const [{ pollenBudget }, pricing] = await Promise.all([
             gen<SignIn>(user.key, "/account/key"),
             gen<Pricing>(user.key, "/alpha/e2b/pricing"),
         ]);
         const rent = rentPerDay(pricing, pricing.templates[template]);
-        if (pollenBudget !== null && pollenBudget < BUDGET + rent) {
+        const hers =
+            pollenBudget === null
+                ? BUDGET
+                : Math.min(BUDGET, Math.floor(pollenBudget - rent));
+        if (hers < 1) {
             waitingBots.set(owner.id, bot);
             return say(
                 owner.id,
-                `My access to your account has a budget of ${pollenBudget.toFixed(2)} Pollen. It pays for the ${BUDGET} Pollen she can spend and her computer, about ${rent.toFixed(1)} Pollen a day, so it can't set her up. Send /signin and clear the budget on the sign-in page, and I'll set her up then.`,
+                `My access to your account has $${pollenBudget?.toFixed(2)} left. Her computer costs about $${rent.toFixed(1)} a day, and she needs at least $1 on top, so it can't set her up. Send /signin and raise or clear the budget on the sign-in page, and I'll set her up then.`,
             );
         }
         await say(
@@ -451,7 +464,7 @@ async function setUp(owner: TgUser, bot: TgUser) {
         user.barbaras.push(b);
         delete user.unfinished;
         save();
-        await setBudget(user.key, b, BUDGET);
+        await setBudget(user.key, b, hers);
         await runInBox(box, SETUP, {
             REF: KIT_REF,
             BOT_TOKEN: token,
@@ -461,7 +474,7 @@ async function setUp(owner: TgUser, bot: TgUser) {
         await tg("setMyDescription", { description: READY }, token);
         await say(
             owner.id,
-            `${bot.first_name} is ready: @${bot.username}\nShe can spend ${BUDGET} Pollen. Change that under Settings.`,
+            `${bot.first_name} is ready: @${bot.username}\nShe can spend $${hers}. Change that under Settings.`,
             {
                 reply_markup: {
                     inline_keyboard: [
@@ -572,7 +585,7 @@ const keysOf = async (key: string) =>
 const budgetText = (k?: Key) =>
     k?.pollenBalance == null
         ? "no budget limit"
-        : `${Math.round(k.pollenBalance * 100) / 100} Pollen left`;
+        : `$${Math.round(k.pollenBalance * 100) / 100} left`;
 
 async function setBudget(key: string, b: Barbara, pollen: number | null) {
     const k = keyOf(await keysOf(key), b);
@@ -800,7 +813,7 @@ async function budgetView(owner: TgUser, b: Barbara): Promise<View> {
         reply_markup: {
             inline_keyboard: [
                 BUDGETS.map((pollen) => ({
-                    text: `${pollen} Pollen`,
+                    text: `$${pollen}`,
                     callback_data: `setbudget:${b.botId}:${pollen}`,
                 })),
                 [
@@ -831,7 +844,7 @@ async function modelView(owner: TgUser, b: Barbara): Promise<View> {
             "Switching keeps her conversation. She restarts once her current task is done.",
             "",
             // Measured on 2026-10-22 (see MODELS).
-            "A message costs roughly 0.25 Pollen on Opus, 0.12 on Sonnet, 0.07 on GPT-6.1 and 0.01 on the others. GPT-6.1 and GLM can spend Quest Pollen; the others need bought Pollen.",
+            "A message costs roughly $0.25 on Opus, $0.12 on Sonnet, $0.07 on GPT-6.1 and $0.01 on the others. GPT-6.1 and GLM can use Quest balance. The others require paid balance.",
         ].join("\n"),
         reply_markup: {
             inline_keyboard: [
@@ -1007,7 +1020,7 @@ async function onButton(q: Callback) {
         ask(owner, { kind: "people", botId: b.botId });
         return say(
             owner.id,
-            `Choose up to ${left} people who can talk to @${b.bot}. They can use everything she can, including your connected apps and your Pollen.`,
+            `Choose up to ${left} people who can talk to @${b.bot}. They can use everything she can, including your connected apps and your balance.`,
             {
                 reply_markup: {
                     keyboard: [
@@ -1216,7 +1229,7 @@ export const expiryWarning = ({ expiresAt }: SignIn) =>
 
 export const budgetWarning = ({ pollenBudget }: SignIn, rent: number) =>
     pollenBudget !== null && pollenBudget < rent
-        ? `My access to your account has ${pollenBudget.toFixed(2)} Pollen left, about ${Math.floor((24 * pollenBudget) / rent)} hours of your Barbaras' computers. They stop when it runs out. To keep them running, send /signin and clear the budget.`
+        ? `My access to your account has $${pollenBudget.toFixed(2)} left, about ${Math.floor((24 * pollenBudget) / rent)} hours of your Barbaras' computers. They stop when it runs out. To keep them running, send /signin and clear the budget.`
         : undefined;
 
 // What their running Barbaras' computers cost a day. A box that doesn't

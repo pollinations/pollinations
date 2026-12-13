@@ -16,6 +16,23 @@ export function callerCacheScope(
     return "anonymous";
 }
 
+/**
+ * A caller's model list resolves to the models their key may use now, so the
+ * cached answer must belong to that permitted list, not just to the key.
+ */
+export function callerListCacheScope(
+    auth: AuthVariables["auth"] | undefined,
+    model:
+        | { resolved: string; fallbackEntries?: readonly { id: string }[] }
+        | undefined,
+): string {
+    const permitted = [
+        model?.resolved,
+        ...(model?.fallbackEntries ?? []).map(({ id }) => id),
+    ];
+    return `${callerCacheScope(auth)}:models:${permitted.join(",")}`;
+}
+
 export type GenerationCacheStorage = "media" | "text";
 
 /** Opaque identity shared by coordination and low-volume cache telemetry. */
@@ -30,6 +47,12 @@ export async function hashGenerationCacheIdentity(
 export type GenerationCacheVariables = {
     /** Caller-scoped entries stay internal; shared HTTP caches must not replay them. */
     generationCachePrivate?: boolean;
+    generationCacheSkipWrite?: boolean;
+    /** Detached media can hand the cache its only copy of a large provider stream. */
+    generationMediaStream?: {
+        body: ReadableStream<Uint8Array>;
+        length: number;
+    };
     generationCache?: {
         adapter: GenerationCacheAdapter;
         key: string;
@@ -56,7 +79,10 @@ export type GenerationCacheVariables = {
 
 export type GenerationCacheEnv = {
     Bindings: CloudflareBindings;
-    Variables: LoggerVariables & RequestIdVariables & GenerationCacheVariables;
+    Variables: LoggerVariables &
+        RequestIdVariables &
+        GenerationCacheVariables &
+        Partial<AuthVariables>;
 };
 
 export type GenerationCacheAdapter = {
@@ -220,6 +246,10 @@ function capture(
         return;
     }
 
+    if (c.var.generationCacheSkipWrite) {
+        c.res.headers.set("Cache-Control", "private, no-store");
+        return;
+    }
     c.get("log").getChild(adapter.label).debug("Caching response");
     const captured = adapter.capture(c, cacheKey, c.res);
     replaceCapturedResponse(c, captured.response);
@@ -229,6 +259,8 @@ function capture(
 /** Shared cache lifecycle; storage and serialization stay adapter-owned. */
 export function createGenerationCache(adapter: GenerationCacheAdapter) {
     return createMiddleware<GenerationCacheEnv>(async (c, next) => {
+        // A cached result is still that model's output: check the key may use it.
+        c.var.auth?.requireModelAccess();
         const log = c.get("log").getChild(adapter.label);
         const cacheKey = await adapter.getKey(c);
         const track = (
@@ -302,6 +334,9 @@ export function createGenerationExecutionCache(
         const cacheWrite = capture(c, adapter, cacheKey);
         if (!cacheWrite) return;
 
+        // A streamed result is only successful after Media has the entire body.
+        // Settle before the outer tracking middleware can bill it.
+        if (c.var.generationMediaStream) await cacheWrite;
         execution.registerCacheWrite(cacheWrite);
     });
 }

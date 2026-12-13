@@ -1,13 +1,21 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
+import {
+    AGENT_RUN_TOKEN_PREFIX,
+    verifyAgentRunToken,
+} from "./auth/agent-run-token.ts";
 import { extractApiKey } from "./auth/api-key.ts";
 import { bytesToHex, getRealClientIp } from "./client-ip.ts";
+import { writeRateLimitRefusal } from "./rate-limit-metrics.ts";
 
 type RateLimitEnv = {
     Bindings: {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
+        ACTION_RATE_LIMITER?: RateLimit;
+        BETTER_AUTH_SECRET?: string;
     };
 };
 
@@ -23,40 +31,84 @@ type RateLimitEnv = {
  * or not, so public routes such as device codes, app lookup and sign-in
  * cannot be flooded into D1 with made-up keys. Cloudflare counts per
  * location, so this caps floods rather than enforcing an exact quota.
+ *
+ * A hosted agent's run token (`ag_`) is minted per run, so a genuine one
+ * counts against its parent key: a bucket per run token would never fill.
  */
 export function rateLimit({ byIp }: { byIp: boolean }) {
+    return edgeLimit(byIp, "EDGE_RATE_LIMITER", 10);
+}
+
+/** Apply an independent burst limit to an expensive action before authentication. */
+export function actionRateLimit(action: string) {
+    return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
+}
+
+function edgeLimit(
+    byIp: boolean,
+    binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
+    period: number,
+    action?: string,
+) {
     return createMiddleware<RateLimitEnv>(async (c, next) => {
+        const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${getRealClientIp(c)}`;
         if (apiKey) {
-            const digest = await crypto.subtle.digest(
-                "SHA-256",
-                new TextEncoder().encode(apiKey),
-            );
-            await limit(
-                c,
-                c.env.EDGE_RATE_LIMITER,
-                `key:${bytesToHex(digest)}`,
-            );
-            if (byIp) await limit(c, c.env.EDGE_IP_RATE_LIMITER, ip);
+            const key = await rateLimitKey(apiKey, c.env.BETTER_AUTH_SECRET);
+            await limit(c, binding, `${prefix}${key}`, period);
+            if (byIp) await limit(c, "EDGE_IP_RATE_LIMITER", ip);
         } else if (byIp) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, binding, ip, period);
         }
         if (!byIp && c.req.header("cf-connecting-ip")) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, binding, ip, period);
         }
         await next();
     });
 }
 
-/** A 429 once `key` is over `limiter`; `retryAfter` is its period in seconds. */
-export async function limit(
+/** A genuine run token's parent key; any other key, forged tokens included, as itself. */
+async function rateLimitKey(apiKey: string, secret: string | undefined) {
+    if (secret && apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
+        const run = await verifyAgentRunToken(apiKey, secret).catch(() => null);
+        if (run) return `agent-run:${run.parentApiKeyId}`;
+    }
+    return `key:${await hashRateLimitKey(apiKey)}`;
+}
+
+export async function hashRateLimitKey(value: string) {
+    return bytesToHex(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    );
+}
+
+export function recordRateLimitRefusal(
     c: Context,
-    limiter: RateLimit | undefined,
+    limiter: string,
+    route?: string,
+) {
+    if (c.env?.REFUSAL_METRICS) {
+        writeRateLimitRefusal(
+            c.env,
+            c.req.raw,
+            route ?? routePath(c, -1),
+            limiter,
+        );
+    }
+}
+
+/** A 429 once `key` is over `limiter`; `retryAfter` is its period in seconds. */
+export async function limit<E extends { Bindings: object }>(
+    c: Context<E>,
+    binding: keyof E["Bindings"] & `${string}_RATE_LIMITER`,
     key: string,
     retryAfter = 10,
+    route?: string,
 ) {
+    const limiter = c.env[binding] as RateLimit | undefined;
     if (limiter && !(await limiter.limit({ key })).success) {
+        recordRateLimitRefusal(c, binding, route);
         c.header("Retry-After", String(retryAfter));
         throw new HTTPException(429, {
             message: "Too many requests. Please slow down.",

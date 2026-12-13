@@ -147,7 +147,7 @@ export const PackCheckoutDialog: FC<PackCheckoutDialogProps> = ({
             open={open}
             onOpenChange={onOpenChange}
             size="md"
-            title={`Buy ${formatPollenPackValue(pack.amountUsd)} Pollen`}
+            title={`Top up $${formatPollenPackValue(pack.amountUsd)}`}
         >
             {open && (
                 <CheckoutBody
@@ -454,7 +454,8 @@ const WalletPay: FC<{
                     <Button
                         intent="commit"
                         size="lg"
-                        disabled={!canConfirm || submitting}
+                        disabled={!canConfirm}
+                        loading={submitting}
                         onClick={() => void confirmWithCard()}
                         className="w-full tabular-nums"
                     >

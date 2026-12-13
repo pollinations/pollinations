@@ -2,7 +2,7 @@ import { z } from "zod";
 import { normalizeCommunityAssetUrl } from "./community-endpoint-urls.ts";
 import { COMMUNITY_ENDPOINT_TIMEOUT_MS } from "./community-endpoints.ts";
 import { UpstreamError } from "./error.ts";
-import { readResponseBytes } from "./response-bytes.ts";
+import { readResponseBytes, readResponseText } from "./response-bytes.ts";
 
 export const MAX_COMMUNITY_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_COMMUNITY_VIDEO_BYTES = 20 * 1024 * 1024;
@@ -144,6 +144,22 @@ export function decodeCommunityBase64(value: string): Uint8Array | null {
     }
 }
 
+// Error bodies are diagnostic only. Read a small bounded prefix so an
+// untrusted endpoint cannot force the Worker to buffer an arbitrary body.
+async function readErrorBody(response: Response): Promise<string | undefined> {
+    try {
+        return await readResponseText(
+            response,
+            4096,
+            () => new Error("error body exceeds 4 KiB"),
+        );
+    } catch {
+        return undefined;
+    } finally {
+        await response.body?.cancel().catch(() => undefined);
+    }
+}
+
 async function fetchCommunityImageBytes(
     value: string,
     endpointBaseUrl: string,
@@ -171,7 +187,7 @@ async function fetchCommunityImageBytes(
         throw new UpstreamError(502, {
             message: `Endpoint image URL responded ${response.status}`,
             upstreamStatus: response.status,
-            responseBody: await response.text().catch(() => undefined),
+            responseBody: await readErrorBody(response),
             requestUrl: new URL(url),
         });
     }
@@ -206,7 +222,7 @@ async function fetchCommunityVideoBytes(
         throw new UpstreamError(502, {
             message: `Endpoint video URL responded ${response.status}`,
             upstreamStatus: response.status,
-            responseBody: await response.text().catch(() => undefined),
+            responseBody: await readErrorBody(response),
             requestUrl: new URL(url),
         });
     }

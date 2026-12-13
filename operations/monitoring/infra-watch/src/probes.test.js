@@ -15,7 +15,7 @@ import {
 
 const HOUR = 3_600_000;
 
-// Ported from operations/community-monitor/probe-schedule.test.mjs.
+// Ported from the former EC2 monitor's probe-schedule.test.mjs.
 test("failures back off across restarts, cap below seven days, and fallback success resets the budget", () => {
     let now = Date.parse("2026-09-21T00:00:00Z");
     let previous;
@@ -79,6 +79,11 @@ test("probes community text and image proxies at 80% health or less, without rea
     const catalog = [
         text("community/o/weak", 80),
         text("community/o/healthy", 81),
+        // Hidden earlier and not yet back above 85%.
+        {
+            ...text("community/o/recovering"),
+            health: { success_rate: 83, listed: false },
+        },
         text("community/o/quiet", 100),
         text("community/o/refused", 100),
         text("community/o/failing", 0),
@@ -104,6 +109,7 @@ test("probes community text and image proxies at 80% health or less, without rea
     const rows = [
         traffic("community/o/weak", 10),
         traffic("community/o/healthy", 10),
+        traffic("community/o/recovering", 10),
         // Only 4xx: callers refused, not real traffic for the model.
         traffic("community/o/refused", 0, 0, 30),
         traffic("community/o/failing", 0, 12),
@@ -126,6 +132,7 @@ test("probes community text and image proxies at 80% health or less, without rea
         dueProbes(catalog, rows, schedule, now).map((m) => m.name),
         [
             "community/o/weak",
+            "community/o/recovering",
             "community/o/quiet",
             "community/o/refused",
             "community/o/failing",
@@ -163,7 +170,7 @@ test("a probe keeps the one before it, to tell two in a row", () => {
     );
 });
 
-// Ported from operations/community-monitor/chat-stream.test.mjs.
+// Ported from the former EC2 monitor's chat-stream.test.mjs.
 const content = 'data: {"choices":[{"delta":{"content":"ok-marker"}}]}\n\n';
 const usage = { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 };
 const counts = `data: ${JSON.stringify({ choices: [], usage })}\n\n`;
@@ -299,7 +306,7 @@ test("a text probe passes only with the marker in a valid stream", () => {
     assert.equal(refused.protocolError, undefined);
 });
 
-// Ported from operations/community-monitor/image-probe.test.mjs.
+// Ported from the former EC2 monitor's image-probe.test.mjs.
 const model = { name: "owner/image", input_modalities: ["text", "image"] };
 
 test("alternates advertised edits with generation without adding requests", () => {
@@ -384,7 +391,7 @@ test("an image error is its status, without the upstream body", () => {
             500,
             { message: "Image edit failed", details: { upstreamStatus: 500 } },
         ],
-        [402, { message: "Insufficient pollen", code: "PAYMENT_REQUIRED" }],
+        [402, { message: "Insufficient credit", code: "PAYMENT_REQUIRED" }],
         [403, { message: "Not allowed", code: "FORBIDDEN" }],
         [400, { message: "Invalid image", code: "invalid_image_url" }],
     ]) {

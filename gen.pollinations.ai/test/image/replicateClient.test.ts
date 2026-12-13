@@ -162,6 +162,91 @@ describe("runReplicatePrediction", () => {
         expect(cancelCalls).toBe(1);
     });
 
+    it("does not issue a poll once the wait consumes the remaining deadline", async () => {
+        vi.useFakeTimers();
+        const cancelUrl =
+            "https://api.replicate.com/v1/predictions/pred_deadline/cancel";
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (_url, init) => {
+                if (init?.method === "GET") {
+                    return Response.json({
+                        id: "pred_deadline",
+                        status: "succeeded",
+                        output: "https://replicate.delivery/late.mp4",
+                    });
+                }
+                return Response.json({
+                    id: "pred_deadline",
+                    status: "processing",
+                });
+            });
+        const result = runReplicatePrediction({
+            model: MODEL,
+            input: {},
+            predictionDeadlineMinutes: 0.05,
+        });
+        const settled = result.then(
+            (value) => ({ value }),
+            (error) => ({ error }),
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await settled).toMatchObject({
+            error: { name: "ReplicateError", status: 504 },
+        });
+        expect(
+            fetchSpy.mock.calls.some(([, init]) => init?.method === "GET"),
+        ).toBe(false);
+        expect(fetchSpy.mock.calls.at(-1)?.[0]).toBe(cancelUrl);
+    });
+
+    it.each([999, 1000, 1001])(
+        "keeps success from a poll started before the deadline (%i ms)",
+        async (delay) => {
+            vi.useFakeTimers();
+            const output = "https://replicate.delivery/test/video.mp4";
+            const fetchSpy = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValueOnce(
+                    Response.json({
+                        id: "pred_inflight",
+                        status: "processing",
+                    }),
+                )
+                .mockImplementationOnce(
+                    () =>
+                        new Promise<Response>((resolve) => {
+                            setTimeout(
+                                () =>
+                                    resolve(
+                                        Response.json({
+                                            id: "pred_inflight",
+                                            status: "succeeded",
+                                            output,
+                                        }),
+                                    ),
+                                delay,
+                            );
+                        }),
+                );
+            const result = runReplicatePrediction({
+                model: MODEL,
+                input: {},
+                predictionDeadlineMinutes: 0.1,
+            });
+            const assertion = expect(result).resolves.toMatchObject({
+                id: "pred_inflight",
+                output,
+            });
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+            expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("GET");
+            await vi.advanceTimersByTimeAsync(delay);
+            await assertion;
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+        },
+    );
+
     it("throws ReplicateError on prediction status: failed", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(
@@ -195,6 +280,10 @@ describe("runReplicatePrediction", () => {
         [
             "malformed image input",
             "cannot identify image file '/tmp/tmpuv5xc__efile.jpg'",
+        ],
+        [
+            "lip sync source without a face",
+            "Async prediction failed: ValueError: no face found in the video",
         ],
     ])("classifies %s as 400 (user input error)", async (_, errorMessage) => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -580,6 +669,21 @@ describe("toReplicateUpstreamError", () => {
             status: 502,
             upstreamStatus: 429,
             requestUrl: new URL("https://api.replicate.com/v1/predictions/123"),
+        });
+    });
+
+    it("explains Seedance's minimum reference video size", () => {
+        const providerMessage =
+            'Prediction failed: Async prediction failed: ModelError: The input was invalid. Please try again with different inputs. (E006) (uIJ6l3ruRD): Failed to generate video: {"error":{"code":"InvalidParameter","message":"The parameter `content[1]` specified in the request is not valid: the parameter video pixel count specified in the request must be greater than or equal to 407696 for model dreamina-seedance-2-5 in r2v."}}';
+        expect(
+            toReplicateUpstreamError(
+                new ReplicateError(providerMessage, 400),
+                "Seedance 2.5 generation failed",
+            ),
+        ).toMatchObject({
+            message:
+                "Seedance 2.5 generation failed: Reference video is too small: each frame needs at least 407696 pixels (854x480 or larger). Upscale the clip and try again.",
+            upstreamStatus: 400,
         });
     });
 

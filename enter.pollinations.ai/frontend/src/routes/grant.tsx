@@ -10,6 +10,7 @@ import {
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import {
     CONSENT_PERMISSIONS,
+    type ConsentPermission,
     canGrantKeysByLink,
 } from "@shared/auth/authorize-config.ts";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
@@ -49,7 +50,7 @@ type GrantSearch = {
     /** The one model category, model ID or account permission the key was refused. */
     category?: ModelCategory;
     model?: string;
-    permission?: (typeof CONSENT_PERMISSIONS)[number];
+    permission?: ConsentPermission;
     /** The agent whose run was refused, with gen's signature over it. */
     agent?: string;
     sig?: string;
@@ -287,7 +288,7 @@ function GrantPage() {
                     <Button
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={isGranting}
+                        loading={isGranting}
                         onClick={async () => {
                             setIsGranting(true);
                             setError(null);
@@ -364,8 +365,9 @@ function GrantPage() {
             )}
             {modelEntry && (
                 <Text size="sm">
-                    {category ? "These models" : "This model"} may spend Pollen
-                    when used. The key’s existing spending limit still applies.
+                    {category ? "These models" : "This model"} may spend from
+                    your balance when used. The key’s existing spending limit
+                    still applies.
                 </Text>
             )}
         </AuthFlowScreen>

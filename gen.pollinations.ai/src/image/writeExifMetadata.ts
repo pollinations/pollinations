@@ -8,13 +8,11 @@ export async function writeExifMetadata(
     safeParams: object,
     resultMetadata: object,
 ): Promise<Buffer> {
+    // piexif only inserts metadata into JPEGs.
+    if (buffer[0] !== 0xff || buffer[1] !== 0xd8) return buffer;
+
     const startTime = Date.now();
     try {
-        let binaryString = "";
-        for (let i = 0; i < buffer.length; i++) {
-            binaryString += String.fromCharCode(buffer[i]);
-        }
-
         const params = safeParams as Record<string, unknown>;
         const model = typeof params.model === "string" ? params.model : "";
 
@@ -31,12 +29,9 @@ export async function writeExifMetadata(
         };
 
         const exifBytes = dump(exifObj);
-        const newBinaryString = insert(exifBytes, binaryString);
-
-        const newBuffer = Buffer.alloc(newBinaryString.length);
-        for (let i = 0; i < newBinaryString.length; i++) {
-            newBuffer[i] = newBinaryString.charCodeAt(i);
-        }
+        // latin1 maps bytes 1:1 without building a string node per byte.
+        const newBinaryString = insert(exifBytes, buffer.toString("latin1"));
+        const newBuffer = Buffer.from(newBinaryString, "latin1");
 
         logPerf(`EXIF writing duration: ${Date.now() - startTime}ms`);
         return newBuffer;

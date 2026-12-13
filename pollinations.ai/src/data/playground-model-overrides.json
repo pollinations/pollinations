@@ -46,8 +46,8 @@
         "soundToggleDefault": true
     },
     "black-forest-labs/flux-3.1-video": {
-        "reason": "Match the video adapter’s aspect ratios. The opening frame and reference media use separate generation modes.",
-        "source": "gen.pollinations.ai/src/image/models/fluxMaxVideoModel.ts",
+        "reason": "Match the video adapter’s aspect ratios. The opening frame and reference media use separate modes; the gateway caps mixed reference media at eight.",
+        "source": "gen.pollinations.ai/src/image/params.ts",
         "ratios": [
             "",
             "16:9",
@@ -59,7 +59,8 @@
             "2:1",
             "9:21"
         ],
-        "exclusiveReferences": true
+        "exclusiveReferences": true,
+        "maxVideoReferences": 8
     },
     "bytedance/seedance-1-pro-fast": {
         "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",

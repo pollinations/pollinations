@@ -30,6 +30,7 @@ type PlaygroundModelOverride = {
     exclusiveReferences?: boolean;
     autoDurationWithReferenceVideo?: boolean;
     maxDurationWithReference?: number;
+    maxVideoReferences?: number;
 };
 
 const overrides = new Map<string, PlaygroundModelOverride>(

@@ -61,12 +61,25 @@ function formatPublisher(publisher) {
     return null;
 }
 
+function formatTitle(titles) {
+    if (!Array.isArray(titles)) return null;
+    let fallback = null;
+    for (const item of titles) {
+        const title = cleanText(item?.title);
+        if (!title) continue;
+        // DataCite reserves titleType for titles other than the main title.
+        if (!item.titleType) return title;
+        fallback ??= title;
+    }
+    return fallback;
+}
+
 function formatSummary(item) {
     const attrs = item?.attributes ?? {};
     const doi = attrs.doi ?? item?.id ?? null;
     return {
         doi,
-        title: cleanText(attrs.titles?.[0]?.title) || null,
+        title: formatTitle(attrs.titles),
         creators: formatCreators(attrs.creators),
         publisher: formatPublisher(attrs.publisher),
         year: attrs.publicationYear ?? null,

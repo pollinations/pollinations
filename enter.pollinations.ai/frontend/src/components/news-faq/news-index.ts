@@ -63,6 +63,18 @@ const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/;
 const CLOSING_LINK = /(^|[.!?]\s+)\[[^\]]+\]\([^)\s]+\)\.?\s*$/;
 
 /**
+ * Safe news links are http(s) or same-origin relative only. News text comes
+ * from merged PR titles, and react-markdown's urlTransform sanitizes the
+ * Markdown body — but itemLink's extracted href bypassed it, making a
+ * `javascript:` URI in a merged PR title clickable on the auth origin.
+ */
+function safeLinkHref(href: string): string | undefined {
+    if (/^https?:\/\//i.test(href)) return href;
+    if (href.startsWith("/") && !href.startsWith("//")) return href;
+    return undefined;
+}
+
+/**
  * Moves a daily item's link under its title: a closing call to action
  * ("… [Explore the SDK](url).") leaves the text, an inline one stays as words.
  */
@@ -73,11 +85,13 @@ export function itemLink(text: string): {
     const match = text.match(LINK);
     if (!match) return { text };
     const label = match[1].replace(/^the /i, "");
+    const href = safeLinkHref(match[2]);
+    if (href === undefined) return { text };
     return {
         text: text.replace(CLOSING_LINK, "$1").replace(LINK, "$1").trim(),
         link: {
             label: label[0].toUpperCase() + label.slice(1),
-            href: match[2],
+            href,
         },
     };
 }

@@ -17,7 +17,10 @@ import {
     bufferToUint8Array,
     downloadUserImage,
 } from "../utils/imageDownload.ts";
-import { ensureAzureImageOk } from "./azureFluxKontextModel.ts";
+import {
+    AZURE_IMAGE_TIMEOUT_MS,
+    ensureAzureImageOk,
+} from "./azureFluxKontextModel.ts";
 
 const logCloudflare = debug("pollinations:cloudflare");
 
@@ -170,7 +173,19 @@ export async function callAzureMaiImage(
     logCloudflare(
         `Calling Azure ${route.title} in ${isEdit ? "edit" : "generation"} mode`,
     );
-    const response = await fetch(endpoint, { method: "POST", headers, body });
+    const response = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body,
+        redirect: "manual",
+        signal: AbortSignal.timeout(AZURE_IMAGE_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: `Azure ${route.title} request failed`,
+            requestUrl: new URL(endpoint),
+            cause,
+        });
+    });
     await ensureAzureImageOk(response, endpoint);
 
     const data = (await response.json()) as AzureMaiResponse;

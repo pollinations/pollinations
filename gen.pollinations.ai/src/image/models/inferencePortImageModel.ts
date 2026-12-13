@@ -19,6 +19,38 @@ const logCloudflare = debug("pollinations:cloudflare");
 const INFERENCEPORT_BASE_URL = "https://api.inferenceport.ai/v1/images";
 const INFERENCEPORT_UPSTREAM_MODEL = "lightning-image-turbo";
 const INFERENCEPORT_TITLE = "Lightning Image Turbo";
+const INFERENCEPORT_IMAGE_TIMEOUT_MS = 120_000;
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+async function readBoundedErrorBody(response: Response): Promise<string | undefined> {
+    const reader = response.body?.getReader();
+    if (!reader) return undefined;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (total < MAX_ERROR_BODY_BYTES) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const remaining = MAX_ERROR_BODY_BYTES - total;
+            chunks.push(
+                value.byteLength > remaining
+                    ? value.subarray(0, remaining)
+                    : value,
+            );
+            total += Math.min(value.byteLength, remaining);
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(merged);
+}
 
 type InferencePortResponse = {
     data?: Array<{ b64_json?: string; url?: string }>;
@@ -88,12 +120,20 @@ export async function callInferencePortImage(
             n: 1,
             ...(imageUrls.length ? { image_urls: imageUrls } : {}),
         }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(INFERENCEPORT_IMAGE_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: `InferencePort ${INFERENCEPORT_TITLE} request failed`,
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
 
     if (!response.ok) {
         let responseBody: string | undefined;
         try {
-            responseBody = await response.text();
+            responseBody = await readBoundedErrorBody(response);
         } catch {}
         throw UpstreamError.fromProvider(response.status, {
             message: `InferencePort ${INFERENCEPORT_TITLE} returned ${response.status}`,

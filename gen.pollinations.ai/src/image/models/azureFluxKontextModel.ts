@@ -28,6 +28,7 @@ const logError = debug("pollinations:error");
 const logCloudflare = debug("pollinations:cloudflare");
 const AZURE_FLUX_KONTEXT_ENDPOINT =
     "https://myceli-prod-eastus.cognitiveservices.azure.com/providers/blackforestlabs/v1/flux-kontext-pro?api-version=preview";
+export const AZURE_IMAGE_TIMEOUT_MS = 120_000;
 
 const AZURE_FLUX_11_PRO_ROUTES = {
     "black-forest-labs/flux.1.1-pro": {
@@ -265,6 +266,14 @@ export async function callAzureFluxKontext(
             Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(requestBody),
+        redirect: "manual",
+        signal: AbortSignal.timeout(AZURE_IMAGE_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: "Azure Flux Kontext request failed",
+            requestUrl: new URL(AZURE_FLUX_KONTEXT_ENDPOINT),
+            cause,
+        });
     });
 
     logCloudflare(`Kontext request response status: ${response.status}`);
@@ -368,6 +377,14 @@ export async function callAzureFlux11Pro(
             output_format: "png",
             num_images: 1,
         }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(AZURE_IMAGE_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: "Azure FLUX 1.1 Pro request failed",
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
     await ensureAzureImageOk(response, endpoint);
 
@@ -499,6 +516,14 @@ export async function callAzureFlux2(
             Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(requestBody),
+        redirect: "manual",
+        signal: AbortSignal.timeout(AZURE_IMAGE_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: `Azure ${config.title} request failed`,
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
     await ensureAzureImageOk(response, endpoint);
 

@@ -581,6 +581,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
@@ -595,10 +597,15 @@ jobs:
         if: matrix.app.docker
         run: docker info
 
+      - name: Install and build without deployment credentials
+        env:
+          APP_PATH: ${{ matrix.app.path }}
+        run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" prepare
+
       - name: Deploy ${{ matrix.app.deploymentId }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
           SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
           APP_PATH: ${{ matrix.app.path }}
-        run: operations/infrastructure/deployment/deploy.sh "$APP_PATH"
+        run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" deploy

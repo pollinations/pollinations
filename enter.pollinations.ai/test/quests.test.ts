@@ -3133,7 +3133,7 @@ test("Bee Census quest pays 3 credits once for the user's own labelled survey is
     ]);
 });
 
-test("Feature wish quest pays $2 once per person for any answer, however many wishes they open", async ({
+test("Feature wish quest pays $2 per wish, one open wish at a time", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -3141,19 +3141,28 @@ test("Feature wish quest pays $2 once per person for any answer, however many wi
     const user = await getOnlyUser();
     await mocks.enable("github", "tinybird");
 
-    const wish = (number: number, text: string) => ({
+    const author = user.githubId ?? 0;
+    const maintainer = 1;
+    const bot = null;
+    const wish = (
+        number: number,
+        text: string,
+        createdDay: number,
+        closed?: { day: number; by: number | null },
+    ) => ({
         number,
-        state: "open" as const,
+        state: closed ? ("closed" as const) : ("open" as const),
         title: "[Feature Wish] ",
         labels: [{ name: "FEATURE-WISH" }],
         html_url: `https://github.com/pollinations/pollinations/issues/${number}`,
         body: `### What feature do you want most, and what would you build with it?\n\n${text}`,
-        created_at: "2026-12-13T00:00:00Z",
-        updated_at: "2026-12-13T00:00:00Z",
-        closed_at: null,
+        created_at: `2026-12-${createdDay}T00:00:00Z`,
+        updated_at: `2026-12-${createdDay}T00:00:00Z`,
+        closed_at: closed ? `2026-12-${closed.day}T00:00:00Z` : null,
+        closedById: closed?.by,
         user: { login: user.githubUsername ?? "", databaseId: user.githubId },
     });
-    const wishRewards = async () =>
+    const paidWishes = async () =>
         (
             await db
                 .select({
@@ -3162,25 +3171,46 @@ test("Feature wish quest pays $2 once per person for any answer, however many wi
                 })
                 .from(schema.rewards)
                 .where(eq(schema.rewards.userId, user.id))
-        ).filter((reward) => reward.idempotencyKey.includes("feature_wish"));
+        )
+            .filter((reward) => reward.idempotencyKey.includes("feature_wish"))
+            .map((reward) => {
+                expect(reward.pollenAmount).toBe(2);
+                return Number(reward.idempotencyKey.split(":")[3]);
+            })
+            .sort((a, b) => a - b);
+    const issues = mocks.github.state.questIssues;
 
-    const paidOnce = [
-        {
-            idempotencyKey: `quest:feature_wish:github:${user.githubId}`,
-            pollenAmount: 2,
-        },
-    ];
-
-    mocks.github.state.questIssues.push(wish(9401, "Video please"));
-    await checkQuestsForUser(env, user.id);
-    expect(await wishRewards()).toEqual(paidOnce);
-
-    mocks.github.state.questIssues.push(
-        wish(9402, "A webhook when a long video finishes"),
+    issues.push(
+        // An empty answer doesn't pay.
+        wish(9400, " \u200e ", 10, { day: 11, by: maintainer }),
+        wish(9401, "Video please", 12, { day: 13, by: maintainer }),
+        wish(9402, "Webhooks", 14, { day: 16, by: maintainer }),
+        // Opened while 9402 was open: never pays, even after 9402 closes.
+        wish(9403, "Longer audio", 15, { day: 16, by: maintainer }),
+        wish(9404, "Batch API", 17, { day: 18, by: author }),
+        // 9404 was closed by its author, so it keeps blocking.
+        wish(9405, "Realtime voice", 19),
     );
     await checkQuestsForUser(env, user.id);
     await checkQuestsForUser(env, user.id);
-    expect(await wishRewards()).toEqual(paidOnce);
+    expect(await paidWishes()).toEqual([9401, 9402, 9404]);
+
+    // We close 9404 again: the next wish pays. A bot's close doesn't count,
+    // and emptying a paid wish's answer doesn't free the slot.
+    Object.assign(issues[issues.length - 2], {
+        closed_at: "2026-12-20T00:00:00Z",
+        closedById: maintainer,
+    });
+    const paidThenEmptied = wish(9406, "Folders for my images", 21, {
+        day: 22,
+        by: bot,
+    });
+    issues.push(paidThenEmptied);
+    await checkQuestsForUser(env, user.id);
+    paidThenEmptied.body = wish(0, "", 0).body;
+    issues.push(wish(9407, "Team accounts", 23));
+    await checkQuestsForUser(env, user.id);
+    expect(await paidWishes()).toEqual([9401, 9402, 9404, 9406]);
 });
 
 test("Honey Census quest pays 5 credits only once the survey author has bought more than 2 credits", async ({

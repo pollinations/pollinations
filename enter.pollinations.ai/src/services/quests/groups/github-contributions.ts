@@ -108,13 +108,13 @@ const HONEY_CENSUS: Survey = {
     ],
     minWrittenChars: 100,
 };
-// One reward per person. The form requires an answer; any length pays.
+// The form requires an answer; any length pays.
 const FEATURE_WISH: Survey = {
     label: "FEATURE-WISH",
     writtenAnswers: [
         "What feature do you want most, and what would you build with it?",
     ],
-    minWrittenChars: 0,
+    minWrittenChars: 1,
 };
 // Buying only the smallest pack (2 credits) doesn't qualify for the Honey Census
 // or pay a referral.
@@ -194,9 +194,11 @@ const honeyCensusQuest: QuestDefinition = {
 const featureWishQuest: QuestDefinition = {
     id: "feature_wish",
     title: "The one feature you want most",
-    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you earn another $${ISSUE_REPORT_REWARD}.`,
+    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). One wish at a time: once we have closed your wish, your next one pays again. A wish opened while another of yours is still open doesn't pay. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you earn another $${ISSUE_REPORT_REWARD}.`,
     category: "community",
     scope: "perUser",
+    // Each paid wish is its own reward (github:feature_wish:N).
+    repeatable: true,
     rewardAmount: 2,
     balanceBucket: "tier",
     url: `https://github.com/${REPO}/issues/new?template=feature-wish.yml`,
@@ -326,6 +328,17 @@ type ReportedIssueNode = {
     };
 };
 
+type FeatureWishNode = {
+    number: number;
+    title: string;
+    url: string;
+    body: string;
+    createdAt: string;
+    closedAt: string | null;
+    author: GitHubUser | null;
+    lastClose: { nodes: ({ actor: GitHubUser | null } | null)[] };
+};
+
 type SurveyIssueNode = {
     body: string;
     author: GitHubUser | null;
@@ -431,6 +444,21 @@ query($query:String!,$after:String){
               source{ ... on PullRequest{ mergedAt repository{ nameWithOwner } } }
             }
           }
+        }
+      }
+    }
+  }
+}`;
+
+const FEATURE_WISHES_QUERY = `
+query($query:String!,$after:String){
+  search(query:$query,type:ISSUE,first:100,after:$after){
+    pageInfo{ hasNextPage endCursor }
+    nodes{
+      ... on Issue{
+        number title url body createdAt closedAt author{ ... on User{ databaseId } }
+        lastClose: timelineItems(last:1,itemTypes:[CLOSED_EVENT]){
+          nodes{ ... on ClosedEvent{ actor{ ... on User{ databaseId } } } }
         }
       }
     }
@@ -758,6 +786,56 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
     return proposals;
 }
 
+// One wish at a time: a wish counts only when the author's last counted wish
+// was closed before it opened, by a person other than the author, and it pays
+// if it has an answer. A counted wish keeps blocking even if its author closes
+// it or empties its answer, so neither can farm the reward.
+async function featureWishProposals(token: string, user: QuestUser) {
+    if (!user.githubUsername || user.githubId === null) return [];
+
+    const wishes = (
+        await searchAll<FeatureWishNode>(
+            token,
+            FEATURE_WISHES_QUERY,
+            `repo:${REPO} is:issue author:${user.githubUsername} label:${FEATURE_WISH.label}`,
+        )
+    )
+        .filter((wish) => wish.author?.databaseId === user.githubId)
+        .sort(
+            (a, b) =>
+                Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+                a.number - b.number,
+        );
+    const proposals: QuestEvaluation["proposals"] = [];
+    let counted: FeatureWishNode | undefined;
+    for (const wish of wishes) {
+        const closer = counted?.lastClose.nodes[0]?.actor?.databaseId;
+        const free =
+            !counted ||
+            (counted.closedAt !== null &&
+                Date.parse(counted.closedAt) <= Date.parse(wish.createdAt) &&
+                closer !== undefined &&
+                closer !== user.githubId);
+        if (!free) continue;
+        counted = wish;
+        if (
+            writtenAnswerLength(wish.body, FEATURE_WISH) <
+            FEATURE_WISH.minWrittenChars
+        )
+            continue;
+        proposals.push({
+            quest: {
+                ...featureWishQuest,
+                id: `github:feature_wish:${wish.number}`,
+                title: `Feature wish #${wish.number}: ${wish.title}`,
+                url: wish.url,
+            },
+            userId: user.id,
+        });
+    }
+    return proposals;
+}
+
 type PublishedAdvisory = {
     ghsa_id: string;
     summary: string;
@@ -969,7 +1047,7 @@ export async function evaluateUser(
         advisories,
         beeCensus,
         honeyCensus,
-        featureWish,
+        featureWishes,
     ] = await Promise.all([
         cachedQuestIssues(ctx.env),
         mergedPrsSinceStart(token, user),
@@ -989,7 +1067,7 @@ export async function evaluateUser(
                 bought > MIN_POLLEN_BOUGHT &&
                 answeredSurvey(token, user, HONEY_CENSUS),
         ),
-        answeredSurvey(token, user, FEATURE_WISH),
+        featureWishProposals(token, user),
     ]);
 
     // A PR's own label wins, then the highest quest bounty, then the default.
@@ -1120,13 +1198,11 @@ export async function evaluateUser(
             ...prProposals,
             ...reportedIssues,
             ...advisories,
+            ...featureWishes,
             ...(mergedPr ? [{ quest: mergedPrQuest, userId: user.id }] : []),
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus
                 ? [{ quest: honeyCensusQuest, userId: user.id }]
-                : []),
-            ...(featureWish
-                ? [{ quest: featureWishQuest, userId: user.id }]
                 : []),
         ],
     };

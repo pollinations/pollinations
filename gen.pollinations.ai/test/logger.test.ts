@@ -46,10 +46,8 @@ describe.each([
     ["Enter", enterLogger],
 ] as const)("%s request logger", (_name, logger) => {
     it.each(["local", "test", "staging", "production"])(
-        "redacts credential query parameters in %s",
+        "logs the route template without request URLs or headers in %s",
         async (environment) => {
-            const publicUrl =
-                "https://gen.pollinations.ai/log?key=%5Bredacted%5D&token=%5Bredacted%5D&text=a+b";
             const app = new Hono<{
                 Variables: LoggerVariables & { requestId: string };
             }>();
@@ -58,20 +56,20 @@ describe.each([
                 await next();
             });
             app.use(logger);
-            app.get("/log", (c) => {
+            app.get("/log/:prompt", (c) => {
                 expect(c.var.requestStartedAt).toBeGreaterThan(0);
                 c.var.log.info("handler");
                 return c.text("ok", 201);
             });
             const response = await app.request(
-                "https://gen.pollinations.ai/log?key=test-value&token=test-token&key=second&text=a%20b",
+                "https://gen.pollinations.ai/log/private-prompt?key=private-key&text=private-text",
                 {
                     headers: {
                         // Client-sent forwarding headers must be ignored (#17462).
                         "x-forwarded-host": "internal.example",
                         "x-original-client-ip": "192.0.2.1",
                         "cf-connecting-ip": "192.0.2.2",
-                        "user-agent": "logger-test",
+                        "user-agent": "private-agent",
                     },
                 },
                 { ENVIRONMENT: environment },
@@ -85,7 +83,7 @@ describe.each([
             expect(requestLogs.map((record) => record.rawMessage)).toEqual(
                 verbose
                     ? [
-                          "{method} {url}",
+                          "{method} {routePath}",
                           "handler",
                           "RESPONSE {status} {duration}ms",
                       ]
@@ -95,13 +93,13 @@ describe.each([
                 expect(record.properties).toMatchObject({
                     requestId: "test-request",
                     method: "GET",
-                    routePath: publicUrl,
-                    userAgent: "logger-test",
-                    ipAddress: "192.0.2.2",
+                    routePath: "/log/:prompt",
                 });
+                expect(JSON.stringify(record)).not.toMatch(
+                    /private-|internal\.example|192\.0\.2\.|gen\.pollinations\.ai/,
+                );
             }
             if (verbose) {
-                expect(requestLogs[0].properties.url).toBe(publicUrl);
                 expect(requestLogs[2].properties).toMatchObject({
                     status: 201,
                     duration: expect.any(Number),

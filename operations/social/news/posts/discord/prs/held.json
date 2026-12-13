@@ -5,12 +5,7 @@
       "merged_at": "2026-12-13T16:03:29Z",
       "required": [
         "deploy-applications.yml:Deploy apps/mama-barbara",
-        "deploy-applications.yml:Deploy apps/mcp",
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
         "deploy-applications.yml:Deploy operations/dashboards/observability",
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
@@ -31,15 +26,12 @@
     "20668": {
       "merge_sha": "806cc0dfdfc6547c16d7a33d30d7ed0dec08b328",
       "merged_at": "2026-12-13T20:56:11Z",
-      "required": [
-        "deploy-website-cloudflare.yml:deploy"
-      ]
+      "required": []
     },
     "21991": {
       "merge_sha": "262106d2ed288161b7642c13ea0c7f31e8ecd81b",
       "merged_at": "2026-12-13T20:58:09Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
@@ -69,32 +61,24 @@
       "merge_sha": "f08beaabde0bbf3f9d33028c9474bceaaa530d6b",
       "merged_at": "2026-12-13T20:56:11Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
     "22304": {
       "merge_sha": "56b64f29813b323660a4f8a01a30ac7ea64f058c",
       "merged_at": "2026-12-13T20:58:09Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
         "deploy-applications.yml:Deploy operations/dashboards/observability",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "22340": {
       "merge_sha": "66876e3ff40cb1402bc7fb123cadd1dfeb8a2976",
       "merged_at": "2026-12-13T20:34:47Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
         "deploy-cloudflare-production.yml:deploy-gen"
@@ -104,7 +88,6 @@
       "merge_sha": "4696eda29c76b8415165e84d478e7f7ed48e6598",
       "merged_at": "2026-12-13T20:51:07Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
         "deploy-cloudflare-production.yml:deploy-gen"
@@ -114,10 +97,7 @@
       "merge_sha": "cf6f894da968bb5a1ca3de4bb99143ea5b6480da",
       "merged_at": "2026-12-13T20:35:57Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
     "22415": {

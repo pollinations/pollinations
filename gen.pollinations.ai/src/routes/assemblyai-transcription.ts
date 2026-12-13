@@ -28,6 +28,8 @@ const ASSEMBLYAI_POLL_INTERVAL_MS = 2_000;
 // AssemblyAI bills a submitted job even when we stop polling. An hour of audio
 // usually finishes in under a minute, but its queue can add minutes when busy.
 const ASSEMBLYAI_TRANSCRIPTION_TIMEOUT_MS = 600_000;
+const ASSEMBLYAI_REQUEST_TIMEOUT_MS = 60_000;
+const ASSEMBLYAI_POLL_REQUEST_TIMEOUT_MS = 30_000;
 const ASSEMBLYAI_MODELS: Record<string, string> = {
     "assemblyai/universal-2": "universal-2",
     "assemblyai/universal-3.5-pro": "universal-3-5-pro",
@@ -171,6 +173,7 @@ async function uploadAssemblyAiFile(
                 "Content-Type": "application/octet-stream",
             },
             body: file,
+            signal: AbortSignal.timeout(ASSEMBLYAI_REQUEST_TIMEOUT_MS),
         }),
         uploadUrl,
     );
@@ -236,6 +239,7 @@ async function submitAssemblyAiTranscript(opts: {
                 "Content-Type": "application/json",
             },
             body: JSON.stringify(transcriptRequest),
+            signal: AbortSignal.timeout(ASSEMBLYAI_REQUEST_TIMEOUT_MS),
         }),
         transcriptUrl,
     );
@@ -259,9 +263,13 @@ async function pollAssemblyAiTranscript(opts: {
     const transcriptUrl = `${ASSEMBLYAI_API_BASE}/v2/transcript/${id}`;
 
     while (Date.now() < deadline) {
+        const remainingMs = Math.max(1, deadline - Date.now());
         const response = await ensureUpstreamOk(
             await fetch(transcriptUrl, {
                 headers: { Authorization: apiKey },
+                signal: AbortSignal.timeout(
+                    Math.min(ASSEMBLYAI_POLL_REQUEST_TIMEOUT_MS, remainingMs),
+                ),
             }),
             transcriptUrl,
         );
@@ -306,6 +314,7 @@ async function fetchAssemblyAiSubtitles(opts: {
     const subtitleResponse = await ensureUpstreamOk(
         await fetch(subtitleUrl, {
             headers: { Authorization: apiKey },
+            signal: AbortSignal.timeout(ASSEMBLYAI_REQUEST_TIMEOUT_MS),
         }),
         subtitleUrl,
     );
@@ -372,18 +381,25 @@ function getAssemblyAiDuration(
 ): number {
     if (
         typeof transcript.audio_duration === "number" &&
+        Number.isFinite(transcript.audio_duration) &&
         transcript.audio_duration > 0
     ) {
         return transcript.audio_duration;
     }
 
     const lastWordEndMs = transcript.words?.at(-1)?.end;
-    if (typeof lastWordEndMs === "number" && lastWordEndMs > 0) {
+    if (
+        typeof lastWordEndMs === "number" &&
+        Number.isFinite(lastWordEndMs) &&
+        lastWordEndMs > 0
+    ) {
         return lastWordEndMs / 1000;
     }
 
-    log.warn("AssemblyAI response missing audio_duration; billing 0s");
-    return 0;
+    log.warn("AssemblyAI response missing positive audio_duration; failing closed");
+    throw new UpstreamError(502 as ContentfulStatusCode, {
+        message: "AssemblyAI transcription response missing positive audio duration",
+    });
 }
 
 function toNormalizedWords(

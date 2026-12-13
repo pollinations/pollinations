@@ -274,4 +274,80 @@ describe("transcribeWithAssemblyAi", () => {
             });
         }
     });
+
+    it("fails closed with 502 when completed transcript lacks positive duration and words", async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(
+                jsonResponse({
+                    upload_url: "https://cdn.assemblyai.com/upload/test-audio",
+                }),
+            )
+            .mockResolvedValueOnce(jsonResponse({ id: "transcript-id" }))
+            .mockResolvedValueOnce(
+                jsonResponse({
+                    id: "transcript-id",
+                    status: "completed",
+                    text: "",
+                    audio_duration: null,
+                    words: [],
+                }),
+            );
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(
+            transcribeWithAssemblyAi({
+                file: new File(["audio"], "audio.mp3", { type: "audio/mpeg" }),
+                model: "assemblyai/universal-3.5-pro",
+                apiKey: "test-key",
+                log,
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+        });
+    });
+
+    it("attaches AbortSignal timeouts to upload, submit, poll, and subtitle fetches", async () => {
+        const signals: unknown[] = [];
+        const fetchMock = vi
+            .fn()
+            .mockImplementationOnce(async (_url, init) => {
+                signals.push(init?.signal);
+                return jsonResponse({
+                    upload_url: "https://cdn.assemblyai.com/upload/test-audio",
+                });
+            })
+            .mockImplementationOnce(async (_url, init) => {
+                signals.push(init?.signal);
+                return jsonResponse({ id: "transcript-id" });
+            })
+            .mockImplementationOnce(async (_url, init) => {
+                signals.push(init?.signal);
+                return jsonResponse({
+                    id: "transcript-id",
+                    status: "completed",
+                    text: "hello",
+                    audio_duration: 5,
+                });
+            })
+            .mockImplementationOnce(async (_url, init) => {
+                signals.push(init?.signal);
+                return new Response("1\n00:00:00,000 --> 00:00:05,000\nhello\n");
+            });
+        vi.stubGlobal("fetch", fetchMock);
+
+        const response = await transcribeWithAssemblyAi({
+            file: new File(["audio"], "audio.mp3", { type: "audio/mpeg" }),
+            model: "assemblyai/universal-3.5-pro",
+            apiKey: "test-key",
+            responseFormat: "srt",
+            log,
+        });
+
+        expect(response.status).toBe(200);
+        expect(signals).toHaveLength(4);
+        for (const signal of signals) {
+            expect(signal).toBeInstanceOf(AbortSignal);
+        }
+    });
 });

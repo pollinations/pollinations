@@ -8,6 +8,7 @@ import { format } from "node:util";
 import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { expect, vi } from "vitest";
+import { createAuth } from "../src/auth.ts";
 import worker from "../src/index.ts";
 import { mintAccountToken, test } from "./fixtures.ts";
 
@@ -115,7 +116,18 @@ test("session tokens are refused in the query string, expired, forged or for a b
     expect((await profile(bearer(token))).status).toBe(403);
 });
 
-test("a failed session lookup reports the D1 cause, never the session token", async ({
+test("Better Auth drops free-form messages and diagnostic arguments from both sinks", async () => {
+    const report = vi.fn();
+    const { logger } = await createAuth(env, undefined, report).$context;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    logger.error("callback?code=private-code", new Error("private-cause"), {
+        headers: { authorization: "private-token" },
+    });
+    expect(errors.mock.calls).toEqual([["Better Auth error"]]);
+    expect(report.mock.calls).toEqual([["Better Auth error"]]);
+});
+
+test("a failed session lookup reports the database category without query details", async ({
     sessionToken,
     mocks,
 }) => {
@@ -141,7 +153,8 @@ test("a failed session lookup reports the D1 cause, never the session token", as
     }
     const token = decodeURIComponent(sessionToken).split(".")[0];
     const logged = errors.mock.calls.map((args) => format(...args)).join("\n");
-    expect(logged).toContain("no such table: session");
+    expect(logged).toContain("D1_ERROR");
+    expect(logged).not.toContain("no such table: session");
     expect(logged).not.toContain(token);
     // Better Auth answers this 500 itself, so it must reach error_event on
     // its own: the database alert reads it there.
@@ -155,7 +168,7 @@ test("a failed session lookup reports the D1 cause, never the session token", as
             request_inputs: "{}",
         },
     ]);
-    expect(events[0].message).toContain("no such table: session");
+    expect(events[0].message).toContain("D1_ERROR");
     expect(JSON.stringify(events)).not.toContain(token);
 });
 

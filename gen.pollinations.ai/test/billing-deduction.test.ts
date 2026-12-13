@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { getLogger } from "@logtape/logtape";
 import {
     createBalanceCheckResult,
     getAvailableBalance,
@@ -25,7 +26,7 @@ import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { reserveApiKeyBudget } from "../src/utils/generation-access.ts";
 import { requireFunds } from "../src/utils/refusals.ts";
 
@@ -760,6 +761,7 @@ describe("billing deduction", () => {
 
         // Delete the API key row to simulate reconciliation failure
         await db.delete(apiKeyTable).where(eq(apiKeyTable.id, apiKeyId));
+        const errors = vi.spyOn(getLogger(["track", "helpers"]), "error");
 
         const result = await handleBalanceDeduction({
             db,
@@ -775,6 +777,12 @@ describe("billing deduction", () => {
         expect(result.billedPrice).toBe(3);
         expect(result.payerBucket).toBe("tier");
         expect((await getUserBalance(db, userId)).tierBalance).toBe(97);
+        expect(errors).toHaveBeenCalledWith(expect.any(String), {
+            keyId: apiKeyId,
+        });
+        expect(JSON.stringify(errors.mock.calls)).not.toContain(
+            "affected 0 rows",
+        );
     });
 
     it("preserves committed debit when community reward credit fails", async () => {

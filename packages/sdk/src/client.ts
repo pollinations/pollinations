@@ -1121,6 +1121,13 @@ export class Pollinations {
                 }
 
                 const data = (await response.json()) as ChatResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid chat completion response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 const error = chatCompletionError(data);
                 if (error) throw error;
                 return data;

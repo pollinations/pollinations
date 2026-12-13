@@ -480,6 +480,8 @@ export async function requestDecision(
     try {
         const response = await fetch(requestUrl, {
             method: "POST",
+            redirect: "manual",
+            signal: AbortSignal.timeout(60_000),
             headers: {
                 ...(gemini
                     ? { "x-goog-api-key": apiKey }

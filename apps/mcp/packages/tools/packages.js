@@ -92,8 +92,9 @@ export async function lookup({ ecosystem, name, version }) {
     }
     if (ecosystem === "packagist") {
         const [vendor, pkg] = name.split("/");
+        const dev = version?.startsWith("dev-") || version?.endsWith("-dev");
         const data = await fetchJson(
-            `https://packagist.org/p2/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}.json`,
+            `https://packagist.org/p2/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}${dev ? "~dev" : ""}.json`,
         );
         // p2 lists are minified: only the first entry is complete, each later one
         // lists the fields that changed and "__unset" removes a field, as in

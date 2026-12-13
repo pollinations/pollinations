@@ -1427,6 +1427,33 @@ test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", 
     assert.match(urls[0], /^https:\/\/openlibrary\.org\/search\.json\?q=/);
 });
 
+test("openlibrary_search turns a bare work key into a canonical URL", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            docs: [{ key: "OL27448W", title: "The Lord of the Rings" }],
+        }),
+    );
+    const c = await client(t);
+    const result = await call(c, "openlibrary_search", { query: "Tolkien" });
+    assert.equal(
+        value(result).books[0].url,
+        "https://openlibrary.org/works/OL27448W",
+    );
+});
+
+test("openlibrary_search preserves the snake-case total beyond the first page", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ num_found: 629, docs: [{ key: "/works/OL27448W" }] }),
+    );
+    const c = await client(t);
+    const result = await call(c, "openlibrary_search", {
+        query: "Tolkien",
+        limit: 1,
+    });
+    assert.equal(value(result).num_found, 629);
+    assert.equal(value(result).books.length, 1);
+});
+
 test("DataCite search finds a title with a colon and keeps field searches", async (t) => {
     const queries = [];
     mock.method(globalThis, "fetch", async (input) => {

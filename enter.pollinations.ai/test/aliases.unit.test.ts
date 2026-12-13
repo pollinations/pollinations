@@ -1,6 +1,7 @@
 import { AUDIO_SERVICES, DEFAULT_AUDIO_MODEL } from "@shared/registry/audio";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings";
 import { IMAGE_SERVICES } from "@shared/registry/image";
+import { keyAllowsModel } from "@shared/registry/model-permissions";
 import { MODEL3D_SERVICES } from "@shared/registry/model3d";
 import { REALTIME_SERVICES } from "@shared/registry/realtime";
 import type { ModelDefinition } from "@shared/registry/registry.js";
@@ -307,5 +308,17 @@ test("retired DeepSeek Flash IDs and aliases resolve to V4.1 Flash 1017", () => 
         expect(resolveModelName(name)).toBe(
             "deepseek/deepseek-v4.1-flash-1017",
         );
+    }
+});
+
+test("keys storing a retired DeepSeek Flash ID can still call V4.1 Flash 1017", () => {
+    const model = "deepseek/deepseek-v4.1-flash-1017";
+    for (const stored of [
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4.1-flash",
+    ]) {
+        expect(
+            keyAllowsModel([stored], model, getRegistryModelDefinition(model)),
+        ).toBe(true);
     }
 });

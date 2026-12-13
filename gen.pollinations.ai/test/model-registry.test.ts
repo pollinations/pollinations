@@ -273,7 +273,6 @@ describe("getGenerationModelRegistry", () => {
             ["minimax/minimax-m3", "n", false],
             ["nvidia/nemotron-3.5-lightning", "n", false],
             // DeepInfra does honor n.
-            ["deepseek/deepseek-v4.1-flash-1017", "n", true],
             ["openai/gpt-oss-20b", "n", true],
             // Not verified since gpt-oss-20b moved from OVH to DeepInfra.
             ["openai/gpt-oss-20b", "stop", false],

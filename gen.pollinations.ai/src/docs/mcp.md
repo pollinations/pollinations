@@ -182,7 +182,7 @@ song stems, and inspect model health, usage, earnings, quests, and API keys.
 | `createKey` | Create a secret or publishable app key; requires `account:keys` permission; the new key stays within the calling key's permissions, models, expiry and budget |
 | `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
 | `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
-| `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |
+| `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; the MCP request body is capped at 4 MiB; requires `account:machines` permission |
 | `deleteSite` | Take a static site offline and free its name; requires `account:machines` permission |
 
 Use `listModels` before choosing a model or voice. The registry is live, so

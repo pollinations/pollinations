@@ -252,6 +252,20 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     assert.equal(actions.length, 3);
 });
 
+test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
+    const info = 'Unrecognized value for parameter "language": jp.';
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ error: { code: "badvalue", info } }),
+    );
+    const c = await client(t);
+    const result = await call(c, "search_entities", {
+        query: "cat",
+        language: "jp",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Unrecognized value.*jp/);
+});
+
 test("Wikidata counts only valued statements toward the per-property cap", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);

@@ -3391,6 +3391,7 @@ test("account quest history accepts account usage permission", async ({
     );
 
     expect(response.status).toBe(200);
+    expect(await response.clone().json()).not.toHaveProperty("previousClaims");
     await expect(response.json()).resolves.toMatchObject({
         rewards: [{ questId: "first_api_key" }],
     });

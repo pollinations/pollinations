@@ -70,7 +70,10 @@ import {
 } from "../services/action-cooldown.ts";
 import { discordConfigFromEnv } from "../services/discord.ts";
 import { listedAppSchema, listListedApps } from "../services/listed-apps.ts";
-import { checkQuestsForUser } from "../services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../services/quest-checker.ts";
 import { QUEST_CATEGORIES } from "../services/quests/definitions.ts";
 import { attributeAppSignup } from "../services/quests/groups/referrals.ts";
 import {
@@ -1102,6 +1105,12 @@ const accountQuestsResponseSchema = z.object({
 });
 
 const accountQuestRewardsResponseSchema = z.object({
+    previousClaims: z
+        .record(z.string(), z.enum(["claimed", "unclaimed"]))
+        .optional()
+        .describe(
+            "Dashboard only. One-time quests unavailable after account deletion.",
+        ),
     rewards: z.array(
         accountQuestRewardSchema.extend({ url: z.string().nullable() }),
     ),
@@ -1483,12 +1492,18 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "usage");
 
             const db = drizzle(c.env.DB, { schema });
-            const rows = await db
-                .select()
-                .from(rewardsTable)
-                .where(eq(rewardsTable.userId, user.id))
-                .orderBy(desc(rewardsTable.earnedAt));
+            const [rows, previousClaims] = await Promise.all([
+                db
+                    .select()
+                    .from(rewardsTable)
+                    .where(eq(rewardsTable.userId, user.id))
+                    .orderBy(desc(rewardsTable.earnedAt)),
+                c.var.auth.apiKey
+                    ? undefined
+                    : previousQuestClaims({ db, env: c.env }, user.id),
+            ]);
             return c.json({
+                previousClaims,
                 rewards: rows.map((row) => ({
                     ...formatReward(row),
                     url: row.url,

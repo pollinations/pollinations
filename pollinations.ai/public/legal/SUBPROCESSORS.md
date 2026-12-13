@@ -19,7 +19,7 @@ These providers process personal data for us. Some process it outside the EEA, i
 
 ## Model providers
 
-Your request may reach the provider of your selected model and any fallback providers. Amazon Bedrock also processes prompts for safety checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
+Your request may reach the provider of your selected model and any fallback providers. When you request safety checks or a model requires them, Amazon Bedrock may process your prompt for those checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
 
 Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
 

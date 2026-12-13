@@ -11,7 +11,36 @@ async function downloadScreenshot(url) {
     });
     if (!response.ok)
         throw new Error(`Screenshot download returned HTTP ${response.status}`);
-    return Buffer.from(await response.arrayBuffer());
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
+        await response.body?.cancel();
+        throw new Error(`Screenshot exceeds 5 MB limit (${RULES})`);
+    }
+    if (!response.body) {
+        const buf = Buffer.from(await response.arrayBuffer());
+        if (buf.length > MAX_BYTES) {
+            throw new Error(`Screenshot exceeds 5 MB limit (${RULES})`);
+        }
+        return buf;
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > MAX_BYTES) {
+                await reader.cancel();
+                throw new Error(`Screenshot exceeds 5 MB limit (${RULES})`);
+            }
+            chunks.push(Buffer.from(value));
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return Buffer.concat(chunks, total);
 }
 
 async function screenshotErrors(buffer) {

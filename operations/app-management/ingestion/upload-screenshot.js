@@ -2,14 +2,17 @@
 
 // Converts the submitted screenshot to the catalog format, uploads it to
 // media.pollinations.ai, and prints the public URL.
-const { downloadScreenshot, toCatalogWebp } = require("./screenshot.js");
+const { downloadScreenshot, screenshotErrors, toCatalogWebp } = require("./screenshot.js");
 
 async function main() {
     const { SCREENSHOT_URL, POLLINATIONS_API_KEY } = process.env;
     if (!SCREENSHOT_URL || !POLLINATIONS_API_KEY)
         throw new Error("SCREENSHOT_URL and POLLINATIONS_API_KEY are required");
 
-    const webp = await toCatalogWebp(await downloadScreenshot(SCREENSHOT_URL));
+    const buffer = await downloadScreenshot(SCREENSHOT_URL);
+    const errors = await screenshotErrors(buffer);
+    if (errors.length > 0) throw new Error(errors.join(" "));
+    const webp = await toCatalogWebp(buffer);
     const form = new FormData();
     form.append(
         "file",

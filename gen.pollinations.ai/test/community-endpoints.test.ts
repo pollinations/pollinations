@@ -117,6 +117,7 @@ import {
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
@@ -10598,6 +10599,27 @@ fixtureTest(
         }
     },
 );
+
+it("skips a publisher's fallback unless the key may use that model", async () => {
+    const { primaryModelId, fallbackModelId } =
+        await createCommunityFallbackPair({
+            prefix: "permissions",
+        });
+    const resolve = (allowed: string[]) =>
+        resolveModelDefinition(
+            primaryModelId,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => allowed.includes(entry.id),
+        );
+    expect((await resolve([primaryModelId])).fallbackEntries).toBeUndefined();
+    const both = await resolve([primaryModelId, fallbackModelId]);
+    expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
+        fallbackModelId,
+    ]);
+});
 
 fixtureTest(
     "serves a failed community model from its fallback and bills the fallback",

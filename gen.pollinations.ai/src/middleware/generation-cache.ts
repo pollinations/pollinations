@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
 export function callerCacheScope(
@@ -17,18 +18,22 @@ export function callerCacheScope(
 }
 
 /**
- * A caller's model list resolves to the models their key may use now, so the
+ * Caller lists and publisher fallbacks depend on current permissions. The
  * cached answer must belong to that permitted list, not just to the key.
  */
 export function callerListCacheScope(
     auth: AuthVariables["auth"] | undefined,
-    model:
-        | { resolved: string; fallbackEntries?: readonly { id: string }[] }
-        | undefined,
-): string {
+    model: ModelVariables["model"] | undefined,
+): string | undefined {
+    // All fallbacks may have been filtered out for this key.
+    if (
+        !model?.requested?.includes(",") &&
+        !model?.communityEndpoint?.fallbacks?.length
+    )
+        return undefined;
     const permitted = [
-        model?.resolved,
-        ...(model?.fallbackEntries ?? []).map(({ id }) => id),
+        model.resolved,
+        ...(model.fallbackEntries ?? []).map(({ id }) => id),
     ];
     return `${callerCacheScope(auth)}:models:${permitted.join(",")}`;
 }

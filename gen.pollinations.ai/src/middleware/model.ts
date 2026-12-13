@@ -206,10 +206,14 @@ export async function resolveModelDefinition(
     const permitted = callerList ? entries.filter(keyAllows) : entries;
     const [entry, ...alternates] =
         permitted.length > 0 ? permitted : entries.slice(0, 1);
-    // Explicit lists replace configured fallbacks, preserving order and repeats.
+    // Publishers choose distinct models. Internal provider routes instead
+    // serve the authorized public model under its existing permission.
+    const configured = entry.fallbackEntries ?? [];
     const fallbackEntries = callerList
         ? alternates
-        : (entry.fallbackEntries ?? []);
+        : entry.communityEndpoint
+          ? configured.filter(keyAllows)
+          : configured;
     // An agent run executes tools and spends the caller's balance, so its
     // answer belongs to that caller and must never be replayed to another —
     // whether it serves as the primary or as someone's listed alternate.

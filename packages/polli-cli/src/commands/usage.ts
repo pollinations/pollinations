@@ -82,8 +82,13 @@ export function resolveKeyIds(
     return requested.map((want) => {
         const byId = keys.find((k) => k.id === want);
         if (byId) return byId.id;
-        const byName = keys.find((k) => k.name === want);
-        if (byName) return byName.id;
+        const matches = keys.filter((k) => k.name === want);
+        if (matches.length > 1) {
+            throw new Error(
+                `Multiple keys named "${want}". Use --key with an id from polli keys list --verbose.`,
+            );
+        }
+        if (matches.length === 1) return matches[0].id;
         const needle = want.toLowerCase();
         const near = keys
             .filter((k) => k.name?.toLowerCase().includes(needle))

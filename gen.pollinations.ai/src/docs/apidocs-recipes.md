@@ -176,7 +176,7 @@ job=$(curl -sS "https://gen.pollinations.ai/video/a%20paper%20boat%20on%20a%20ri
   -H "Authorization: Bearer $POLLINATIONS_KEY" \
   -H "Prefer: respond-async" | jq -r '.id')
 curl -sS "https://gen.pollinations.ai/v1/jobs/$job" -H "Authorization: Bearer $POLLINATIONS_KEY"
-curl -sS "https://gen.pollinations.ai/v1/jobs/$job/result" \
+curl -fsS "https://gen.pollinations.ai/v1/jobs/$job/result" \
   -H "Authorization: Bearer $POLLINATIONS_KEY" -o boat.mp4
 ```
 

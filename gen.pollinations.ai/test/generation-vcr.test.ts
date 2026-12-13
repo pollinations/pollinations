@@ -1977,6 +1977,7 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
 test.for([
     { model: "openai/gpt-6-astra", questAccess: false },
     { model: "openai/gpt-6.2-astra", questAccess: false },
+    { model: "openai/gpt-6.3-astra", questAccess: false },
     { model: "openai/gpt-6.2-sol", questAccess: true },
 ])(
     "Quest-only Chat access for $model is $questAccess",
@@ -3688,7 +3689,7 @@ test("caller-list skips a choice over a finite key budget", async ({
     await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
     const caller = await createTestApiKey({
         user: { tierBalance: 100, packBalance: 100 },
-        pollenBudget: 0.05,
+        pollenBudget: 0.04,
     });
     await env.KV.put(
         "model-stats-v3",
@@ -3730,7 +3731,7 @@ test("caller-list skips a choice over a finite key budget", async ({
         .select()
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, caller.id));
-    expect(key.pollenBalance).toBe(0.05);
+    expect(key.pollenBalance).toBe(0.04);
     expect(await getUserBalance(db, caller.userId)).toEqual({
         tierBalance: 100,
         packBalance: 100,

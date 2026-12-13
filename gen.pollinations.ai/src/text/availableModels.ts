@@ -519,6 +519,13 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-6.3-astra",
+        config: portkeyConfig["gpt-6.3-astra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-6.2-astra:openai",
         config: portkeyConfig["gpt-6.2-astra-openai"],
         transform: omitOpenAISampling,

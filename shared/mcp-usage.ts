@@ -58,7 +58,12 @@ export function withMcpUsageHeaders(
     if (!receipt) return response;
     const result = new Response(response.body, response);
     result.headers.set(MCP_USAGE_HEADERS.cost, String(receipt.cost));
-    result.headers.set(MCP_USAGE_HEADERS.tool, headerValue(receipt.tool, 128));
+    // Headers trim whitespace, so a blank name would arrive empty and Gen
+    // would reject the receipt as invalid.
+    result.headers.set(
+        MCP_USAGE_HEADERS.tool,
+        headerValue(receipt.tool, 128).trim() || "unknown",
+    );
     result.headers.set(MCP_USAGE_HEADERS.status, String(receipt.status));
     result.headers.set(MCP_USAGE_HEADERS.adjustmentId, receipt.adjustmentId);
     result.headers.set(

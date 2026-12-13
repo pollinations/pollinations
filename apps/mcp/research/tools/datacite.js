@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { fetchJson as defaultFetchJson } from "../fetch.js";
+import { stripMarkupTags } from "./markup.js";
 
 const API_ROOT = "https://api.datacite.org/dois";
 const DESCRIPTION_LIMIT = 8_000;
+// Only a tag-like character after "<" starts markup. Descriptions carry raw
+// comparisons such as p<0.05 ... p>0.01, which a broad <[^>]+> would delete.
 const DOI_PREFIX = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const DOI_PATTERN = /^10\.\d{4,}(?:\.\d+)*\/[^\s\\?#%]+$/;
 const RESOURCE_TYPES = [
@@ -16,10 +19,14 @@ const RESOURCE_TYPES = [
 
 function cleanText(val) {
     if (!val) return "";
-    return String(val)
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
+    return stripMarkupTags(val).replace(/\s+/g, " ").trim();
+}
+
+function truncateCodePoints(text, limit) {
+    const characters = [...text];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : text;
 }
 
 function normalizeDoi(input) {
@@ -92,7 +99,7 @@ function formatDescription(descriptions) {
                 d.descriptionType.toLowerCase() === "abstract",
         ) ?? descriptions[0];
     const text = cleanText(preferred?.description);
-    return text ? text.slice(0, DESCRIPTION_LIMIT) : null;
+    return text ? truncateCodePoints(text, DESCRIPTION_LIMIT) : null;
 }
 
 function formatSubjects(subjects) {

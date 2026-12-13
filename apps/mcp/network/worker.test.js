@@ -449,6 +449,47 @@ test("RDAP follows registry redirects, normalizes domain and network records, an
     assert.equal(lastUrl, "https://rdap.org/ip/2001:db8::1");
 });
 
+test("RDAP prefers the registrant organization over a maintainer handle", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            handle: "AS3320",
+            name: "DTAG",
+            entities: [
+                {
+                    roles: ["registrant"],
+                    vcardArray: [
+                        "vcard",
+                        [
+                            ["fn", {}, "text", "DTAG-RR"],
+                            ["kind", {}, "text", "individual"],
+                        ],
+                    ],
+                },
+                {
+                    roles: ["registrant"],
+                    vcardArray: [
+                        "vcard",
+                        [
+                            ["fn", {}, "text", "Deutsche Telekom AG"],
+                            ["kind", {}, "text", "org"],
+                        ],
+                    ],
+                },
+            ],
+        }),
+    );
+    const c = await clientFor(t);
+    const result = await c.callTool({
+        name: "asn_whois",
+        arguments: { asn: 3320 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(
+        JSON.parse(result.content[0].text).organization,
+        "Deutsche Telekom AG",
+    );
+});
+
 test("RDAP rejects invalid inputs before I/O and exposes upstream rate limits without retrying", async (t) => {
     const stub = t.mock.method(
         globalThis,

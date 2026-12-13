@@ -217,8 +217,14 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
         branch = {} if workflow == LEGACY else {"branch": "production"}
         # Unfinished runs too: right after a run completes, GitHub's completed filter can still miss it.
         for run in pages(f"actions/workflows/{workflow}/runs", "workflow_runs", **branch):
-            # An older run's commit cannot contain a PR merged later. There is no age limit.
-            if run["created_at"] < earliest:
+            if workflow == LEGACY:
+                # The legacy workflow checks out master when its job starts, so a run
+                # queued before the merge can still ship it; one finished before cannot.
+                if run["status"] == "completed" and run["updated_at"] < earliest:
+                    continue
+            elif run["created_at"] < earliest:
+                # A production run deploys its own commit, so an older run cannot
+                # contain a PR merged later. There is no age limit.
                 break
             targets = deployed(workflow, list(pages(f"actions/runs/{run['id']}/jobs", "jobs", filter="latest")))
             for number in list(pending):

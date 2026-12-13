@@ -137,8 +137,46 @@ function prependApp(app, filePath = APP_FILE) {
     writeApps([app, ...apps], filePath);
 }
 
-function main() {
+// Lists catalog apps whose URL does not load, for a person to review; it
+// changes nothing. A 403 is often bot protection rather than a dead app.
+async function checkLinks(apps = readApps(), timeoutMs = 15_000) {
+    const targets = apps.filter((app) => app.url);
+    const failures = [];
+    let next = 0;
+    const probe = async (url) => {
+        try {
+            const response = await fetch(url, {
+                headers: { "user-agent": "pollinations-catalog-link-check" },
+                signal: AbortSignal.timeout(timeoutMs),
+            });
+            await response.body?.cancel();
+            return response.ok ? null : String(response.status);
+        } catch (error) {
+            return error.cause?.code ?? error.name;
+        }
+    };
+    const worker = async () => {
+        while (next < targets.length) {
+            const app = targets[next++];
+            const problem = await probe(app.url);
+            if (problem)
+                failures.push({ problem, name: app.name, url: app.url });
+        }
+    };
+    await Promise.all(Array.from({ length: 16 }, worker));
+    return failures.sort((a, b) => a.problem.localeCompare(b.problem));
+}
+
+async function main() {
     const command = process.argv[2];
+    if (command === "check-links") {
+        const failures = await checkLinks();
+        for (const { problem, name, url } of failures) {
+            console.log(`${problem}\t${name}\t${url}`);
+        }
+        console.log(`${failures.length} apps did not load`);
+        return;
+    }
     if (command === "validate") {
         const apps = readApps();
         console.log(`Validated ${apps.length} apps in ${APP_FILE}`);
@@ -154,16 +192,14 @@ function main() {
         );
         return;
     }
-    throw new Error("Expected validate or prepend command");
+    throw new Error("Expected validate, prepend or check-links command");
 }
 
 if (require.main === module) {
-    try {
-        main();
-    } catch (error) {
+    main().catch((error) => {
         console.error(error instanceof Error ? error.message : error);
         process.exitCode = 1;
-    }
+    });
 }
 
 module.exports = {

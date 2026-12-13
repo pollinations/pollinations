@@ -164,10 +164,10 @@ test("a failed session lookup reports the database category without query detail
             route_path: "/api/auth/*",
             method: "GET",
             status: 500,
+            // Auth requests carry OAuth codes and client secrets.
+            request_inputs: "{}",
         },
     ]);
-    // Auth requests carry OAuth codes and client secrets.
-    expect(events[0].request_inputs ?? "{}").toBe("{}");
     expect(events[0].message).toContain("D1_ERROR");
     expect(JSON.stringify(events)).not.toContain(token);
 });

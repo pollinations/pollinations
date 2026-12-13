@@ -43,7 +43,7 @@ Pairing captures the ID automatically. To find one manually, have the person mes
 
 ## Groups
 
-Groups are off by default. Opt each one in individually.
+Only owners and users in the global `allowFrom` list can send group messages to the assistant. With `BARBARA_OWNER_IDS`, an owner must also be present. Without configured owners, opt each group in individually.
 
 ```
 /telegram:access group add -1001654782309
@@ -51,7 +51,7 @@ Groups are off by default. Opt each one in individually.
 
 Supergroup IDs are negative numbers with a `-100` prefix, e.g. `-1001654782309`. They're not shown in the Telegram UI. To find one, either add [@RawDataBot](https://t.me/RawDataBot) to the group temporarily (it dumps a JSON blob including the chat ID), or add your bot and run `/telegram:access` to see recent dropped-from groups.
 
-With the default `requireMention: true`, the bot responds only when @mentioned or replied to. Pass `--no-mention` to process every message, or `--allow id1,id2` to restrict which members can trigger it.
+With the default `requireMention: true`, the bot responds only when @mentioned or replied to. Pass `--no-mention` to process every message from allowed senders, or `--allow id1,id2` to narrow that list for this group.
 
 ```
 /telegram:access group add -1001654782309 --no-mention
@@ -115,16 +115,16 @@ Configure outbound behavior with `/telegram:access set <key> <value>`.
   // Handling for DMs from senders not in allowFrom.
   "dmPolicy": "pairing",
 
-  // Numeric user IDs allowed to DM.
+  // Numeric user IDs allowed in DMs and groups.
   "allowFrom": ["412587349"],
 
-  // Groups the bot is active in. Empty object = DM-only.
+  // Group overrides. Without BARBARA_OWNER_IDS an empty object means DM-only.
   "groups": {
     "-1001654782309": {
       // true: respond only to @mentions and replies.
       // false also requires disabling privacy mode via BotFather.
       "requireMention": true,
-      // Restrict triggers to these senders. Empty = any member (subject to requireMention).
+      // Restrict triggers to these senders. Empty keeps the global sender policy.
       "allowFrom": []
     }
   },

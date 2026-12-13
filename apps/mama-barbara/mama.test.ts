@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     canAnswerPermission,
+    canSendToGroup,
     hasGroupOwner,
     pendingPermissionReply,
 } from "./barbara/telegram/permissions.ts";
@@ -341,4 +342,33 @@ test("group delivery requires a fresh confirmed owner even after a successful lo
             is_member: false,
         }))),
     );
+});
+
+test("group policies can only narrow the global sender list", () => {
+    const owners = new Set(["42"]);
+    const access = {
+        dmPolicy: "allowlist",
+        allowFrom: ["7"],
+        groups: {
+            "-2": { allowFrom: [] },
+            "-3": { allowFrom: ["8", "42"] },
+        },
+    };
+    for (const group of ["-1", "-2", "-3"]) {
+        assert.ok(canSendToGroup(access, owners, group, "42"));
+        assert.ok(!canSendToGroup(access, owners, group, "8"));
+        assert.ok(!canSendToGroup(access, owners, group, ""));
+        assert.ok(
+            !canSendToGroup(
+                { ...access, dmPolicy: "disabled" },
+                owners,
+                group,
+                "42",
+            ),
+        );
+    }
+    assert.ok(canSendToGroup(access, owners, "-1", "7"));
+    assert.ok(canSendToGroup(access, owners, "-2", "7"));
+    assert.ok(!canSendToGroup(access, owners, "-3", "7"));
+    assert.ok(!canSendToGroup(access, new Set(), "-1", "7"));
 });

@@ -1,3 +1,21 @@
+// A group policy can narrow who may reach the same session as the owner's DMs.
+export function canSendToGroup(
+    access: {
+        dmPolicy: string;
+        allowFrom: string[];
+        groups: Record<string, { allowFrom?: string[] }>;
+    },
+    owners: ReadonlySet<string>,
+    group: string,
+    sender: string,
+) {
+    if (!group || !sender || access.dmPolicy === "disabled") return false;
+    if (!owners.has(sender) && !access.allowFrom.includes(sender)) return false;
+    const policy = access.groups[group];
+    if (!policy) return owners.size > 0;
+    return !policy.allowFrom?.length || policy.allowFrom.includes(sender);
+}
+
 // Group membership permits conversation only. Permission replies belong in
 // the same private chats that receive permission requests.
 export function canAnswerPermission(

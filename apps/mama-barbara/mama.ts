@@ -689,8 +689,9 @@ async function cardView(owner: TgUser, b: Barbara): Promise<View> {
             "",
             "<b>Groups</b>",
             settings?.everyMessage
-                ? "Any group you're in where she's an admin. There she reads every message and joins in when she can help, and uses your apps only for the people above."
-                : "Any group you're in. There she answers when someone mentions her or replies to her, and uses your apps only for the people above.",
+                ? "In your groups, she reads every message from you and the people above when she's an admin."
+                : "In your groups, she answers mentions and replies from you and the people above.",
+            "For an older bot, save a mode in Groups to apply this restriction.",
         ].join("\n"),
         reply_markup: {
             inline_keyboard: [
@@ -883,10 +884,11 @@ async function groupsView(owner: TgUser, b: Barbara): Promise<View> {
     return {
         text: [
             `<b>Groups for @${b.bot}</b>`,
-            "She works in any group you're in, and uses your apps only for the people you let in.",
+            "Only you and the people you add can talk to her in groups you belong to. Everyone in the group can see her replies.",
+            "Save either mode below to update an older bot and apply this restriction.",
             "",
-            "<b>When mentioned</b>: she answers when someone mentions her or replies to her.",
-            "<b>Every message</b>: she reads everything and joins in when she can help. Telegram shows bots every message only when they're group admins, so add her as one below. Each message she reads costs like a message to her, even when she stays quiet.",
+            "<b>When mentioned</b> lets her answer your mentions and replies and those from people you add.",
+            "<b>Every message</b> lets her read all messages from those same people and join in when helpful. Add her as an admin for this mode. Each message she reads costs the same even if she stays quiet.",
         ].join("\n"),
         reply_markup: {
             inline_keyboard: [

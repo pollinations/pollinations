@@ -11,8 +11,8 @@
  *    says "Channels are not currently available". Typed input reaches the
  *    session the same way, mid-turn included. Without BARBARA_INJECT it
  *    behaves like upstream.
- *  - BARBARA_OWNER_IDS: she works in any group an owner is in, and only
- *    while they're in it (answering mentions and replies, or every message
+ *  - BARBARA_OWNER_IDS: only owners and allowed senders reach her in groups
+ *    while an owner is present (mentions and replies, or all their messages
  *    with groupRequireMention: false in access.json), so groups need no
  *    terminal work. Each message says whether its sender is the owner, and in
  *    groups whether it mentions her.
@@ -41,7 +41,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, 
 import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
-import { canAnswerPermission, hasGroupOwner, pendingPermissionReply } from './permissions.ts'
+import { canAnswerPermission, canSendToGroup, hasGroupOwner, pendingPermissionReply } from './permissions.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'channels', 'telegram')
@@ -294,17 +294,9 @@ function gate(ctx: Context): GateResult {
   if (chatType === 'group' || chatType === 'supergroup') {
     const groupId = String(ctx.chat!.id)
     // handleInbound verifies current owner membership before delivery.
-    const policy =
-      access.groups[groupId] ??
-      (OWNER_IDS.size > 0
-        ? { requireMention: access.groupRequireMention ?? true, allowFrom: [] }
-        : undefined)
-    if (!policy) return { action: 'drop' }
-    const groupAllowFrom = policy.allowFrom ?? []
-    const requireMention = policy.requireMention ?? true
-    if (groupAllowFrom.length > 0 && !groupAllowFrom.includes(senderId)) {
-      return { action: 'drop' }
-    }
+    if (!canSendToGroup(access, OWNER_IDS, groupId, senderId)) return { action: 'drop' }
+    const policy = access.groups[groupId]
+    const requireMention = policy ? policy.requireMention ?? true : access.groupRequireMention ?? true
     if (requireMention && !isMentioned(ctx, access.mentionPatterns)) {
       return { action: 'drop' }
     }
@@ -832,7 +824,7 @@ bot.on('my_chat_member', async ctx => {
   if (status !== 'member' && status !== 'administrator') return
   if (await ownerInGroup(String(chat.id))) {
     await ctx
-      .reply(`Hi! Mention me (@${botUsername}) or reply to one of my messages, and I'll help.`)
+      .reply(`Hi! My owner and people they allow can mention me (@${botUsername}) or reply to me here.`)
       .catch(() => {})
   } else {
     await ctx.reply(`I only work in groups my owner is in.`).catch(() => {})
@@ -1032,12 +1024,7 @@ async function handleInbound(
     ...(msgId != null ? { message_id: String(msgId) } : {}),
     user: from.username ?? String(from.id),
     user_id: String(from.id),
-    // owner, someone they allowed, or anyone else in one of their groups
-    role: OWNER_IDS.has(String(from.id))
-      ? 'owner'
-      : access.allowFrom.includes(String(from.id))
-        ? 'allowed'
-        : 'group member',
+    role: OWNER_IDS.has(String(from.id)) ? 'owner' : 'allowed',
     ...(inGroup ? { mentioned: String(mentioned) } : {}),
     ts: new Date((ctx.message?.date ?? 0) * 1000).toISOString(),
     ...(imagePath ? { image_path: imagePath } : {}),
@@ -1109,7 +1096,6 @@ type AppEvent = { id: number; ts: number; user: string; user_id: string; kind: s
 async function pollApps(): Promise<void> {
   let seen: Record<string, number> = {}
   try { seen = JSON.parse(readFileSync(APP_SEEN_FILE, 'utf8')) } catch {}
-  const group = Object.keys(loadAccess().groups)[0] ?? ''
   for (const app of APPS) {
     try {
       const r = await fetch(`${app}/api/events?after=${seen[app] ?? 0}`, {
@@ -1123,10 +1109,14 @@ async function pollApps(): Promise<void> {
       seen[app] = events.length ? events[events.length - 1].id : 0
       writeFileSync(APP_SEEN_FILE, JSON.stringify(seen))
       if (first) continue
+      const access = loadAccess()
+      const group = Object.keys(access.groups)[0]
+      if (!group || (OWNER_IDS.size > 0 && !(await ownerInGroup(group)))) continue
       for (const e of events) {
+        if (!canSendToGroup(access, OWNER_IDS, group, e.user_id)) continue
         enqueueTmux(channelText(e.text, {
           app, chat_id: group, kind: e.kind, user: e.user, user_id: e.user_id,
-          verified: e.user_id ? 'yes' : 'no',
+          role: OWNER_IDS.has(e.user_id) ? 'owner' : 'allowed',
           ts: new Date(e.ts).toISOString(),
         }, 'app'))
       }

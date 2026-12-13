@@ -320,10 +320,15 @@ async function pollVeoOperation(
     logOps("Poll URL:", pollUrl);
 
     const maxAttempts = 90; // 3 minutes max
+    const deadlineMs = Date.now() + 3 * 60_000; // Issue 264: attempt count × backoff exceeded the claimed 3-minute cap (90 attempts at up to 30s ≈ 40+ min)
     let delayMs = 2000;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         logOps(`Poll attempt ${attempt}/${maxAttempts}...`);
+
+        if (Date.now() > deadlineMs) {
+            break;
+        }
 
         const pollResponse = await fetch(pollUrl, {
             method: "POST",
@@ -334,10 +339,11 @@ async function pollVeoOperation(
             body: JSON.stringify({
                 operationName: operationName,
             }),
+            signal: AbortSignal.timeout(30_000),
         });
 
         if (!pollResponse.ok) {
-            const errorText = await pollResponse.text();
+            const errorText = (await pollResponse.text()).slice(0, 2048); // bounded error read (issue 264: was unbounded)
             logError("Poll error:", pollResponse.status, errorText);
             // Continue polling on non-fatal errors
             await sleep(delayMs);

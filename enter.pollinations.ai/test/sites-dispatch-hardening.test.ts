@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-    MAX_CLOUDFLARE_ERROR_BODY_BYTES,
     cloudflareFetch,
+    MAX_CLOUDFLARE_ERROR_BODY_BYTES,
     readBoundedText,
     requireCloudflareSuccess,
 } from "../src/services/dispatch-script.ts";
@@ -132,7 +132,9 @@ describe("sites & dispatch-script fetch hardening", () => {
             if (init?.method === "DELETE") {
                 const body = new ReadableStream({
                     start(controller) {
-                        controller.enqueue(new TextEncoder().encode("not found"));
+                        controller.enqueue(
+                            new TextEncoder().encode("not found"),
+                        );
                     },
                     cancel() {
                         cancelled404 = true;

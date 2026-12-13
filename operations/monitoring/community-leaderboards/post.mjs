@@ -45,6 +45,7 @@ if (process.env.GITHUB_ACTIONS)
 async function rows(pipe) {
     const res = await fetch(`${TINYBIRD}/${pipe}.json`, {
         headers: { authorization: `Bearer ${process.env.TINYBIRD_TOKEN}` },
+        redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`tinybird ${pipe} -> ${res.status}`);
@@ -56,7 +57,7 @@ async function rows(pipe) {
 async function listed() {
     const res = await fetch(
         "https://gen.pollinations.ai/models?community=true&reliability=all",
-        { signal: AbortSignal.timeout(TIMEOUT_MS) },
+        { redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) },
     );
     if (!res.ok) throw new Error(`models -> ${res.status}`);
     const body = await res.json();
@@ -71,11 +72,23 @@ async function listed() {
 // needs no script, so none runs.
 async function screenshot(browser, html) {
     const page = await browser.newPage();
-    await page.setJavaScriptEnabled(false);
-    await page.setViewport({ width: 1200, height: 800 });
-    await page.setContent(html, { waitUntil: "load" });
-    await page.evaluateHandle("document.fonts.ready");
-    return page.screenshot({ fullPage: true, type: "png" });
+    try {
+        await page.setJavaScriptEnabled(false);
+        await page.setRequestInterception(true);
+        page.on("request", (req) => {
+            const url = req.url();
+            if (url === "about:blank" || url.startsWith("data:")) {
+                return req.continue();
+            }
+            return req.abort();
+        });
+        await page.setViewport({ width: 1200, height: 800 });
+        await page.setContent(html, { waitUntil: "load" });
+        await page.evaluateHandle("document.fonts.ready");
+        return await page.screenshot({ fullPage: true, type: "png" });
+    } finally {
+        await page.close();
+    }
 }
 
 // One board's message: its post, with its image attached below it.
@@ -98,10 +111,13 @@ async function post(board) {
     const res = await fetch(url, {
         method: "POST",
         body: form,
+        redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok)
-        throw new Error(`discord -> ${res.status} ${await res.text()}`);
+    if (!res.ok) {
+        const detail = (await res.text().catch(() => "")).slice(0, 500);
+        throw new Error(`discord -> ${res.status} ${detail}`);
+    }
 }
 
 const publicModels = await listed();

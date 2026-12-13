@@ -6,7 +6,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { getText } from "./fetch.js";
-import { parseFeed } from "./tools/feeds.js";
+import { escapeInlineXhtml, parseFeed } from "./tools/feeds.js";
 import worker from "./worker.js";
 
 async function client(options = {}) {
@@ -693,6 +693,395 @@ test("a self-closing Atom XHTML content does not swallow the next entry", () => 
     assert.equal(atom.entries[0].title, "Empty");
     assert.equal(atom.entries[1].title, "Next");
     assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+// The inline-XHTML escape is now a linear scan; these helpers keep the
+// quadratic single regex it replaced (the shape #21602 + #22022 landed) as
+// an oracle and as a timing witness.
+const oldEscapeInlineXhtml = (xml) =>
+    xml.replace(
+        /(<((?:[A-Za-z_][\w.-]*:)?(?:content|summary|title))\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/\2>)/gi,
+        (_, open, _tag, inner, close) =>
+            open +
+            inner
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;") +
+            close,
+    );
+const escapeCorpus = (() => {
+    const corpus = [];
+    const bases = [
+        "content",
+        "summary",
+        "title",
+        "CONTENT",
+        "Content",
+        "SUMMARY",
+        "Title",
+        "TiTlE",
+        "contentx", // no \b after the name: never an opener
+        "titlex",
+        "summar",
+        "contentsummary",
+    ];
+    const prefixes = [
+        "",
+        "atom:",
+        "a:",
+        "A.B-C:",
+        "content:", // <content:content …>
+        "x:",
+        "atom.:",
+        "1:", // digit start: not a prefix char
+        ":", // empty prefix part
+        "_a:",
+        "a-b.c:",
+    ];
+    const suffixes = ["", "-x", ".y", "_z", ":w", "x", "-x-y", "1", ":", " "];
+    const attrs = [
+        "",
+        ' type="xhtml"',
+        " type='xhtml'",
+        ' TYPE = "XHTML"',
+        " type\t=\n'xhtml'",
+        ' data-type="xhtml"',
+        ' mytype="xhtml"',
+        " type=\"xhtml'", // mixed quotes: ["']xhtml["'] is not a backreference
+        " type='xhtml\"",
+        ' a="b" type="xhtml" c="d"',
+        ' type="xhtml" href=">"', // ">" after the type attribute
+        ' href=">" type="xhtml"', // ">" before the type attribute
+        ' type="xhtml" /',
+        ' type="xhtml"/',
+        " type=text",
+        ' type="html"',
+        " type=xhtml",
+        ' data="/" type="xhtml"',
+        ' type="xhtml" data="x/"',
+        ' type="xhtml" data=x/', // slash-final: (?<!\/) rejects
+        ' type= "xhtml"',
+        'type="xhtml"', // no leading space: \b still holds
+        ' _type="xhtml"',
+        ' type="XHTML" ',
+        ' xml:lang="en" type="xhtml"',
+        ' type="xhtml" type="text"',
+        " type\n=\r\n'xhtml'",
+    ];
+    const ends = [">", "/>", ">", " />", ""];
+    const inners = [
+        "",
+        "x",
+        "<p>a</p>",
+        "&amp;&lt;",
+        "a<b>c",
+        "ü-é-中",
+        "<div>text</div>",
+        "]]>",
+        "<!-- c -->",
+        "a\nb\tc",
+        "'''",
+        '"""',
+    ];
+    const closers = [
+        "",
+        "</content>",
+        "</CONTENT>",
+        "</Content>",
+        "</content-x>",
+        "</content >",
+        "</content",
+        "</atom:content>",
+        "</summary>",
+        "</title>",
+        "</SUMMARY>",
+    ];
+    const contexts = [
+        ["", ""],
+        ["<feed>", "</feed>"],
+        ["x", "y"],
+        ['<content type="xhtml">', "</content>"],
+        ["</content>", "<content type='xhtml'>"],
+        ["<y a='1'>", "</y>"],
+    ];
+    // Phase 1: opener shapes. A mixed-radix stride hits every
+    // base/prefix/suffix/attr/end class in many pairings without the full
+    // cross product.
+    const lists = [bases, prefixes, suffixes, attrs, ends];
+    const total = lists.reduce((acc, list) => acc * list.length, 1);
+    const stride = Math.max(1, Math.floor(total / 3600));
+    for (let i = 0; i < total; i += stride) {
+        let rest = i;
+        const parts = [];
+        for (const list of lists) {
+            parts.push(list[rest % list.length]);
+            rest = Math.floor(rest / list.length);
+        }
+        const [base, prefix, suffix, attr, end] = parts;
+        const inner = inners[i % inners.length];
+        const closer = closers[(i * 7) % closers.length];
+        const [pre, post] = contexts[(i * 5) % contexts.length];
+        corpus.push(
+            `${pre}<${prefix}${base}${suffix}${attr}${end}${inner}${closer}${post}`,
+        );
+    }
+    // Phase 2: block sequencing — escape resume points, later openers after
+    // a missing closer, interleaved families.
+    let seed = 0x2f6e2b1;
+    const rand = (n) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed % n;
+    };
+    const openerShapes = [
+        "<content type='xhtml'>",
+        "<summary type='xhtml'>",
+        "<title type='xhtml'>",
+        "<content-x type='xhtml'>",
+        "<atom:summary type='xhtml'>",
+        "<CONTENT TYPE='XHTML'>",
+        "<content:content type='xhtml'>",
+        '<content type="xhtml"/>',
+        "<content type='xhtml' data=x/>",
+        "<contentx type='xhtml'>",
+        "<content  type='xhtml' >",
+        "<content-x type='xhtml'",
+        "<content",
+    ];
+    const blocks = [
+        "</content>",
+        "</summary>",
+        "</title>",
+        "</content-x>",
+        "</atom:summary>",
+        "</content:content>",
+        "</CONTENT>",
+        "",
+    ];
+    const fillers = ["a", "<p>x</p>", "&amp;", "<", ">", "\n", "ü"];
+    for (let i = 0; i < 1500; i++) {
+        let doc = "";
+        const count = 1 + rand(5);
+        for (let j = 0; j < count; j++) {
+            if (rand(4) === 0) doc += fillers[rand(fillers.length)];
+            doc += openerShapes[rand(openerShapes.length)];
+            if (rand(3) > 0) doc += fillers[rand(fillers.length)];
+            doc += blocks[rand(blocks.length)];
+        }
+        corpus.push(doc);
+    }
+    // Phase 3: random character soup around the interesting characters.
+    const soup = "<>/':\"-_. \n\tabcCSTXHTMcontentisummaryt&;";
+    for (let i = 0; i < 400; i++) {
+        let doc = "";
+        const count = 20 + rand(120);
+        for (let j = 0; j < count; j++) doc += soup[rand(soup.length)];
+        corpus.push(doc);
+    }
+    // Phase 4: hand-picked corners (nested "<" in attributes, closers
+    // inside later attribute values, mixed quotes, wrong-prefix closers…).
+    corpus.push(
+        ...[
+            "<content-x type='xhtml'>a</content-x>",
+            "<content-x type='xhtml'>a</content-x>".repeat(5),
+            "<content-x type='xhtml'>a</content-x><summary-x type='xhtml'>b</summary-x><title-x type='xhtml'>c</title-x>",
+            '<content:content type="xhtml">x</content:content>',
+            '<content:content type="xhtml">x</content>', // prefix close missing, bare wins
+            '<content:foo type="xhtml">x</content>',
+            "<content-x type='xhtml'>a</content>", // suffix open, bare close
+            '<CONTENT TYPE="XHTML">q</CONTENT>',
+            "<atom:content type='xhtml'>i</atom:content>",
+            "<atom:content type='xhtml'>i</content>", // wrong-prefix close
+            "<atom:content type='xhtml'>i</ATOM:CONTENT>", // close case differs
+            '<content type="xhtml" a=">">x</content>', // ">" inside attr value after type
+            '<content a=">" type="xhtml">x</content>', // ">" before type
+            '<content type="xhtml"><content type="xhtml">y</content>',
+            '<content <content type="xhtml">a</content>', // nested "<" inside attrs
+            '<content type="xhtml"><z a="</content>">x</content>',
+            "<a-b.c:CONTENT type='Xhtml'>i</A-B.C:content>",
+            "<content\ntype='xhtml'\n>x</content>", // [^>] spans newlines
+            "<title type='xhtml'>t</title><content type='xhtml'>",
+            "<",
+            "<>",
+            '<<content type="xhtml">x</content>',
+        ],
+    );
+    // Phase 5: mutation fuzzing of realistic feeds — random insertions,
+    // deletions and replacements shake out boundary drift.
+    seed = 0x124f00d;
+    const feeds = [
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title type="xhtml"><div>T <i>x</i></div></title><entry><summary type=\'xhtml\'><p>S</p></summary><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>F</atom:title><atom:entry><atom:title>T</atom:title><atom:summary type="xhtml"><div><p>Ns sum</p></div></atom:summary></atom:entry></atom:feed>',
+        '<rss version="2.0"><channel><title>News &amp; More</title><item><title><![CDATA[A < B]]></title><description><![CDATA[<p>text</p>]]></description></item></channel></rss>',
+        '<feed><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+    ];
+    const mutations = "<>/':\"-_. \n\t=&cxsltCNTENTSUMMARY";
+    for (const feed of feeds) {
+        for (let i = 0; i < 400; i++) {
+            const chars = [...feed];
+            const edits = 1 + rand(4);
+            for (let e = 0; e < edits; e++) {
+                const at = rand(chars.length);
+                const kind = rand(3);
+                if (kind === 0) chars.splice(at, 1);
+                else if (kind === 1)
+                    chars.splice(at, 0, mutations[rand(mutations.length)]);
+                else chars[at] = mutations[rand(mutations.length)];
+            }
+            corpus.push(chars.join(""));
+        }
+    }
+    return corpus;
+})();
+
+test("inline XHTML escaping matches the single regex it replaces on a generated corpus", () => {
+    // The scanner must keep the regex's exact observable behaviour:
+    // suffixed openers (<content-x …>) open but only a literal </content>
+    // (with the captured prefix, any case) can close; mixed quotes satisfy
+    // ["']xhtml["']; a missing close does not stop a later opener.
+    for (const doc of escapeCorpus)
+        assert.equal(
+            escapeInlineXhtml(doc),
+            oldEscapeInlineXhtml(doc),
+            `divergence on ${JSON.stringify(doc)}`,
+        );
+});
+
+test("inline XHTML escaping honours case and an attribute value ending in a slash", () => {
+    // The scan matches the type attribute case-insensitively, like the
+    // regex it replaces (the element name itself stays case-sensitive in
+    // XML, so only the attribute's case varies here).
+    const upper = parseFeed(
+        '<feed><entry><content TYPE="XHTML"><p>UP</p></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(upper.entries[0].summary, "<p>UP</p>");
+    // A quoted attribute value that ends in "/" still leaves the ">": the
+    // element is an inline-XHTML open and escapes (only a true self-closing
+    // "/>" is skipped, as the test above pins).
+    const slashAttr = parseFeed(
+        '<feed><entry><content type="xhtml" data="x/"><p>ok</p></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(slashAttr.entries[0].summary, "<p>ok</p>");
+});
+
+test("inline XHTML escaping stays linear on suffixed content, summary and title floods", () => {
+    // Valid XML full of <content-x type='xhtml'>a</content-x>: the word
+    // boundary after the name makes every element a start-tag candidate,
+    // but no literal </content> ever follows. The escaping pass must stay
+    // linear instead of re-scanning to end of input per element.
+    for (const tag of ["content", "summary", "title"]) {
+        for (const kb of [128, 256, 512]) {
+            const unit = `<${tag}-x type='xhtml'>a</${tag}-x>`;
+            const flood = `<feed>${unit.repeat(Math.floor((kb * 1024 - 12) / unit.length))}</feed>`;
+            const started = process.hrtime.bigint();
+            escapeInlineXhtml(flood);
+            const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+            assert.ok(
+                elapsedMs < 100,
+                `<${tag}-x> ${kb} KiB took ${elapsedMs.toFixed(1)}ms`,
+            );
+        }
+    }
+    // A distinct prefix per element defeats any per-name memoization; the
+    // close-tag index keeps this shape linear too.
+    const units = [];
+    let len = 12; // <feed> + </feed>
+    for (let i = 0; ; i++) {
+        const next = `<a${i}:content-x type='xhtml'>a</a${i}:content-x>`;
+        if (len + next.length > 512 * 1024) break;
+        units.push(next);
+        len += next.length;
+    }
+    const prefixFlood = `<feed>${units.join("")}</feed>`;
+    assert.ok(prefixFlood.length > 500 * 1024, "the flood fills the fetch cap");
+    assert.ok(prefixFlood.length <= 512 * 1024, "the flood fits the fetch cap");
+    const started = process.hrtime.bigint();
+    escapeInlineXhtml(prefixFlood);
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(
+        elapsedMs < 100,
+        `distinct-prefix flood took ${elapsedMs.toFixed(1)}ms`,
+    );
+});
+
+test("the single regex this scanner replaced was quadratic (kept as a witness)", () => {
+    // 128 KiB of the suffixed-element flood: the old regex re-scans to end
+    // of input once per element (~100 ms here, seconds at the 512 KiB cap),
+    // the scanner stays in single-digit milliseconds.
+    const unit = `<content-x type='xhtml'>a</content-x>`;
+    const flood = `<feed>${unit.repeat(Math.floor((128 * 1024 - 12) / unit.length))}</feed>`;
+    const timed = (escapeFn) => {
+        const started = process.hrtime.bigint();
+        escapeFn(flood);
+        return Number(process.hrtime.bigint() - started) / 1e6;
+    };
+    const oldMs = timed(oldEscapeInlineXhtml);
+    const newMs = timed(escapeInlineXhtml);
+    assert.ok(
+        oldMs > 3 * newMs,
+        `old ${oldMs.toFixed(1)}ms vs new ${newMs.toFixed(1)}ms`,
+    );
+    assert.ok(oldMs > 25, `the quadratic witness faded: ${oldMs.toFixed(1)}ms`);
+    assert.ok(newMs < 30, `the scanner slowed down: ${newMs.toFixed(1)}ms`);
+});
+
+test("feed XML stays linear on a flood of suffixed XHTML elements", () => {
+    // feed_read applies the escaping pass synchronously after its ≤512 KiB
+    // fetch, and feed_discover pays it per candidate feed.
+    const unit = `<content-x type='xhtml'>a</content-x>`;
+    const flood = `<feed>${unit.repeat(Math.floor((512 * 1024 - 12) / unit.length))}</feed>`;
+    const started = process.hrtime.bigint();
+    const parsed = parseFeed(flood, "https://attacker.example/feed", 10);
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    // The escape itself runs in ~10 ms; XMLValidator and the parser
+    // dominate. The quadratic scan this replaces needed ~1.7 s here.
+    assert.ok(
+        elapsedMs < 1000,
+        `suffixed-element flood took ${elapsedMs.toFixed(1)}ms`,
+    );
+    assert.deepEqual(parsed.entries, []);
+});
+
+test("feed_read keeps the shared isolate responsive on a suffixed-element flood", async (t) => {
+    const unit = (tag) => `<${tag}-x type='xhtml'>a</${tag}-x>`;
+    const units = [];
+    let len = 12; // <feed> + </feed>
+    for (let i = 0; ; i++) {
+        const next = unit(["content", "summary", "title"][i % 3]);
+        if (len + next.length > 512 * 1024) break;
+        units.push(next);
+        len += next.length;
+    }
+    const flood = `<feed>${units.join("")}</feed>`;
+    assert.ok(flood.length > 500 * 1024, "the flood fills the fetch cap");
+    assert.ok(flood.length <= 512 * 1024, "the flood fits the fetch cap");
+    t.mock.method(globalThis, "fetch", async (input) => {
+        if (String(input) === "https://attacker.example/feed")
+            return new Response(flood, {
+                headers: { "content-type": "application/atom+xml" },
+            });
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const started = process.hrtime.bigint();
+    const result = await c.callTool({
+        name: "feed_read",
+        arguments: { url: "https://attacker.example/feed", limit: 10 },
+    });
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    // Unpatched, this single call pins the isolate for seconds of CPU
+    // (sustained cadence starves every co-tenant news tool call); patched
+    // it is a normal sub-second feed read.
+    assert.ok(
+        elapsedMs < 1000,
+        `feed_read flood took ${elapsedMs.toFixed(1)}ms`,
+    );
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).entries, []);
+    await c.close();
 });
 
 test("feed_discover reads a page built to make its patterns backtrack", async (t) => {

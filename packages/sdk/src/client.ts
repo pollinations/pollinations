@@ -1528,7 +1528,21 @@ export class Pollinations {
      */
     async models(kind?: ModelKind): Promise<ModelInfo[]> {
         const path = kind ? `/${encodeURIComponent(kind)}/models` : "/models";
-        return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
+        return this.getJson<ModelInfo[]>(
+            `${this.baseUrl}${path}`,
+            undefined,
+            async (response) => {
+                const models: unknown = await response.json();
+                if (!Array.isArray(models)) {
+                    throw new PollinationsError(
+                        "Invalid model catalog response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return models as ModelInfo[];
+            },
+        );
     }
 
     async modelStatus(

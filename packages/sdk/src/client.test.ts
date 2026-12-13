@@ -2198,6 +2198,21 @@ describe("3D, model status and timestamped speech", () => {
         );
     });
 
+    it("rejects a non-array models response", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse({ message: "temporarily unavailable" }),
+        );
+        await expect(newClient().models("3d")).rejects.toMatchObject({
+            code: "INVALID_RESPONSE",
+            status: 502,
+        });
+    });
+
+    it("accepts a valid empty model catalog", async () => {
+        fetchMock.mockResolvedValue(makeResponse([]));
+        await expect(newClient().models()).resolves.toEqual([]);
+    });
+
     it.each([
         [{ timeout: 50 }, 50],
         [{ timeout: 50, videoTimeout: 20 }, 20],

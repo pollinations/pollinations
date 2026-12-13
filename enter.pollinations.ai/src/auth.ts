@@ -18,7 +18,7 @@ import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { AUTH_TRUSTED_ORIGINS } from "@shared/public-urls.ts";
+import { AUTH_TRUSTED_ORIGINS, STAGING_WORKERS } from "@shared/public-urls.ts";
 import {
     type BetterAuthOptions,
     type BetterAuthPlugin,
@@ -79,6 +79,9 @@ export function createAuth(
     onError?: (message: string) => void,
 ) {
     const db = drizzle(env.DB);
+    const isolatedStaging =
+        env.ENVIRONMENT === "staging" &&
+        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter;
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
     let githubProfile: { id: number; username: string } | undefined;
@@ -404,6 +407,19 @@ export function createAuth(
                         ) {
                             throw accountAlreadyConnected(account.providerId);
                         }
+                        // Developers can inspect this D1. Keep the provider ID
+                        // for future logins without storing Google credentials.
+                        if (isolatedStaging) {
+                            return {
+                                data: {
+                                    ...account,
+                                    accessToken: null,
+                                    refreshToken: null,
+                                    idToken: null,
+                                },
+                            };
+                        }
+                        return;
                     },
                     after: async (account) => {
                         if (account.providerId !== "github") return;
@@ -445,18 +461,20 @@ export function createAuth(
                 : undefined,
         },
 
-        trustedOrigins: [
-            ...AUTH_TRUSTED_ORIGINS,
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            ...(env.ENVIRONMENT === "production"
-                ? []
-                : [
-                      "http://localhost:3457",
-                      "http://localhost:4180",
-                      "http://localhost:4000",
-                  ]),
-        ],
+        trustedOrigins: isolatedStaging
+            ? [STAGING_WORKERS.enter]
+            : [
+                  ...AUTH_TRUSTED_ORIGINS,
+                  "http://localhost:3000",
+                  "http://127.0.0.1:3000",
+                  ...(env.ENVIRONMENT === "production"
+                      ? []
+                      : [
+                            "http://localhost:3457",
+                            "http://localhost:4180",
+                            "http://localhost:4000",
+                        ]),
+              ],
         user: {
             additionalFields: authAdditionalFields.user,
             deleteUser: {
@@ -467,6 +485,7 @@ export function createAuth(
             },
         },
         account: {
+            updateAccountOnSignIn: !isolatedStaging,
             accountLinking: {
                 allowDifferentEmails: true,
                 // Better Auth requires this to link Discord accounts without a
@@ -496,6 +515,11 @@ export function createAuth(
                 clientSecret: env.GOOGLE_CLIENT_SECRET,
                 prompt: "select_account",
                 mapProfileToUser: (profile) => {
+                    if (isolatedStaging && !profile.email_verified) {
+                        throw new APIError("FORBIDDEN", {
+                            message: "Verified email required",
+                        });
+                    }
                     assertStagingSignIn({ email: profile.email });
                     return {};
                 },

@@ -77,6 +77,7 @@ function deployApi(name) {
         ratelimits,
         vars: {
             ENVIRONMENT: "staging",
+            STAGING_ALLOWED_EMAILS: "elliot@pollinations.ai",
             LOG_LEVEL: "warn",
             LOG_FORMAT: "json",
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
@@ -91,7 +92,10 @@ function deployApi(name) {
                 database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
             },
         ],
-        kv_namespaces: [{ binding: "KV", id: kv }],
+        kv_namespaces: [
+            { binding: "KV", id: kv },
+            ...(name === "enter" ? [{ binding: "SETUP_HOLDS", id: kv }] : []),
+        ],
         ...(name === "gen" && {
             services: [{ binding: "ENTER", service: "enter" }],
             durable_objects: {

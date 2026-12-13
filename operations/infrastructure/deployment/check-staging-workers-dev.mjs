@@ -16,6 +16,24 @@ async function check(url, status = 200, options = {}) {
 }
 
 const { enter, gen } = STAGING_WORKERS;
+const page = await check(enter);
+const login = `${enter}/api/auth/sign-in/social`;
+await check(login, 403, { method: "POST", headers: { Origin: gen } });
+await check(`${enter}/api/auth/get-session`, 404);
+if (process.argv.includes("--login")) {
+    assert.match(await page.text(), /Continue with Google/);
+    const start = await check(login, 303, {
+        method: "POST",
+        headers: { Origin: enter },
+    });
+    const target = new URL(start.headers.get("location"));
+    assert.ok(target.origin === "https://accounts.google.com");
+    assert.ok(
+        target.searchParams.get("redirect_uri") ===
+            `${enter}/api/auth/callback/google`,
+    );
+    assert.ok(start.headers.has("set-cookie"));
+}
 const site = await check("https://website.myceli-staging.workers.dev/");
 assert.match(await site.text(), /Staging preview/);
 assert.ok(

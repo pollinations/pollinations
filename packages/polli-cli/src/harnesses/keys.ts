@@ -14,13 +14,45 @@ type HarnessKeys = Record<string, string[]>;
 const keysPath = (ctx: HarnessContext) =>
     join(ctx.home, ".pollinations", "harness-keys.json");
 
-const readKeys = (ctx: HarnessContext): HarnessKeys => {
+/** The file's string-array key ids, and whether any recorded ids were lost. */
+type KeyIdsFile = { keys: HarnessKeys; lossy: boolean };
+
+// Only setHarnessKeyIds writes this file, so anything but an object of
+// string arrays is foreign state: a truncated write, a disk error, a hand
+// edit — the same class config.ts guards credentials.json against. Such
+// a file must not crash `on`/`off`, and `off` must not silently skip
+// revocation when the ids it needs were lost.
+const parseKeyIds = (ctx: HarnessContext): KeyIdsFile => {
+    let text: string;
     try {
-        return JSON.parse(readFileSync(keysPath(ctx), "utf-8"));
+        text = readFileSync(keysPath(ctx), "utf-8");
     } catch {
-        return {};
+        // No file yet: nothing was minted.
+        return { keys: {}, lossy: false };
     }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        return { keys: {}, lossy: true };
+    }
+    if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        Array.isArray(parsed)
+    )
+        return { keys: {}, lossy: true };
+    const keys: HarnessKeys = {};
+    let lossy = false;
+    for (const [harnessId, ids] of Object.entries(parsed)) {
+        if (Array.isArray(ids) && ids.every((id) => typeof id === "string"))
+            keys[harnessId] = ids;
+        else lossy = true;
+    }
+    return { keys, lossy };
 };
+
+const readKeys = (ctx: HarnessContext): HarnessKeys => parseKeyIds(ctx).keys;
 
 const setHarnessKeyIds = (
     ctx: HarnessContext,
@@ -45,7 +77,17 @@ export const revokeHarnessKeys = async (
     harnessId: string,
     ids = harnessKeyIds(ctx, harnessId),
 ): Promise<number> => {
-    if (ids.length === 0) return 0;
+    if (ids.length === 0) {
+        // Recorded ids were lost to an unreadable file: say so instead of
+        // restoring the config while polli's minted keys stay live.
+        if (parseKeyIds(ctx).lossy)
+            printWarn(
+                `Could not read ${keysPath(
+                    ctx,
+                )}; keys minted for ${harnessId} may stay live. Run \`polli keys list\` and revoke "polli-harness-${harnessId}" keys with \`polli keys revoke <id>\`.`,
+            );
+        return 0;
+    }
     const failed: string[] = [];
     for (const id of ids) {
         try {

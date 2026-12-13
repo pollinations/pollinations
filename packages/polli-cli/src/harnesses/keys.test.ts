@@ -17,6 +17,7 @@ import {
     describe,
     expect,
     it,
+    vi,
 } from "vitest";
 import type { HarnessContext } from "./types.js";
 
@@ -362,4 +363,105 @@ describe("harness models", () => {
             );
         },
     );
+});
+
+
+describe("harness key files with foreign shapes", () => {
+    let home: string;
+    let ctx: HarnessContext;
+    let errors: string[];
+
+    beforeEach(() => {
+        home = mkdtempSync(join(tmpdir(), "polli-harness-shapes-"));
+        ctx = { home, env: {} };
+        requests.length = 0;
+        createdNames.length = 0;
+        createdBodies.length = 0;
+        revoked.length = 0;
+        errors = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        setKeyOverride("sk_mac_login");
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        setKeyOverride(undefined);
+        rmSync(home, { recursive: true, force: true });
+    });
+
+    const writeKeyFile = (content: string) => {
+        mkdirSync(join(home, ".pollinations"), { recursive: true });
+        writeFileSync(
+            join(home, ".pollinations", "harness-keys.json"),
+            content,
+        );
+    };
+    const readKeyFile = () =>
+        readFileSync(
+            join(home, ".pollinations", "harness-keys.json"),
+            "utf-8",
+        );
+    const warnings = () => errors.filter((line) => line.includes("warn:"));
+
+    it.each([
+        "null",
+        "[]",
+        '"str"',
+        "42",
+        '{"pi":"abc123"}',
+        '{"pi":[1,2]}',
+        "{",
+    ])(
+        "treats a %s-shaped key file as no keys instead of crashing",
+        (content) => {
+            writeKeyFile(content);
+            expect(() => harnessKeyIds(ctx, "pi")).not.toThrow();
+            expect(harnessKeyIds(ctx, "pi")).toEqual([]);
+        },
+    );
+
+    it("warns and skips revocation when the recorded ids are unreadable", async () => {
+        writeKeyFile('{"pi":');
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(0);
+        expect(revoked).toEqual([]);
+        expect(warnings().join("\n")).toContain("harness-keys.json");
+        expect(warnings().join("\n")).toContain("polli keys revoke");
+    });
+
+    it("warns instead of deleting per character when ids are not a string array", async () => {
+        writeKeyFile('{"pi":"abc123"}');
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(0);
+        expect(revoked).toEqual([]);
+        expect(warnings().join("\n")).toContain("harness-keys.json");
+    });
+
+    it("keeps a healthy file silent and other harnesses' ids intact", async () => {
+        writeKeyFile('{"pi":["key-1"],"codex":["key-2"]}');
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(1);
+        expect(revoked).toEqual(["key-1"]);
+        expect(warnings()).toEqual([]);
+        expect(JSON.parse(readKeyFile())).toEqual({ codex: ["key-2"] });
+    });
+
+    it("stays silent when no key file exists", async () => {
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(0);
+        expect(revoked).toEqual([]);
+        expect(warnings()).toEqual([]);
+    });
+
+    it("overwrites a foreign-shaped file with a clean one when minting", async () => {
+        writeKeyFile('"str"');
+        await expect(
+            resolveHarnessKey(
+                ctx,
+                { id: "pi", label: "Pi", existingKey: null },
+                { expiresIn: "600" },
+            ),
+        ).resolves.toBe("sk_harness");
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["key-1"]);
+        expect(JSON.parse(readKeyFile())).toEqual({ pi: ["key-1"] });
+    });
 });

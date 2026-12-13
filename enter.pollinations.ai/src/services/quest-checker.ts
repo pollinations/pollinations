@@ -70,7 +70,7 @@ export async function checkQuestsForUser(
         .flatMap((entry) => entry.proposals)
         .filter(
             (proposal) =>
-                proposal.idempotencyKey ||
+                proposal.quest.repeatable ||
                 proposal.quest.scope === "once" ||
                 !earned.has(proposal.quest.id),
         );

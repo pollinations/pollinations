@@ -109,10 +109,16 @@ describe("model rate limiting", () => {
         expect(
             modelInfoFromDefinition("test", { ...higher, paidOnly: true })
                 .per_user_rpm,
+        ).toBe(10);
+        expect(
+            modelInfoFromDefinition("test", {
+                ...higher,
+                cost: { promptTextTokens: 1 },
+            }).per_user_rpm,
         ).toBe(20);
     });
 
-    it("shares ten free requests across models and keys, keeping other accounts and paid choices independent", async () => {
+    it("shares ten free requests across models and keys, including paid-only models but excluding priced choices", async () => {
         const user = crypto.randomUUID();
         const models: Record<string, ModelDefinition> = {
             first: { ...free, perUserRpm: 0.5 },
@@ -153,7 +159,8 @@ describe("model rate limiting", () => {
         // A retry uses one free slot. A stricter publisher refusal uses none.
         expect(await (await get("key1/first,second")).text()).toBe("second");
         expect((await get("key2/first")).status).toBe(429);
-        for (let i = 0; i < 9; i++)
+        expect((await get("key2/restricted")).status).toBe(200);
+        for (let i = 0; i < 8; i++)
             expect((await get("key1/second")).status).toBe(200);
         const blocked = await get("key2/third");
         expect(blocked.status).toBe(429);
@@ -162,7 +169,7 @@ describe("model rate limiting", () => {
         const paid = await get("key2/third,paid");
         expect(await paid.text()).toBe("paid");
         expect(paid.headers.get("Retry-After")).toBeNull();
-        expect((await get("key2/restricted")).status).toBe(200);
+        expect((await get("key2/restricted")).status).toBe(429);
         expect(
             (await app.request(`/${crypto.randomUUID()}/key3/third`, {}, env))
                 .status,
@@ -202,7 +209,10 @@ describe("model rate limiting", () => {
             } as never);
             await enforceModelRateLimit(c, {
                 id: c.req.param("model"),
-                definition: free,
+                definition: {
+                    ...free,
+                    paidOnly: c.req.param("model") === "restricted",
+                },
             });
             return c.text("ok");
         });
@@ -212,7 +222,7 @@ describe("model rate limiting", () => {
         });
         expect((await app.request("/key1/first", {}, env)).status).toBe(200);
         await evictDurableObject(stub);
-        const denied = await app.request("/key2/second", {}, env);
+        const denied = await app.request("/key2/restricted", {}, env);
         expect(denied.status).toBe(429);
         expect(await denied.text()).toContain(
             "2,000 requests in the past 24 hours",
@@ -258,9 +268,9 @@ describe("model rate limiting", () => {
         const candidates: Record<string, FallbackCandidate> = {
             limited: {
                 id: "limited",
-                definition: { perUserRpm: 1 } as ModelDefinition,
+                definition: { ...free, perUserRpm: 1 },
             },
-            open: { id: "open", definition: {} as ModelDefinition },
+            open: { id: "open", definition: free },
         };
         const app = new Hono<Env>();
         app.get("/:models/:inList", async (c) => {

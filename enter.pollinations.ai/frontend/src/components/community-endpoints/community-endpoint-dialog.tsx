@@ -925,7 +925,7 @@ export function CommunityEndpointDialog({
                                     label="Accepted balance"
                                     help={
                                         form.paidOnly
-                                            ? "Only the paid balance qualifies. At zero price, any positive paid balance works and no credit is deducted. Shared free-model limits do not apply."
+                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. No credit is deducted and shared limits still apply."
                                             : "Callers can use their Quest or paid balance. At zero price, either balance must be positive."
                                     }
                                 >

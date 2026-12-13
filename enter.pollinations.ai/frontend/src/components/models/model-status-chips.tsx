@@ -1,5 +1,9 @@
 import { Chip, SparklesIcon, Tooltip } from "@pollinations/ui";
 import { PaidChip, TierChip, WalletKindIcon } from "@pollinations/ui/wallet";
+import {
+    FREE_MODEL_LIMITS,
+    FREE_MODEL_RPM,
+} from "@shared/registry/free-model-limits.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { FC } from "react";
 
@@ -215,22 +219,20 @@ export const ModelRateValue: FC<{
     </span>
 );
 
-export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
-    if (value == null) return null;
-
-    const tooltipLabel = `Limit per user: ${value} requests per minute.`;
+export const PerUserRateLimit: FC<{ value: number; shared?: boolean }> = ({
+    value,
+    shared,
+}) => {
+    const modelLimit = `This model allows ${value} requests per minute per account.`;
+    const tooltipLabel = shared
+        ? value < FREE_MODEL_RPM
+            ? `${modelLimit} ${FREE_MODEL_LIMITS}`
+            : FREE_MODEL_LIMITS
+        : modelLimit;
     return (
         <Tooltip
             triggerAs="span"
-            content={
-                <span>
-                    Limit per user:{" "}
-                    <strong className="font-semibold text-theme-text-strong">
-                        {value} requests per minute
-                    </strong>
-                    .
-                </span>
-            }
+            content={tooltipLabel}
             ariaLabel={tooltipLabel}
             className="pointer-events-auto shrink-0"
             tapEnabled

@@ -15,7 +15,6 @@ import {
     getVisibleModel3dModels,
     getVisibleRealtimeModels,
     getVisibleTextModels,
-    isFreeCatalogModel,
     MODEL_CATEGORIES,
     MODEL_INPUT_MODALITIES,
     MODEL_OUTPUT_MODALITIES,
@@ -23,6 +22,7 @@ import {
     type ModelName,
     PRICE_UNITS,
     type PriceDefinition,
+    sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
 } from "./registry";
 
@@ -338,7 +338,7 @@ export function modelInfoFromDefinition(
         community: options.community ?? false,
         agent: options.agent || undefined,
         verified: options.verified || undefined,
-        per_user_rpm: isFreeCatalogModel(service, options.agent)
+        per_user_rpm: sharesFreeModelLimits(service, options.agent)
             ? Math.min(service.perUserRpm ?? FREE_MODEL_RPM, FREE_MODEL_RPM)
             : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),

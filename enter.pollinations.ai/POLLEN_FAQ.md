@@ -14,7 +14,9 @@ The [Classic API](https://github.com/pollinations/pollinations/blob/master/APIDO
 
 ## What limits apply to free models?
 
-You need a positive Quest or paid balance. Free requests do not deduct credit. All [free models](https://gen.pollinations.ai/models?free=true) share **10 requests per minute** and **2,000 requests per rolling 24 hours** across your account’s API keys. Each request frees up a daily slot 24 hours later. Individual models may have lower rates.
+On the [Models page](https://enter.pollinations.ai/models), **Quest** means either a positive Quest balance or a positive paid balance qualifies. **Paid** requires a positive paid balance. **∞ / $1** means requests cost nothing and do not deduct credit.
+
+All zero-price models except agents share **10 requests per minute** and **2,000 requests per rolling 24 hours** across your account’s API keys. Each request frees up a daily slot 24 hours later. Individual models may have lower rates.
 
 ## How do Quests work?
 

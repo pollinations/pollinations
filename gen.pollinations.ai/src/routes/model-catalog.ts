@@ -4,7 +4,7 @@ import {
     modelHealthFromRow,
     modelHealthLookup,
 } from "@shared/model-health.ts";
-import { isFreeCatalogModel } from "@shared/registry/registry.ts";
+import { isFreeModel } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import {
@@ -73,6 +73,11 @@ export async function updateHiddenCommunityModels(
     if (!before || hidden.join("\n") !== [...wasHidden].sort().join("\n"))
         await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, JSON.stringify(hidden));
 }
+
+// Every request must be free. Agents are excluded: their own price is zero,
+// but the generations they delegate are billed to the caller.
+const isFreeEntry = ({ definition, info }: GenerationModelEntry) =>
+    isFreeModel(definition) && !info.paid_only && !info.agent;
 
 // A missing feed must not turn discovery into a 502 or label a model
 // healthy; an empty row set makes every lookup resolve to "unknown".
@@ -171,10 +176,7 @@ export async function filterCatalogEntries(
         if (query.agent !== undefined && Boolean(info.agent) !== agent)
             return false;
         if (category !== undefined && info.category !== category) return false;
-        if (
-            query.free !== undefined &&
-            isFreeCatalogModel(entry.definition, info.agent) !== free
-        )
+        if (query.free !== undefined && isFreeEntry(entry) !== free)
             return false;
         const have: string[] = info.capabilities ?? [];
         if (!capabilities.every((item) => have.includes(item))) return false;

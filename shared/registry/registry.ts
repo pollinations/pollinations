@@ -715,11 +715,11 @@ export const isFreeModel = (definition: ModelDefinition): boolean =>
     );
 
 // Agents can bill the caller for delegated work even when their own price is zero.
-export function isFreeCatalogModel(
+export function sharesFreeModelLimits(
     definition: ModelDefinition,
     agent = false,
 ): boolean {
-    return !agent && definition.paidOnly === false && isFreeModel(definition);
+    return !agent && isFreeModel(definition);
 }
 
 /** Why the registry refuses this duration for the model, or undefined when it accepts it. */

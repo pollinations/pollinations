@@ -32,7 +32,6 @@ import {
     isPaidOnly,
 } from "./model-info.ts";
 import {
-    type BalanceAccess,
     BalanceAccessChip,
     ModelHealthIndicator,
     ModelRateValue,
@@ -158,11 +157,6 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
     const showNew = isNewModel(model.addedDate);
     const showPaidOnly = isPaidOnly(model);
     const showAlpha = isAlpha(model);
-    const balanceAccess: BalanceAccess = model.free
-        ? "free"
-        : showPaidOnly
-          ? "paid"
-          : "quest";
     const pricing = useModelPricingSelection(model);
 
     const videoDuration = formatVideoDuration(model);
@@ -233,7 +227,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             />
         ),
         model.perUserRpm != null && (
-            <PerUserRateLimit value={model.perUserRpm} />
+            <PerUserRateLimit value={model.perUserRpm} shared={model.free} />
         ),
     ].filter(Boolean);
 
@@ -258,10 +252,10 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                     align="left"
                     requestBadge={
                         <BalanceAccessChip
-                            access={balanceAccess}
+                            access={showPaidOnly ? "paid" : "quest"}
                             explanation={
                                 model.free
-                                    ? freeModelAccess(isPaidOnly(model))
+                                    ? freeModelAccess(showPaidOnly)
                                     : undefined
                             }
                         />

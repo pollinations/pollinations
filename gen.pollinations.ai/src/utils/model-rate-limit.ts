@@ -5,7 +5,7 @@ import {
     FREE_MODEL_DAILY_LIMIT,
     FREE_MODEL_RPM,
 } from "@shared/registry/free-model-limits.ts";
-import { isFreeCatalogModel } from "@shared/registry/registry.ts";
+import { sharesFreeModelLimits } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { CommunityModelRateLimiter } from "../durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../env.ts";
@@ -28,7 +28,7 @@ export async function enforceModelRateLimit(
     const { definition, communityEndpoint } = candidate;
     if (
         definition &&
-        isFreeCatalogModel(
+        sharesFreeModelLimits(
             definition,
             communityEndpoint && usesAgentRunToken(communityEndpoint),
         )

@@ -484,6 +484,29 @@ test("Pollinations tools are shown only for agents with the MCP capability", () 
     ).toContain(">Tools</span>");
 });
 
+test.each([
+    [false, "Quest"],
+    [true, "Paid"],
+] as const)(
+    "zero-price cards show balance eligibility and requests per dollar (paidOnly=%s)",
+    (paidOnly, label) => {
+        const model: ComponentProps<typeof ModelRow>["model"] = {
+            name: "example/zero",
+            type: "text",
+            capabilities: [],
+            prices: [],
+            free: true,
+            paidOnly,
+            perUserRpm: 10,
+        };
+        const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+        expect(markup).toContain(`>${label}<`);
+        expect(markup).not.toContain(">Free<");
+        expect(markup).toContain(">∞<");
+        expect(markup).toContain("2,000 in any 24 hours");
+    },
+);
+
 test("tool calling is shown through the shared model capability display", () => {
     const model: ComponentProps<typeof ModelRow>["model"] = {
         name: "example/tools-model",

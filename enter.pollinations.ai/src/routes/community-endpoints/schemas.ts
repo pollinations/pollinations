@@ -85,7 +85,7 @@ const VisibilitySchema = z
 const PaidOnlySchema = z
     .boolean()
     .describe(
-        "Require a paid balance for this model. At zero price, any positive paid balance qualifies and no credit is deducted. Paid-only models are excluded from the shared free-model limits.",
+        "Require a paid balance for this model. At zero price, any positive paid balance qualifies and no credit is deducted. Shared limits still apply at zero price.",
     );
 const PerUserRpmSchema = z
     .number()

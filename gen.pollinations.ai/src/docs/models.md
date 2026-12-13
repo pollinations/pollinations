@@ -130,10 +130,11 @@ For registration, publishing, pricing, fallbacks, and health monitoring, see [Pu
 
 Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
 require a **positive Quest or paid balance** that the API key can use.
-Free requests do not reserve or deduct credit. A zero-price paid-only model
-requires a positive paid balance and is outside the shared free-model limits.
+The filter excludes paid-only models, which require a positive paid balance
+even at zero price. Free requests do not reserve or deduct credit.
 
-All free models share two limits per account across all API keys:
+All zero-price models, including paid-only models, share two limits per account
+across all API keys. Agents are excluded because they can bill for delegated work.
 
 - **10 requests per minute**. An account can start up to 10 requests at once and regains one slot every 6 seconds.
 - **2,000 requests per rolling 24 hours**. Each admitted request counts for exactly 24 hours. There is no midnight reset.

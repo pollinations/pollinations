@@ -53,7 +53,7 @@ export const ModelListQueryParamsSchema = z.object({
         .enum(["true", "false", "1", "0"])
         .optional()
         .meta({
-            description: `\`true\`/\`1\` returns only free models. Every price must be zero, with no surcharge. Agents and paid-only models are excluded. Generation requires a positive Quest or paid balance. ${FREE_MODEL_LIMITS} \`false\`/\`0\` returns the rest. Prices can change before a request is made.`,
+            description: `\`true\`/\`1\` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. ${FREE_MODEL_LIMITS} \`false\`/\`0\` returns the rest. Prices can change before a request is made.`,
         }),
     min_success_rate: z.coerce.number().min(0).max(100).optional().meta({
         description:

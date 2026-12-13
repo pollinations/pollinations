@@ -74,3 +74,75 @@ describe("writeExifMetadata", () => {
         expect(out).toEqual(png);
     });
 });
+
+describe("writeExifMetadata embedding limits", () => {
+    it("caps the embedded payload for a 32k-character prompt", async () => {
+        const hugePrompt = "A".repeat(32_000);
+        const out = await writeExifMetadata(
+            MINIMAL_JPEG,
+            {
+                model: "flux",
+                prompt: hugePrompt,
+                originalPrompt: hugePrompt,
+            },
+            { isMature: false },
+        );
+
+        let bin = "";
+        for (let i = 0; i < out.length; i++)
+            bin += String.fromCharCode(out[i]);
+        const exif = load(bin);
+        const userComment = exif.Exif?.[
+            TagValues.ExifIFD.UserComment
+        ] as string;
+
+        // Pre-fix this embedded the full 32k prompt (and hosted it verbatim on
+        // the public media cache); now it is a truncated, still-parseable
+        // provenance object.
+        expect(userComment.length).toBeLessThanOrEqual(4_096);
+        const parsed = JSON.parse(userComment) as { prompt: string };
+        expect(parsed.prompt.length).toBeLessThanOrEqual(1_001);
+        expect(parsed.prompt.startsWith("AAAA")).toBe(true);
+    });
+
+    it("keeps ordinary prompts intact", async () => {
+        const out = await writeExifMetadata(
+            MINIMAL_JPEG,
+            { model: "flux", prompt: "a watercolor lighthouse at dawn" },
+            {},
+        );
+        let bin = "";
+        for (let i = 0; i < out.length; i++)
+            bin += String.fromCharCode(out[i]);
+        const userComment = load(bin).Exif?.[
+            TagValues.ExifIFD.UserComment
+        ] as string;
+        expect(JSON.parse(userComment)).toMatchObject({
+            model: "flux",
+            prompt: "a watercolor lighthouse at dawn",
+        });
+    });
+
+    it("truncates the prompt preview but keeps the bounded params verbatim", async () => {
+        const out = await writeExifMetadata(
+            MINIMAL_JPEG,
+            {
+                model: "flux",
+                prompt: "B".repeat(5_000),
+                width: 1024,
+                height: 768,
+            },
+            { isMature: true },
+        );
+        let bin = "";
+        for (let i = 0; i < out.length; i++)
+            bin += String.fromCharCode(out[i]);
+        const parsed = JSON.parse(
+            load(bin).Exif?.[TagValues.ExifIFD.UserComment] as string,
+        );
+        expect(parsed.width).toBe(1024);
+        expect(parsed.height).toBe(768);
+        expect(parsed.isMature).toBe(true);
+        expect((parsed.prompt as string).length).toBeLessThanOrEqual(1_001);
+    });
+});

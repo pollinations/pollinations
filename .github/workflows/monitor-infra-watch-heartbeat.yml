@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'pollinations/pollinations'
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

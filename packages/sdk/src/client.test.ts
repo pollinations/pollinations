@@ -491,6 +491,25 @@ describe("Pollinations media upload", () => {
 });
 
 describe("audio inputs", () => {
+    it.each(["wav", "pcm", "flac"] as const)(
+        "sends an explicit %s response format to the speech endpoint",
+        async (responseFormat) => {
+            fetchMock.mockResolvedValue(
+                makeResponse(null, { contentType: "audio/test" }),
+            );
+
+            await newClient().audioSpeech("hello", { responseFormat });
+
+            expect(fetchMock.mock.calls[0][0]).toBe(
+                "https://example.test/v1/audio/speech",
+            );
+            expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+                input: "hello",
+                response_format: responseFormat,
+            });
+        },
+    );
+
     it("sends a reference video in the speech body", async () => {
         fetchMock.mockResolvedValue(
             makeResponse(null, { contentType: "audio/mpeg" }),

@@ -527,6 +527,8 @@ export interface AudioGenerateOptions extends RequestOptions {
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
+    /** Output format; defaults and supported formats depend on the model */
+    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
     /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */

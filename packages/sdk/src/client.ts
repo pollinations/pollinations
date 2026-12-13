@@ -1343,6 +1343,7 @@ export class Pollinations {
         const body = {
             input: text,
             voice: options.voice,
+            response_format: options.responseFormat,
             model: options.model,
             duration: options.duration,
             seed: options.seed,

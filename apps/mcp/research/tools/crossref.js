@@ -26,7 +26,7 @@ function extractDate(item) {
         item.published?.["date-parts"]?.[0] ||
         item["published-print"]?.["date-parts"]?.[0] ||
         item["published-online"]?.["date-parts"]?.[0] ||
-        item.created?.["date-parts"]?.[0];
+        item.issued?.["date-parts"]?.[0];
     if (Array.isArray(parts) && parts.length > 0) {
         return parts
             .map((part, index) =>
@@ -80,7 +80,7 @@ export const crossRefTools = [
                 ),
         },
         async ({ query, limit }, fetchJson) => {
-            const url = `${API_ROOT}?query=${encodeURIComponent(query.trim())}&rows=${limit}&${MAILTO}&select=DOI,title,author,container-title,published,published-print,published-online,created,type,is-referenced-by-count,URL,abstract`;
+            const url = `${API_ROOT}?query=${encodeURIComponent(query.trim())}&rows=${limit}&${MAILTO}&select=DOI,title,author,container-title,published,published-print,published-online,issued,type,is-referenced-by-count,URL,abstract`;
             const data = await fetchJson(url);
             const items = data?.message?.items || [];
             return {

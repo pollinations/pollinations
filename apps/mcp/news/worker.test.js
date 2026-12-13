@@ -1340,11 +1340,9 @@ async function assertMostReadFallback(t, status) {
 }
 
 test("wikipedia_most_read falls back when today's feed has no mostread", (t) =>
-    assertMostReadFallback(t, 200),
-);
+    assertMostReadFallback(t, 200));
 test("wikipedia_most_read falls back when today's feed returns HTTP 404", (t) =>
-    assertMostReadFallback(t, 404),
-);
+    assertMostReadFallback(t, 404));
 
 test("wikipedia_most_read does not retry an explicit date or upstream server errors", async (t) => {
     let status = 404;

@@ -69,10 +69,11 @@ function requestForMcp(
     headers.delete(MCP_USER_GITHUB_HEADER);
     if (server.userScoped) {
         // Each agent gets its own state on the account, apart from the
-        // account owner's.
+        // account owner's. Keyed by the listing id, which never changes: a
+        // name can be renamed away and taken by another agent.
         headers.set(
             MCP_USER_ID_HEADER,
-            agentRun ? `${user.id}:agent:${agentRun.agentModelId}` : user.id,
+            agentRun ? `${user.id}:agent:${agentRun.managedAgentId}` : user.id,
         );
         if (user.githubId && user.githubUsername) {
             headers.set(
@@ -329,11 +330,6 @@ export const mcpRoutes = new Hono<Env>()
         const server = getMcpServerDefinition(serverId);
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
-        }
-        if (server.agents === false && c.var.auth.agentRun) {
-            throw new HTTPException(403, {
-                message: `Agents can't use ${server.name}`,
-            });
         }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.

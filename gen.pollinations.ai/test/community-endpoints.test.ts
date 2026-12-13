@@ -3269,6 +3269,7 @@ for (const api of ["chat_completions", "responses"] as const) {
                 secret: env.BETTER_AUTH_SECRET,
                 parentApiKeyId: caller.id,
                 parentRequestId: crypto.randomUUID(),
+                managedAgentId: "agent-listing-id",
                 expiresIn: 60,
             });
             const run = await verifyAgentRunToken(

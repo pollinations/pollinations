@@ -255,6 +255,7 @@ describe("GET /api/account/balance", () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: parent.id,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId: "agent-listing-id",
         });
         const res = await getBalance({ Authorization: `Bearer ${token}` });
         expect(res.status).toBe(403);
@@ -278,6 +279,7 @@ describe("GET /api/account/balance", () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: parent.id,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId: "agent-listing-id",
         });
         const res = await getBalance({ Authorization: `Bearer ${token}` });
         expect(res.status).toBe(200);

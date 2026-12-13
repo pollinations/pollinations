@@ -17,7 +17,8 @@ export type AgentRunClaims = {
     // it in the signature: the agent holds the token, so a header carrying the
     // same id would be a value the agent gets to choose.
     parentRequestId: string;
-    managedAgentId?: string;
+    // The agent's listing id. Unlike its model id, it never changes.
+    managedAgentId: string;
     // The community model id of the agent the token was minted for, so a
     // refusal during the run can name the agent that asked.
     agentModelId?: string;
@@ -35,7 +36,7 @@ export async function signAgentRunToken(opts: {
     secret: string;
     parentApiKeyId: string;
     parentRequestId: string;
-    managedAgentId?: string;
+    managedAgentId: string;
     agentModelId?: string;
     expiresIn?: number;
     now?: number;
@@ -49,7 +50,7 @@ export async function signAgentRunToken(opts: {
     const token = await new SignJWT({
         version: 1,
         parentRequestId: opts.parentRequestId,
-        ...(opts.managedAgentId ? { managedAgentId: opts.managedAgentId } : {}),
+        managedAgentId: opts.managedAgentId,
         ...(opts.agentModelId ? { agentModelId: opts.agentModelId } : {}),
     })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
@@ -98,9 +99,8 @@ export async function verifyAgentRunToken(
         typeof payload.exp !== "number" ||
         typeof payload.parentRequestId !== "string" ||
         !payload.parentRequestId ||
-        (payload.managedAgentId !== undefined &&
-            (typeof payload.managedAgentId !== "string" ||
-                !payload.managedAgentId)) ||
+        typeof payload.managedAgentId !== "string" ||
+        !payload.managedAgentId ||
         (payload.agentModelId !== undefined &&
             (typeof payload.agentModelId !== "string" || !payload.agentModelId))
     ) {
@@ -110,9 +110,7 @@ export async function verifyAgentRunToken(
     return {
         parentApiKeyId: payload.sub,
         parentRequestId: payload.parentRequestId,
-        ...(typeof payload.managedAgentId === "string"
-            ? { managedAgentId: payload.managedAgentId }
-            : {}),
+        managedAgentId: payload.managedAgentId,
         ...(typeof payload.agentModelId === "string"
             ? { agentModelId: payload.agentModelId }
             : {}),

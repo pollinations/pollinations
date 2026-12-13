@@ -40,8 +40,6 @@ type McpServerDefinitionBase = {
     binding: McpBindingName;
     pricing: McpPricingDefinition;
     userScoped?: boolean;
-    /** Agents run code their author wrote, so their run tokens are refused. */
-    agents?: false;
     accountPath?: string;
     hasGuide?: true;
     /**
@@ -305,7 +303,6 @@ export const MCP_SERVERS = [
         billing: "usage_receipt",
         provider: "composio",
         userScoped: true,
-        agents: false,
         accountPath: "/account#connectors",
         pricing: COMPOSIO_MCP_PRICING,
     },
@@ -416,7 +413,6 @@ export const MCP_SERVERS = [
         id: "pollinations-code",
         alpha: true,
         forwardAuthorization: true,
-        agents: false,
         name: "Pollinations Code",
         description:
             "Run JavaScript that combines Pollinations discovery and generation tools.",
@@ -502,10 +498,10 @@ export const MCP_SERVERS = [
 
 export type McpServerId = (typeof MCP_SERVERS)[number]["id"];
 
-/** The servers a hosted agent can be given. */
-export const AGENT_MCP_SERVER_IDS = MCP_SERVERS.filter(
-    (server: McpServerDefinition) => server.agents !== false,
-).map(({ id }) => id) as [McpServerId, ...McpServerId[]];
+export const MCP_SERVER_IDS = MCP_SERVERS.map(({ id }) => id) as [
+    McpServerId,
+    ...McpServerId[],
+];
 
 export function getMcpServerDefinition(
     id: string,

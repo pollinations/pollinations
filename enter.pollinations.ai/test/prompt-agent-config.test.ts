@@ -1,8 +1,5 @@
-import {
-    PromptAgentConfigSchema,
-    parseListingPayload,
-} from "@shared/community-endpoints.ts";
-import { AGENT_MCP_SERVER_IDS } from "@shared/registry/mcp.ts";
+import { parseListingPayload } from "@shared/community-endpoints.ts";
+import { MCP_SERVER_IDS } from "@shared/registry/mcp.ts";
 import { describe, expect, it } from "vitest";
 import { PromptAgentInputSchema } from "../src/services/prompt-agent.ts";
 
@@ -22,34 +19,12 @@ describe("prompt-agent config", () => {
         ).toBe(false);
     });
 
-    it("accepts the built-in MCP servers agents can use", () => {
+    it("accepts every built-in MCP server", () => {
+        const agent = { ...config, mcpServers: MCP_SERVER_IDS };
+        expect(PromptAgentInputSchema.parse(agent)).toEqual(agent);
         expect(
-            PromptAgentConfigSchema.parse({
-                ...config,
-                mcpServers: AGENT_MCP_SERVER_IDS,
-            }),
-        ).toEqual({ ...config, mcpServers: AGENT_MCP_SERVER_IDS });
-    });
-
-    it("rejects Connectors, which refuses agent run tokens", () => {
-        expect(
-            PromptAgentInputSchema.safeParse({
-                ...config,
-                mcpServers: ["composio"],
-            }).success,
-        ).toBe(false);
-    });
-
-    it("reads a saved agent that lists Connectors without it", () => {
-        expect(
-            parseListingPayload(
-                "prompt_agent",
-                JSON.stringify({
-                    ...config,
-                    mcpServers: ["computer", "composio", "exa"],
-                }),
-            ),
-        ).toEqual({ ...config, mcpServers: ["computer", "exa"] });
+            parseListingPayload("prompt_agent", JSON.stringify(agent)),
+        ).toEqual(agent);
     });
 
     it("still rejects unknown MCP servers in a saved agent", () => {

@@ -54,7 +54,10 @@ function communityProbe(type: CommunityEndpointRuntime["type"] = "proxy") {
         });
 }
 
-async function runTokenFor(parentApiKeyId: string, managedAgentId?: string) {
+async function runTokenFor(
+    parentApiKeyId: string,
+    managedAgentId = "agent-listing-id",
+) {
     return signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId,
@@ -142,6 +145,7 @@ test("surfaces the parent request id", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: "req-abc",
+        managedAgentId: "agent-listing-id",
     });
     const body = await (
         await probe(authProbe, "https://gen.pollinations.ai/", token)
@@ -159,6 +163,7 @@ test("a refusal during an agent run names the agent in a signed grant link", asy
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
         agentModelId: agent,
     });
 
@@ -304,6 +309,7 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: "parent-key-id",
         parentRequestId: "parent-request-id",
+        managedAgentId: "agent-listing-id",
         expiresIn: 30,
         now: 1_000,
     });
@@ -325,6 +331,7 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: "parent-key-id",
             parentRequestId: "parent-request-id",
+            managedAgentId: "agent-listing-id",
             expiresIn: AGENT_RUN_TOKEN_TTL_SECONDS + 1,
         }),
     ).rejects.toThrow("Invalid agent run token lifetime");

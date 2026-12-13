@@ -118,6 +118,30 @@ async function consumeAndWait(result: Awaited<ReturnType<typeof dispatch>>) {
 }
 
 describe("media cache", () => {
+    it("ignores caller-supplied internal cache fields on public media reads", async () => {
+        const { app } = createMediaCacheApp(imageCache, "image/png");
+        const env = createMediaCacheEnv();
+        const path = "/media/example?model=flux";
+        const first = await dispatch(
+            app,
+            path,
+            {
+                headers: { authorization: "Bearer test-key" },
+            },
+            env,
+        );
+        expect(await consumeAndWait(first)).toBe("origin:1");
+
+        const replay = await dispatch(
+            app,
+            `${path}&__caller_list_key=one&__caller_list_key=two&__request_body=ignored&__model_cache=ignored`,
+            undefined,
+            env,
+        );
+        expect(await consumeAndWait(replay)).toBe("origin:1");
+        expect(replay.response.headers.get("X-Cache")).toBe("HIT");
+    });
+
     it.each(["key", "session"])(
         "caches caller lists per %s while repeats by the same caller rejoin",
         async (mode) => {

@@ -47,6 +47,18 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const variables = c.var as typeof c.var &
                 Partial<ModelVariables & AuthVariables>;
             const cacheUrl = new URL(c.var.generationRequestUrl ?? c.req.url);
+            // Only the server may supply these cache identity fields.
+            for (const field of [
+                "__caller_list_key",
+                "__request_body",
+                "__flux_png",
+                "__safe_header",
+                "__required_safety",
+                "__safety",
+                "__model_cache",
+            ]) {
+                cacheUrl.searchParams.delete(field);
+            }
             const listScope = callerListCacheScope(
                 variables.auth,
                 variables.model,

@@ -146,6 +146,25 @@ export async function preparePurchase(
     return { id: created.id, key: created.key };
 }
 
+export async function abortUnsettledPurchase(
+    db: D1Database,
+    id: string,
+    keyId: string,
+): Promise<void> {
+    await db.batch([
+        db
+            .prepare(
+                "DELETE FROM x402_key_purchase WHERE payment_id = ? AND credited_at IS NULL",
+            )
+            .bind(id),
+        db
+            .prepare(
+                "DELETE FROM apikey WHERE id = ? AND pollen_balance = 0",
+            )
+            .bind(keyId),
+    ]);
+}
+
 export async function creditPurchase(
     db: D1Database,
     id: string,

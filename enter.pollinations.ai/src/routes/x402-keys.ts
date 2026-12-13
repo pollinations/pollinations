@@ -10,6 +10,7 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute } from "hono-openapi";
 import type { Env } from "../env.ts";
 import {
+    abortUnsettledPurchase,
     creditPurchase,
     getPurchase,
     legacyPaymentId,
@@ -229,6 +230,12 @@ export const x402KeysRoutes = new Hono<Env>()
                 });
             });
             if (response) c.res = response;
+            if (
+                issued &&
+                (!c.res.ok || !c.res.headers.has("payment-response"))
+            ) {
+                await abortUnsettledPurchase(c.env.DB, id as string, issued.id);
+            }
             if (!issued || !c.res.ok) return c.res;
             if (!c.res.headers.has("payment-response")) {
                 throw new Error("x402 settlement receipt missing");

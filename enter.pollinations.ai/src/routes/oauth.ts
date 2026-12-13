@@ -53,7 +53,12 @@ async function verifyPkceS256(
         .replace(/\+/g, "-")
         .replace(/\//g, "_")
         .replace(/=+$/, "");
-    return computed === challenge;
+    const a = new TextEncoder().encode(computed);
+    const b = new TextEncoder().encode(challenge);
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+    return diff === 0;
 }
 
 function tokenError(c: Context<Env>, error: string, description?: string) {

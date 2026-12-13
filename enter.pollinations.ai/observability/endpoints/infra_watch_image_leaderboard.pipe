@@ -2,7 +2,8 @@ TOKEN infra_watch_read READ
 
 DESCRIPTION >
     infra-watch monitor: the daily community image leaderboard. One row per
-    community image model over the last 24 hours: final requests, images
+    community image model over the last 24 hours: requests that reached
+    the model (gateway refusals such as 402 and 429 excluded), images
     generated, median seconds per image and provider-attributable success
     (caller 4xx excluded). Every model is returned so the leaderboard can
     count totals; it ranks only the busy ones. Read by
@@ -12,7 +13,7 @@ NODE infra_watch_image_leaderboard_node
 SQL >
     SELECT
         replaceRegexpOne(resolved_model_requested, '^community/', '') AS model,
-        count() AS requests,
+        countIf(NOT (response_status >= 400 AND response_status < 500 AND error_source = 'undefined')) AS requests,
         countIf(response_status >= 200 AND response_status < 300) AS images,
         round(quantileIf(0.5)(response_time, response_status >= 200 AND response_status < 300 AND response_time > 0) / 1000, 1) AS median_seconds,
         round(100 * countIf(response_status >= 200 AND response_status < 300) / greatest(countIf(

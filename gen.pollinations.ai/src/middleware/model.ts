@@ -179,9 +179,11 @@ export async function resolveModelDefinition(
     env: CloudflareBindings,
     callerUserId?: string,
     supportedEndpoint?: string,
+    keyAllows: (entry: GenerationModelEntry) => boolean = () => true,
 ): Promise<ModelVariables["model"]> {
     const registry = await getGenerationModelRegistry(env);
-    const entries = requestedModelIds(model).map((id) =>
+    const ids = requestedModelIds(model);
+    const entries = ids.map((id) =>
         resolveModelEntry(
             registry,
             id,
@@ -190,18 +192,22 @@ export async function resolveModelDefinition(
             supportedEndpoint,
         ),
     );
-    const [entry, ...alternates] = entries;
-    const mismatched = alternates.find(
-        (alternate) =>
-            alternate.definition.category !== entry.definition.category,
+    const mismatched = entries.find(
+        (other) => other.definition.category !== entries[0].definition.category,
     );
     if (mismatched) {
         throw new HTTPException(400, {
-            message: `Model lists must use the same model category: "${entry.id}" is ${entry.definition.category}, but "${mismatched.id}" is ${mismatched.definition.category}.`,
+            message: `Model lists must use the same model category: "${entries[0].id}" is ${entries[0].definition.category}, but "${mismatched.id}" is ${mismatched.definition.category}.`,
         });
     }
+    // A caller's list skips the models their key may not use. When it may
+    // use none, the first model stays to answer with the permission error.
+    const callerList = ids.length > 1;
+    const permitted = callerList ? entries.filter(keyAllows) : entries;
+    const [entry, ...alternates] =
+        permitted.length > 0 ? permitted : entries.slice(0, 1);
     // Explicit lists replace configured fallbacks, preserving order and repeats.
-    const fallbackEntries = model.includes(",")
+    const fallbackEntries = callerList
         ? alternates
         : (entry.fallbackEntries ?? []);
     // An agent run executes tools and spends the caller's balance, so its
@@ -213,7 +219,8 @@ export async function resolveModelDefinition(
             usesAgentRunToken(candidate.communityEndpoint),
     );
     return {
-        requested: model,
+        // A lone trailing comma ("a,") names one model, not a list.
+        requested: ids.join(","),
         resolved: entry.id,
         definition: entry.definition,
         ...(supportedEndpoint && { endpoint: supportedEndpoint }),
@@ -312,27 +319,23 @@ export function resolveModel(
         // routes, so the caller identity is available to gate private
         // endpoints. If it isn't (unauthenticated path), callerUserId is
         // undefined and a private endpoint fails closed — never exposed.
+        // Caller-selected models need their own permission. Declared
+        // provider routes retain the public model's existing permission.
+        const allowedModels = c.var.auth?.apiKey?.permissions?.models;
         const resolved = await resolveModelDefinition(
             model,
             eventType,
             c.env,
             c.var.auth?.user?.id,
             options?.supportedEndpoint,
+            (entry) =>
+                keyAllowsModel(
+                    allowedModels,
+                    entry.id,
+                    entry.definition,
+                    options?.supportedEndpoint,
+                ),
         );
-        // Caller-selected alternatives need their own permission. Declared
-        // provider routes retain the public model's existing permission.
-        if (model.includes(",") && resolved.fallbackEntries) {
-            const allowedModels = c.var.auth?.apiKey?.permissions?.models;
-            resolved.fallbackEntries = resolved.fallbackEntries.filter(
-                (entry) =>
-                    keyAllowsModel(
-                        allowedModels,
-                        entry.id,
-                        entry.definition,
-                        resolved.endpoint,
-                    ),
-            );
-        }
         c.set("model", resolved);
         c.header(MODEL_REQUESTED_HEADER, resolved.resolved);
         await next();

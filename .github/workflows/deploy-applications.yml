@@ -10,6 +10,7 @@ on:
       - "packages/auth/**"
       - "packages/ui/**"
       - "packages/mcp/**"
+      - "shared/rate-limit-metrics.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-applications.yml"

@@ -135,19 +135,17 @@ function inspect(scheme, raw) {
                     "an ISBN-10 is nine digits followed by a digit or X.",
                 );
             const check = value.slice(-1).toUpperCase();
-            return {
-                valid: isbn10Check(value.slice(0, 9)) === check,
-                expected: isbn10Check(value.slice(0, 9)),
-            };
+            const expected = isbn10Check(value.slice(0, 9));
+            const valid = expected === check;
+            return { valid, expected: valid ? null : expected };
         }
         case ISBN13:
         case EAN13: {
             if (!/^\d{13}$/.test(value))
                 throw new Error(`an ${scheme} is thirteen digits.`);
-            return {
-                valid: ean13Check(value.slice(0, 12)) === value.slice(-1),
-                expected: ean13Check(value.slice(0, 12)),
-            };
+            const expected = ean13Check(value.slice(0, 12));
+            const valid = expected === value.slice(-1);
+            return { valid, expected: valid ? null : expected };
         }
         default:
             throw new Error(`unknown scheme ${JSON.stringify(scheme)}.`);

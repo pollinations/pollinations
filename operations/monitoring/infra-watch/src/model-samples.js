@@ -3,7 +3,7 @@ import {
     getRegistryModelDefinition,
 } from "../../../../shared/registry/registry.ts";
 import { pipe } from "./investigate.js";
-import { modelCondition } from "./rules.js";
+import { modelCondition, NO_PROVIDER } from "./rules.js";
 
 const MINUTE = 60_000;
 const SAMPLE_MS = 5 * MINUTE;
@@ -35,7 +35,13 @@ function sampleRoutes(model, rows) {
     for (const row of rows) {
         const fallback = Boolean(Number(row.fallback));
         // Historical primary execution IDs can differ from the public ID.
-        const id = fallback ? row.id : model;
+        // Our own failures before any provider call get their own line.
+        const id =
+            row.provider === NO_PROVIDER
+                ? NO_PROVIDER
+                : fallback
+                  ? row.id
+                  : model;
         const route = routes.get(id) ?? {
             id,
             attempts: 0,
@@ -97,15 +103,12 @@ export async function checkRecurrence(model, since, now, tinybird) {
     if (until <= since) return null;
     const sample = await readModelSample(model, since, until, since, tinybird);
     const ok = sample.requests - sample.failures;
+    // Callers only: a weak primary goes to the daily digest, never a card.
     return modelCondition({
         model,
         nonClient: sample.requests,
         ok,
         success: sample.requests ? ok / sample.requests : 1,
-        routes: sample.routes.map((route) => ({
-            ...route,
-            ok: route.attempts - route.failures,
-        })),
     });
 }
 

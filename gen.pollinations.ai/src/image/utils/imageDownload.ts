@@ -117,13 +117,18 @@ export async function downloadUserImage(
     signal?: AbortSignal,
 ): Promise<{ buffer: Buffer; mimeType: string }> {
     const { bytes, mimeType } = await fetchUserImage(imageUrl, { signal });
-    return { buffer: Buffer.from(bytes), mimeType };
+    return {
+        buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+        mimeType,
+    };
 }
 
 export async function downloadImageAsBase64(
     imageUrl: string,
     signal?: AbortSignal,
 ): Promise<{ base64: string; mimeType: string }> {
+    const inline = canonicalInlineImage(imageUrl);
+    if (inline) return inline;
     const { buffer, mimeType } = await downloadUserImage(imageUrl, signal);
     return { base64: buffer.toString("base64"), mimeType };
 }
@@ -135,6 +140,12 @@ export async function downloadImageAsBase64(
  * passing data URIs avoids that.
  */
 export async function toDataUri(url: string): Promise<string> {
+    if (canonicalInlineImage(url)) return url;
+    const { buffer, mimeType } = await downloadUserImage(url);
+    return `data:${mimeType};base64,${buffer.toString("base64")}`;
+}
+
+function canonicalInlineImage(url: string) {
     // Multipart uploads are already canonical data URIs. Validate without
     // allocating another full decoded image and then encoding it again.
     const inline = /^data:([^;,\s]+);base64,([A-Za-z0-9+/]*={0,2})$/.exec(url);
@@ -156,9 +167,8 @@ export async function toDataUri(url: string): Promise<string> {
                     "image_too_large",
                 );
             }
-            return url;
+            return { mimeType, base64 };
         }
     }
-    const { buffer, mimeType } = await downloadUserImage(url);
-    return `data:${mimeType};base64,${buffer.toString("base64")}`;
+    return null;
 }

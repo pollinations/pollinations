@@ -61,6 +61,27 @@ test("only the session cookie can mint a session token", async ({ apiKey }) => {
     expect(response.status).toBe(401);
 });
 
+test("another page cannot use the session cookie to change anything", async ({
+    sessionToken,
+}) => {
+    const mint = (headers: Record<string, string>) =>
+        SELF.fetch(`${BASE}/api/session-token`, {
+            method: "POST",
+            headers: {
+                Cookie: `better-auth.session_token=${sessionToken}`,
+                ...headers,
+            },
+        });
+    // memory.pollinations.ai is the same site as Enter, so the cookie came along.
+    expect((await mint({ "Sec-Fetch-Site": "same-site" })).status).toBe(401);
+    expect((await mint({ "Sec-Fetch-Site": "cross-site" })).status).toBe(401);
+    expect(
+        (await mint({ Origin: "https://memory.pollinations.ai" })).status,
+    ).toBe(401);
+    expect((await mint({ "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
+    expect((await mint({ Origin: BASE })).status).toBe(200);
+});
+
 test("session tokens are refused in the query string, expired, forged or for a banned user", {
     timeout: 30000,
 }, async ({ sessionToken }) => {
@@ -136,4 +157,34 @@ test("a failed session lookup reports the D1 cause, never the session token", as
     ]);
     expect(events[0].message).toContain("no such table: session");
     expect(JSON.stringify(events)).not.toContain(token);
+});
+
+test("an existing session without staging access cannot mint a token", async ({
+    sessionToken,
+}) => {
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(`${BASE}/api/session-token`, {
+            method: "POST",
+            headers: {
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+        }),
+        {
+            ...env,
+            ENVIRONMENT: "staging",
+            STAGING_ALLOWED_GITHUB_IDS: "",
+            STAGING_ALLOWED_EMAILS: "",
+        },
+        ctx,
+    );
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({
+        success: false,
+        error: { message: "staging is invite-only" },
+        status: 403,
+    });
+    expect(body).not.toHaveProperty("token");
+    await waitOnExecutionContext(ctx);
 });

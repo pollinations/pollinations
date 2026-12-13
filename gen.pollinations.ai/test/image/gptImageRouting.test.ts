@@ -348,6 +348,23 @@ describe("openai/gpt-image-2 Azure routing", () => {
         expect(urls.every((url) => url.includes("api-version="))).toBe(true);
     });
 
+    it("keeps a 3:1 request over 4K inside the provider's aspect-ratio cap", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(successResponse());
+
+        await callGPTImage(
+            "test",
+            { ...params, width: 7392, height: 2464 },
+            userInfo,
+            "openai/gpt-image-2",
+        );
+
+        expect(
+            JSON.parse(String(fetchMock.mock.calls[0][1]?.body)),
+        ).toMatchObject({ size: "3840x1280" });
+    });
+
     for (const status of CALLER_ERRORS) {
         it(`fails a ${status} to the caller instead of trying another region`, async () => {
             const fetchMock = vi

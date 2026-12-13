@@ -23,9 +23,9 @@ The agent does not reimplement CatGPT behaviour: it wraps the existing persona p
 
 | Field | Value | Why |
 | --- | --- | --- |
-| `baseModel` | `openai/gpt-6.2-sol` | Uses Azure for tool calling and accepts Quest Pollen. |
+| `baseModel` | `openai/gpt-6.2-sol` | Uses Azure for tool calling and accepts quest credit. |
 | `mcpServers` | `["pollinations"]` | Enables the built-in `generateImage` tool. |
-| image model | `microsoft/mai-image-2.7-flash` | Uses Azure to draw the comic from the original reference artwork and accepts Quest Pollen. |
+| image model | `microsoft/mai-image-2.7-flash` | Uses Azure to draw the comic from the original reference artwork and accepts quest credit. |
 
 The system prompt tells the agent to write only its short spoken line, then call `generateImage` once with the filled-in comic prompt (1024×1024). The platform attaches the tool result to the reply, so nothing else is needed to return the comic inline.
 

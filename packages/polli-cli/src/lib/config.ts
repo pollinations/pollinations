@@ -24,9 +24,12 @@ export interface PolliCredentials {
 export const loadCredentials = (): PolliCredentials => {
     if (!existsSync(CREDENTIALS_FILE)) return {};
     try {
-        return JSON.parse(
+        const parsed = JSON.parse(
             readFileSync(CREDENTIALS_FILE, "utf-8"),
-        ) as PolliCredentials;
+        ) as PolliCredentials | null;
+        return typeof parsed?.apiKey === "string"
+            ? { apiKey: parsed.apiKey }
+            : {};
     } catch {
         return {};
     }

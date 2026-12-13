@@ -55,6 +55,11 @@ test("enter docs schema remains available for gen service binding", async () => 
                 ]),
         ),
     };
+    expect(
+        Object.keys(publicSchema.paths).filter((path) =>
+            path.startsWith("/account/media"),
+        ),
+    ).toEqual([]);
     expect(requestExampleErrors(publicSchema)).toEqual([]);
 
     for (const [path, firstField, secondField, sharedField, firstLabel] of [

@@ -9,6 +9,11 @@ import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+    contentPolicyMessage,
+} from "../utils/contentModeration.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -84,22 +89,41 @@ function withSeed(
     return params.seed === undefined ? input : { ...input, seed: params.seed };
 }
 
+type FalImageFallback = {
+    label: string;
+    textEndpoint: string;
+    editEndpoint: string;
+};
+
+const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
+    "bytedance/seedream-5.0-lite:fal": {
+        label: "Seedream 5 Lite",
+        textEndpoint: "bytedance/seedream/v5/lite/text-to-image",
+        editEndpoint: "bytedance/seedream/v5/lite/edit",
+    },
+    "black-forest-labs/flux.2-klein-4b:fal": {
+        label: "fal FLUX.2 Klein 4B",
+        textEndpoint: "fal-ai/flux-2/klein/4b",
+        editEndpoint: "fal-ai/flux-2/klein/4b/edit",
+    },
+};
+
 export async function callFalFallbackImage(
     prompt: string,
     params: ImageParams,
 ): Promise<ImageGenerationResult> {
-    if (params.model !== "bytedance/seedream-5.0-lite:fal") {
+    const config = IMAGE_CONFIGS[params.model];
+    if (!config) {
         throw UpstreamError.fromProvider(400, {
             message: `Unsupported Fal image fallback: ${params.model}`,
         });
     }
     const editing = params.image.length > 0;
+    let result: Record<string, unknown>;
     try {
-        const result = await runFalJob(
+        result = await runFalJob(
             {
-                endpoint: editing
-                    ? "bytedance/seedream/v5/lite/edit"
-                    : "bytedance/seedream/v5/lite/text-to-image",
+                endpoint: editing ? config.editEndpoint : config.textEndpoint,
                 input: withSeed(
                     {
                         prompt,
@@ -115,25 +139,34 @@ export async function callFalFallbackImage(
             },
             requireFalKey(),
         );
+    } catch (error) {
+        throw toUpstreamError(error, config.label);
+    }
+    // fal returns a black image instead of an error when its checker flags one.
+    if ((result.has_nsfw_concepts as boolean[] | undefined)?.[0] === true) {
+        throw new UpstreamError(CONTENT_POLICY_STATUS, {
+            message: contentPolicyMessage(
+                "fal safety checker flagged the image",
+            ),
+            errorCode: CONTENT_POLICY_ERROR_CODE,
+        });
+    }
+    try {
         const { buffer, mimeType } = await download(
             (result.images as FalFile[] | undefined)?.[0],
-            "Seedream 5 Lite",
+            config.label,
         );
         return {
             buffer,
             mimeType,
             trackingData: {
                 actualModel: params.model,
-                usage: {
-                    ...(editing
-                        ? { promptImageTokens: params.image.length }
-                        : {}),
-                    completionImageTokens: 1,
-                },
+                // fal prices Seedream edits per output image; references are free.
+                usage: { completionImageTokens: 1 },
             },
         };
     } catch (error) {
-        throw toUpstreamError(error, "Seedream 5 Lite");
+        throw toUpstreamError(error, config.label);
     }
 }
 

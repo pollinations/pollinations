@@ -10,6 +10,7 @@ import {
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
+import { resolveModelDefinition } from "@/middleware/model.ts";
 import {
     callDirectResponses,
     type DirectResponsesTarget,
@@ -30,6 +31,7 @@ import {
     isResponsesFailure,
     normalizeResponsesTerminalEvent,
 } from "@/text/responses/tracking.ts";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 
 const encoder = new TextEncoder();
 
@@ -177,6 +179,44 @@ describe("direct Responses transport", () => {
             store: false,
         });
     });
+    it("isolates GLM 5.2 team credentials and pins recovery to Z.ai", () => {
+        vi.stubEnv("DEEPINFRA_TEAM_API_KEY", "test-team");
+        vi.stubEnv("DEEPINFRA_API_KEY", "test-existing");
+        try {
+            const input = request({ model: "z-ai/glm-5.2" });
+            const primary = resolveDirectResponsesTarget(input.model, input);
+            const existing = resolveDirectResponsesTarget(
+                "openai/gpt-oss-20b",
+                input,
+            );
+            const fallback = resolveDirectResponsesTarget(
+                "z-ai/glm-5.2:openrouter:z-ai-fp8",
+                input,
+            );
+            expect(primary?.model).toBe("zai-org/GLM-5.2");
+            expect(primary?.headers.Authorization === "Bearer test-team").toBe(
+                true,
+            );
+            expect(
+                existing?.headers.Authorization === "Bearer test-existing",
+            ).toBe(true);
+            expect(fallback?.endpoint).toBe(
+                "https://openrouter.ai/api/v1/responses",
+            );
+            expect(fallback?.defaults.provider).toMatchObject({
+                only: ["z-ai/fp8"],
+                allow_fallbacks: false,
+            });
+
+            vi.stubEnv("DEEPINFRA_TEAM_API_KEY", undefined);
+            expect(
+                resolveDirectResponsesTarget(input.model, input)
+                    ?.authConfigured,
+            ).toBe(false);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
     it("keeps GPT-4o Mini on its quoted Standard tier for native Responses", () => {
         const input = request({
             model: "openai/gpt-4o-mini",
@@ -222,7 +262,7 @@ describe("direct Responses transport", () => {
 
     it("drops a caller's processing tier on unpinned native Responses routes", () => {
         const input = request({
-            model: "z-ai/glm-5.3-flash",
+            model: "minimax/minimax-m3",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);
@@ -266,6 +306,34 @@ describe("direct Responses transport", () => {
             store: false,
         });
     });
+
+    it.each([
+        [
+            { message: "Your input exceeds the context window of this model." },
+            400,
+            "context_length_exceeded",
+            false,
+        ],
+        [
+            { message: "Too many tokens, please wait before trying again." },
+            503,
+            "provider_rate_limit",
+            true,
+        ],
+    ] as const)(
+        "classifies a buffered provider error before deciding fallback: %j",
+        async (providerError, status, code, retryable) => {
+            const input = request();
+            const event = JSON.stringify({ type: "error", ...providerError });
+            const error = await callDirectResponses(
+                input,
+                { ...authorizedTarget(input), streamUpstream: true },
+                async () => new Response(`data: ${event}\n\n`),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({ status, errorCode: code });
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
 
     it("preserves the complete raw provider error envelope", async () => {
         const directRequest = request();
@@ -786,5 +854,86 @@ it.each([
                 message: expect.stringContaining(message),
             },
         });
+    },
+);
+
+it.each([
+    ["z-ai/glm-5.3", "FW-GLM-5.3"],
+    ["z-ai/glm-5.3-flash", "FW-GLM-5.3-Flash"],
+    ["moonshotai/kimi-k3", "FW-Kimi-K3"],
+])(
+    "serves %s requests the Chat adapter cannot express on its native fallback",
+    async (model, deployment) => {
+        const upstream: { url: string; body: Record<string, unknown> }[] = [];
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input, init) => {
+                const request = new Request(input, init);
+                upstream.push({
+                    url: request.url,
+                    body: await request.json(),
+                });
+                const response = {
+                    id: "resp_test",
+                    object: "response",
+                    model: deployment,
+                    status: "completed",
+                    output: [],
+                    usage: {
+                        input_tokens: 3,
+                        output_tokens: 2,
+                        total_tokens: 5,
+                    },
+                };
+                // The Azure route always streams upstream.
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            });
+        try {
+            const resolved = await resolveModelDefinition(
+                model,
+                "generate.text",
+                env,
+                undefined,
+                "/v1/responses",
+            );
+            const app = new Hono<Env>();
+            app.use("*", async (c, next) => {
+                c.set("model", resolved);
+                await next();
+            });
+            app.post(
+                "/v1/responses",
+                validator("json", CreateResponseRequestSchema),
+                generateCreateResponse,
+            );
+            const response = await app.request(
+                "/v1/responses",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        input: "Hello",
+                        truncation: "auto",
+                    }),
+                },
+                env,
+            );
+            expect(response.status, await response.clone().text()).toBe(200);
+            expect(upstream).toEqual([
+                {
+                    url: "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    body: expect.objectContaining({
+                        model: deployment,
+                        truncation: "auto",
+                    }),
+                },
+            ]);
+        } finally {
+            fetchSpy.mockRestore();
+        }
     },
 );

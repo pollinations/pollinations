@@ -15,7 +15,6 @@ support. The catalog lists each job’s cadence, scope and runbook.
 | [`dashboards/kpi`](dashboards/kpi/) | kpi.pollinations.ai: growth numbers, plus the daily GitHub stars snapshot |
 | [`dashboards/model-monitor`](dashboards/model-monitor/) | model-monitor.pollinations.ai: public model health and the Trust tab |
 | [`dashboards/observability`](dashboards/observability/) | observability.pollinations.ai: Grafana dashboards |
-| [`dashboards/quest-dashboard`](dashboards/quest-dashboard/) | Quest payouts dashboard (Worker `quest-dash-live`) |
 
 ## Monitoring
 
@@ -24,6 +23,37 @@ support. The catalog lists each job’s cadence, scope and runbook.
 | [`monitoring/infra-watch`](monitoring/infra-watch/) | Checks every minute and posts Discord alerts, plus the outside heartbeat |
 | [`monitoring/community-leaderboards`](monitoring/community-leaderboards/) | Daily community model leaderboards posted to Discord |
 | [`monitoring/model-evals`](monitoring/model-evals/) | Weekly model quality tests whose scores feed the Trust tab |
+
+Infra-watch checks the Enter and Gen D1 telemetry in Tinybird every minute.
+Release the `infra_watch_d1` endpoint before the monitoring Worker. One
+recorded overload or two consecutive minutes with mean latency of at least
+250 ms opens a D1 alert. Three consecutive throttled Enter probes open a
+degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
+`/api/account/key` in the affected location. Cross-zone Worker subrequests
+can share an address, so that count also includes other callers. The probe
+status and refusal counts together help interpret the alert.
+
+### Rate-limit refusals
+
+In Cloudflare Workers Analytics Engine, run this query to see which route and
+limiter refused requests in each location over the past ten minutes. Use
+`rate_limit_refusals_staging` for staging. Counts are sampling-adjusted
+estimates. Each Worker isolate records the first eight refusals per limiter
+each second, then samples one in 100 on average for that limiter. Field
+`double1` holds the application sampling weight. Each dataset appears after its first recorded refusal.
+Limiters named `shadow:…` never refused anything: they record what a limiter
+in measurement mode would have refused. Use `blob3 LIKE 'shadow:%'` to read them.
+
+```sql
+SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
+       SUM(_sample_interval * double1) AS refusals
+FROM rate_limit_refusals
+WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
+  AND blob3 NOT LIKE 'shadow:%'
+GROUP BY blob1, blob2, blob3, blob4
+ORDER BY refusals DESC
+LIMIT 50
+```
 
 ## Data sync
 

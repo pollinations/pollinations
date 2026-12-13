@@ -168,6 +168,7 @@ const CARD_BY_PREFIX = [
     ["github:merged_pr:", "merged_pr"],
     ["github:issue:", "merged_pr"],
     ["github:reported_issue:", "reported_merged_issue"],
+    ["github:advisory:", "security_report"],
     ["grant:", OTHER_CONTRIBUTIONS.id],
     ["promo:", EVENT_CODES.id],
 ] as const;
@@ -995,7 +996,7 @@ export function QuestRow({
         <Button
             type="button"
             intent="commit"
-            disabled={claiming}
+            loading={claiming}
             onClick={() => onClaim(claimableRewardIds)}
             aria-label={`Claim ${rewardLabel} to your ${rewardIcon === "paid" ? "paid" : "Quest"} balance`}
             className="gap-2 whitespace-nowrap font-bold"

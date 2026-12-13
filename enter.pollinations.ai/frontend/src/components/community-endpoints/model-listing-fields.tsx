@@ -71,8 +71,8 @@ export function ModelListingFields({
             ? "Listed in /models and callable by anyone. Calls use the caller’s balance and key permissions."
             : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at 0 for free."
         : canPublish
-          ? "Only you can use it, for free. Your public prices and fallbacks are saved. It appears in /models only with your key."
-          : "Only you can use it, for free. It appears in /models only with your key. Public publishing requires approval.";
+          ? "Only you can use it, at no Pollinations cost; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
+          : "Only you can use it, at no Pollinations cost; your upstream provider may still charge you. It appears in /models only with your key. Public publishing requires approval.";
     const visibilityOptions = (
         <ButtonGroup aria-label="Model visibility">
             <TabButton

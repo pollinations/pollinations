@@ -18,7 +18,8 @@
   // Per client IP, before tool calls reach Gen and Enter's D1; see worker.js.
   // Gen forwards its callers' IPs. Oct 20-27: busiest direct client 290
   // requests in a minute; the whole Worker, Gen included, peaked at 673.
-  // Namespace 1007 is MCP's own; staging shares it, as in Gen and Enter.
+  "vars": { "REFUSAL_SERVICE": "mcp" },
+  "analytics_engine_datasets": [{ "binding": "REFUSAL_METRICS", "dataset": "rate_limit_refusals" }],
   "ratelimits": [
     {
       "name": "IP_RATE_LIMITER",
@@ -32,11 +33,12 @@
       "name": "pollinations-mcp-staging",
       "workers_dev": false,
       "routes": [],
-      "vars": { "POLLINATIONS_BASE_URL": "https://staging.gen.pollinations.ai" },
+      "analytics_engine_datasets": [{ "binding": "REFUSAL_METRICS", "dataset": "rate_limit_refusals_staging" }],
+      "vars": { "REFUSAL_SERVICE": "mcp", "POLLINATIONS_BASE_URL": "https://staging.gen.pollinations.ai" },
       "ratelimits": [
         {
           "name": "IP_RATE_LIMITER",
-          "namespace_id": "1007",
+          "namespace_id": "1046",
           "simple": { "limit": 200, "period": 10 }
         }
       ],

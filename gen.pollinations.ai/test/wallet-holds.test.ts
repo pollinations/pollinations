@@ -7,6 +7,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import {
+    getPriceDefinitionForModel,
     getRegistryModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -29,6 +31,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
@@ -152,6 +155,46 @@ describe("wallet hold ledger", () => {
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+    });
+});
+
+describe("internal account admission", () => {
+    /** The account's fixed id is shared by every test in this file. */
+    async function internalAccount(tierBalance: number, packBalance: number) {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                tierBalance,
+                packBalance,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+                target: userTable.id,
+                set: { tierBalance, packBalance },
+            });
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+    }
+
+    it("keeps MCP and sandbox charges on ordinary admission", async () => {
+        await internalAccount(0, 0);
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        // The wallet read refills the account to 100 and 20 first.
+        await expect(
+            requireAccountFunds(
+                {
+                    env,
+                    var: {
+                        auth: { user: { id }, requireUser: () => ({ id }) },
+                    },
+                } as unknown as Parameters<typeof requireAccountFunds>[0],
+                1000,
+            ),
+        ).rejects.toMatchObject({ status: 402 });
     });
 });
 
@@ -463,7 +506,7 @@ describe("text requests through the gateway", () => {
     const wholeLimit = (body: Record<string, number>) =>
         completion(body.max_completion_tokens ?? body.max_tokens);
 
-    async function chat(
+    async function startChat(
         key: string,
         body: Record<string, unknown>,
         bindings = holdEnv(),
@@ -481,10 +524,275 @@ describe("text requests through the gateway", () => {
             bindings,
             ctx,
         );
+        return { response, ctx };
+    }
+
+    async function chat(...args: Parameters<typeof startChat>) {
+        const { response, ctx } = await startChat(...args);
         const text = await response.text();
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
     }
+
+    /** Luna Classic's Azure Responses deployment, and the usage events sent. */
+    function mockLunaClassic() {
+        const events: Record<string, unknown>[] = [];
+        const dispatched: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (
+                    new URL(req.url).hostname !==
+                    "myceli-prod-eastus.openai.azure.com"
+                )
+                    return Response.json({ data: [] });
+                dispatched.push(req.url);
+                const response = {
+                    id: "resp_legacy",
+                    object: "response",
+                    created_at: 1,
+                    status: "completed",
+                    model: "gpt-6-luna-classic",
+                    output: [
+                        {
+                            id: "msg_legacy",
+                            type: "message",
+                            role: "assistant",
+                            status: "completed",
+                            content: [
+                                {
+                                    type: "output_text",
+                                    text: "ok",
+                                    annotations: [],
+                                },
+                            ],
+                        },
+                    ],
+                    usage: {
+                        input_tokens: 10,
+                        output_tokens: 5,
+                        total_tokens: 15,
+                    },
+                };
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", sequence_number: 0, response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            },
+        );
+        return { dispatched, events };
+    }
+
+    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        await db
+            .update(userTable)
+            .set({ tierBalance: 0, packBalance: 0 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 0 });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const { dispatched, events } = mockLunaClassic();
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const prepare = vi.spyOn(env.DB, "prepare");
+
+        const served = await chat(
+            legacy.key,
+            request({ model: "openai/gpt-6-luna:classic", max_tokens: 100 }),
+        );
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        // No wallet read, refill, hold or key-budget reservation first.
+        const queries = prepare.mock.calls.map(([query]) => query);
+        for (const step of [
+            /select "tier_balance", "pack_balance"/i,
+            /INSERT INTO rewards/i,
+            /wallet_hold \(id/i,
+            /delete from "wallet_hold"/i,
+            /SET pollen_balance = ROUND\(pollen_balance -/i,
+        ])
+            expect(queries.filter((query) => step.test(query))).toEqual([]);
+        const billedCalls = deduct.mock.calls.filter(
+            ([params]) => params.isBilledUsage,
+        );
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0][0]).toMatchObject({
+            walletHoldId: undefined,
+            apiKeyPollenBalance: undefined,
+        });
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+        });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(0);
+        expect(-balance.tierBalance).toBeCloseTo(
+            billed[0].totalPrice as number,
+            8,
+        );
+        const budget = await db.get<{ left: number }>(sql`
+            SELECT pollen_balance AS left FROM apikey
+            WHERE id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'`);
+        expect(budget?.left).toBe(0);
+    });
+
+    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, so the first model is admitted and held.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 50, packBalance: 15 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 1 });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const { dispatched, events } = mockLunaClassic();
+        const lunaClassic = vi.mocked(globalThis.fetch).getMockImplementation();
+        const failed: string[] = [];
+        vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+            const req = new Request(input, init);
+            const { hostname } = new URL(req.url);
+            // The listed model before Luna Classic, and any route behind it.
+            if (
+                hostname === "myceli-prod-eastus.cognitiveservices.azure.com" ||
+                req.headers.get("x-portkey-azure-resource-name")
+            ) {
+                failed.push(req.url);
+                return Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                );
+            }
+            return lunaClassic?.(input, init) as Promise<Response>;
+        });
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+
+        const served = await chat(
+            legacy.key,
+            request({
+                model: `${TEXT_MODEL},openai/gpt-6-luna:classic`,
+                max_tokens: 100,
+            }),
+        );
+        expect(served.status, served.text).toBe(200);
+        expect(failed.length).toBeGreaterThan(0);
+        expect(dispatched).toHaveLength(1);
+        const budget = await db.get<{ left: number }>(sql`
+            SELECT pollen_balance AS left FROM apikey
+            WHERE id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'`);
+        expect(budget?.left).toBe(1);
+        expect(await heldTotal(id)).toBe(0);
+        const billedCalls = deduct.mock.calls.filter(
+            ([params]) => params.isBilledUsage,
+        );
+        expect(billedCalls).toHaveLength(1);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            modelUsed: "openai/gpt-6-luna:classic",
+        });
+    });
+
+    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, with running requests holding all of it.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 11, packBalance: 11 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        expect(await reserveWalletHold(db, hold(id, "tier", 11))).toBe(true);
+        expect(await reserveWalletHold(db, hold(id, "pack", 11))).toBe(true);
+        const legacy = await createTestApiKey({ userId: id });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const other = await createTestApiKey({ userId: id });
+
+        const { dispatched, events } = mockLunaClassic();
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const billedDeductions = () =>
+            deduct.mock.calls
+                .map(([params], index) => ({ params, index }))
+                .filter(({ params }) => params.isBilledUsage);
+        const body = request({
+            model: "openai/gpt-6-luna:classic",
+            max_tokens: 100,
+        });
+
+        // Text refusals answer as a reply carrying the balance notice.
+        const refused = await chat(other.key, body);
+        expect(refused.text).toMatch(/other requests in progress/);
+        expect(dispatched).toHaveLength(0);
+        expect(billedDeductions()).toHaveLength(0);
+
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const served = await chat(legacy.key, body);
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        // No hold: it settles with the direct debit and writes no hold rows.
+        const holdWrites = prepare.mock.calls.filter(([query]) =>
+            /INSERT INTO wallet_hold|delete from "wallet_hold"/i.test(query),
+        );
+        expect(holdWrites).toHaveLength(0);
+        expect(await heldTotal(id)).toBe(22);
+        const billedCalls = billedDeductions();
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0].params.walletHoldId).toBeUndefined();
+        const settled = await deduct.mock.results[billedCalls[0].index].value;
+        expect(settled).toMatchObject({ payerBucket: "tier" });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(11);
+        expect(11 - balance.tierBalance).toBeCloseTo(settled.billedPrice, 8);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            userId: id,
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            selectedMeterSlug: "v1:meter:tier",
+            totalPrice: settled.billedPrice,
+        });
+    });
 
     it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
         const { key, userId } = await account({ tier: 5 });
@@ -506,6 +814,45 @@ describe("text requests through the gateway", () => {
                 ),
             ),
         ).toBe(false);
+
+        // The flood that follows a refusal repeats it without D1.
+        prepare.mockClear();
+        expect((await chat(key, request())).text).toMatch(/Quest/i);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    it("records a failed wallet hold as ours, not as the model's provider", async () => {
+        const { key } = await account({ tier: 5 });
+        const events: Record<string, unknown>[] = [];
+        let dispatched = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (req.headers.get("x-portkey-azure-resource-name"))
+                    dispatched++;
+                return Response.json({ data: [] });
+            },
+        );
+        const prepare = env.DB.prepare.bind(env.DB);
+        vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+            if (query.includes("INSERT INTO wallet_hold"))
+                throw new Error("D1_ERROR: database is locked");
+            return prepare(query);
+        });
+        const result = await chat(key, request());
+        expect(result.status).toBe(500);
+        expect(dispatched).toBe(0);
+        const final = events.find((event) => event.isFinal);
+        expect(final).toMatchObject({
+            responseStatus: 500,
+            resolvedModelRequested: TEXT_MODEL,
+            modelProviderUsed: "pollinations",
+        });
+        expect(final?.modelUsed).toBeFalsy();
     });
 
     it("sends none of 100 unaffordable prompts to a provider", async () => {
@@ -793,17 +1140,18 @@ describe("text requests through the gateway", () => {
         });
     });
 
+    const chunk = (data: Record<string, unknown>) =>
+        `data: ${JSON.stringify({
+            id: "held",
+            object: "chat.completion.chunk",
+            model: TEXT_MODEL,
+            ...data,
+        })}\n\n`;
+
     it("settles a streamed answer from its final usage", async () => {
         const body = request({ stream: true });
         const tier = holdFor(body) * 1.5;
         const { key, userId } = await account({ tier });
-        const chunk = (data: Record<string, unknown>) =>
-            `data: ${JSON.stringify({
-                id: "held",
-                object: "chat.completion.chunk",
-                model: TEXT_MODEL,
-                ...data,
-            })}\n\n`;
         mockProvider(
             async () =>
                 new Response(
@@ -829,6 +1177,131 @@ describe("text requests through the gateway", () => {
         expect(tierBalance).toBeLessThan(tier);
         expect(tierBalance).toBeGreaterThan(0);
     });
+
+    it.each([
+        "usage",
+        "Responses usage",
+        "timeout",
+        "failure",
+        "abort",
+        "provisional usage",
+    ] as const)(
+        "settles a cancelled stream once: %s after disconnect",
+        async (outcome) => {
+            const { key, userId, id } = await createTestApiKey({
+                user: { packBalance: 1 },
+                pollenBudget: 1,
+            });
+            const stream = new TextEncoderStream();
+            const provider = stream.writable.getWriter();
+            const delta = { content: "partial" };
+            const first = chunk({
+                choices: [{ index: 0, delta, finish_reason: null }],
+            });
+            mockProvider(
+                async () =>
+                    new Response(stream.readable, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+            );
+            const chatResponse = startChat(key, request({ stream: true }));
+            await provider.write(first);
+            const { response, ctx } = await chatResponse;
+            if (!response.body) throw new Error("Missing stream");
+            const reader = response.body.getReader();
+            expect(
+                new TextDecoder().decode((await reader.read()).value),
+            ).toContain("partial");
+            const held = await heldTotal(userId);
+            expect(held).toBeGreaterThan(0);
+            const expires =
+                outcome === "timeout" || outcome === "provisional usage";
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            try {
+                const cancelled = reader.cancel();
+                if (outcome === "provisional usage") {
+                    await provider.write(
+                        chunk({ choices: [], usage: usage(1) }),
+                    );
+                }
+                await vi.advanceTimersByTimeAsync(5_000);
+                expect(await heldTotal(userId)).toBe(held);
+                if (outcome === "usage") {
+                    await provider.write(
+                        chunk({ choices: [], usage: usage(100) }) +
+                            "data: [DONE]\n\n",
+                    );
+                }
+                // A Responses stream ends with this event, not [DONE]: at the
+                // deadline it bills the usage, not the hold.
+                if (outcome === "Responses usage") {
+                    await provider.write(
+                        `event: response.completed\ndata: ${JSON.stringify({
+                            type: "response.completed",
+                            response: {
+                                model: TEXT_MODEL,
+                                usage: {
+                                    input_tokens: 10,
+                                    output_tokens: 100,
+                                    total_tokens: 110,
+                                },
+                            },
+                        })}\n\n`,
+                    );
+                    await vi.advanceTimersByTimeAsync(20_000);
+                }
+                if (expires) {
+                    await vi.advanceTimersByTimeAsync(20_000);
+                    // The provider is no longer read once the hold is billed.
+                    await expect(provider.write(first)).rejects.toThrow();
+                } else if (outcome === "abort") {
+                    // The provider's connection resets mid-answer.
+                    await provider
+                        .abort(new Error("upstream reset"))
+                        .catch(() => {});
+                } else if (outcome !== "Responses usage") {
+                    await provider.close();
+                }
+                await cancelled;
+                // A provider failure fails tracking: nothing is billed.
+                if (outcome === "abort")
+                    await expect(waitOnExecutionContext(ctx)).rejects.toThrow(
+                        "upstream reset",
+                    );
+                else await waitOnExecutionContext(ctx);
+                await vi.advanceTimersByTimeAsync(30_000);
+            } finally {
+                vi.useRealTimers();
+            }
+            const rates = getPriceDefinitionForModel(definition);
+            const actual =
+                10 * (rates.promptTextTokens ?? 0) +
+                100 * (rates.completionTextTokens ?? 0);
+            const unbilled = outcome === "failure" || outcome === "abort";
+            const charge = expires ? held : unbilled ? 0 : actual;
+            expect(await heldTotal(userId)).toBe(0);
+            expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+                1 - charge,
+                8,
+            );
+            const budget = await db.get<{ remaining: number }>(sql`
+                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+            expect(budget?.remaining).toBeCloseTo(1 - charge, 8);
+            const events = vi
+                .mocked(fetch)
+                .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL);
+            expect(events).toHaveLength(outcome === "abort" ? 0 : 1);
+            if (outcome === "abort") return;
+            const event = JSON.parse(String(events[0][1]?.body));
+            expect(event.totalPrice).toBeCloseTo(charge, 8);
+            if (expires)
+                expect(event).toMatchObject({
+                    responseStatus: 499,
+                    errorResponseCode: "client_disconnected",
+                    isBilledUsage: true,
+                });
+        },
+    );
 
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({

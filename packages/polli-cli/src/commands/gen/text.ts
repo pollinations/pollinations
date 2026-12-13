@@ -167,7 +167,7 @@ export function createTextCommand() {
             if (useStream) body.stream = true;
 
             // Before the paid request, so a bad --output folder costs nothing.
-            if (opts.output) prepareOutputPath(opts.output);
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
             if (isHuman && !useStream) printInfo("Generating...");
 
             const warnIfTruncated = (reason?: string | null) => {
@@ -222,7 +222,7 @@ export function createTextCommand() {
                 const content = message?.content || message?.refusal || "";
                 warnIfTruncated(data.choices[0]?.finish_reason);
 
-                if (opts.output) {
+                if (opts.output !== undefined) {
                     writeFileSync(opts.output, content, "utf-8");
                     if (getOutputMode() === "json") {
                         printMeta({

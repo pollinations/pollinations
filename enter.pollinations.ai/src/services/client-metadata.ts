@@ -37,9 +37,12 @@ export async function fetchClientMetadata(
             url.password ||
             clientId.includes("#") ||
             isBlockedHostname(url.hostname) ||
-            // Our hosts serve user uploads (media.pollinations.ai), which
-            // would show as a first-party host; our own apps use a pk_.
-            /(^|\.)(pollinations|myceli)\.ai\.?$/.test(url.hostname)
+            // Our hosts serve user uploads (media.pollinations.ai) and user-deployed
+            // sites (*.pollinations.app), which would show as first-party hosts;
+            // our own apps use a pk_.
+            /(^|\.)((pollinations|myceli)\.ai|pollinations\.app)\.?$/i.test(
+                url.hostname,
+            )
         ) {
             return null;
         }
@@ -49,7 +52,10 @@ export async function fetchClientMetadata(
             redirect: "manual",
             signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
-        if (response.status !== 200) return null;
+        if (response.status !== 200) {
+            await response.body?.cancel();
+            return null;
+        }
         const text = await readResponseText(
             response,
             MAX_DOCUMENT_BYTES,

@@ -514,7 +514,7 @@ describe("tracking observability", () => {
                 headers: {
                     "content-type": "application/json",
                     "cf-connecting-ip": "203.0.113.42",
-                    referer: "https://example.com/app",
+                    referer: "https://example.com/app?query=private-marker",
                 },
                 body: JSON.stringify({
                     model: "openai/gpt-5.4-nano",
@@ -563,10 +563,10 @@ describe("tracking observability", () => {
             isBilledUsage: true,
             tokenCountPromptText: 1000,
             tokenCountCompletionText: 500,
-            referrerUrl: "https://example.com/app",
-            referrerDomain: "example.com",
             ipSubnet: "203.0.113.0",
         });
+        expect(event).not.toHaveProperty("referrerUrl");
+        expect(event).not.toHaveProperty("referrerDomain");
         expect(event).not.toHaveProperty("cacheHit");
         expect(event).not.toHaveProperty("cacheKey");
         expect(event.totalPrice).toBeGreaterThan(0);
@@ -1157,7 +1157,9 @@ describe("tracking observability", () => {
             responseStatus: 503,
             isBilledUsage: false,
             errorResponseCode: "SERVICE_UNAVAILABLE",
-            errorMessage: "Generation coordination is unavailable",
+            errorMessage: expect.not.stringContaining(
+                "Generation coordination is unavailable",
+            ),
         });
         expect(
             events.find(({ name }) => name === "error_event")?.body,
@@ -1379,7 +1381,11 @@ describe("tracking observability", () => {
                 choices: [
                     { message: { content: "secret" }, finish_reason: "stop" },
                 ],
-                usage: { prompt_tokens: 0, completion_tokens: 0 },
+                usage: {
+                    prompt_tokens: 0,
+                    completion_tokens: 0,
+                    details: "private-marker",
+                },
             },
         ).fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -3472,7 +3478,6 @@ function requestTrackingFixture(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
-        referrerData: {},
     };
 }
 
@@ -3688,13 +3693,13 @@ describe("trackResponse modelUsed", () => {
             isBilledUsage: false,
             errorTracking: {
                 errorResponseCode: "upstream_stream_error",
-                errorMessage: error.message,
+                errorMessage: expect.not.stringContaining(error.message),
             },
             streamSummary: { chunks: events.length },
         });
     });
 
-    it("keeps choice.error.message when finish_reason is error", async () => {
+    it("classifies choice errors without keeping their messages", async () => {
         const error = {
             message: "tool call aborted: rate limited",
             code: "agent_error",
@@ -3720,16 +3725,16 @@ describe("trackResponse modelUsed", () => {
             isBilledUsage: false,
             errorTracking: {
                 errorResponseCode: "agent_error",
-                errorMessage: error.message,
+                errorMessage: expect.not.stringContaining(error.message),
             },
         });
     });
 
-    it("keeps the code and message of any terminal stream error", async () => {
+    it("discards free-form codes and messages on terminal stream errors", async () => {
         const error = {
             message: "Agent reused a tool call ID",
             type: "upstream_error",
-            code: "agent_error",
+            code: "private-marker",
         };
         const body = `data: ${JSON.stringify({
             choices: [],
@@ -3751,8 +3756,9 @@ describe("trackResponse modelUsed", () => {
             responseStatus: 502,
             isBilledUsage: false,
             errorTracking: {
-                errorResponseCode: "agent_error",
-                errorMessage: error.message,
+                errorResponseCode: "upstream_finish_reason_error",
+                errorMessage:
+                    "Upstream ended generation with finish_reason=error",
             },
         });
     });

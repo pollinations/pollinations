@@ -1,6 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { describe, expect, it } from "vitest";
 import { collectErrorData } from "@/middleware/track.ts";
+import { UserImageError } from "@/userImage.ts";
 
 describe("collectErrorData", () => {
     it("records the UpstreamError's explicit errorCode in analytics", () => {
@@ -12,6 +13,18 @@ describe("collectErrorData", () => {
         const data = collectErrorData(422, error);
 
         expect(data.errorResponseCode).toBe("content_policy_violation");
+    });
+
+    it("keeps a user image URL and the provider message out of analytics", () => {
+        const error = new UserImageError(
+            "Cannot download private-marker",
+            "failed_to_download_image",
+            new URL("https://private-marker.example/image"),
+        );
+        const data = collectErrorData(400, error);
+
+        expect(data.errorResponseCode).toBe("failed_to_download_image");
+        expect(JSON.stringify(data)).not.toContain("private-marker");
     });
 
     it("falls back to the status-derived code when no errorCode is set", () => {

@@ -60,13 +60,12 @@ export async function sendToTinybird(
         });
 
         if (!response.ok) {
-            log.error("Tinybird API error: status={status} error={error}", {
+            log.error("Tinybird API error: status={status}", {
                 status: response.status,
-                error: await response.text(),
             });
         }
-    } catch (error) {
-        log.error("Failed to send event to Tinybird: {error}", { error });
+    } catch {
+        log.error("Failed to send event to Tinybird");
     }
 }
 

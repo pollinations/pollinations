@@ -2158,7 +2158,7 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
         isBilledUsage: false,
         totalPrice: 0,
         errorResponseCode: "upstream_error",
-        errorMessage: "provider failed",
+        errorMessage: expect.not.stringContaining("provider failed"),
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });

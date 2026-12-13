@@ -191,9 +191,8 @@ async function settleUsage(
         markupRate: deduction?.markup?.markupRate ?? 0,
         errorResponseCode:
             usage.status >= 400 ? String(usage.status) : undefined,
-        errorSource:
-            usage.status >= 400 ? `${server.id}.${usage.tool}` : undefined,
-        errorMessage: usage.status >= 400 ? usage.error : undefined,
+        // The receipt's tool name and error text can come from the caller.
+        errorSource: usage.status >= 400 ? server.id : undefined,
     };
     c.executionCtx.waitUntil(
         sendToTinybird(

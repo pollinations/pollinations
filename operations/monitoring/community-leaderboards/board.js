@@ -53,7 +53,10 @@ export function escapeHtml(value) {
 }
 
 export function sanitizeInlineCode(value) {
-    return String(value ?? "").replace(/[`\r\n\x00-\x1f\x7f]/g, " ");
+    return Array.from(String(value ?? ""), (ch) => {
+        const c = ch.charCodeAt(0);
+        return ch === "`" || c <= 0x1f || c === 0x7f ? " " : ch;
+    }).join("");
 }
 
 function clampPct(value) {

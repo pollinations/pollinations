@@ -283,6 +283,11 @@ export const mcpRoutes = new Hono<Env>()
     })
     .all("/mcp/:serverId", async (c) => {
         const user = c.var.auth.requireUser();
+        // Prepaid keys share one holding account, which every MCP server
+        // would act on for all buyers alike.
+        if (isPrepaidKey(c.var.auth.apiKey)) {
+            throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
+        }
         const message =
             c.req.method === "POST"
                 ? await c.req.raw
@@ -302,14 +307,6 @@ export const mcpRoutes = new Hono<Env>()
         const server = getMcpServerDefinition(serverId);
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
-        }
-        if (
-            isPrepaidKey(c.var.auth.apiKey) &&
-            (server.userScoped || server.id === "machines")
-        ) {
-            throw new HTTPException(403, {
-                message: PREPAID_KEY_REFUSAL,
-            });
         }
         if (server.agents === false && c.var.auth.agentRun) {
             throw new HTTPException(403, {

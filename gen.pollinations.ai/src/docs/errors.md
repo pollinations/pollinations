@@ -18,7 +18,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an explicit output-token limit exhausted without an answer (`output_token_limit_exceeded`) |
 | `401` | `UNAUTHORIZED` | Missing or invalid API key |
 | `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
-| `403` | `FORBIDDEN` | API key lacks required permission |
+| `403` | `FORBIDDEN` | API key lacks required permission, or an x402 prepaid key used something other than generation |
 | `404` | `NOT_FOUND` | Unknown path or resource, such as a file or sandbox (an unknown model returns `400`) |
 | `413` | `PAYLOAD_TOO_LARGE` | Request body or inline media exceeds the size limit |
 | `422` | `UNPROCESSABLE_ENTITY` | Content policy violation |

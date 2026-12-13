@@ -2804,8 +2804,8 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                // Prepaid keys share one holding account. Without an owner,
-                // media lets them upload inputs but not list or manage uploads.
+                // Prepaid keys share one holding account, so they have no
+                // owner here; media refuses keys without one.
                 userId: isPrepaidKey(apiKey)
                     ? null
                     : (c.var.auth.user?.id ?? null),

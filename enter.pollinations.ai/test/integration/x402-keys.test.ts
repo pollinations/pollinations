@@ -277,7 +277,7 @@ describe("x402 prepaid API keys", () => {
             { headers: { Authorization: `Bearer ${issued.key}` } },
         );
         expect(listKeys.status).toBe(403);
-        // Media trusts this owner; buyers share one, so they get none.
+        // Buyers share one owner, so media sees none and refuses the key.
         const key = await SELF.fetch("http://localhost:3000/api/account/key", {
             headers: { Authorization: `Bearer ${issued.key}` },
         });

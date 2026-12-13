@@ -5,6 +5,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
+import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -820,7 +821,7 @@ test("refuses agent run tokens on Connectors", async () => {
     expect(response.status).toBe(403);
 });
 
-test("prepaid keys and their agents cannot open account-scoped MCP services", async () => {
+test("prepaid keys and their agents cannot open any MCP server", async () => {
     const mocks = createFetchMock({ tinybird: createMockTinybird() });
     await mocks.enable("tinybird");
     onTestFinished(teardownFetchMock);
@@ -836,7 +837,7 @@ test("prepaid keys and their agents cannot open account-scoped MCP services", as
         agentModelId: "community/owner/agent",
     });
     for (const key of [prepaid.key, run]) {
-        for (const server of ["computer", "composio", "machines"]) {
+        for (const server of ["pollinations", "exa", "computer", "machines"]) {
             const ctx = createExecutionContext();
             const response = await worker.fetch(
                 new Request(`https://gen.pollinations.ai/mcp/${server}`, {
@@ -855,6 +856,9 @@ test("prepaid keys and their agents cannot open account-scoped MCP services", as
                 ctx,
             );
             expect(response.status, server).toBe(403);
+            expect(await response.text(), server).toContain(
+                PREPAID_KEY_REFUSAL,
+            );
             await waitOnExecutionContext(ctx);
         }
     }

@@ -1579,6 +1579,30 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     assert.equal(requests.length, 3);
 });
 
+test("DataCite search and DOI lookup prefer the main title over a subtitle", async (t) => {
+    const item = {
+        id: "10.5281/zenodo.1234",
+        attributes: {
+            titles: [
+                { title: "Supplementary tables", titleType: "Subtitle" },
+                { title: "A study of train timetables" },
+                { title: "Rail schedules", titleType: "AlternativeTitle" },
+            ],
+        },
+    };
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/dois")
+            return Response.json({ data: [item], meta: { total: 1 } });
+        return Response.json({ data: item });
+    });
+    const c = await client(t);
+    const search = await call(c, "datacite_search", { query: "train" });
+    assert.equal(value(search).results[0].title, "A study of train timetables");
+    const detail = await call(c, "datacite_doi", { doi: item.id });
+    assert.equal(value(detail).title, "A study of train timetables");
+});
+
 test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {
         assert.equal(new URL(input).hostname, "api.datacite.org");

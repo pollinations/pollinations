@@ -1,14 +1,14 @@
-import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
-import {
-    FREE_MODEL_RPM,
-    isFreeCatalogModel,
-} from "@shared/registry/registry.ts";
+import { FREE_MODEL_RPM } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { CommunityModelRateLimiter } from "../durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../env.ts";
-import { type FallbackCandidate, skipsModel } from "../fallback.ts";
+import {
+    type FallbackCandidate,
+    isFreeCatalogCandidate,
+    skipsModel,
+} from "../fallback.ts";
 
 export async function enforceModelRateLimit(
     c: Context<Env>,
@@ -24,14 +24,7 @@ export async function enforceModelRateLimit(
     // A provider fallback serves the original request. A caller's list can
     // enter the free pool later, but still uses only one slot per request.
     if (c.var.freeModelAdmitted || (!inList && candidate.entry)) return;
-    const { definition, communityEndpoint } = candidate;
-    if (
-        definition &&
-        isFreeCatalogModel(
-            definition,
-            communityEndpoint && usesAgentRunToken(communityEndpoint),
-        )
-    ) {
+    if (isFreeCatalogCandidate(candidate)) {
         await checkLimit(c, null, FREE_MODEL_RPM, inList);
         c.set("freeModelAdmitted", true);
     }

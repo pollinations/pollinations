@@ -1,5 +1,9 @@
 import { ModelCapabilitySchema } from "@shared/registry/model-info.ts";
-import { MODEL_CATEGORIES } from "@shared/registry/registry.ts";
+import {
+    FREE_MODEL_MIN_CREDIT,
+    FREE_MODEL_RPM,
+    MODEL_CATEGORIES,
+} from "@shared/registry/registry.ts";
 import { z } from "zod";
 
 export const splitList = (value: string) =>
@@ -48,10 +52,12 @@ export const ModelListQueryParamsSchema = z.object({
         description:
             "`true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both.",
     }),
-    free: z.enum(["true", "false", "1", "0"]).optional().meta({
-        description:
-            "`true`/`1` returns only free models. Every price must be zero, with no surcharge or paid credit requirement. Agents are excluded because the generations they make are billed to the caller. `false`/`0` returns the rest. Prices can change before a request is made.",
-    }),
+    free: z
+        .enum(["true", "false", "1", "0"])
+        .optional()
+        .meta({
+            description: `\`true\`/\`1\` returns only free models. Every price must be zero, with no surcharge. Agents and paid-only models are excluded. Generation requires at least $${FREE_MODEL_MIN_CREDIT.toFixed(2)} in either quest credit or paid credit. All free models share ${FREE_MODEL_RPM} requests per minute per account. \`false\`/\`0\` returns the rest. Prices can change before a request is made.`,
+        }),
     min_success_rate: z.coerce.number().min(0).max(100).optional().meta({
         description:
             "Minimum success rate (0-100) for public community models and agents, replacing the default reliable cutoff. Entries without a measured success rate are excluded. Official models and private models are unaffected.",

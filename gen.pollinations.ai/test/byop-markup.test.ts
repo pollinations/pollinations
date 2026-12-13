@@ -460,6 +460,22 @@ describe("BYOP markup", () => {
         });
     });
 
+    it("allows a priced request to spend the last $0.05 below the free-model minimum", async () => {
+        const userId = await createBalanceUser("small-purchase", {
+            tier: 0,
+            pack: 0.05,
+        });
+        const vars = {
+            auth: { user: { id: userId } },
+            balance: { getBalance: (id: string) => getUserBalance(db, id) },
+            attemptCost: () => 0.05,
+            model: testModel(),
+        } as unknown as Parameters<typeof checkBalance>[0];
+        await expect(
+            checkBalance(vars, env, vars.model, true),
+        ).resolves.toBeUndefined();
+    });
+
     it("uses positive balance as the fallback when model estimate is zero", async () => {
         const vars = {
             auth: {

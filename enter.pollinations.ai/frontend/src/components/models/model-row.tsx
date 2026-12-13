@@ -14,6 +14,10 @@ import {
 } from "@pollinations/ui/gen";
 import { isNewModel } from "@shared/model-recency.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import {
+    FREE_MODEL_MIN_CREDIT,
+    FREE_MODEL_RPM,
+} from "@shared/registry/registry.ts";
 import { type FC, Fragment } from "react";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
@@ -83,6 +87,12 @@ type ModelRowProps = {
     model: ModelPrice;
 };
 
+function freeModelAccess(model: ModelPrice): string {
+    return isPaidOnly(model)
+        ? "No charge per request. You need a positive paid credit balance."
+        : `No charge per request. You need at least $${FREE_MODEL_MIN_CREDIT.toFixed(2)} in either quest credit or paid credit. All free models share ${FREE_MODEL_RPM} requests per minute per account.`;
+}
+
 export const PerPollenEstimate: FC<{
     model: ModelPrice;
     ledger?: boolean;
@@ -92,18 +102,12 @@ export const PerPollenEstimate: FC<{
     const isUnavailable = value === "—";
     const requestLabel = value === "1" ? "request" : "requests";
     const tooltipLabel = isFree
-        ? "This model is free to use."
+        ? freeModelAccess(model)
         : isUnavailable
           ? "Usage data from the last 7 days is unavailable, so this estimate cannot be calculated."
           : `About ${value} ${requestLabel} per $1. Estimated from the median observed cost over the last 7 days.`;
     const tooltip = isFree ? (
-        <span>
-            This model is{" "}
-            <strong className="font-semibold text-theme-text-strong">
-                free
-            </strong>{" "}
-            to use.
-        </span>
+        tooltipLabel
     ) : isUnavailable ? (
         <span>
             <strong className="font-semibold text-theme-text-strong">
@@ -261,7 +265,14 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                     pricing={pricing}
                     className="w-full"
                     align="left"
-                    requestBadge={<BalanceAccessChip access={balanceAccess} />}
+                    requestBadge={
+                        <BalanceAccessChip
+                            access={balanceAccess}
+                            explanation={
+                                model.free ? freeModelAccess(model) : undefined
+                            }
+                        />
+                    }
                     hasTools={pollinationsTools}
                     requestEstimate={
                         !model.agent && (

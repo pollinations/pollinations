@@ -715,6 +715,7 @@ export const isFreeModel = (definition: ModelDefinition): boolean =>
     );
 
 export const FREE_MODEL_RPM = 5;
+export const FREE_MODEL_MIN_CREDIT = 0.1;
 
 // Agents can bill the caller for delegated work even when their own price is zero.
 export function isFreeCatalogModel(

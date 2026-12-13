@@ -34,7 +34,7 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
-| `free` | `true`/`1` for zero-price models that accept Quest balance and have no surcharges. Excludes agents. |
+| `free` | `true`/`1` for zero-price models that accept quest credit and have no surcharges. Excludes agents. |
 | `limit` | At most this many models (1-500), in catalog order |
 
 They apply after the access, source and reliability rules above, so `limit`
@@ -128,8 +128,12 @@ For registration, publishing, pricing, fallbacks, and health monitoring, see [Pu
 
 ## Pollinations-imposed limits
 
-All models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
-share **5 requests per minute per account** across all API keys. An account
+Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
+require **at least $0.10 in either quest credit or paid credit**. One eligible
+balance must meet the minimum on its own. Free requests do not reserve or
+deduct credit. The minimum does not apply to priced models.
+
+Free models share **5 requests per minute per account** across all API keys. An account
 can start up to five free generations at once and regains one slot every
 12 seconds. A model can have a lower limit. Switching keys or models does
 not reset the shared limit. On `429`, wait for the delay in `Retry-After`.

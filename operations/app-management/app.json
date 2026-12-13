@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Pollinations Creative",
+    "url": null,
+    "description": "An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "1715404020",
+    "githubUserId": "62001828",
+    "repositoryUrl": "https://github.com/1715404020/pollinations-creative-skill",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-08",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21624",
+    "approvedDate": "2026-12-13",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/dc70c4f7-021b-4274-94d0-956a8dd15273"
+  },
+  {
     "emoji": "🛠️",
     "name": "Pollinations Towers",
     "url": "https://1715404020.github.io/pollinations-towers",

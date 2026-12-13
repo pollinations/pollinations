@@ -189,7 +189,10 @@ export class Computer extends withWorkspace(
         }
         const workspace = await getWorkspace(this);
         await seedReadme(workspace);
-        const server = createComputerMcpServer(workspace);
+        let executed = 0;
+        const server = createComputerMcpServer(workspace, () => {
+            executed += 1;
+        });
         // JSON responses (not SSE) so the usage receipt can be attached once
         // the tool has finished.
         const transport = new WebStandardStreamableHTTPServerTransport({
@@ -199,7 +202,10 @@ export class Computer extends withWorkspace(
         const response = await transport.handleRequest(request, {
             parsedBody: payload,
         });
-        return withMcpUsageHeaders(response, toolCallUsage(payload, response));
+        return withMcpUsageHeaders(
+            response,
+            toolCallUsage(payload, response, executed),
+        );
     }
 }
 
@@ -217,15 +223,22 @@ function parseJsonRpc(text: string): JsonRpcPayload {
     }
 }
 
-// Flat rate per successful tool call; discovery requests are free.
-function toolCallUsage(payload: JsonRpcPayload, response: Response) {
-    if (payload.method !== "tools/call" || !response.ok) return undefined;
+// Flat rate per tool call whose command started, whatever its exit code.
+// Discovery, notifications (the handler never runs), invalid arguments and
+// failures before the command starts send no receipt, so Gen releases the
+// hold. Gen refuses JSON-RPC batches.
+function toolCallUsage(
+    payload: JsonRpcPayload,
+    response: Response,
+    executed: number,
+) {
+    if (executed === 0) return undefined;
     return {
-        cost: COMPUTER_TOOL_CALL_PRICE,
+        cost: COMPUTER_TOOL_CALL_PRICE * executed,
         tool: payload.params?.name ?? "unknown",
         status: response.status,
         adjustmentId: TOOL_CALL_RATE,
-        adjustmentUnits: 1,
+        adjustmentUnits: executed,
     };
 }
 

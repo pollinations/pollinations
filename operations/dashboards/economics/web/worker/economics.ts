@@ -42,7 +42,7 @@ export const economicsRoutes = new Hono<Env>()
         ) {
             throw new HTTPException(503, {
                 message:
-                    "TINYBIRD_POLLEN_PIPE must select the production or staging Pollen endpoint",
+                    "TINYBIRD_POLLEN_PIPE must select the production or staging credit usage endpoint",
             });
         }
         const origin = new URL(c.env.TINYBIRD_INGEST_URL).origin;

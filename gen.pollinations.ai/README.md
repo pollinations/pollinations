@@ -63,10 +63,9 @@ curl http://localhost:8788/models
 ```bash
 # Deploy to staging
 npm run deploy:staging
-
-# Deploy to production (requires enter worker deployed first)
-npm run deploy:production
 ```
+
+Deploy production through the [Deploy / Cloudflare production workflow](../.github/workflows/deploy-cloudflare-production.yml) on the `production` branch. Do not run `npm run deploy:production` locally.
 
 **Note:** The target worker (`pollinations-enter`) must be deployed before `pollinations-gen`.
 

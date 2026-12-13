@@ -128,7 +128,7 @@ test("reports all failing endpoints without reflecting provider response bodies"
     expect(requested).toEqual(REQUIRED_PIPES);
 });
 
-test("validates the configured staging Pollen snapshot using the same Pollen contract", async () => {
+test("validates the configured staging credit usage snapshot using the same credit usage contract", async () => {
     const requested = [];
     await checkTinybirdContract({
         api: "https://tinybird.test",

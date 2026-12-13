@@ -20,6 +20,22 @@ function sessionToken(): Promise<string> {
     const current: { token: Promise<string>; expiresAt: number } = {
         token: apiClient["session-token"].$post().then(async (response) => {
             if (!response.ok) {
+                // An existing browser session can lose staging access. Keep
+                // the API's 403 intact and reuse the sign-in refusal screen.
+                if (
+                    response.status === 403 &&
+                    globalThis.location &&
+                    globalThis.location.pathname !== "/error"
+                ) {
+                    const body = (await response.json().catch(() => null)) as {
+                        error?: { message?: string };
+                    } | null;
+                    if (body?.error?.message === "staging is invite-only") {
+                        globalThis.location.replace(
+                            "/error?error=staging_is_invite-only",
+                        );
+                    }
+                }
                 throw new Error(`Failed to start session (${response.status})`);
             }
             const { token, expiresIn } = await response.json();

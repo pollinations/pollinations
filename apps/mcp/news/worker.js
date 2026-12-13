@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { discoverTools } from "./tools/discover.js";
 import { earthquakeTools } from "./tools/earthquakes.js";
 import { feeds } from "./tools/feeds.js";
+import { githubTools } from "./tools/github.js";
 import { hackernews } from "./tools/hackernews.js";
 import { lobstersTools } from "./tools/lobsters.js";
 import { mostReadTools } from "./tools/most-read.js";
@@ -25,6 +26,7 @@ const handler = createMcpHandler(
             ...weatherTools,
             ...lobstersTools,
             ...mostReadTools,
+            ...githubTools,
         ]) {
             server.registerTool(
                 name,

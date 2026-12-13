@@ -22,6 +22,8 @@ export type GenerationErrorSnapshot = {
     httpStatus: number;
     headers: [string, string][];
     body: Uint8Array;
+    /** A balance refusal's chat wording; the body holds the API wording, with the key's amounts. */
+    chatMessage?: string;
 };
 
 export type GenerationCacheIdentity = {
@@ -188,9 +190,11 @@ function paymentRefusal(
         typeof body.fixUrl !== "string"
     )
         return undefined;
+    const apiMessage = body.message;
     return new PaymentRequiredError(
         body.code as PaymentRequiredError["errorCode"],
-        body.message,
+        (_link, isApiResponse) =>
+            isApiResponse ? apiMessage : (error.chatMessage ?? apiMessage),
         body.fixUrl,
     );
 }
@@ -256,15 +260,7 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                     "Cache-Control": "private, no-store",
                 });
             } catch (error) {
-                c.get("log").error(
-                    "Async generation submission failed: {error}",
-                    {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    },
-                );
+                c.get("log").error("Async generation submission failed");
                 throw new HTTPException(503, {
                     message: "Generation coordination is unavailable",
                     cause: error,
@@ -297,18 +293,33 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 retryable?: boolean;
             };
             c.get("log").error(
-                "Generation coordination failed before completion: {errorMessage}",
+                "Generation coordination failed before completion",
                 {
-                    errorMessage: rpcError?.message ?? String(error),
-                    durableObjectReset: rpcError?.durableObjectReset,
-                    overloaded: rpcError?.overloaded,
-                    retryable: rpcError?.retryable,
+                    durableObjectReset: rpcError?.durableObjectReset === true,
+                    overloaded: rpcError?.overloaded === true,
+                    retryable: rpcError?.retryable === true,
                 },
             );
-            coordinationError = new HTTPException(503, {
-                message: "Generation coordination is unavailable",
-                cause: error,
-            });
+            // The run may still be going and will bill this request, so wait
+            // for it once. join() never starts a run; Cloudflare advises
+            // against calling again after an overload. A stub that threw
+            // stays broken, so join through a new one.
+            const joined = rpcError?.overloaded
+                ? null
+                : ((await c.env.GENERATION_COORDINATOR.getByName(name)
+                      .join(job.cache)
+                      .catch(() => null)) as GenerationOutcome | null);
+            if (
+                joined &&
+                !(joined.status === "failed" && joined.ranFor !== job.requestId)
+            ) {
+                outcome = joined;
+            } else {
+                coordinationError = new HTTPException(503, {
+                    message: "Generation coordination is unavailable",
+                    cause: error,
+                });
+            }
         }
         if (outcome?.status === "uncached") {
             if (c.var.track) c.var.track.detachedExecutionTracked = true;
@@ -336,10 +347,7 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 cache.key,
             );
         } catch (error) {
-            c.get("log").error(
-                "Error reading completed generation from cache: {error}",
-                { error },
-            );
+            c.get("log").error("Error reading completed generation from cache");
             throw (
                 coordinationError ??
                 new HTTPException(503, {

@@ -1,0 +1,56 @@
+DESCRIPTION >
+    Recent generated files received by one account, optionally within one connected app.
+
+TOKEN tinybird_read READ
+
+NODE media_library_receipts_node
+SQL >
+    %
+    SELECT id, original_time AS stored_at, delivery_time AS received_at
+    FROM (
+        SELECT
+            id,
+            maxIf(stored_at, removed = 0) AS original_time,
+            argMaxIf(received_at, (stored_at, received_at), removed = 0) AS delivery_time,
+            maxIf(received_at, removed = 1) AS removed_time,
+            -- The latest version's filled row: a regenerated file can come
+            -- from another model, and backfilled rows sit beside empty ones.
+            argMaxIf(model, (stored_at, model != ''), removed = 0) AS file_model,
+            argMaxIf(content_type, (stored_at, content_type != ''), removed = 0) AS file_type
+        FROM (
+            SELECT id, stored_at, received_at, model, content_type, 0 AS removed
+            FROM media_library_receipts
+            WHERE user_id = {{ String(user_id) }}
+              AND received_at > toUnixTimestamp(now() - INTERVAL 30 DAY)
+              {% if defined(app_id) %} AND app_id = {{ String(app_id) }} {% end %}
+              {% if defined(id) %} AND id = {{ String(id) }} {% end %}
+              {% if defined(ids) %} AND id IN {{ Array(ids, 'String') }} {% end %}
+            UNION ALL
+            -- A dashboard removal (app_id '') applies in every app; an
+            -- app's removal only in that app.
+            SELECT id, '', removed_at, '', '', 1
+            FROM media_library_removals
+            WHERE user_id = {{ String(user_id) }}
+              {% if defined(app_id) %} AND app_id IN ('', {{ String(app_id) }})
+              {% else %} AND app_id = ''
+              {% end %}
+              {% if defined(id) %} AND id = {{ String(id) }} {% end %}
+              {% if defined(ids) %} AND id IN {{ Array(ids, 'String') }} {% end %}
+        )
+        GROUP BY id
+    )
+    -- Hidden until a delivery after its latest removal. A removal waits for
+    -- the next second before it returns, so a later delivery always has a
+    -- later timestamp.
+    WHERE delivery_time > removed_time
+    {% if defined(model) %}
+        AND positionCaseInsensitive(file_model, {{ String(model) }}) > 0
+    {% end %}
+    {% if defined(media_type) %} AND startsWith(file_type, concat({{ String(media_type) }}, '/')) {% end %}
+    {% if defined(before_time) and defined(before_id) %}
+        AND (delivery_time, id) < ({{ UInt32(before_time) }}, {{ String(before_id) }})
+    {% end %}
+    ORDER BY delivery_time DESC, id DESC
+    LIMIT {{ UInt32(limit, 21) }}
+
+TYPE endpoint

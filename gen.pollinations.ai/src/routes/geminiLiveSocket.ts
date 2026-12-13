@@ -44,6 +44,8 @@ export function proxyGeminiLive(
         select: (candidate: FallbackCandidate) => void;
         usage: (usage: Usage) => void;
         settle: () => void;
+        /** Receives the way to end the session when its funds run out. */
+        stop: (end: (message: string) => void) => void;
     },
 ): Response {
     const [client, downstream] = Object.values(new WebSocketPair()) as [
@@ -62,31 +64,41 @@ export function proxyGeminiLive(
         if (!disconnected && downstream.readyState === WebSocket.OPEN)
             downstream.send(JSON.stringify(event));
     };
-    const finish = (message?: string) => {
+    const finish = (message?: string, code = "provider_error") => {
         if (lifetime.signal.aborted) return;
         clearTimeout(drainTimer);
         clearTimeout(turnTimer);
         lifetime.abort();
         queue.length = 0;
+        const providerFailed = code === "provider_error";
         if (message) {
-            c.get("log")
-                .getChild("realtime")
-                .error("Gemini Live session failed: {message}", { message });
+            if (providerFailed)
+                c.get("log")
+                    .getChild("realtime")
+                    .error("Gemini Live session failed: {message}", {
+                        message,
+                    });
             sendClient({
                 type: "error",
                 event_id: `event_${crypto.randomUUID()}`,
                 error: {
-                    type: "server_error",
-                    code: "provider_error",
+                    type: providerFailed
+                        ? "server_error"
+                        : "invalid_request_error",
+                    code,
                     message,
                 },
             });
         }
         if (selected?.readyState === WebSocket.OPEN) selected.close();
         if (downstream.readyState !== WebSocket.CLOSED)
-            downstream.close(message ? 1011 : 1000, message);
+            downstream.close(
+                message ? (providerFailed ? 1011 : 1008) : 1000,
+                message,
+            );
         billing.settle();
     };
+    billing.stop((message) => finish(message, "insufficient_balance"));
 
     const model = c.var.model.resolved;
     const transcribing = model === GEMINI_TRANSCRIBE;

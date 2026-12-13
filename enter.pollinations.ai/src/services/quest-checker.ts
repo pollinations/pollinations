@@ -1,7 +1,11 @@
 import { getLogger } from "@logtape/logtape";
-import { claimReward, recordRewards } from "@shared/billing/rewards.ts";
+import {
+    claimReward,
+    recordRewards,
+    rewardKey,
+} from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { QUEST_GROUPS } from "./quests/index.ts";
 import {
@@ -123,8 +127,45 @@ export async function checkQuestsForUser(
     return result;
 }
 
+// A replacement account can see which one-time offers are unavailable,
+// without inheriting the deleted account's reward history or balance.
+export async function previousQuestClaims(
+    ctx: QuestEvaluationContext,
+    userId: string,
+): Promise<Record<string, "claimed" | "unclaimed">> {
+    const user = await loadQuestUser(ctx.db, userId);
+    if (!user || (user.githubId == null && !user.googleId)) return {};
+
+    // Discord uses a different identity. GitHub contributions use individual
+    // issues/PRs, so this lookup never needs to fetch the GitHub board.
+    const lists = await Promise.all(
+        QUEST_GROUPS.filter(
+            (group) =>
+                group.id !== "discord-community" &&
+                group.id !== "github-contributions",
+        ).map((group) => group.listQuestCards(ctx)),
+    );
+    const keys = lists
+        .flat()
+        .filter((card) => card.state === "available" && !card.repeatable)
+        .map((card) => rewardKey(card.id, user));
+    const { rewards } = schema;
+    const rows = await ctx.db
+        .select({ questId: rewards.questId, claimedAt: rewards.claimedAt })
+        .from(rewards)
+        .where(
+            and(isNull(rewards.userId), inArray(rewards.idempotencyKey, keys)),
+        );
+    const previous: Record<string, "claimed" | "unclaimed"> = {};
+    for (const row of rows) {
+        if (row.questId)
+            previous[row.questId] = row.claimedAt ? "claimed" : "unclaimed";
+    }
+    return previous;
+}
+
 async function loadQuestUser(
-    db: ReturnType<typeof drizzle<typeof schema>>,
+    db: QuestEvaluationContext["db"],
     userId: string,
 ): Promise<(QuestUser & { email: string }) | null> {
     const rows = await db

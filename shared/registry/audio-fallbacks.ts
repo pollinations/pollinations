@@ -36,6 +36,12 @@ export const AUDIO_FALLBACKS = {
             cost: { promptAudioSeconds: 0.1 / 3600 },
         },
     },
+    "microsoft/mai-transcribe-2.5": {
+        "microsoft/mai-transcribe-2.5:vercel": {
+            provider: "vercel",
+            cost: { promptAudioSeconds: 0.1 / 3600 },
+        },
+    },
     "microsoft/mai-voice-2.1": {
         "microsoft/mai-voice-2.1:vercel": {
             provider: "vercel",

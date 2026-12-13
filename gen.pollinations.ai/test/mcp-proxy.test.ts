@@ -5,9 +5,11 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
+import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
+import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
@@ -32,6 +34,113 @@ const MCP_REQUEST = {
         arguments: {},
     },
 };
+
+test.for(["staging", "production"] as const)(
+    "publishes Code Mode for external agents in %s",
+    async (environment) => {
+        const prefix = environment === "staging" ? "staging." : "";
+        const origin = `https://${prefix}gen.pollinations.ai`;
+        const endpoint = `${origin}/mcp/pollinations-code`;
+        const fetchPath = async (path: string) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(origin + path),
+                { ...env, ENVIRONMENT: environment },
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            return response;
+        };
+        for (const path of [
+            "/mcp",
+            "/.well-known/ai-catalog.json",
+            "/.well-known/ard.json",
+        ]) {
+            expect(await (await fetchPath(path)).text()).toContain(endpoint);
+        }
+        const card = await fetchPath("/mcp/pollinations-code/server-card");
+        expect(card.status).toBe(200);
+        expect((await fetchPath("/mcp/pollinations-code")).status).toBe(401);
+    },
+);
+
+test("requires a funded direct key and shares the code execution limit across an account’s keys", async () => {
+    const funded = await createTestApiKey({ user: { tierBalance: 1 } });
+    const empty = await createTestApiKey({
+        user: { tierBalance: 1 },
+        pollenBudget: 0,
+    });
+    const wallet = await createTestApiKey();
+    const secondKey = await createTestApiKey({ userId: funded.userId });
+    const otherAccount = await createTestApiKey({ user: { tierBalance: 1 } });
+    const production = {
+        ...env,
+        ENVIRONMENT: "production" as const,
+    };
+    const call = async (key: string, method = "tools/call") => {
+        const ctx = createExecutionContext();
+        const res = await worker.fetch(
+            new Request("https://gen.pollinations.ai/mcp/pollinations-code", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method,
+                    ...(method === "tools/call"
+                        ? {
+                              params: {
+                                  name: "code",
+                                  arguments: { code: "async () => 1" },
+                              },
+                          }
+                        : {}),
+                }),
+            }),
+            production,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return res;
+    };
+    const session = await signSessionToken({
+        secret: env.BETTER_AUTH_SECRET,
+        userId: funded.userId,
+    });
+    const agent = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: funded.id,
+        parentRequestId: crypto.randomUUID(),
+    });
+    expect((await call("sk_invalid")).status).toBe(401);
+    expect((await call(session)).status).toBe(401);
+    expect((await call(agent)).status).toBe(403);
+    expect((await call(empty.key)).status).toBe(402);
+    expect((await call(wallet.key)).status).toBe(402);
+    expect((await call(wallet.key, "tools/list")).status).toBe(200);
+    const execution = await call(funded.key);
+    expect(execution.status).toBe(200);
+    expect(await execution.json()).toEqual({
+        authorization: `Bearer ${funded.key}`,
+    });
+    // Ten runs per account per minute, whichever of its keys sends them.
+    for (let run = 2; run <= 10; run++) {
+        const key = run % 2 ? funded.key : secondKey.key;
+        expect((await call(key)).status).toBe(200);
+    }
+    const limited = await call(funded.key);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect((await call(secondKey.key)).status).toBe(429);
+    expect((await call(otherAccount.key)).status).toBe(200);
+    expect(await getUserBalance(drizzle(env.DB), funded.userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 0,
+    });
+});
 
 test("lists the MCP servers exposed through Gen", async () => {
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp");
@@ -231,6 +340,19 @@ test("lists the MCP servers exposed through Gen", async () => {
                 pricing: {
                     description:
                         "Research lookups are free. No additional MCP fee.",
+                    rates: [],
+                },
+            },
+            {
+                id: "pollinations-code",
+                alpha: true,
+                name: "Pollinations Code",
+                description:
+                    "Run JavaScript that combines Pollinations discovery and generation tools.",
+                url: "https://gen.pollinations.ai/mcp/pollinations-code",
+                pricing: {
+                    description:
+                        "Generation uses the selected model's listed rate. No additional execution fee.",
                     rates: [],
                 },
             },
@@ -549,6 +671,42 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
+test("fails with 502 and charges nothing when a receipt is malformed", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const response = await SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            ...MCP_REQUEST,
+            params: { name: "broken", arguments: {} },
+        }),
+    });
+
+    // A receipt Gen can't bill fails the call and names the server, so the
+    // server gets fixed instead of running unbilled.
+    expect(response.status).toBe(502);
+    const body = await response.json<{ error: { message: string } }>();
+    expect(body.error.message).toBe(
+        "Exa Search returned an invalid usage receipt, so this call was not charged.",
+    );
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 0,
+    });
+    // The hold reserved before the call is released, not left for an hour.
+    const holds = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .first<{ n: number }>();
+    expect(holds?.n).toBe(0);
+});
+
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1 },
@@ -575,7 +733,9 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
+// Every server goes through the proxy's JSON inspection, so every server
+// needs the same pre-parse cap, including an id the catalog does not know.
+test.for([...MCP_SERVERS.map(({ id }) => id), "unknown"])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();
@@ -662,6 +822,49 @@ test("refuses agent run tokens on Connectors", async () => {
     expect(response.status).toBe(403);
 });
 
+test("prepaid keys and their agents cannot open any MCP server", async () => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const prepaid = await createTestApiKey({
+        createdVia: "x402",
+        user: { packBalance: 2 },
+        pollenBudget: 2,
+    });
+    const run = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: prepaid.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent",
+    });
+    for (const key of [prepaid.key, run]) {
+        for (const server of ["pollinations", "exa", "computer", "machines"]) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/mcp/${server}`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        jsonrpc: "2.0",
+                        id: 1,
+                        method: "tools/list",
+                    }),
+                }),
+                env,
+                ctx,
+            );
+            expect(response.status, server).toBe(403);
+            expect(await response.text(), server).toContain(
+                PREPAID_KEY_REFUSAL,
+            );
+            await waitOnExecutionContext(ctx);
+        }
+    }
+});
+
 test("gives each agent its own Computer on the account, kept across runs", async () => {
     const parent = await createTestApiKey({
         user: { packBalance: 1 },
@@ -704,8 +907,9 @@ test("gives each agent its own Computer on the account, kept across runs", async
     expect(await computerFor(parent.key)).not.toBe(agentOne);
 });
 
+// The dashboard calls gen with its session token only for sandboxes.
 test.for(["composio", "computer"])(
-    "routes the account owner's dashboard session to %s",
+    "refuses a dashboard session on %s",
     async (serverId) => {
         const { userId } = await createTestApiKey({
             user: { packBalance: 1 },
@@ -726,8 +930,8 @@ test.for(["composio", "computer"])(
             },
         );
 
-        expect(response.status).toBe(200);
-        expect(await response.text()).toContain(userId);
+        expect(response.status).toBe(401);
+        expect(await response.text()).not.toContain(userId);
     },
 );
 
@@ -830,6 +1034,54 @@ test("records a Repo search's real cost while a funded wallet pays nothing", asy
             isBilledUsage: false,
         }),
     ]);
+});
+
+test("reports the MCP server and status without receipt text on failed calls", async () => {
+    const tinybird = createMockTinybird();
+    const mocks = createFetchMock({ tinybird });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const { key } = await createTestApiKey();
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/mcp/repo", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name: "read_file", arguments: {} },
+            }),
+        }),
+        {
+            ...env,
+            REPO_MCP: {
+                connect: env.REPO_MCP.connect,
+                fetch: async () =>
+                    withMcpUsageHeaders(new Response("{}"), {
+                        status: 503,
+                        tool: "private-marker",
+                        error: "private-marker",
+                        cost: 0,
+                        adjustmentId: "repo.read_file.v1",
+                        adjustmentUnits: 1,
+                    }),
+            },
+        },
+        ctx,
+    );
+    expect(response.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    expect(tinybird.state.events[0]).toMatchObject({
+        errorMessage: "MCP repo failed (503 SERVICE_UNAVAILABLE)",
+        errorSource: "repo",
+        isBilledUsage: false,
+    });
+    expect(JSON.stringify(tinybird.state.events)).not.toContain(
+        "private-marker",
+    );
 });
 
 test("bills a two-action Connectors call at today's price and records its estimated cost", async () => {
@@ -938,7 +1190,7 @@ test("refuses receipt-billed tool calls from a key with no budget left", async (
     });
 });
 
-test("refuses tool calls from a Quest Pollen only key without Quest Pollen", async () => {
+test("refuses tool calls from a quest-only key without quest credit", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 0, packBalance: 10 },
         questPollenOnly: true,
@@ -965,22 +1217,28 @@ test("refuses tool calls from a Quest Pollen only key without Quest Pollen", asy
     });
 });
 
-test("rejects MCP batch requests at the proxy", async () => {
-    const { key } = await createTestApiKey();
-    const response = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/pollinations",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
+test.for(["pollinations", "composio"])(
+    "rejects JSON-RPC batch requests at the %s proxy",
+    async (serverId) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/mcp/${serverId}`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify([MCP_REQUEST]),
             },
-            body: JSON.stringify([MCP_REQUEST]),
-        },
-    );
+        );
 
-    expect(response.status).toBe(400);
-});
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain(
+            "MCP batch requests are not supported",
+        );
+    },
+);
 
 test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () => {
     const parent = await createTestApiKey({
@@ -1020,3 +1278,151 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
         packBalance: 0.75,
     });
 });
+
+test.each([
+    { count: 3, balance: 0.0006, status: 200 },
+    { count: 3, balance: 0.00059999, status: 402 },
+    { count: 50, balance: 0.01, status: 200 },
+    { count: 50, balance: 0.00999999, status: 402 },
+    { count: 51, balance: 0, status: 400 },
+    { count: 51, balance: 1, status: 400 },
+])(
+    "Composio multi-execute with $count tools and $balance credits returns $status",
+    async ({ count, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const tools = Array.from({ length: count }, (_, i) => ({
+            tool_slug: `ACTION_${i}`,
+        }));
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/composio",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: {
+                        name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                        arguments: { tools },
+                    },
+                }),
+            },
+        );
+        expect(response.status).toBe(status);
+        if (status === 400) {
+            expect(await response.text()).toContain("at most 50 tools");
+        }
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);
+
+test.each([
+    { urls: 0, balance: 0.007, status: 200 },
+    { urls: 0, balance: 0.00699999, status: 402 },
+    { urls: 9, balance: 0.009, status: 200 },
+    { urls: 9, balance: 0.00899999, status: 402 },
+    { urls: 20, balance: 0.02, status: 200 },
+    { urls: 21, balance: 1, status: 400 },
+])(
+    "Exa with $urls fetched URLs (0 = search) and $balance credits returns $status",
+    async ({ urls, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const params = urls
+            ? {
+                  name: "web_fetch_exa",
+                  arguments: {
+                      urls: Array.from(
+                          { length: urls },
+                          (_, i) => `https://example.com/${i}`,
+                      ),
+                  },
+              }
+            : { name: "web_search_exa", arguments: { query: "pollinations" } };
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/exa",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ ...MCP_REQUEST, params }),
+            },
+        );
+        expect(response.status).toBe(status);
+        if (status === 400) {
+            expect(await response.text()).toContain("at most 20 urls");
+        }
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);
+
+test.for([
+    ["read_file", "repo.read_file"],
+    ["web_search_exa", "repo"],
+    ["constructor", "repo"],
+    ["private-marker", "repo"],
+])(
+    "only attributes a failed Repo receipt to its own registered tools (%s)",
+    async ([tool, source]) => {
+        const tinybird = createMockTinybird();
+        const mocks = createFetchMock({ tinybird });
+        await mocks.enable("tinybird");
+        onTestFinished(teardownFetchMock);
+        const { key } = await createTestApiKey();
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/mcp/repo", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    ...MCP_REQUEST,
+                    params: { name: "read_file", arguments: {} },
+                }),
+            }),
+            {
+                ...env,
+                REPO_MCP: {
+                    connect: env.REPO_MCP.connect,
+                    fetch: async () =>
+                        withMcpUsageHeaders(new Response("{}"), {
+                            status: 503,
+                            tool,
+                            error: "private-marker",
+                            cost: 0,
+                            adjustmentId: "repo.read_file.v1",
+                            adjustmentUnits: 1,
+                        }),
+                },
+            },
+            ctx,
+        );
+        expect(response.status).toBe(200);
+        await waitOnExecutionContext(ctx);
+        expect(tinybird.state.events[0]).toMatchObject({
+            errorSource: source,
+            errorMessage: "MCP repo failed (503 SERVICE_UNAVAILABLE)",
+            isBilledUsage: false,
+        });
+        expect(JSON.stringify(tinybird.state.events)).not.toContain(
+            "private-marker",
+        );
+    },
+);

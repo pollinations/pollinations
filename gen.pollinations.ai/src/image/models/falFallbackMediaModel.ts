@@ -9,12 +9,18 @@ import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+    contentPolicyMessage,
+} from "../utils/contentModeration.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
     downloadUserImage,
     readImageDimensions,
 } from "../utils/imageDownload.ts";
+import { FLUX3_ASPECT_RATIOS } from "./openRouterImageModel.ts";
 import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
 import type { VideoGenerationResult } from "./veoVideoModel.ts";
 
@@ -83,22 +89,41 @@ function withSeed(
     return params.seed === undefined ? input : { ...input, seed: params.seed };
 }
 
+type FalImageFallback = {
+    label: string;
+    textEndpoint: string;
+    editEndpoint: string;
+};
+
+const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
+    "bytedance/seedream-5.0-lite:fal": {
+        label: "Seedream 5 Lite",
+        textEndpoint: "bytedance/seedream/v5/lite/text-to-image",
+        editEndpoint: "bytedance/seedream/v5/lite/edit",
+    },
+    "black-forest-labs/flux.2-klein-4b:fal": {
+        label: "fal FLUX.2 Klein 4B",
+        textEndpoint: "fal-ai/flux-2/klein/4b",
+        editEndpoint: "fal-ai/flux-2/klein/4b/edit",
+    },
+};
+
 export async function callFalFallbackImage(
     prompt: string,
     params: ImageParams,
 ): Promise<ImageGenerationResult> {
-    if (params.model !== "bytedance/seedream-5.0-lite:fal") {
+    const config = IMAGE_CONFIGS[params.model];
+    if (!config) {
         throw UpstreamError.fromProvider(400, {
             message: `Unsupported Fal image fallback: ${params.model}`,
         });
     }
     const editing = params.image.length > 0;
+    let result: Record<string, unknown>;
     try {
-        const result = await runFalJob(
+        result = await runFalJob(
             {
-                endpoint: editing
-                    ? "bytedance/seedream/v5/lite/edit"
-                    : "bytedance/seedream/v5/lite/text-to-image",
+                endpoint: editing ? config.editEndpoint : config.textEndpoint,
                 input: withSeed(
                     {
                         prompt,
@@ -114,25 +139,96 @@ export async function callFalFallbackImage(
             },
             requireFalKey(),
         );
+    } catch (error) {
+        throw toUpstreamError(error, config.label);
+    }
+    // fal returns a black image instead of an error when its checker flags one.
+    if ((result.has_nsfw_concepts as boolean[] | undefined)?.[0] === true) {
+        throw new UpstreamError(CONTENT_POLICY_STATUS, {
+            message: contentPolicyMessage(
+                "fal safety checker flagged the image",
+            ),
+            errorCode: CONTENT_POLICY_ERROR_CODE,
+        });
+    }
+    try {
         const { buffer, mimeType } = await download(
             (result.images as FalFile[] | undefined)?.[0],
-            "Seedream 5 Lite",
+            config.label,
         );
         return {
             buffer,
             mimeType,
             trackingData: {
                 actualModel: params.model,
-                usage: {
-                    ...(editing
-                        ? { promptImageTokens: params.image.length }
-                        : {}),
-                    completionImageTokens: 1,
-                },
+                // fal prices Seedream edits per output image; references are free.
+                usage: { completionImageTokens: 1 },
             },
         };
     } catch (error) {
-        throw toUpstreamError(error, "Seedream 5 Lite");
+        throw toUpstreamError(error, config.label);
+    }
+}
+
+const FAL_FLUX31_RATIOS = FLUX3_ASPECT_RATIOS.filter(
+    (ratio) => ratio !== "9:21",
+);
+
+export async function callFalFlux31Image(
+    prompt: string,
+    params: ImageParams,
+): Promise<ImageGenerationResult> {
+    // OpenRouter accepts this ratio, which fal's Fast endpoints do not expose.
+    if (params.aspectRatio === "9:21") {
+        throw UpstreamError.fromProvider(501, {
+            message: "fal FLUX 3.1 Fast does not support the 9:21 aspect ratio",
+        });
+    }
+    const editing = params.image.length > 0;
+    const endpoint = editing
+        ? "blackforestlabs/flux-3.1/fast/edit-image"
+        : "blackforestlabs/flux-3.1/fast/text-to-image";
+    try {
+        const key = requireFalKey();
+        const unitCost = await falUnitPrice(endpoint, key);
+        const images = await Promise.all(
+            params.image.map(async (url) => {
+                const { buffer, mimeType } = await downloadUserImage(url);
+                return `data:${mimeType};base64,${Buffer.from(buffer).toString("base64")}`;
+            }),
+        );
+        const response = await runFalJobResponse(
+            {
+                endpoint,
+                input: {
+                    prompt,
+                    resolution: params.resolution ?? "1k",
+                    aspect_ratio:
+                        params.aspectRatio === "adaptive"
+                            ? "auto"
+                            : (params.aspectRatio ??
+                              closestRatioLogSpace(
+                                  params.width,
+                                  params.height,
+                                  FAL_FLUX31_RATIOS,
+                              )),
+                    ...(editing ? { image_urls: images } : {}),
+                },
+            },
+            key,
+        );
+        const units = falBillableUnits(response);
+        const result = await response.json<{ images?: FalFile[] }>();
+        return {
+            ...(await download(result.images?.[0], "fal FLUX 3.1 Fast")),
+            trackingData: {
+                actualModel: endpoint,
+                providerBilling: { units, unitCost },
+                usage: { completionImageTokens: 1 },
+            },
+        };
+    } catch (error) {
+        throw toUpstreamError(error, "fal FLUX 3.1 Fast");
     }
 }
 

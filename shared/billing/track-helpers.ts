@@ -335,16 +335,10 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
                     apiKeyReservedAmount,
                     billedPrice,
                 );
-            } catch (error) {
+            } catch {
                 log.error(
-                    "API key reconciliation failed for {keyId} after committed debit: {error}",
-                    {
-                        keyId: apiKeyId,
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    },
+                    "API key reconciliation failed for {keyId} after committed debit",
+                    { keyId: apiKeyId },
                 );
             }
         }
@@ -354,11 +348,9 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         if (markup) {
             try {
                 await creditDev(db, markup, payerBucket);
-            } catch (error) {
-                log.error("Dev credit failed for {devUserId}: {error}", {
+            } catch {
+                log.error("Dev credit failed for {devUserId}", {
                     devUserId: markup.devUserId,
-                    error:
-                        error instanceof Error ? error.message : String(error),
                 });
                 markup = null;
             }
@@ -370,17 +362,10 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
                     communityModelReward,
                     payerBucket,
                 );
-            } catch (error) {
-                log.error(
-                    "Community model reward failed for {userId}: {error}",
-                    {
-                        userId: communityModelReward.userId,
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    },
-                );
+            } catch {
+                log.error("Community model reward failed for {userId}", {
+                    userId: communityModelReward.userId,
+                });
                 communityModelReward = null;
             }
         }
@@ -394,15 +379,10 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
                     apiKeyReservedAmount,
                     0,
                 );
-            } catch (releaseError) {
+            } catch {
                 log.error(
-                    "Failed to release API key reservation after payer deduction failed: {error}",
-                    {
-                        error:
-                            releaseError instanceof Error
-                                ? releaseError.message
-                                : String(releaseError),
-                    },
+                    "Failed to release API key reservation for {keyId} after payer deduction failed",
+                    { keyId: apiKeyId },
                 );
             }
         }
@@ -449,7 +429,7 @@ async function creditDev(
         );
     }
     log.debug(
-        "Credited {credit} pollen to dev {devUserId} {bucket} balance (markup={pct}%)",
+        "Credited {credit} USD to dev {devUserId} {bucket} balance (markup={pct}%)",
         {
             credit: creditAmount,
             devUserId: markup.devUserId,
@@ -482,7 +462,7 @@ async function creditCommunityOwner(
         );
     }
     log.debug(
-        "Credited {credit} pollen to community model owner {userId} {bucket} balance (reward={pct}%)",
+        "Credited {credit} USD to community model owner {userId} {bucket} balance (reward={pct}%)",
         {
             credit: reward.credit,
             userId: reward.userId,
@@ -529,9 +509,8 @@ async function reconcileApiKeyBalance(
             { keyId: apiKeyId, reserved: reservedAmount, billed: billedAmount },
         );
     } catch (error) {
-        log.error("Failed to reconcile API key budget for {keyId}: {error}", {
+        log.error("Failed to reconcile API key budget for {keyId}", {
             keyId: apiKeyId,
-            error: error instanceof Error ? error.message : error,
         });
         throw error;
     }
@@ -599,7 +578,7 @@ async function deductUserBalance(
         };
 
         log.debug(
-            "Decremented {price} pollen from user {userId} (quest: -{fromTier}, pack: -{fromPack})",
+            "Debited {price} USD from user {userId} (quest credit: -{fromTier}, paid credit: -{fromPack})",
             {
                 price: amount,
                 userId,
@@ -613,9 +592,8 @@ async function deductUserBalance(
             postDeductionBalance,
         };
     } catch (error) {
-        log.error("Failed to decrement user balance for {userId}: {error}", {
+        log.error("Failed to decrement user balance for {userId}", {
             userId,
-            error: error instanceof Error ? error.message : String(error),
         });
         throw error;
     }

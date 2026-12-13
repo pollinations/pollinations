@@ -1,92 +1,48 @@
-## 📢 Security Policy for pollinations.ai
+# Security policy
 
-Hi there! First off, thank you for caring about the stability and safety of pollinations.ai. We deeply appreciate folks like you who want to help keep our ecosystem healthy. Our team is committed to making pollinations.ai a safe, privacy-first space for everyone to explore AI creativity.
+## Report privately
 
----
+Report security problems through [GitHub private vulnerability reporting](https://github.com/pollinations/pollinations/security/advisories/new), not in public issues. Include:
 
-## 🛡️ Reporting Security Vulnerabilities
+- The affected URL, component and version, where applicable.
+- A description, reproduction steps or a minimal proof of concept.
+- The potential impact and any suggested fix.
 
-If you’ve spotted a security vulnerability anywhere in our code, APIs, or infrastructure, here’s how you can help us protect the community:
+We publish each confirmed report as a security advisory once its fix is deployed. If a fix takes longer than 7 days, we tell you and agree a new date. Duplicates and reports that are not vulnerabilities are closed without publishing. Informational findings, or ones without real security impact, are closed without reward. Never post other people's private data or credentials anywhere.
 
-1. **Reach Out Privately**  
-   Please **don’t** make a public GitHub issue, comment, or post in discussions about vulnerabilities! Instead, reach out to us in one of these ways:
-   - Email us at [hello@pollinations.ai](mailto:hello@pollinations.ai)
-   - Or DM a maintainer directly on [Discord](https://discord.gg/k9F7SyTgqn).
-2. **What to Include**  
-   The more detail you can provide, the faster we can fix things. Here’s what helps us:
+Thomas ([@voodoohop](https://github.com/voodoohop)) triages security reports.
 
-   - A clear description of what you found
-   - Proof of Concept or steps to reproduce, if possible
-   - Why it matters and what an attacker could potentially do
-   - Any ideas for fixes or mitigations (always welcome!)
+## Scope
 
-3. **How We Respond**  
-   We do our absolute best to reply within **72 hours** and will keep you updated as we investigate and patch the issue. Once it’s fixed, we’ll publish a public advisory and, with your consent, give you credit for the find.
+This policy covers Pollinations-operated services and code in the [pollinations/pollinations repository](https://github.com/pollinations/pollinations), including the website, API, SDK, CLI, MCP server, bots and infrastructure.
 
-4. **Recognition**  
-   Security-minded contributors keep us strong! With your permission, we’re happy to mention you in our thanks—just let us know if you’d prefer to stay anonymous.
+Report concrete security impact, such as:
 
----
+- Unauthorized access, privilege escalation or code execution.
+- Exposure of private data or credentials.
+- Bypasses of authentication, billing or access controls.
+- Exploitable service availability, dependency or deployment vulnerabilities.
+- Prompt injection that exposes private data or causes unauthorized tool use or privileged actions.
 
-## 📋 Scope of This Policy
+Unexpected or unsafe model output alone, moderation complaints, self-XSS without impact on others, and ordinary rate-limit responses are not security vulnerabilities under this policy. Report third-party issues to their maintainers unless the vulnerability arises from our integration.
 
-This policy covers everything in the [`pollinations/pollinations`](https://github.com/pollinations/pollinations) repository, including:
+## Testing boundaries
 
-- The main `pollinations.ai` website and React frontend
-- Backend and CDN/caching systems for image and text generation
-- Model Context Protocol (MCP), Software Development Kit (SDK), Pollinations-CLI & our community bots and server.
+You may test the live services (website, API, auth and billing, media, MCP servers) under these rules:
 
-_If you discover something in third-party code, let their maintainers know unless it’s a problem because of our integration._
+- Use your own accounts and keys only. Never access, change or use other users' data, keys, balances or apps. If you see someone else's data, stop and report it without copying or sharing it.
+- No load, flood or denial-of-service tests. A single request that proves the bug is enough.
+- Stop at a minimal proof: for example one unbilled call, not a drained balance; one request past a limit, not thousands.
+- Report within 24 hours of finding a problem.
+- Optionally send the header `X-Security-Research: <your GitHub username>`.
+- No social engineering, and no testing of third-party providers' infrastructure.
 
----
+In our logs, abuse and research look the same. Findings made by breaking these rules earn nothing, and our usual abuse handling applies. These rules do not override our [Terms of Service](https://pollinations.ai/terms).
 
-## 🏷️ What Counts as a Vulnerability?
+## Responses and rewards
 
-We’d especially like to hear about:
+We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a fix timeline.
 
-- Remote code execution, privilege escalation, or command injection in any system
-- Ways to bypass authentication or access control (like APIs or dashboards)
-- Leaks of sensitive data, including user input/history, logs, or info in error messages
-- API abuse resulting in denial of service, rate limit bypass, or billing manipulation
-- Prompt injection/model escape in AI endpoints (especially if it produces unsafe or privileged output)
-- Proven supply chain attacks from dependencies
-- Misconfigurations (debug endpoints left open, secrets in logs or code)
-- Issues with our CI/CD or deployment pipeline security
+Pollinations offers no cash bounties. We pay only for reports we confirm and fix. When we publish your advisory, you earn quest credit for its severity: $2 for low, $10 for medium, $25 for high or critical. We set the severity when we publish. GitHub will ask you to accept the credit on the advisory. Once you do, the reward appears in your quests, once per advisory. A merged pull request in this repository that fixes it earns its author the usual $5 [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
 
----
-
-## ⛔ What’s Not in Scope
-
-While we love feedback, these are _not_ considered security vulnerabilities for this project:
-
-- Self-XSS (you attacking your own browser)
-- DoS from just going past normal API rate limits (unless it’s a new exploit)
-- Bugs exclusive to other, unrelated projects
-- Social engineering targeting our team/community
-- Feature requests, moderation tweaks, or other changes to how the model thinks/responds
-
----
-
-## 📣 A Note on Conduct
-
-pollinations.ai thrives on kindness, respect, and constructive collaboration. Please always treat others well. If you suspect someone is acting in bad faith or discover an urgent exploit, contact us privately right away.
-
-For general questions, hop into a GitHub discussion—but **never** share sensitive security info in public spaces.
-
----
-
-## 🙏 Thanks
-
-We can’t say this enough: **thank you** for helping make pollinations.ai a safer hub for creative ai. Every tip, every report, every patch makes a real difference!
-
-— with gratitude,  
-the pollinations.ai maintainers & community team
-
----
-
-**For truly urgent or sensitive security issues:**  
-Always use private contact (email/Discord) as public posts may go unnoticed!
-
----
-
-_(Last updated: 2026-04-23)_
+_Last updated: 2026-12-13_

@@ -7,6 +7,40 @@ import {
     isContentPolicyViolation,
 } from "../image/utils/contentModeration.ts";
 import type { ServiceError } from "./types.js";
+import { isPlainObject } from "./utils/objectCleaners.js";
+
+/** Only inspect the provider's error fields. Other fields may echo caller input. */
+export function textProviderRejection(details: unknown) {
+    const error =
+        isPlainObject(details) && "error" in details ? details.error : details;
+    const code = isPlainObject(error) ? error.code : undefined;
+    const message = isPlainObject(error) ? error.message : error;
+    const text = typeof message === "string" ? message : "";
+    if (
+        code === "context_length_exceeded" ||
+        code === "context_window_exceeded" ||
+        /your input exceeds the context window of this model/i.test(text)
+    ) {
+        return { status: 400, errorCode: "context_length_exceeded" } as const;
+    }
+    // A provider's exhausted balance or a single request larger than its TPM
+    // allowance cannot be fixed by pacing the same request.
+    if (
+        code === "insufficient_quota" ||
+        /request too large|insufficient[_ ]quota|exceeded your current quota/i.test(
+            text,
+        )
+    )
+        return;
+    if (
+        code === "rate_limit_exceeded" ||
+        /exceeded token rate limit|too many tokens, please wait before trying again|rate limit reached .+ on (tokens|requests) per min/i.test(
+            text,
+        )
+    ) {
+        return { status: 503, errorCode: "provider_rate_limit" } as const;
+    }
+}
 
 function serializeDetails(details: unknown): string | undefined {
     if (details === undefined || details === null) return undefined;
@@ -14,21 +48,24 @@ function serializeDetails(details: unknown): string | undefined {
 }
 
 /** Classify provider errors consistently for HTTP responses and stream metrics. */
-export function apiErrorStatus(details: unknown, status: number): number {
+export function classifyTextApiError(details: unknown, status: number) {
     // Classify the provider's error, not echoed request data beside it. Keep
     // nested diagnostics such as OpenRouter's error.metadata.raw available.
     if (details && typeof details === "object" && "error" in details) {
         details = details.error;
     }
     const serialized = serializeDetails(details) ?? "";
-    if (isContentPolicyViolation(serialized)) return CONTENT_POLICY_STATUS;
+    if (isContentPolicyViolation(serialized))
+        return { status: CONTENT_POLICY_STATUS };
+    const rejection = textProviderRejection(details);
+    if (rejection) return rejection;
     if (
         /no endpoints found that support (?:image|audio|video) input|multimodal processing failed|(?:image|audio) decode error|invalid or unsupported audio file|failed to load image|cannot identify image file|image URL must be a valid and downloadable URL or look like data:|Tool call id was [^\r\n]* but must be a-z, A-Z, 0-9, with a length of 9\./i.test(
             serialized,
         )
     )
-        return 400;
-    return remapUpstreamStatus(status);
+        return { status: 400 };
+    return { status: remapUpstreamStatus(status) };
 }
 
 export function throwTextError(error: ServiceError): never {

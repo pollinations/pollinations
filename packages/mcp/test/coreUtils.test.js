@@ -59,14 +59,14 @@ test("parseApiError displays gateway 402 error message unchanged", () => {
     const errorJson = JSON.stringify({
         error: {
             message:
-                "API key budget too low. This request costs ~0.0100 pollen, but this key has 0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
+                "API key budget too low. This request costs ~$0.0100, but this key has $0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
             code: "KEY_BUDGET_EXHAUSTED",
         },
     });
     const message = parseApiError(402, errorJson);
     assert.equal(
         message,
-        "API key budget too low. This request costs ~0.0100 pollen, but this key has 0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
+        "API key budget too low. This request costs ~$0.0100, but this key has $0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
     );
 });
 

@@ -6,6 +6,13 @@ const SEARCH_URL = "https://openlibrary.org/search.json";
 const SEARCH_FIELDS = "key,title,author_name,first_publish_year,isbn,subject";
 const SUBJECT_LIMIT = 12;
 
+// Search responses can use a bare work ID or an already-qualified work key.
+function workUrl(key) {
+    if (!key) return null;
+    const path = /^OL\d+W$/.test(key) ? `/works/${key}` : key;
+    return `https://openlibrary.org${path}`;
+}
+
 // Both ISBN checksums are verified before the lookup. A mistyped digit and a book that
 // is simply not catalogued produce the same empty answer from the API, so checking the
 // digit first is what makes the difference visible to the caller.
@@ -114,7 +121,7 @@ export const openLibraryTools = [
             const data = await fetchJsonFn(url);
             const docs = Array.isArray(data.docs) ? data.docs : [];
             return {
-                num_found: data.numFound ?? docs.length,
+                num_found: data.numFound ?? data.num_found ?? docs.length,
                 books: docs.slice(0, limit).map((d) => ({
                     key: d.key ?? null,
                     title: d.title ?? null,
@@ -124,7 +131,7 @@ export const openLibraryTools = [
                     subjects: Array.isArray(d.subject)
                         ? d.subject.slice(0, 5)
                         : [],
-                    url: d.key ? `https://openlibrary.org${d.key}` : null,
+                    url: workUrl(d.key),
                 })),
             };
         },

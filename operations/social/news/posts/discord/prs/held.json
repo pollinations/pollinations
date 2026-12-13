@@ -45,9 +45,7 @@
     "20434": {
       "merge_sha": "8e2569db88d2a7227488dfa085304a14f930197b",
       "merged_at": "2026-12-13T06:08:36Z",
-      "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics"
-      ]
+      "required": []
     },
     "20622": {
       "merge_sha": "771fb347339330f23808958fc816c316c4cbfe45",
@@ -166,16 +164,12 @@
     "21463": {
       "merge_sha": "0407314850c82761049f96d2c292339fb7d2a8e0",
       "merged_at": "2026-12-13T05:55:23Z",
-      "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics"
-      ]
+      "required": []
     },
     "21464": {
       "merge_sha": "c6aca782e02d5a6ec8aa3c5a5e69aa71310598e3",
       "merged_at": "2026-12-13T05:55:23Z",
-      "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics"
-      ]
+      "required": []
     },
     "21504": {
       "merge_sha": "3bba4b8adbd58e7cfa94d3d3f1d31ab0e5610dcc",
@@ -188,8 +182,6 @@
       "merge_sha": "80d95a6f33cd7a93f30093eee9f455f99a4beab8",
       "merged_at": "2026-12-13T07:11:42Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
@@ -251,22 +243,18 @@
       "merge_sha": "732baf70dff1efe79d66eb3d42f2db86f9cbd946",
       "merged_at": "2026-12-13T06:51:33Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
     },
     "22069": {
       "merge_sha": "fe62131f8cc99d6fbf79f8a769e638f0acc8850b",
       "merged_at": "2026-12-13T06:52:37Z",
-      "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/kpi"
-      ]
+      "required": []
     },
     "22072": {
       "merge_sha": "83d4eacedd553ebf0a028786d3dc646190037d0a",
       "merged_at": "2026-12-13T06:52:21Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
@@ -323,8 +311,6 @@
       "merge_sha": "ff9f3e6cd84049131d9afa4713a38647a9f3fa76",
       "merged_at": "2026-12-13T06:48:43Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },

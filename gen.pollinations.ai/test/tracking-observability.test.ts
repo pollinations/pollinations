@@ -572,6 +572,107 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    it("redacts credential query params from the referrer before persisting it to Tinybird", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await createTestApp().fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    "cf-connecting-ip": "203.0.113.42",
+                    referer: "https://app.example.com/callback?key=sk_TEST_SECRET_VALUE&state=ok",
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    stream: false,
+                    messages: [{ role: "user", content: "test" }],
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        expect(tinybirdRequests).toHaveLength(1);
+        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+        // The API accepts ?key= on generation requests, so browser apps that
+        // follow that guidance carry the key in their page URL — and the
+        // browser echoes that URL as the Referer header. Nothing raw may reach
+        // the analytics sink.
+        expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
+        expect(event.referrerUrl).toBe(
+            "https://app.example.com/callback?key=%5Bredacted%5D&state=ok",
+        );
+        expect(event.referrerDomain).toBe("app.example.com");
+    });
+
+    it("caps the stored referrer URL length", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const longPath = "a".repeat(300);
+        const response = await createTestApp().fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    "cf-connecting-ip": "203.0.113.42",
+                    referer: `https://app.example.com/${longPath}?key=sk_TEST_SECRET_VALUE`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    stream: false,
+                    messages: [{ role: "user", content: "test" }],
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        expect(tinybirdRequests).toHaveLength(1);
+        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+        expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
+        expect((event.referrerUrl ?? "").length).toBe(256);
+        expect(event.referrerDomain).toBe("app.example.com");
+    });
+
     it("tracks provider work but not coalesced cache hits", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(

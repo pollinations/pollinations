@@ -35,6 +35,7 @@ import {
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import {
     collectRequestInputs,
+    redactCredentialQueryParams,
     stringifyRequestInputs,
 } from "@shared/observability/request-inputs.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
@@ -1877,17 +1878,32 @@ type ReferrerData = {
     referrerDomain?: string;
 };
 
+// Cap on the referrer URL persisted to the generation-event sink. The
+// Referer header can carry up to 16 KiB, and the sink column has no TTL, so
+// an unbounded referrer balloons storage and pollutes the LowCardinality
+// referrer_domain column with unlimited attacker-chosen hostnames.
+const MAX_REFERRER_URL_LENGTH = 256;
+
 function extractReferrerHeader(request: HonoRequest): ReferrerData {
     const referrerUrl = request.header("referer") || undefined;
-    const referrerDomain = referrerUrl && safeUrl(referrerUrl)?.hostname;
-    return { referrerUrl, referrerDomain };
-}
-
-function safeUrl(url: string): URL | null {
+    if (!referrerUrl) return {};
     try {
-        return new URL(url);
+        const url = new URL(referrerUrl);
+        // The API accepts ?key= (and third-party apps carry tokens in their
+        // page URLs), so the Referer header can carry live credentials. Strip
+        // them before the URL is persisted to the generation-event sink, and
+        // cap the stored length so a hostile referrer cannot balloon storage
+        // or pollute LowCardinality columns. Mirrors the realtime.ts pattern.
+        const redacted = redactCredentialQueryParams(url);
+        return {
+            referrerUrl:
+                redacted.length > MAX_REFERRER_URL_LENGTH
+                    ? redacted.slice(0, MAX_REFERRER_URL_LENGTH)
+                    : redacted,
+            referrerDomain: url.hostname,
+        };
     } catch {
-        return null;
+        return {};
     }
 }
 

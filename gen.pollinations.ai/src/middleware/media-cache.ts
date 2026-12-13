@@ -47,12 +47,25 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const variables = c.var as typeof c.var &
                 Partial<ModelVariables & AuthVariables>;
             const cacheUrl = new URL(c.var.generationRequestUrl ?? c.req.url);
-            if (variables.model?.requested.includes(",")) {
+            // Only the server may supply these cache identity fields.
+            for (const field of [
+                "__caller_list_key",
+                "__request_body",
+                "__flux_png",
+                "__safe_header",
+                "__required_safety",
+                "__safety",
+                "__model_cache",
+            ]) {
+                cacheUrl.searchParams.delete(field);
+            }
+            const listScope = callerListCacheScope(
+                variables.auth,
+                variables.model,
+            );
+            if (listScope) {
                 c.set("generationCachePrivate", true);
-                cacheUrl.searchParams.set(
-                    "__caller_list_key",
-                    callerListCacheScope(variables.auth, variables.model),
-                );
+                cacheUrl.searchParams.set("__caller_list_key", listScope);
             }
             if (c.var.generationCacheBody) {
                 cacheUrl.searchParams.set(

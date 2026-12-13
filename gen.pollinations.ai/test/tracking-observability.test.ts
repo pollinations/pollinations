@@ -65,7 +65,12 @@ import {
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
 import type { GenerationModelEntry } from "../src/model-registry.ts";
+import {
+    handlePromptAgentResponsesRequest,
+    PromptAgentResponsesRequestSchema,
+} from "../src/text/agents/responses.ts";
 import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
+import { responsesToChatStream } from "../src/text/responses/chatResponse.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
@@ -3698,6 +3703,59 @@ describe("trackResponse modelUsed", () => {
             streamSummary: { chunks: events.length },
         });
     });
+
+    it.each([400, 429, 502])(
+        "tracks a streamed agent model rejection (%i) through Responses and Chat",
+        async (status) => {
+            const request = PromptAgentResponsesRequestSchema.parse({
+                model: crypto.randomUUID(),
+                input: "hello",
+                stream: true,
+            });
+            const response = await handlePromptAgentResponsesRequest(
+                request,
+                new AbortController().signal,
+                {
+                    config: {
+                        systemPrompt: "Answer briefly",
+                        baseModel: "openai-fast",
+                        mcpServers: [],
+                    },
+                    genBaseUrl: "https://gen.test",
+                    apiKey: "ag_test",
+                    fetcher: async () =>
+                        Response.json(
+                            { error: { message: "Request rejected" } },
+                            { status },
+                        ),
+                },
+            );
+            const source = response.clone().body;
+            if (!source) throw new Error("Missing agent stream");
+            const chat = new Response(
+                responsesToChatStream(source, request.model),
+                {
+                    headers: response.headers,
+                },
+            );
+            for (const stream of [response, chat]) {
+                const tracking = await trackResponse(
+                    "generate.text",
+                    requestTrackingFixture(true),
+                    stream,
+                    candidateFixture(),
+                );
+                expect(tracking).toMatchObject({
+                    responseStatus: status,
+                    isBilledUsage: false,
+                    errorTracking: {
+                        errorResponseCode: "agent_error",
+                        errorMessage: "agent_error",
+                    },
+                });
+            }
+        },
+    );
 
     it("classifies choice errors without keeping their messages", async () => {
         const error = {

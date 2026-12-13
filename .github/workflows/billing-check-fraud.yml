@@ -32,7 +32,7 @@ jobs:
           check-latest: true
           cache: npm
       - run: npm ci
-      - uses: nhedger/setup-sops@v3
+      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
       - name: Scan Stripe history for manual review
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}

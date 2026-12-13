@@ -117,6 +117,7 @@ import {
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
@@ -10599,6 +10600,27 @@ fixtureTest(
     },
 );
 
+it("skips a publisher's fallback unless the key may use that model", async () => {
+    const { primaryModelId, fallbackModelId } =
+        await createCommunityFallbackPair({
+            prefix: "permissions",
+        });
+    const resolve = (allowed: string[]) =>
+        resolveModelDefinition(
+            primaryModelId,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => allowed.includes(entry.id),
+        );
+    expect((await resolve([primaryModelId])).fallbackEntries).toBeUndefined();
+    const both = await resolve([primaryModelId, fallbackModelId]);
+    expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
+        fallbackModelId,
+    ]);
+});
+
 fixtureTest(
     "serves a failed community model from its fallback and bills the fallback",
     async ({ apiKey }) => {
@@ -10944,12 +10966,10 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
-        const response = await fetchGen(
-            new Request(
-                `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`,
-                { headers: { Authorization: `Bearer ${apiKey}` } },
-            ),
-        );
+        const url = `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`;
+        const response = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
 
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("image/png");
@@ -10961,6 +10981,33 @@ fixtureTest(
         expect(
             Array.from(new Uint8Array(await response.arrayBuffer())),
         ).toEqual(TEST_PNG_BYTES);
+
+        // The unfiltered chain remains shared, even for a keyless media URL.
+        const other = await createTestApiKey({ user: { packBalance: 1 } });
+        for (const headers of [
+            undefined,
+            { Authorization: `Bearer ${other.key}` },
+        ]) {
+            const cached = await fetchGen(url, { headers });
+            expect(cached.status).toBe(200);
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+        }
+        expect(upstreamHosts).toEqual([primaryHostname, fallbackHostname]);
+
+        // A primary-only key can neither replay the cached fallback nor call it.
+        const restricted = await createTestApiKey({
+            allowedModels: [primaryModelId],
+            user: { packBalance: 1 },
+        });
+        const failed = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${restricted.key}` },
+        });
+        expect(failed.status).toBe(502);
+        expect(upstreamHosts).toEqual([
+            primaryHostname,
+            fallbackHostname,
+            primaryHostname,
+        ]);
     },
 );
 

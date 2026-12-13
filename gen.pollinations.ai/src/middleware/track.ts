@@ -1218,12 +1218,21 @@ function streamErrorObject(event: object): object | undefined {
 // Provider-supplied error codes and messages can echo the request. Keep
 // gateway classifications and known stream codes only.
 function streamError(raw: unknown): StreamError {
+    const { code, status: agentStatus } = (raw ?? {}) as {
+        code?: unknown;
+        status?: unknown;
+    };
+    if (
+        code === "agent_error" &&
+        (agentStatus === 400 || agentStatus === 429)
+    ) {
+        return { status: agentStatus, code };
+    }
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
     if ("errorCode" in classification) {
         return { status, code: classification.errorCode };
     }
-    const code = (raw as { code?: unknown } | null)?.code;
     if (
         code === "usage_missing" ||
         code === "upstream_stream_error" ||

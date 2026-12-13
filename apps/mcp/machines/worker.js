@@ -45,9 +45,7 @@ async function readBoundedTextStream(stream, maxBytes = MAX_READ_BYTES) {
             const { done, value } = await reader.read();
             if (done) break;
             const chunk =
-                value instanceof Uint8Array
-                    ? value
-                    : new Uint8Array(value);
+                value instanceof Uint8Array ? value : new Uint8Array(value);
             if (totalBytes + chunk.byteLength > maxBytes) {
                 const remaining = maxBytes - totalBytes;
                 if (remaining > 0) {
@@ -69,7 +67,10 @@ async function readBoundedTextStream(stream, maxBytes = MAX_READ_BYTES) {
         reader.releaseLock();
     }
     const clipped = cut(text);
-    if (truncatedByBytes && !clipped.endsWith(`[cut at ${OUTPUT_LIMIT} characters]`)) {
+    if (
+        truncatedByBytes &&
+        !clipped.endsWith(`[cut at ${OUTPUT_LIMIT} characters]`)
+    ) {
         return `${clipped}\n[cut at ${maxBytes} bytes]`;
     }
     return clipped;

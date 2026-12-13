@@ -1413,7 +1413,8 @@ function proxyScribeOpenAIRealtime(
                 "rate_limit_error",
             );
             closeSocket(downstream, 1008, "Audio buffer limit exceeded");
-            if (upstream) closeSocket(upstream, 1008, "Audio buffer limit exceeded");
+            if (upstream)
+                closeSocket(upstream, 1008, "Audio buffer limit exceeded");
             scheduleRealtimeSettlement(c, tracking);
             return false;
         }

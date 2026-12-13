@@ -69,9 +69,7 @@ function createHarness({
                 boundingBox: async () => box,
                 screenshot: async () => {
                     if (!box || box.width <= 0 || box.height <= 0) {
-                        throw new Error(
-                            "Node has either 0 width or 0 height",
-                        );
+                        throw new Error("Node has either 0 width or 0 height");
                     }
                     return PNG;
                 },

@@ -26,7 +26,7 @@ afterEach(() => {
  */
 describe("TTS inline reads and post-paid settlement (issue 190)", () => {
     function mockFetch(handler: (url: string) => Response) {
-        const fetchMock = vi.fn((url: unknown, init?: RequestInit) =>
+        const fetchMock = vi.fn((url: unknown, _init?: RequestInit) =>
             Promise.resolve(handler(String(url))),
         );
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -208,7 +208,7 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
                 if (url.endsWith("/status"))
                     return Response.json({ status: "COMPLETED" });
                 if (url.endsWith("/result")) return Response.json({});
-                throw new Error("unexpected " + url);
+                throw new Error(`unexpected ${url}`);
             });
             vi.useFakeTimers();
             const settled = catchError(() =>
@@ -334,7 +334,7 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
                         status: 200,
                         headers: { "content-type": "audio/wav" },
                     });
-                throw new Error("unexpected " + url);
+                throw new Error(`unexpected ${url}`);
             });
             const response = await generateStableAudio3Large(opts());
             expect(response.status).toBe(200);

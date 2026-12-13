@@ -526,7 +526,9 @@ test("generateCacheKey ignores caller-supplied reserved __* safety and version p
         "v2",
     );
     const spoofedVersionKey = await generateCacheKey(
-        new URL("https://gen.pollinations.ai/image/test-prompt?__model_cache=v2"),
+        new URL(
+            "https://gen.pollinations.ai/image/test-prompt?__model_cache=v2",
+        ),
         null,
         [],
         undefined,

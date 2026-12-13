@@ -27,7 +27,9 @@ Guild ID `885844321461485618` (https://discord.gg/k9F7SyTgqn) — use for Discor
 - `packages/sdk/` — `@pollinations/sdk` (client + React hooks)
 - `packages/mcp/` — shared handlers for the hosted stateless MCP server (see `packages/mcp/AGENTS.md`)
 - `shared/` — auth, registry, IP queue; `shared/registry/` holds model registries
-- `apps/` — Applications maintained in this repository. Hosted agent source lives in `apps/agents/`.
+- `agents/` — Agent definitions and implementations
+- `bots/` — Discord and Telegram bots
+- `mcp/` — Hosted MCP servers
 - `operations/app-management/` — Community app catalog and automation
 - `operations/` — Internal dashboards, monitoring, data sync, news, app management and infrastructure; folder map in `operations/README.md`
 - `operations/news/` — News pipeline: daily, weekly and monthly posts, per-PR Discord posts and the News page data
@@ -288,7 +290,7 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 
 ## GitHub Project Manager (Weaver)
 
-Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, and the reward labels `reward-1`, `reward-3`, `reward-5`, `reward-10`, `reward-15`, `reward-25`, `reward-50`, which set a PR's or a quest's reward) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
+Weaver (`agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, and the reward labels `reward-1`, `reward-3`, `reward-5`, `reward-10`, `reward-15`, `reward-25`, `reward-50`, which set a PR's or a quest's reward) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
 
 ## Contributor Attribution
 

@@ -27,11 +27,12 @@ function readManifest(appPath, repoRoot = REPO_ROOT) {
     }
     let name = path.basename(appPath);
     let deploymentId = appPath;
-    if (path.dirname(appPath) === "apps/mcp") {
-        // Keep manual selectors, deployment locks, and release tracking IDs
-        // stable when the source moves under the MCP group.
+    // Keep manual selectors, deployment locks and release tracking stable.
+    if (path.dirname(appPath) === "mcp") {
         name = name === "pollinations" ? "mcp" : `${name}-mcp`;
         deploymentId = `apps/${name}`;
+    } else if (appPath === "bots/telegram/mama-barbara") {
+        deploymentId = "apps/mama-barbara";
     }
     return {
         name,
@@ -46,17 +47,12 @@ function readManifest(appPath, repoRoot = REPO_ROOT) {
 }
 
 function discover(scope, repoRoot = REPO_ROOT) {
-    if (scope === "all") {
-        return [
-            ...discover("apps", repoRoot),
-            ...discover("operations", repoRoot),
-        ].sort((a, b) => a.path.localeCompare(b.path));
+    const roots = ["bots", "mcp", "operations"];
+    if (scope !== "all" && !roots.includes(scope)) {
+        throw new Error("scope must be bots, mcp, operations, or all");
     }
-    if (scope !== "apps" && scope !== "operations") {
-        throw new Error("scope must be apps, operations, or all");
-    }
-    // Deployable apps can sit directly under a scope or in a group.
-    return appPaths(scope, 2, repoRoot)
+    return (scope === "all" ? roots : [scope])
+        .flatMap((dir) => appPaths(dir, dir === "mcp" ? 1 : 2, repoRoot))
         .map((appPath) => readManifest(appPath, repoRoot))
         .sort((a, b) => a.path.localeCompare(b.path));
 }

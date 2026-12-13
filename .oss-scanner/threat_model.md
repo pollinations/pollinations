@@ -24,7 +24,7 @@ security policy; the published security contact is hello@pollinations.ai.
   untrusted titles and bodies to scripts and AI agents holding repository tokens.
   Review statically; do not trigger workflows.
 
-`apps/`, `operations/`, and the `pollinations.ai/` website are lower priority;
+`agents/`, `bots/`, `mcp/`, `operations/`, and the `pollinations.ai/` website are lower priority;
 report them only when they cross one of the boundaries above.
 
 Treat HTTP paths, query parameters, headers, cookies, JSON/form bodies, uploaded

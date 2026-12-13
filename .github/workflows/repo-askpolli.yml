@@ -1,5 +1,5 @@
 # !askpolli: Polli answers a question on an issue or pull request.
-# Uses the hosted Polli agent (apps/agents/polli), the same as on Discord.
+# Uses the hosted Polli agent (agents/polli), the same as on Discord.
 # Read-only: it only comments. Authorized by immutable GitHub user ID.
 name: Repo / Ask Polli
 
@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
-            apps/discord-bots/polli/context.js
+            bots/discord/polli/context.js
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v5
         with:

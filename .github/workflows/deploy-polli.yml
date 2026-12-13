@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "apps/discord-bots/polli/**"
+      - "bots/discord/polli/**"
       - "operations/infrastructure/deployment/polli-sandbox-deploy.sh"
       - ".github/workflows/deploy-polli.yml"
   workflow_dispatch:

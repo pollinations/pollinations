@@ -41,7 +41,7 @@ fails, check the active Worker version before retrying. Gen has already deployed
 by that step. A failure alone does not establish a D1 outage.
 
 `deploy-applications.yml` finds `deploy.json` in application directories one
-or two levels below `apps/` or `operations/`. It deploys from
+or two levels below `bots/`, `mcp/` or `operations/`. It deploys from
 `production`. Manual dispatch also runs from `production` and accepts an
 application name or path.
 

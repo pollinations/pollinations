@@ -61,10 +61,8 @@ jobs:
           sparse-checkout: |
             /.github/workflows/
             /operations/infrastructure/deployment/
-            /apps/*/deploy.json
-            /apps/*/*/deploy.json
-            /operations/*/deploy.json
-            /operations/*/*/deploy.json
+            /*/*/deploy.json
+            /*/*/*/deploy.json
 
       - name: Set up Python
         uses: actions/setup-python@v6

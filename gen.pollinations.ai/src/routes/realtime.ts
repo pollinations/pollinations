@@ -1,3 +1,7 @@
+import {
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key-metadata.ts";
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -1672,6 +1676,11 @@ async function releaseSessionHold(
 }
 
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
+    // Prepaid keys share one wallet. A session grows its wallet hold as it
+    // runs without checking the key's budget again, so it could spend other
+    // buyers' credit.
+    if (isPrepaidKey(c.var.auth.apiKey))
+        throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
     // generation route (paidOnly handled by the resolved model definition).
     await requireGenerationAccess(c.var, c.env);

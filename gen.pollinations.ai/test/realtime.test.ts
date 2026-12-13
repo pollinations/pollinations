@@ -721,6 +721,33 @@ test("refuses publishable keys, which only identify an app", async () => {
     await waitOnExecutionContext(ctx);
 });
 
+// Realtime bills as it runs with no hold to stop it, so an x402 prepaid
+// account could overdraw far past its credit.
+test("refuses prepaid keys before calling the provider", async () => {
+    const { key } = await createTestApiKey({
+        name: "prepaid-realtime-key",
+        createdVia: "x402",
+        user: { packBalance: 10 },
+    });
+
+    for (const path of ["/realtime", "/v1/realtime"]) {
+        const { response, ctx } = await fetchWorkerWithContext(
+            `${path}?model=gpt-realtime-2`,
+            {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    Upgrade: "websocket",
+                },
+            },
+        );
+        expect(response.status, path).toBe(403);
+        expect(await response.text()).toContain(
+            "https://enter.pollinations.ai",
+        );
+        await waitOnExecutionContext(ctx);
+    }
+});
+
 test.each([
     [
         "/realtime",

@@ -277,6 +277,14 @@ describe("x402 prepaid API keys", () => {
             { headers: { Authorization: `Bearer ${issued.key}` } },
         );
         expect(listKeys.status).toBe(403);
+        // Buyers share one owner, so media sees none and refuses the key.
+        const key = await SELF.fetch("http://localhost:3000/api/account/key", {
+            headers: { Authorization: `Bearer ${issued.key}` },
+        });
+        expect(await key.json()).toMatchObject({
+            id: issued.id,
+            userId: null,
+        });
         expect((await getPurchase(env.DB, id))?.credited_at).not.toBeNull();
     });
 

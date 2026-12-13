@@ -5,6 +5,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
+import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -818,6 +819,49 @@ test("refuses agent run tokens on Connectors", async () => {
     );
 
     expect(response.status).toBe(403);
+});
+
+test("prepaid keys and their agents cannot open any MCP server", async () => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const prepaid = await createTestApiKey({
+        createdVia: "x402",
+        user: { packBalance: 2 },
+        pollenBudget: 2,
+    });
+    const run = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: prepaid.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent",
+    });
+    for (const key of [prepaid.key, run]) {
+        for (const server of ["pollinations", "exa", "computer", "machines"]) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/mcp/${server}`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        jsonrpc: "2.0",
+                        id: 1,
+                        method: "tools/list",
+                    }),
+                }),
+                env,
+                ctx,
+            );
+            expect(response.status, server).toBe(403);
+            expect(await response.text(), server).toContain(
+                PREPAID_KEY_REFUSAL,
+            );
+            await waitOnExecutionContext(ctx);
+        }
+    }
 });
 
 test("gives each agent its own Computer on the account, kept across runs", async () => {

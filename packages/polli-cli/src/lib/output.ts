@@ -31,10 +31,10 @@ export const getOutputMode = (): OutputMode => currentMode;
  */
 export const formatDollars = (amount: number) => {
     const abs = Math.abs(amount);
+    // Below the 10 decimals shown, every digit would be stripped to "$0.".
+    if (abs < 1e-10) return "$0.00";
     const decimals =
-        abs === 0 || abs >= 0.01
-            ? 2
-            : Math.min(10, 1 - Math.floor(Math.log10(abs)));
+        abs >= 0.01 ? 2 : Math.min(10, 1 - Math.floor(Math.log10(abs)));
     const digits = abs.toFixed(decimals);
     const text = decimals > 2 ? digits.replace(/0+$/, "") : digits;
     return `${amount < 0 ? "-" : ""}$${text}`;

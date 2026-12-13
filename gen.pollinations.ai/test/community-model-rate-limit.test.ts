@@ -7,15 +7,17 @@ import {
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { CommunityModelRateLimiter } from "../src/durable-objects/CommunityModelRateLimiter.ts";
+import type { Env } from "../src/env.ts";
+import { type FallbackCandidate, withModelFallback } from "../src/fallback.ts";
+import { enforceModelRateLimit } from "../src/utils/model-rate-limit.ts";
 
 // Capacity-constrained models use a lower cap instead of the 60 RPM floor.
 const QUOTA_BOUND_MODELS = new Set([
     "inclusionai/ling-3.1-flash",
     ...TEXT_SERVICES["inclusionai/ling-3.1-flash"].fallbacks,
-    "stealth/glyph-cluster",
-    ...TEXT_SERVICES["stealth/glyph-cluster"].fallbacks,
     "inferenceport-ai/lightning-image-turbo",
     "microsoft/mai-image-2.6-flash",
     ...IMAGE_SERVICES["microsoft/mai-image-2.6-flash"].fallbacks,
@@ -27,14 +29,6 @@ const QUOTA_BOUND_MODELS = new Set([
 ]);
 
 describe("model rate limiting", () => {
-    it("caps both Glyph Cluster routes at 8 RPM", () => {
-        const definition = TEXT_SERVICES["stealth/glyph-cluster"];
-        const fallback = "stealth/glyph-cluster:kilo";
-        expect(definition.perUserRpm).toBe(8);
-        expect(definition.fallbacks).toContain(fallback);
-        expect(TEXT_SERVICES[fallback].perUserRpm).toBe(8);
-    });
-
     it("caps Ling at 8 RPM and publishes its limit", async () => {
         const definition = TEXT_SERVICES["inclusionai/ling-3.1-flash"];
         expect(definition.perUserRpm).toBe(8);
@@ -124,6 +118,53 @@ describe("model rate limiting", () => {
         if (!blocked.allowed) {
             expect(blocked.retryAfterSeconds).toBeGreaterThan(60);
         }
+    });
+
+    it("skips a limited model in a caller's list, with Retry-After only when its refusal answers", async () => {
+        const userId = `list-limit-${crypto.randomUUID()}`;
+        const candidates: Record<string, FallbackCandidate> = {
+            limited: {
+                id: "limited",
+                definition: { perUserRpm: 1 } as ModelDefinition,
+            },
+            open: { id: "open", definition: {} as ModelDefinition },
+        };
+        const app = new Hono<Env>();
+        app.get("/:models/:inList", async (c) => {
+            c.set("auth", { requireUser: () => ({ id: userId }) } as never);
+            const { result } = await withModelFallback(
+                c.req
+                    .param("models")
+                    .split(",")
+                    .map((id) => candidates[id]),
+                async ({ id }) => id,
+                [],
+                (candidate) =>
+                    enforceModelRateLimit(
+                        c,
+                        candidate,
+                        c.req.param("inList") === "list",
+                    ),
+            );
+            return c.text(result);
+        });
+        app.onError((error, c) => c.text(error.message, 429));
+        const get = (path: string) => app.request(path, {}, env);
+
+        expect(await (await get("/limited/list")).text()).toBe("limited");
+
+        const skipped = await get("/limited,open/list");
+        expect(await skipped.text()).toBe("open");
+        expect(skipped.headers.get("Retry-After")).toBeNull();
+
+        const refused = await get("/limited,limited/list");
+        expect(refused.status).toBe(429);
+        expect(refused.headers.get("Retry-After")).toMatch(/^\d+$/);
+
+        // Outside a caller's list the limit still ends the request.
+        const single = await get("/limited,open/single");
+        expect(single.status).toBe(429);
+        expect(single.headers.get("Retry-After")).toMatch(/^\d+$/);
     });
 
     it("does not refill an exhausted bucket when its limit changes", async () => {

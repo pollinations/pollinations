@@ -33,17 +33,17 @@ import {
     SANDBOX_PROVIDERS,
     sandboxTemplate,
 } from "@shared/registry/sandbox.ts";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { genFetch } from "../api.ts";
 import { genDocsUrl } from "../config.ts";
 import { generateFunName } from "../lib/fun-name.ts";
 import { ModelFormRow } from "./community-endpoints/model-form-row.tsx";
 import { ResourceConfirmationContent } from "./community-endpoints/resource-confirmation-content.tsx";
-import { readError } from "./community-endpoints/types.ts";
 import { CopyDocs } from "./copy-docs.tsx";
 import { LoadError, SectionContent } from "./layout/dashboard-loading.tsx";
 import { ResourceDialog } from "./layout/resource-dialog.tsx";
 import { Footnotes } from "./pollen/pollen-balance.tsx";
+import { type SandboxError, sandboxError } from "./sandbox-error.ts";
 import {
     amount,
     LAUNCH_DISCOUNT,
@@ -83,8 +83,7 @@ type Pricing = Rates & {
 const FOREVER = 2 ** 31 - 1;
 
 // How long a create, a resume or more time runs the sandbox for: at least 10
-// minutes, or until it's stopped. Gen keeps it running until then and takes
-// the Pollen 10 minutes at a time.
+// minutes, or until it's stopped. Gen charges credits in 10-minute blocks.
 const UNITS = [
     { label: "minutes", seconds: 60 },
     { label: "hours", seconds: 3600 },
@@ -112,15 +111,10 @@ type Pending =
     | { action: "limit"; sandbox: Sandbox }
     | { action: "kill"; sandbox: Sandbox };
 
-// Gen takes the balance 10 minutes at a time and refuses a step the wallet
-// can't pay with 402.
-const NO_POLLEN = "Your balance is too low for the next 10 minutes.";
-
 async function e2b<T>(path: string, method = "GET", body?: unknown) {
     const response = await genFetch(`${E2B_PATH}${path}`, { method, body });
-    // Gen's 402 message is for API callers, with a top-up URL to follow.
-    if (response.status === 402) throw new Error(NO_POLLEN);
-    if (!response.ok) throw new Error(await readError(response));
+    if (!response.ok)
+        throw await sandboxError(response, window.location.origin);
     // Pause and kill answer 204 with no body.
     const text = await response.text();
     return (text ? JSON.parse(text) : undefined) as T;
@@ -417,79 +411,6 @@ function SandboxCard({
     );
 }
 
-// The page tells the drawer after every load, so its count follows starts,
-// pauses and kills.
-// The running count, shared by the desktop rail and the phone drawer. It
-// loads when the drawer shows and again whenever the dashboard regains
-// focus, and every load of the Sandboxes page reports its list, so starts,
-// pauses and kills show. Only the newest list counts.
-let runningCount: number | undefined;
-let latestLoad = 0;
-const countListeners = new Set<() => void>();
-
-function setCount(list?: Sandbox[]) {
-    runningCount = list?.filter((s) => s.state === "running").length;
-    for (const listener of countListeners) listener();
-}
-
-/** The Sandboxes page's list: newer than any load still on its way. */
-function reportSandboxes(list: Sandbox[]) {
-    latestLoad++;
-    setCount(list);
-}
-
-function loadCount() {
-    const load = ++latestLoad;
-    e2b<Sandbox[]>("/v2/sandboxes").then(
-        (list) => load === latestLoad && setCount(list),
-        () => {},
-    );
-}
-
-/** Another account signed in: drop the last one's count and load anew. */
-export function forgetSandboxCount() {
-    latestLoad++;
-    setCount();
-    if (countListeners.size > 0) loadCount();
-}
-
-function subscribeToCount(listener: () => void) {
-    countListeners.add(listener);
-    if (countListeners.size === 1) {
-        loadCount();
-        window.addEventListener("focus", loadCount);
-    }
-    return () => {
-        countListeners.delete(listener);
-        if (countListeners.size === 0) {
-            window.removeEventListener("focus", loadCount);
-        }
-    };
-}
-
-/** How many sandboxes run, on the drawer's Sandboxes row, with a green play
- * icon as the balances have theirs; nothing at zero. Paused ones cost
- * nothing and pile up, so they stay on the page. */
-export function SidebarSandboxes() {
-    const running = useSyncExternalStore(
-        subscribeToCount,
-        () => runningCount ?? 0,
-        () => 0,
-    );
-    if (running === 0) return null;
-    return (
-        <Chip
-            intent="neutral"
-            size="sm"
-            className="ml-auto gap-1 bg-transparent tabular-nums text-theme-text-soft"
-        >
-            <PlayIcon className="h-3 w-3 shrink-0 text-intent-success-text" />
-            {running}
-            <span className="sr-only"> running</span>
-        </Chip>
-    );
-}
-
 // Your sandboxes, then the templates you start new ones from. Signed out
 // the templates are just a price list; the sign-in banner is the way in.
 export function Sandboxes({ signedIn }: { signedIn: boolean }) {
@@ -500,7 +421,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
     // be running and using balance.
     const [loadError, setLoadError] = useState<string | null>(null);
     const [listError, setListError] = useState<string | null>(null);
-    const [actionError, setActionError] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<SandboxError | null>(null);
     const [busyId, setBusyId] = useState<string | null>(null);
     const [pending, setPending] = useState<Pending | null>(null);
     const [amount, setAmount] = useState("1");
@@ -526,7 +447,6 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
         // A failed reload keeps the last list it had.
         if (list.status === "fulfilled") {
             setSandboxes(list.value);
-            reportSandboxes(list.value);
         }
         setListError(list.status === "rejected" ? message(list.reason) : null);
     }, [signedIn]);
@@ -550,7 +470,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
             await action();
         } catch (error) {
             setActionError(
-                error instanceof Error ? error.message : "Request failed.",
+                error instanceof Error ? error : new Error("Request failed."),
             );
         } finally {
             setBusyId(null);
@@ -675,11 +595,13 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
     const hasSandboxes = !!pricing && sandboxes.length > 0;
     const actionAlert = actionError && (
         <Alert intent="danger">
-            {actionError}
-            {actionError === NO_POLLEN && (
+            {actionError.message}
+            {actionError.recovery && (
                 <>
                     {" "}
-                    <InlineLink href="/pollen">Top up</InlineLink>
+                    <InlineLink href={actionError.recovery.href}>
+                        {actionError.recovery.label}
+                    </InlineLink>
                 </>
             )}
         </Alert>
@@ -755,10 +677,15 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                     Connect with SSH or VS Code: run this once,
                                     then use the ssh command on its card.
                                 </p>
-                                <CopyField
-                                    label="Copy the polli setup command"
-                                    value={SSH_SETUP}
-                                />
+                                {/* The small pill the template cards use,
+                                    only as wide as the command. */}
+                                <div className="w-fit min-w-0 max-w-full">
+                                    <CopyField
+                                        label="Copy the polli setup command"
+                                        value={SSH_SETUP}
+                                        size="sm"
+                                    />
+                                </div>
                             </div>
                         </div>
                     </Footnotes>
@@ -889,7 +816,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                             <PlayIcon />
                                         )
                                     }
-                                    aria-busy={creating}
+                                    loading={creating}
                                     disabled={!canConfirm}
                                 >
                                     {!pending
@@ -924,7 +851,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                         Choose a template and how long to run
                                         it.{" "}
                                         <InlineLink
-                                            href={genDocsUrl("#tag/sandboxes")}
+                                            href={genDocsUrl("/tag/sandboxes")}
                                         >
                                             Read the guide
                                         </InlineLink>

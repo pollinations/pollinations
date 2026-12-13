@@ -118,7 +118,7 @@ describe("shared model identity and delivery reconciliation", () => {
             totalCostUsd: 40,
             paidUsd: null,
             fullCostResultUsd: null,
-            flags: ["missing Pollen"],
+            flags: ["missing credit usage"],
         });
         expect(pollenComputeMode(index, "2026-02", "scaleway", "turbo")).toBe(
             "unclassified",
@@ -146,7 +146,7 @@ describe("shared model identity and delivery reconciliation", () => {
             (row) => row.messages,
         );
         expect(messages).toContain(
-            "Pollen usage cannot yet be assigned to inference or GPU: unreviewed-workload.",
+            "Credit usage cannot yet be assigned to inference or GPU: unreviewed-workload.",
         );
         expect(
             messages.some(
@@ -175,7 +175,7 @@ describe("shared model identity and delivery reconciliation", () => {
                 (row) => row.messages,
             ),
         ).toContain(
-            "Pollen usage cannot yet be assigned to inference or GPU: flux.",
+            "Credit usage cannot yet be assigned to inference or GPU: flux.",
         );
     });
 

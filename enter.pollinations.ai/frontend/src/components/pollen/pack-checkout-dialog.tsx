@@ -454,7 +454,8 @@ const WalletPay: FC<{
                     <Button
                         intent="commit"
                         size="lg"
-                        disabled={!canConfirm || submitting}
+                        disabled={!canConfirm}
+                        loading={submitting}
                         onClick={() => void confirmWithCard()}
                         className="w-full tabular-nums"
                     >

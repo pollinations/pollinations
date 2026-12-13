@@ -102,7 +102,7 @@ const BUILD_FEATURES: Feature[] = [
             },
             {
                 label: "Sandboxes guide",
-                href: "https://gen.pollinations.ai/docs#tag/sandboxes",
+                href: "https://gen.pollinations.ai/docs/tag/sandboxes",
             },
         ],
         icon: TerminalIcon,
@@ -168,25 +168,25 @@ const BUILD_FEATURES: Feature[] = [
             },
             {
                 label: "Sites guide",
-                href: "https://gen.pollinations.ai/docs#tag/sites",
+                href: "https://gen.pollinations.ai/docs/tag/sites",
             },
         ],
         icon: GlobeIcon,
         color: "var(--polli-color-modality-embedding)",
     },
     {
-        title: "Users pay",
-        chips: ["BYOP", "Earnings"],
+        title: "Pollinations Pay",
         body: (
             <>
-                With Pollinations Pay, users connect their accounts and set a
-                spending limit. <Em>They pay for their own usage.</Em>
+                <Em>Users pay from their balance.</Em> They connect their
+                Pollinations account and set a spending limit. You can opt into
+                developer earnings.
             </>
         ),
         links: [
             {
                 label: "Integration guide",
-                href: "https://gen.pollinations.ai/docs#tag/pollinations-pay",
+                href: "https://gen.pollinations.ai/docs/tag/pollinations-pay",
             },
         ],
         icon: WalletIcon,
@@ -203,7 +203,7 @@ const BUILD_FEATURES: Feature[] = [
         links: [
             {
                 label: "Storage guide",
-                href: "https://gen.pollinations.ai/docs#tag/media-storage",
+                href: "https://gen.pollinations.ai/docs/tag/media-storage",
             },
         ],
         icon: CloudUploadIcon,
@@ -222,7 +222,7 @@ const BUILD_FEATURES: Feature[] = [
         links: [
             {
                 label: "Safety guide",
-                href: "https://gen.pollinations.ai/docs#tag/safety",
+                href: "https://gen.pollinations.ai/docs/tag/safety",
             },
         ],
         icon: LockIcon,

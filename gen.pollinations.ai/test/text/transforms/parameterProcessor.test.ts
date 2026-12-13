@@ -254,8 +254,8 @@ describe("processParameters", () => {
                         },
                         "openai/gpt-6.1-sol": { none: "low", minimal: "low" },
                         "openai/gpt-6-sol": { minimal: "low" },
-                        "openai/gpt-6.2-astra": { none: "low" },
-                        "openai/gpt-6.2-sol": { none: "low" },
+                        "openai/gpt-6.2-astra": { none: "low", minimal: "low" },
+                        "openai/gpt-6.2-sol": { none: "low", minimal: "low" },
                     } as Record<string, Record<string, string>>
                 )[model] ?? {};
             for (const reasoning_effort of [
@@ -332,7 +332,7 @@ describe("processParameters", () => {
         "anthropic/claude-fable-5:openrouter:vertex-global",
         "anthropic/claude-fable-5.1",
         "anthropic/claude-fable-5.2",
-        "anthropic/claude-fable-5.2:anthropic",
+        "anthropic/claude-fable-5.2:aws",
     ])(
         "removes sampling while keeping the model's existing thinking behavior for %s",
         async (model) => {

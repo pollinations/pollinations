@@ -3,12 +3,13 @@ import type {
     UserBalance,
 } from "@shared/billing/balance.ts";
 import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import type { FallbackCandidate } from "@/fallback.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 export type { UserBalance };
 
@@ -18,14 +19,12 @@ export type ApiKeyBudgetReservation = {
 };
 
 export type BalanceVariables = {
+    walletHold?: WalletHold;
+    /** What one provider attempt is set to cost, when the route can tell before it runs. */
+    attemptCost?: (candidate: FallbackCandidate) => AttemptCost;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
-        /** Listed price of this request on the given model, when its options set it; the balance check prefers it to the model's average. */
-        requestPrice?: (model: {
-            resolved: string;
-            definition: ModelDefinition;
-        }) => number | undefined;
         apiKeyBudgetEstimate?: number;
         apiKeyReservation?: ApiKeyBudgetReservation;
     };
@@ -58,7 +57,6 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
         } catch (error) {
             log.error("Failed to get balance for user {userId}", {
                 userId,
-                error: error instanceof Error ? error.message : String(error),
             });
             throw new HTTPException(503, {
                 message: "Unable to verify balance. Please try again shortly.",

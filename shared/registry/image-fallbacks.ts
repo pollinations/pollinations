@@ -9,6 +9,15 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "alibaba/happywan": {
+        "alibaba/happywan:fal": { provider: "fal" },
+    },
+    "alibaba/happywan-prime": {
+        "alibaba/happywan-prime:fal": { provider: "fal" },
+    },
+    "prunaai/p-video": {
+        "prunaai/p-video:replicate": { provider: "replicate" },
+    },
     "bytedance/seedance-2.5-flash": {
         "bytedance/seedance-2.5-flash:openrouter": {
             provider: "openrouter",
@@ -21,6 +30,19 @@ export const IMAGE_FALLBACKS = {
                 video_in_720p: {
                     completionVideoTokens: perMillion(4.3 * 1.055),
                 },
+            },
+        },
+    },
+    "black-forest-labs/flux-3.1-video": {
+        // OpenRouter high-tier launch rates plus its 5.5% fee (2026-12-09);
+        // list is double.
+        "black-forest-labs/flux-3.1-video:openrouter": {
+            provider: "openrouter",
+            cost: { completionVideoSeconds: 0.06 * 1.055 },
+            costVariants: {
+                "1080p": { completionVideoSeconds: 0.11 * 1.055 },
+                reference: { completionVideoSeconds: 0.065 * 1.055 },
+                "1080p_reference": { completionVideoSeconds: 0.115 * 1.055 },
             },
         },
     },
@@ -50,6 +72,17 @@ export const IMAGE_FALLBACKS = {
             cost: {
                 completionVideoSeconds: 0.1232,
                 completionAudioSeconds: 0.0616,
+            },
+        },
+    },
+    "lightricks/ltx-2.5-fast": {
+        "lightricks/ltx-2.5-fast:fal": {
+            provider: "fal",
+            cost: { completionVideoSeconds: 0.09 },
+            costVariants: {
+                "1080p": { completionVideoSeconds: 0.13 },
+                "2k": { completionVideoSeconds: 0.19 },
+                "4k": { completionVideoSeconds: 0.3 },
             },
         },
     },
@@ -166,6 +199,17 @@ export const IMAGE_FALLBACKS = {
     },
     "openai/gpt-image-2.6-sunburst": {
         "openai/gpt-image-2.6-sunburst:fal": { provider: "fal", cost: {} },
+    },
+    "black-forest-labs/flux-3-1-image": {
+        "black-forest-labs/flux-3-1-image:fal": {
+            provider: "fal",
+            // fal receipts set provider cost. Customers keep the OpenRouter quote.
+            cost: { completionImageTokens: 0.015 },
+            costVariants: {
+                "2k": { completionImageTokens: 0.04 },
+                "4k": { completionImageTokens: 0.11 },
+            },
+        },
     },
     "black-forest-labs/flux.1-kontext-pro": {
         "black-forest-labs/flux.1-kontext-pro:replicate": {
@@ -358,6 +402,15 @@ export const IMAGE_FALLBACKS = {
             maxReferenceImages: 10,
         },
     },
+    "black-forest-labs/flux.2-klein-4b": {
+        "black-forest-labs/flux.2-klein-4b:fal": {
+            provider: "fal",
+            addedDate: new Date("2026-12-05").getTime(),
+            // fal bills $0.005/MP (edit $0.01/MP); larger and edited images
+            // cost more than the caller's $0.005 and are absorbed.
+            maxReferenceImages: 4,
+        },
+    },
     "heygen/heygen-avatar-6": {
         "heygen/heygen-avatar-6:openrouter": {
             provider: "openrouter",
@@ -514,6 +567,14 @@ export const IMAGE_FALLBACKS = {
                 },
                 "720p",
             ),
+        },
+    },
+    "recraft/recraft-v4.1-pro-vector": {
+        "recraft/recraft-v4.1-pro-vector:openrouter": {
+            provider: "openrouter",
+            addedDate: Date.parse("2026-11-20"),
+            // OpenRouter fixed $0.30 per SVG plus 5.5% credit fee.
+            cost: { completionImageTokens: 0.3 * 1.055 },
         },
     },
     "recraft/recraft-v4.1-flash": {

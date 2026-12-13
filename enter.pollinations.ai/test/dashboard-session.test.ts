@@ -7,7 +7,7 @@ import economicsApp from "../../operations/dashboards/economics/web/worker/index
 import kpiApp from "../../operations/dashboards/kpi/worker/index";
 import { createObservabilityApp } from "../../operations/dashboards/observability/src/app";
 import { createPollinationsAuth } from "../../packages/auth/src/server";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -75,8 +75,12 @@ function cookie(response: Response, name: string) {
 }
 async function login(app: (typeof apps)[number], enterCookie: string) {
     const auth = createPollinationsAuth(app.config);
-    const login = await auth.handle(new Request(`${app.origin}/auth/login`));
-    if (!login) throw new Error("Missing login response");
+    const login = await app.app.request(
+        `${app.origin}/auth/login`,
+        undefined,
+        bindings(app),
+    );
+    expect(login.status).toBe(302);
     const authorization = await SELF.fetch(
         login.headers.get("Location") || "",
         {
@@ -84,9 +88,14 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
             headers: { Cookie: enterCookie, Accept: "text/html" },
         },
     );
-    expect(authorization.status).toBe(302);
+    const callbackUrl = await confirmDashboardAccount(
+        authorization,
+        enterCookie,
+    );
+    expect(callbackUrl.origin).toBe(app.origin);
+    expect(callbackUrl.pathname).toBe("/auth/callback");
     const callback = await auth.handle(
-        new Request(authorization.headers.get("Location") || "", {
+        new Request(callbackUrl, {
             headers: { Cookie: cookie(login, "pollinations_oauth_flow") },
         }),
     );
@@ -94,7 +103,7 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
     return callback;
 }
 
-test("all three apps use real identity OAuth and keep sign-out independent", async ({
+test("all three apps confirm the account and keep sign-out independent", async ({
     sessionToken,
     mocks,
 }) => {

@@ -273,7 +273,7 @@ export function monthlyLedgerAuditRows(
                     ...invalidCloudRows,
                     ...invalidPollenRows,
                 ]),
-                // OP Pollen is unique at its raw provider/model grain. After
+                // The credit usage ledger is unique at its raw provider/model grain. After
                 // canonical aliases merge (for example bedrock -> aws), two
                 // legitimate source rows may share the display key and must be
                 // summed rather than reported as duplicates.

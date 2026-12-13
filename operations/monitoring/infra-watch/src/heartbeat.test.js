@@ -78,7 +78,7 @@ test("heartbeat posts one card, then closes it, retrying a failed edit", async (
     assert.deepEqual(w.writes.at(-1), {
         method: "PATCH",
         path: "/api/webhooks/1/x/messages/m1",
-        color: 0xe24b4a,
+        color: 0x639922,
     });
     assert.deepEqual(await w.state(), {});
     assert.equal(w.writes.filter((x) => x.method === "POST").length, 1);

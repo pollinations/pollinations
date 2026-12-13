@@ -89,6 +89,7 @@ function filterQuests(
     if (opts.open) wanted.add("open");
     if (opts.claimable) wanted.add("claimable");
     if (opts.claimed) wanted.add("claimed");
+    if (opts.closed) wanted.add("closed");
     if (opts.comingSoon) wanted.add("coming");
     if (wanted.size === 0) return quests;
     return quests.filter((quest) => wanted.has(questStatus(quest)));
@@ -124,6 +125,7 @@ export const questsCommand = new Command("quests")
     .option("--open", "Show only open quests")
     .option("--claimable", "Show only quests with a reward ready to claim")
     .option("--claimed", "Show only already-claimed quests")
+    .option("--closed", "Show only quests completed by someone else")
     .option("--coming-soon", "Show only coming-soon quests")
     .action(async (opts) => {
         try {

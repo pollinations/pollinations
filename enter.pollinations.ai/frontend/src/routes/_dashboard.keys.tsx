@@ -23,7 +23,6 @@ import {
 } from "../components/layout/dashboard-loading.tsx";
 import { createKeyWithPermissions } from "../lib/create-api-key.ts";
 import { updateApiKey } from "../lib/update-api-key.ts";
-import { Route as DashboardRoute } from "./_dashboard.tsx";
 
 export const Route = createFileRoute("/_dashboard/keys")({
     // Secret is the default tab; App is named in the address.
@@ -46,21 +45,32 @@ export const Route = createFileRoute("/_dashboard/keys")({
             });
         }
     },
+    loader: ({ context }) => ({
+        apiKeys: context.user
+            ? accountClient.keys
+                  .$get()
+                  .then(async (r) =>
+                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
+                  )
+                  .catch(() => null)
+            : Promise.resolve([] as ApiKey[]),
+        user: context.user,
+    }),
     component: KeysPage,
 });
 
 function KeysPage() {
     const router = useRouter();
-    const { apiKeys, user } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { apiKeys, user } = useDeferredValue(Route.useLoaderData());
 
     async function refreshKeys(): Promise<ApiKey[] | null | undefined> {
         await router.invalidate({
-            filter: (match) => match.routeId === DashboardRoute.id,
+            filter: (match) => match.routeId === Route.id,
             sync: true,
         });
-        // The dashboard returns this promise without awaiting it.
+        // The loader returns this promise without awaiting it.
         return await router.state.matches.find(
-            (match) => match.routeId === DashboardRoute.id,
+            (match) => match.routeId === Route.id,
         )?.loaderData?.apiKeys;
     }
 
@@ -99,6 +109,17 @@ function KeysPage() {
         await refreshKeys();
     }
 
+    async function handleRotateApiKey(id: string): Promise<string> {
+        const response = await accountClient.keys[":id"].rotate.$post({
+            param: { id },
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        const { key } = await response.json();
+        // The new value is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
+        return key;
+    }
+
     async function handleUpdateApiKey(
         id: string,
         updates: ApiKeyUpdateParams,
@@ -116,6 +137,7 @@ function KeysPage() {
                     onCreate={handleCreateApiKey}
                     onUpdate={handleUpdateApiKey}
                     onDelete={handleDeleteApiKey}
+                    onRotate={handleRotateApiKey}
                     onRefresh={refreshKeys}
                     onRetry={refreshKeys}
                 />

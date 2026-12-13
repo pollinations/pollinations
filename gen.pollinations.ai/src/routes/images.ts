@@ -4,8 +4,10 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
+import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -169,11 +171,14 @@ async function parseEditInput(c: Context): Promise<{
                 message: "Invalid multipart form data",
             });
         }
-        const prompt = formData.get("prompt") as string;
-        if (!prompt)
+        const promptField = formData.get("prompt");
+        // A file in the prompt field is not a prompt: passing it on reaches
+        // string helpers and used to surface as a 500.
+        if (typeof promptField !== "string" || !promptField)
             throw new UpstreamError(400, {
                 message: "Missing required field: prompt",
             });
+        const prompt = promptField;
 
         const imageUrls: string[] = [];
         for (const entry of [
@@ -231,13 +236,19 @@ async function parseEditInput(c: Context): Promise<{
                 message: size.error.issues.map((i) => i.message).join(", "),
             });
 
+        const safeField = formData.get("safe");
+        if (safeField !== null && typeof safeField !== "string")
+            throw new UpstreamError(400, {
+                message: "safe must be a string",
+            });
+
         return {
             prompt,
             imageUrls,
             size: size.data,
             quality: (formData.get("quality") as string) || undefined,
             seed: seed.data ?? undefined,
-            safe: formData.get("safe") as string | null,
+            safe: safeField,
             response_format: format.data,
             extra: collectPassthrough(
                 Object.fromEntries(formData.entries()),
@@ -339,14 +350,17 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
 );
 
 /**
- * Prices an image or video request for the balance check. Where the options
- * set the price (duration, resolution, sound, references), the check uses that
- * price instead of the model's average. Each model of a caller's list is
- * priced on its own definition. Runs before the entry check and again in the
- * durable execution, which re-checks each model it tries.
+ * Prices an image or video request from its options (duration, resolution,
+ * sound, references). Each model of a caller's list is priced on its own
+ * definition. Runs before the entry check and again in the durable
+ * execution, which sets each attempt's price aside.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
-    c.var.balance.requestPrice = ({ resolved, definition }) => {
+    const quote = (
+        resolved: string,
+        definition: ModelDefinition,
+        communityEndpoint: CommunityEndpointRuntime | undefined,
+    ) => {
         try {
             const json =
                 c.req.method === "POST"
@@ -358,15 +372,7 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
                 parseImageParams(
                     c,
                     json ? { ...json, ...resolveParams(json) } : {},
-                    {
-                        ...c.var.model,
-                        resolved,
-                        definition,
-                        communityEndpoint:
-                            resolved === c.var.model.resolved
-                                ? c.var.model.communityEndpoint
-                                : undefined,
-                    },
+                    { ...c.var.model, resolved, definition, communityEndpoint },
                 ),
             );
         } catch {
@@ -375,6 +381,13 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             return undefined;
         }
     };
+    // The entry check and each attempt's hold use the same price, a
+    // community fallback's too.
+    c.set(
+        "attemptCost",
+        ({ id, definition, communityEndpoint }) =>
+            definition && quote(id, definition, communityEndpoint),
+    );
     await next();
 });
 

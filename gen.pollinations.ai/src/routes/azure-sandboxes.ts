@@ -471,30 +471,28 @@ async function pause(env: CloudflareBindings, row: Row, found: Box) {
 }
 
 // Like E2B's, a timeout replaces a running sandbox's lease. routes/e2b.ts
-// checks `seconds`.
+// bills the lease and passes the end it billed for.
 async function timeout(
     env: CloudflareBindings,
     row: Row,
     found: Box,
-    seconds: number,
+    endAt: number,
 ) {
     if (found.state !== "Running") return notFound(row.sandboxId);
-    await update(env, row.sandboxId, {
-        endAt: new Date(azureLeaseEnd(Date.now() + seconds * 1000)),
-    });
+    await update(env, row.sandboxId, { endAt: new Date(endAt) });
     return new Response(null, { status: 204 });
 }
 
 // Like E2B's, connect resumes a paused sandbox into a new run, and never
-// shortens a running one's lease.
+// shortens a running one's lease. routes/e2b.ts passes the billed end.
 async function connect(
     env: CloudflareBindings,
     row: Row,
     found: Box,
-    seconds: number,
+    billedEnd: number,
 ) {
     const now = Date.now();
-    const endAt = new Date(azureLeaseEnd(now + seconds * 1000));
+    const endAt = new Date(billedEnd);
     if (found.state === "Running") {
         if (endAt > row.endAt) await update(env, row.sandboxId, { endAt });
         return Response.json(connection(env, row));
@@ -570,11 +568,11 @@ export async function azureE2b(
         case "POST timeout":
             if (body.idleTimeout !== undefined && found.state === "Running")
                 await setIdleTimeout(env, id, body.idleTimeout);
-            return timeout(env, row, found, body.timeout);
+            return timeout(env, row, found, body.endAt);
         case "POST connect":
             if (body.idleTimeout !== undefined)
                 await setIdleTimeout(env, id, body.idleTimeout);
-            return connect(env, row, found, body.timeout);
+            return connect(env, row, found, body.endAt);
         case "GET metrics":
             return Response.json([]);
         case "GET logs":
@@ -629,8 +627,13 @@ export async function stopExpiredAzureSandboxes(env: CloudflareBindings) {
 // and port in headers. Azure's port URLs name the sandbox in the host, so
 // with E2B_SANDBOX_URL=https://gen.pollinations.ai/alpha/e2b/sandbox the SDKs
 // reach both providers' sandboxes through here. envd checks the caller's
-// token itself.
-export async function proxyEnvd(c: Context<Env>, prefix: string) {
+// token itself; `madeByGen` keeps this to sandboxes gen made, so gen relays
+// nothing to other E2B teams' sandboxes or other boxes in its Azure group.
+export async function proxyEnvd(
+    c: Context<Env>,
+    prefix: string,
+    madeByGen: (sandboxID: string) => Promise<boolean>,
+) {
     const id = rawSandboxId(c.env, c.req.header("e2b-sandbox-id") ?? "");
     if (c.req.header("e2b-sandbox-port") !== String(ENVD_PORT)) {
         return e2bError(400, `Only envd's port ${ENVD_PORT} is served here.`);
@@ -643,7 +646,7 @@ export async function proxyEnvd(c: Context<Env>, prefix: string) {
             : /^[a-z0-9]+$/.test(id)
               ? "https://sandbox.e2b.app"
               : null;
-    if (!target) return notFound(id);
+    if (!target || !(await madeByGen(id))) return notFound(id);
     const request = new Request(`${target}${rest}`, c.req.raw);
     request.headers.set("e2b-sandbox-id", id);
     const response = await fetch(request);

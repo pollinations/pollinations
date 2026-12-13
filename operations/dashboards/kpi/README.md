@@ -21,9 +21,10 @@ The identity token is encrypted inside the HttpOnly session cookie.
 | Source   | Metrics                                            |
 | -------- | -------------------------------------------------- |
 | Tinybird | WAU, usage, retention, segments, health      |
-| D1       | Registrations and D7 activations (via Tinybird)     |
+| D1       | Registrations, total accounts, D7 activations (via Tinybird) |
 | Stripe   | Pack purchases and revenue (via Tinybird)           |
 | GitHub   | Stars, app submissions                              |
+| Discord  | Members and online count, from the public invite (daily snapshot) |
 
 North star: weekly active paying customers.
 
@@ -53,4 +54,4 @@ and runs `npm run deploy`. The Cloudflare Vite plugin builds both the app and
 its Worker. Deploy Enter's KPI OAuth client registration before the KPI Worker.
 Provision the app's signing secret and data-reader credentials separately,
 with explicit approval, before rollout. The deployment does not synchronize them.
-Use `workflow_dispatch` with `operations/kpi` to force a deploy.
+Use `workflow_dispatch` with `operations/dashboards/kpi` to force a deploy.

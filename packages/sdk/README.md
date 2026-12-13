@@ -365,7 +365,7 @@ function Chat() {
 
 ### Managing API keys
 
-Programmatically create, list, and revoke keys for your account. Useful for Pollinations Pay (BYOP) flows, multi-tenant apps, and automation:
+Programmatically create, list, and revoke keys for your account. Useful for Pollinations Pay integrations, multi-tenant apps, and automation:
 
 ```javascript
 import { listKeys, createKey, revokeKey } from '@pollinations/sdk';
@@ -519,7 +519,6 @@ console.log(result.actualModel); // actual model used
 | `presencePenalty` | number | - | Encourage new topics (-2 to 2) |
 | `seed` | number | random | Reproducible results |
 | `json` | boolean | `false` | JSON output mode |
-| `private` | boolean | `false` | Keep generation private |
 | `raw` | boolean | `false` | Return full response |
 
 ## Chat
@@ -729,6 +728,8 @@ the query string: use a secret key (`sk_`), not an App Key (`pk_`). Without an
 `apiKey`, the key comes from `POLLINATIONS_API_KEY` in the environment.
 `examples/realtime-voice.html` streams the microphone and plays the reply.
 
+Browsers hide the HTTP response to a failed WebSocket upgrade. To diagnose a `REALTIME_CONNECT_FAILED` error, use a server-side WebSocket client that exposes the handshake status and body.
+
 Live transcription runs over the same helper with a transcription model:
 
 ```javascript
@@ -826,6 +827,14 @@ const videoModels = await getModels('video'); // also 'audio', 'embeddings'
 console.log(textModels.map(m => m.name));
 ```
 
+Any `model` option also takes a comma-separated list of up to four models of the same category. They are tried in order on retryable upstream failures; each is charged at its own price, and only the model that answers is charged. See [Model lists](https://gen.pollinations.ai/docs#tag/errors) for when the next model is tried.
+
+```javascript
+const text = await generateText('Say hello.', {
+  model: 'openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash',
+});
+```
+
 ### Model status
 
 ```javascript
@@ -873,7 +882,7 @@ try {
 }
 ```
 
-Common error codes: `400` invalid params, `401` missing/invalid key, `402` insufficient balance, `403` permission denied, `500` server error.
+Common HTTP statuses include `400` for invalid parameters, `401` for a missing or invalid key, `402` for budget or balance restrictions, `403` for denied permissions, and `500` for a server error. For `402`, `err.message` gives the recovery steps.
 
 ## Advanced: Client Class
 

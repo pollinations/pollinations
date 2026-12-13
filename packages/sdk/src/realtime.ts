@@ -128,12 +128,13 @@ export async function connectRealtime(
 
     socket.addEventListener("message", (message) => {
         if (typeof message.data !== "string") return; // JSON text frames only
-        let event: RealtimeEvent;
+        let event: RealtimeEvent | null;
         try {
-            event = JSON.parse(message.data) as RealtimeEvent;
+            event = JSON.parse(message.data);
         } catch {
             return;
         }
+        if (typeof event?.type !== "string") return; // not an event object
         emit(event.type, event);
         emit("*", event);
     });
@@ -161,25 +162,29 @@ export async function connectRealtime(
 
     return new Promise<RealtimeSession>((resolve, reject) => {
         socket.addEventListener("open", () => {
-            if (options.session) {
-                session.send({
-                    type: "session.update",
-                    session: options.session,
-                });
+            try {
+                if (options.session) {
+                    session.send({
+                        type: "session.update",
+                        session: options.session,
+                    });
+                }
+                resolve(session);
+            } catch (error) {
+                reject(error);
+                close();
             }
-            resolve(session);
         });
         void closed.then(({ code, reason }) => {
             if (options.signal?.aborted) {
                 reject(options.signal.reason);
                 return;
             }
-            // A refused upgrade never opens: the key, the balance or the model
-            // is wrong, and the browser hides the HTTP response.
+            // Browsers hide the HTTP response to a refused upgrade.
             reject(
                 new PollinationsError(
                     reason ||
-                        "The realtime session closed before opening. Check the key, its balance and the model.",
+                        "The realtime connection closed before opening. Check the model name, key permissions, key budget, and account balance.",
                     "REALTIME_CONNECT_FAILED",
                     0,
                     { closeCode: code },

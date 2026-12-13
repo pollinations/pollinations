@@ -160,6 +160,32 @@ function chatInit(body: unknown): RequestInit {
 }
 
 describe("text cache", () => {
+    it("misses a failed Chat completion written with the old cache key", async () => {
+        const env = createTextCacheEnv();
+        const path = "/v1/chat/completions";
+        const body = {
+            messages: [{ content: "same prompt", role: "user" }],
+            model: "openai-fast",
+        };
+        const legacyKey = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(`POST|${path}||${JSON.stringify(body)}`),
+        );
+        await env.TEXT_BUCKET.put(
+            Array.from(new Uint8Array(legacyKey), (byte) =>
+                byte.toString(16).padStart(2, "0"),
+            ).join(""),
+            JSON.stringify({ choices: [{ finish_reason: "error" }] }),
+            { customMetadata: { response_content_type: "application/json" } },
+        );
+        const { app } = createTextCacheApp();
+        const result = await dispatch(app, path, chatInit(body), env);
+        expect(result.response.headers.get("X-Cache")).toBe("MISS");
+        expect(JSON.parse(await consumeAndWait(result))).toMatchObject({
+            originHits: 1,
+        });
+    });
+
     it.each(["key", "session"])(
         "caches caller lists per %s while repeats by the same caller rejoin",
         async (mode) => {
@@ -182,6 +208,7 @@ describe("text cache", () => {
                             mode === "session"
                                 ? { id: c.req.header("x-test-caller") }
                                 : undefined,
+                        requireModelAccess: () => {},
                     } as AuthVariables["auth"]);
                     await next();
                 })
@@ -784,7 +811,23 @@ describe("text cache", () => {
         }
     });
 
-    it("does not cache SSE protocol errors", async () => {
+    it.each([
+        ["responses", 'event: error\ndata: {"type":"error"}\n\n'],
+        ["chat", 'data: {"error":{"code":"usage_missing"}}\n\n'],
+        [
+            "multiline",
+            'data: {\ndata: "error":{"code":"usage_missing"}\ndata: }\n\n',
+        ],
+        [
+            "CR-only",
+            'data: {"choices":[{"delta":{"content":"partial"}}]}\r\rdata: {"error":{"code":"usage_missing"}}\r\r',
+        ],
+        [
+            "multiline finish reason",
+            'data: {\ndata: "choices":[{"finish_reason":"error"}]\ndata: }\n\n',
+        ],
+        ["bare error event", "event: error\n\n"],
+    ])("does not cache SSE protocol errors: %s", async (_name, body) => {
         let originHits = 0;
         const app = new Hono<TestEnv>()
             .use("*", async (c, next) => {
@@ -792,37 +835,20 @@ describe("text cache", () => {
                 c.set("requestId", "test-request");
                 await next();
             })
-            .get("/sse/:protocol", textCache, (c) => {
+            .get("/sse", textCache, () => {
                 originHits += 1;
-                const body =
-                    c.req.param("protocol") === "responses"
-                        ? 'event: error\ndata: {"type":"error"}\n\n'
-                        : 'data: {"error":{"code":"usage_missing"}}\n\n';
                 return new Response(body, {
                     headers: { "Content-Type": "text/event-stream" },
                 });
             });
         const env = createTextCacheEnv();
-
-        for (const protocol of ["chat", "responses"]) {
-            const first = await dispatch(
-                app,
-                `/sse/${protocol}`,
-                undefined,
-                env,
-            );
-            await consumeAndWait(first);
-            const second = await dispatch(
-                app,
-                `/sse/${protocol}`,
-                undefined,
-                env,
-            );
-            await consumeAndWait(second);
-            expect(first.response.headers.get("X-Cache")).toBe("MISS");
-            expect(second.response.headers.get("X-Cache")).toBe("MISS");
-        }
-        expect(originHits).toBe(4);
+        const first = await dispatch(app, "/sse", undefined, env);
+        await consumeAndWait(first);
+        const second = await dispatch(app, "/sse", undefined, env);
+        await consumeAndWait(second);
+        expect(first.response.headers.get("X-Cache")).toBe("MISS");
+        expect(second.response.headers.get("X-Cache")).toBe("MISS");
+        expect(originHits).toBe(2);
     });
 
     it("caches chat streams without output like any other answer", async () => {

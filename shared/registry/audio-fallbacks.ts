@@ -1,6 +1,22 @@
 import type { FallbackMap } from "./merge-fallbacks";
 
 export const AUDIO_FALLBACKS = {
+    // OpenAI retires both direct TTS-1 routes on 2027-01-06.
+    "openai/tts-1": {
+        "openai/tts-1:openai": { provider: "openai" },
+    },
+    "openai/tts-1-hd": {
+        "openai/tts-1-hd:openai": {
+            provider: "openai",
+            cost: { completionAudioTokens: 30 / 1_000_000 },
+        },
+    },
+    "openai/gpt-transcribe": {
+        "openai/gpt-transcribe:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
     "elevenlabs/eleven-text-to-sound-v2": {
         "elevenlabs/eleven-text-to-sound-v2:fal": {
             provider: "fal",
@@ -16,6 +32,12 @@ export const AUDIO_FALLBACKS = {
     },
     "microsoft/mai-transcribe-2": {
         "microsoft/mai-transcribe-2:vercel": {
+            provider: "vercel",
+            cost: { promptAudioSeconds: 0.1 / 3600 },
+        },
+    },
+    "microsoft/mai-transcribe-2.5": {
+        "microsoft/mai-transcribe-2.5:vercel": {
             provider: "vercel",
             cost: { promptAudioSeconds: 0.1 / 3600 },
         },

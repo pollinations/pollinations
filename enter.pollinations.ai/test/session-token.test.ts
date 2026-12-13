@@ -53,6 +53,36 @@ test("the account API refuses the session cookie", async ({ sessionToken }) => {
     expect(response.status).toBe(401);
 });
 
+test("records an Enter denial without a cookie or a synthetic IP when the address is absent", async () => {
+    const writeDataPoint = vi.fn();
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(`${BASE}/api/account/profile?x=private-marker`, {
+            headers: { Cookie: "better-auth.session_token=private-marker" },
+        }),
+        {
+            ...env,
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        },
+        ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(response.status).toBe(401);
+    expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+        doubles: [0, 401, 1],
+        indexes: ["enter:response:401"],
+        blobs: [
+            "enter",
+            "/api/account/profile",
+            "response:401",
+            expect.any(String),
+            response.headers.get("X-Request-ID"),
+            "",
+        ],
+    });
+});
+
 test("only the session cookie can mint a session token", async ({ apiKey }) => {
     const response = await SELF.fetch(`${BASE}/api/session-token`, {
         method: "POST",

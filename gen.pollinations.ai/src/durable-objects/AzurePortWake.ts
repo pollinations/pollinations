@@ -7,6 +7,7 @@ import {
 } from "../routes/sandbox-discord.ts";
 
 const DISCORD_PREFIX = "discord:";
+const MAX_PENDING_DISCORD_JOBS = 64;
 type Delivery = { share: SharedPort; job: DiscordJob };
 
 export class AzurePortWake extends DurableObject<CloudflareBindings> {
@@ -17,8 +18,17 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
         const id = DISCORD_PREFIX + job.id;
         await this.ctx.storage.transaction(async (storage) => {
             if (await storage.get(id)) return;
+            const pending = await storage.list({
+                prefix: DISCORD_PREFIX,
+                limit: MAX_PENDING_DISCORD_JOBS,
+            });
+            if (pending.size >= MAX_PENDING_DISCORD_JOBS) {
+                throw new Error("Too many pending Discord commands");
+            }
             await storage.put(id, { share, job } satisfies Delivery);
-            await storage.setAlarm(Date.now() + 250);
+            if ((await storage.getAlarm()) === null) {
+                await storage.setAlarm(Date.now() + 250);
+            }
         });
     }
 

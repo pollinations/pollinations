@@ -57,7 +57,6 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
         } catch (error) {
             log.error("Failed to get balance for user {userId}", {
                 userId,
-                error: error instanceof Error ? error.message : String(error),
             });
             throw new HTTPException(503, {
                 message: "Unable to verify balance. Please try again shortly.",

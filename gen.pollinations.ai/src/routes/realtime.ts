@@ -23,7 +23,6 @@ import {
 } from "@shared/client-ip.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
-import { redactCredentialQueryParams } from "@shared/observability/request-inputs.ts";
 import {
     type BillingAdjustment,
     type CostDefinition,
@@ -135,8 +134,6 @@ type RealtimeBillingContext = {
     requestId: string;
     requestPath: string;
     environment: string;
-    referrerUrl?: string;
-    referrerDomain?: string;
     ipSubnet?: string;
     ipHash?: string;
     sessionStartTime: Date;
@@ -768,23 +765,6 @@ function rewriteLiveTranscriptionModel(
     return data;
 }
 
-function extractReferrerHeader(c: Context<Env>): {
-    referrerUrl?: string;
-    referrerDomain?: string;
-} {
-    const referrerUrl = c.req.header("referer") || undefined;
-    if (!referrerUrl) return {};
-    try {
-        const url = new URL(referrerUrl);
-        return {
-            referrerUrl: redactCredentialQueryParams(url),
-            referrerDomain: url.hostname,
-        };
-    } catch {
-        return {};
-    }
-}
-
 function getPostDeductionBalances(
     payerBucket: "tier" | "pack" | null,
     balances: { tierBalance: number; packBalance: number },
@@ -828,8 +808,6 @@ function createRealtimeTrackingEvent(args: {
         ipSubnet: args.tracking.ipSubnet,
         ipHash: args.tracking.ipHash,
         ...args.tracking.identity,
-        referrerUrl: args.tracking.referrerUrl,
-        referrerDomain: args.tracking.referrerDomain,
         modelRequested: args.tracking.modelRequested,
         resolvedModelRequested: args.tracking.resolvedModelRequested,
         modelUsed,
@@ -1103,11 +1081,8 @@ function scheduleRealtimeSettlement(
     tracking.settlementInFlight = true;
     c.executionCtx.waitUntil(
         settleRealtimeSession(c, tracking)
-            .catch((error) => {
-                log.error("Realtime session billing failed: {error}", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
+            .catch(() => {
+                log.error("Realtime session billing failed");
                 if (
                     tracking.settled ||
                     tracking.settlementAttempts >= 2 ||
@@ -1115,19 +1090,9 @@ function scheduleRealtimeSettlement(
                 ) {
                     return;
                 }
-                return settleRealtimeSession(c, tracking).catch(
-                    (retryError) => {
-                        log.error(
-                            "Realtime session billing retry failed: {error}",
-                            {
-                                error:
-                                    retryError instanceof Error
-                                        ? retryError.message
-                                        : String(retryError),
-                            },
-                        );
-                    },
-                );
+                return settleRealtimeSession(c, tracking).catch(() => {
+                    log.error("Realtime session billing retry failed");
+                });
             })
             .finally(() => {
                 tracking.settlementInFlight = false;
@@ -1446,11 +1411,8 @@ function proxyScribeOpenAIRealtime(
                 }
                 attachUpstream(result);
             })
-            .catch((error) => {
-                log.error("Scribe realtime connection failed: {error}", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
+            .catch(() => {
+                log.error("Scribe realtime connection failed");
                 sendRealtimeError(
                     downstream,
                     "Realtime transcription failed.",
@@ -1581,7 +1543,6 @@ async function createRealtimeBillingContext(
     const rawIp = getRealClientIp(c);
     const clientIp =
         rawIp !== "unknown" ? stripIPv4MappedPrefix(rawIp) : undefined;
-    const referrer = extractReferrerHeader(c);
     const modelInfo = c.var.model;
     const modelPriceDefinition = getPriceDefinitionForModel(
         modelInfo.definition,
@@ -1606,7 +1567,6 @@ async function createRealtimeBillingContext(
         requestId: c.get("requestId"),
         requestPath: getRoutePath(c),
         environment: c.env.ENVIRONMENT,
-        ...referrer,
         ipSubnet: truncateIpToSubnet(clientIp),
         ipHash: await hashIp(clientIp, c.env.BETTER_AUTH_SECRET),
         sessionStartTime: new Date(),

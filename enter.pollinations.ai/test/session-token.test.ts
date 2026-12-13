@@ -164,12 +164,11 @@ test("a failed session lookup reports the database category without query detail
             route_path: "/api/auth/*",
             method: "GET",
             status: 500,
-            // Auth requests carry OAuth codes and client secrets.
-            request_inputs: "{}",
         },
     ]);
     expect(events[0].message).toContain("D1_ERROR");
     expect(JSON.stringify(events)).not.toContain(token);
+    expect(events[0]).not.toHaveProperty("request_inputs");
 });
 
 test("an existing session without staging access cannot mint a token", async ({

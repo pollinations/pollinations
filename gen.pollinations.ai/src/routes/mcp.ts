@@ -8,6 +8,7 @@ import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
+import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
@@ -192,9 +193,12 @@ async function settleUsage(
         markupRate: deduction?.markup?.markupRate ?? 0,
         errorResponseCode:
             usage.status >= 400 ? String(usage.status) : undefined,
-        errorSource:
-            usage.status >= 400 ? `${server.id}.${usage.tool}` : undefined,
-        errorMessage: usage.status >= 400 ? usage.error : undefined,
+        // The receipt's tool name and error text can come from the caller.
+        errorSource: usage.status >= 400 ? server.id : undefined,
+        errorMessage:
+            usage.status >= 400
+                ? `MCP ${server.id} failed (${usage.status} ${getErrorCode(usage.status)})`
+                : undefined,
     };
     c.executionCtx.waitUntil(
         sendToTinybird(

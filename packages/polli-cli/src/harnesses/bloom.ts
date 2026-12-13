@@ -86,8 +86,9 @@ export const bloom = {
             );
         }
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
-            { browser: options.browser },
+            options,
         );
         return configureBloom(ctx, apiKey);
     },

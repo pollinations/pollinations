@@ -10,6 +10,7 @@ import {
     Partials,
 } from "discord.js";
 import { serveInteractions } from "../family/azure/interactions.ts";
+import { hourlyLimit } from "../polli/context.js";
 
 const CHANNEL_ID = process.env.CATGPT_CHANNEL_ID || "1488297205671661640";
 const TOKEN = process.env.BOT_TOKEN_CATGPT;
@@ -140,6 +141,11 @@ async function publishImage(image: Buffer): Promise<void> {
 
 const processing = new Set<string>();
 
+// Each answer costs a vision text call plus up to three image generations on
+// the shared org key; cap how many one person gets (polli's own control).
+const ANSWERS_PER_HOUR = 10;
+const allowed = hourlyLimit(ANSWERS_PER_HOUR);
+
 async function handleMessage(msg: Message, client: Client): Promise<void> {
     if (msg.author.bot) return;
     if (processing.has(msg.id)) return;
@@ -151,6 +157,15 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
 
     const question = msg.content.replace(/<@!?\d+>/g, "").trim();
     if (!question || question.startsWith("!")) return;
+
+    if (!allowed(msg.author.id)) {
+        try {
+            await msg.reply(
+                `You've reached CatGPT's limit of ${ANSWERS_PER_HOUR} replies an hour. Try again a bit later.`,
+            );
+        } catch {}
+        return;
+    }
 
     log(`Question from ${msg.author.username}: "${question}"`);
 
@@ -323,6 +338,7 @@ if (INTERACTION_PORT) {
             );
         },
         publishImage,
+        allowed,
     );
 } else {
     client.login(TOKEN).catch((err) => {

@@ -1,5 +1,6 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
@@ -28,6 +29,7 @@ const ERROR_HEADER_PREFIXES = ["x-moderation-", "x-safety-"];
 
 async function captureError(
     response: Response,
+    chatMessage: string | undefined,
 ): Promise<GenerationErrorSnapshot> {
     const body = new Uint8Array(
         (await response.arrayBuffer()).slice(0, ERROR_BODY_BYTES),
@@ -44,6 +46,7 @@ async function captureError(
             );
         }),
         body,
+        ...(chatMessage !== undefined && { chatMessage }),
     };
 }
 
@@ -55,6 +58,7 @@ export type DetachedGeneration = {
 function generationExecutor(
     job: GenerationJob,
     registerCacheWrite: (promise: Promise<void>) => void,
+    onRefusal: (refusal: PaymentRequiredError) => void,
 ): Hono<Env> {
     const executor = new Hono<Env>()
         .use("*", async (c, next) => {
@@ -81,7 +85,11 @@ function generationExecutor(
             await next();
         })
         .route("/", generationExecutorRoutes);
-    executor.onError(handleError);
+    executor.onError((error, c) => {
+        // The response body keeps only the API wording; the caller's chat notice needs the other one.
+        if (error instanceof PaymentRequiredError) onRefusal(error);
+        return handleError(error, c);
+    });
     return executor;
 }
 
@@ -112,6 +120,7 @@ export async function executeGeneration(
     env: CloudflareBindings,
 ): Promise<DetachedGeneration> {
     let cacheWrite: Promise<void> | undefined;
+    let chatMessage: string | undefined;
     const { ctx: executionCtx, settled } = detachedContext();
 
     const request = new Request(job.request.url, {
@@ -126,15 +135,23 @@ export async function executeGeneration(
         // The method only: the job URL can carry the prompt.
         () => ({ route_path: "generation", method: request.method }),
         () =>
-            generationExecutor(job, (promise) => {
-                cacheWrite = promise;
-            }).fetch(request, env, executionCtx),
+            generationExecutor(
+                job,
+                (promise) => {
+                    cacheWrite = promise;
+                },
+                (refusal) => {
+                    chatMessage = refusal.chatMessage;
+                },
+            ).fetch(request, env, executionCtx),
     );
     const settlement = settled();
 
     try {
         const failed = !response.ok;
-        const error = failed ? await captureError(response) : undefined;
+        const error = failed
+            ? await captureError(response, chatMessage)
+            : undefined;
         if (
             job.cache.storage === "text" &&
             response.status === 200 &&
@@ -211,28 +228,19 @@ function handoffOutcome(outcome: GenerationOutcome): HandoffOutcome {
 export const generationHandoffRoutes = new Hono<Env>().post(
     "/:id{[0-9a-f]{64}}",
     async (c) => {
-        const nonce = c.req.header(GENERATION_HANDOFF_HEADER) ?? "";
-        // A job admitted before GenerationCoordinatorV2 hands off from the
-        // old namespace.
-        const namespaces = [
-            c.env.GENERATION_COORDINATOR,
-            c.env.GENERATION_COORDINATOR_LEGACY,
-        ];
-        let job: GenerationJobHead | null = null;
-        for (const coordinators of namespaces) {
-            if (!coordinators) continue;
-            let id: DurableObjectId;
-            try {
-                id = coordinators.idFromString(c.req.param("id"));
-            } catch {
-                continue;
-            }
-            // RPC typing can't map the auth snapshot; the value is unchanged.
-            job = (await coordinators
-                .get(id)
-                .takeHandoff(nonce)) as GenerationJobHead | null;
-            if (job) break;
+        const coordinators = c.env.GENERATION_COORDINATOR;
+        let id: DurableObjectId;
+        try {
+            id = coordinators.idFromString(c.req.param("id"));
+        } catch {
+            return c.notFound();
         }
+        // RPC typing can't map the auth snapshot; the value is unchanged.
+        const job = (await coordinators
+            .get(id)
+            .takeHandoff(
+                c.req.header(GENERATION_HANDOFF_HEADER) ?? "",
+            )) as GenerationJobHead | null;
         if (!job) return c.notFound();
         // Correlate handoff errors with the verified job's billing event.
         c.set("requestId", job.requestId);

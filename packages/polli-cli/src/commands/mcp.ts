@@ -57,6 +57,7 @@ const runInstall = async (
         // instead of minting another orphan: /account/keys accepts duplicate
         // names, so always minting leaks dead secret keys onto the account.
         const key = await resolveHarnessKey(
+            context(),
             {
                 id: `mcp-${client.id}`,
                 label: client.label,

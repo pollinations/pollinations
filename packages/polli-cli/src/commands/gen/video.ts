@@ -24,6 +24,7 @@ export function createVideoCommand() {
         .option("--duration <n>", "Duration in seconds (1-30)")
         .option("--aspect-ratio <ratio>", "16:9 or 9:16")
         .option("--audio", "Include AI soundtrack")
+        .option("--no-audio", "Disable soundtrack on models that support it")
         .option("--seed <n>", "Random seed")
         .option(
             "--image <url...>",
@@ -43,7 +44,8 @@ export function createVideoCommand() {
             if (opts.height) params.set("height", opts.height);
             if (opts.duration) params.set("duration", opts.duration);
             if (opts.aspectRatio) params.set("aspectRatio", opts.aspectRatio);
-            if (opts.audio) params.set("audio", "true");
+            if (opts.audio !== undefined)
+                params.set("audio", String(opts.audio));
             if (opts.seed) params.set("seed", opts.seed);
             if (opts.image?.length) {
                 const bad = opts.image.find(

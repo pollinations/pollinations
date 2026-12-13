@@ -845,6 +845,64 @@ describe("Chat Completions over Responses", () => {
         expect(events[5]).toBe("[DONE]");
     });
 
+    it.each(["", "\n", "\n\n", "\r\n", "\r\n\r\n"])(
+        "recovers buffered Chat output from an upstream stream ending in %j",
+        async (ending) => {
+            mockStream([
+                `data: ${JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                        id: "resp_buffered_eof",
+                        status: "completed",
+                        output: [
+                            {
+                                type: "message",
+                                id: "msg_1",
+                                content: [
+                                    { type: "output_text", text: "Sunny." },
+                                ],
+                            },
+                        ],
+                        usage: usage(),
+                    },
+                })}${ending}`,
+            ]);
+            const completion = await callChatViaResponses(
+                [{ role: "user", content: "Hi" }],
+                {
+                    model: "provider-model",
+                    modelConfig: {
+                        ...modelConfig,
+                        responsesStreamUpstream: true,
+                    },
+                },
+            );
+            expect(completion.choices?.[0]).toMatchObject({
+                finish_reason: "stop",
+                message: { content: "Sunny." },
+            });
+            expect(completion.usage?.total_tokens).toBe(15);
+        },
+    );
+
+    it("rejects a truncated upstream stream when buffering a Chat response", async () => {
+        mockStream([
+            'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+        ]);
+        await expect(
+            callChatViaResponses([{ role: "user", content: "Hi" }], {
+                model: "provider-model",
+                modelConfig: {
+                    ...modelConfig,
+                    responsesStreamUpstream: true,
+                },
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            message: expect.stringContaining("without a final response"),
+        });
+    });
+
     it("accepts a terminal SSE event closed by EOF", async () => {
         mockStream([
             `data: ${JSON.stringify({

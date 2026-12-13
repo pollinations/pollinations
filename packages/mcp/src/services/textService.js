@@ -77,6 +77,14 @@ async function generateText(params, context) {
     try {
         const result = await postChatCompletion(requestBody, context);
 
+        if (result.error != null) {
+            throw new Error(
+                typeof result.error === "string"
+                    ? result.error
+                    : (result.error.message ?? "Chat completion failed"),
+            );
+        }
+
         const choice = result.choices?.[0];
         const assistantMessage = choice?.message;
 
@@ -195,6 +203,14 @@ const messageSchema = z.object({
         .describe(
             "Message content. String for text, or array for multimodal (images, audio, video). May be null or omitted for assistant tool calls",
         ),
+    refusal: z
+        .string()
+        .nullish()
+        .describe("Refusal text from an earlier assistant response"),
+    reasoning_content: z
+        .string()
+        .nullish()
+        .describe("Reasoning context returned by a previous assistant turn"),
     name: z
         .string()
         .optional()
@@ -329,9 +345,11 @@ const chatParamsSchema = {
     seed: z
         .number()
         .int()
-        .min(0)
+        .min(-1)
         .optional()
-        .describe("Random seed for reproducibility"),
+        .describe(
+            "Random seed for reproducibility. -1 requests a fresh random seed and generation for each request.",
+        ),
     stop: z
         .union([z.string(), z.array(z.string()).max(4)])
         .optional()
@@ -344,7 +362,7 @@ const chatParamsSchema = {
             "Response format. Use 'json_object' for JSON output, 'json_schema' for structured data",
         ),
     reasoning_effort: z
-        .enum(["none", "minimal", "low", "medium", "high", "xhigh"])
+        .enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"])
         .optional()
         .describe(
             "Reasoning effort level. Use 'none' to request no reasoning on supported models",

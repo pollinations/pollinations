@@ -139,7 +139,7 @@ Known traps:
 - Non-Foundry services can contain model usage: Azure Speech Fast Transcription
   Promo is distinct from MAI Models streaming transcription. Use original
   product/meter identity, effective retail SKU, runtime route and same-month
-  Pollen evidence for attribution; rates identify the product, not a formula
+  usage evidence for attribution; rates identify the product, not a formula
   for rebuilding billed cost. Unmatched model products remain unattributed.
 - Keep each active grant's amount, effective date, expiry, and status in the
   evidence. Do not assign an exhausted grant's expiry to the current balance.

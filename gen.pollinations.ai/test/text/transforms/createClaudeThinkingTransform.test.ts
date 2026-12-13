@@ -158,7 +158,7 @@ describe("Claude thinking model wiring", () => {
         "anthropic/claude-fable-5",
         "anthropic/claude-fable-5.1",
         "anthropic/claude-fable-5.2",
-        "anthropic/claude-fable-5.2:anthropic",
+        "anthropic/claude-fable-5.2:aws",
     ])("wires adaptive thinking on %s", async (modelName) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);
@@ -170,8 +170,8 @@ describe("Claude thinking model wiring", () => {
     });
 
     it.each([
-        ["anthropic/claude-sonnet-4.6", "max"],
-        ["anthropic/claude-sonnet-4.6:anthropic", "high"],
+        ["anthropic/claude-sonnet-4.6", "high"],
+        ["anthropic/claude-sonnet-4.6:aws", "max"],
     ])("sends reasoning_effort=max on %s as %s", async (modelName, effort) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);

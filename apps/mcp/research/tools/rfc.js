@@ -34,7 +34,8 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
             throw new Error(`Section ${normalized} not found in RFC text`);
 
         let endIndex = Math.min(lines.length, matchIndex + maxLines);
-        for (let i = matchIndex + 1; i < endIndex; i++) {
+        let truncated = endIndex < lines.length;
+        for (let i = matchIndex + 1; i <= endIndex && i < lines.length; i++) {
             // "Appendix B" may lack the period that bare "A.1" headings need.
             const m = lines[i].match(
                 /^(?:Appendix\s+([A-Z])\b|((?:\d+|[A-Z](?=\.))(?:\.\d+)*)\.?\s+\S)/,
@@ -45,6 +46,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
                 (m[1] ?? m[2]).split(".").length <= topLevelDepth
             ) {
                 endIndex = i;
+                truncated = false;
                 break;
             }
         }
@@ -52,7 +54,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
             startLine: matchIndex + 1,
             endLine: endIndex,
             totalLines: lines.length,
-            truncated: endIndex - matchIndex >= maxLines,
+            truncated,
             content: lines.slice(matchIndex, endIndex).join("\n"),
         };
     }

@@ -30,41 +30,34 @@ afterEach(() => {
 describe("generateTextPortkey", () => {
     it.each([
         { status: 429, failures: 1 },
+        { status: 503, failures: 1 },
         { status: 503, failures: 2 },
-        { status: 503, failures: 3 },
         { status: 400, failures: 1 },
     ])(
         "uses ordinary Kimi failover for $status after $failures failures",
         async ({ status, failures }) => {
-            syncTextEnvironment({
-                ...env,
-                AWS_ACCESS_KEY_ID: "test-access-key",
-                AWS_SECRET_ACCESS_KEY: "test-secret-key",
-                AWS_REGION: "us-east-1",
-            });
             const primary = "moonshotai/kimi-k3" as const;
             const ids = [primary, ...TEXT_SERVICES[primary].fallbacks];
-            const upstreams = [
-                "global.moonshotai.kimi-k3",
-                "accounts/fireworks/models/kimi-k3",
-                "moonshotai/Kimi-K3",
-            ];
+            const upstreams = ["b10-kimi-k3-pilot", "FW-Kimi-K3"];
             const attempts: string[] = [];
             vi.spyOn(globalThis, "fetch").mockImplementation(
                 async (input, init) => {
                     const body = JSON.parse(String(init?.body));
-                    attempts.push(body.model);
+                    const headers = new Headers(init?.headers);
+                    attempts.push(
+                        headers.get("x-portkey-azure-deployment-id") ??
+                            String(input),
+                    );
                     // Optional controls are forwarded, never used to choose a provider.
                     expect(body.presence_penalty).toBe(0.1);
                     expect(body.logprobs).toBe(true);
-                    expect(body.service_tier).toBe("default");
                     if (attempts.length === 1) {
+                        // The Poland resource is called on its regional host.
                         expect(String(input)).toBe(
-                            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+                            "https://polandcentral.api.cognitive.microsoft.com/openai/deployments/b10-kimi-k3-pilot/chat/completions?api-version=2024-12-01-preview",
                         );
-                        expect(
-                            new Headers(init?.headers).get("authorization"),
-                        ).toMatch(/^AWS4-HMAC-SHA256 /);
+                        expect(headers.get("api-key")).toBeTruthy();
+                        attempts[0] = body.model;
                     }
                     if (attempts.length <= failures) {
                         return Response.json(
@@ -101,7 +94,6 @@ describe("generateTextPortkey", () => {
                         max_tokens: 128,
                         presence_penalty: 0.1,
                         logprobs: true,
-                        service_tier: "priority",
                     }),
             );
             if (status === 400 || failures === ids.length) {
@@ -145,21 +137,22 @@ describe("generateTextPortkey", () => {
         });
     });
 
-    it.each([0, 1, 2, 3])(
+    it.each([0, 1, 2])(
         "uses the GLM 5.3 chain with %i failed providers",
         async (failures) => {
             const primary = "z-ai/glm-5.3" as const;
             const ids = [primary, ...TEXT_SERVICES[primary].fallbacks];
-            const upstreams = [
-                "accounts/fireworks/models/glm-5p3",
-                "zai-org/GLM-5.3",
-                "z-ai/glm-5.3",
-            ];
+            const upstreams = ["b10-glm-5.3-pilot", "FW-GLM-5.3"];
             const attempts: string[] = [];
             vi.spyOn(globalThis, "fetch").mockImplementation(
                 async (_input, init) => {
-                    const body = JSON.parse(String(init?.body));
-                    attempts.push(body.model);
+                    attempts.push(
+                        String(
+                            new Headers(init?.headers).get(
+                                "x-portkey-azure-deployment-id",
+                            ),
+                        ),
+                    );
                     if (attempts.length <= failures) {
                         return Response.json(
                             { error: { message: "Capacity exhausted" } },

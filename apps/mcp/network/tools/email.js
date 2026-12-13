@@ -50,24 +50,30 @@ function parseMx(response) {
 }
 
 function parseDmarc(record) {
-    const tags = Object.fromEntries(
-        record
-            .split(";")
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => {
-                const separator = part.indexOf("=");
-                return separator < 0
-                    ? [part.toLowerCase(), ""]
-                    : [
-                          part.slice(0, separator).trim().toLowerCase(),
-                          part.slice(separator + 1).trim(),
-                      ];
-            }),
-    );
+    // A repeated tag name invalidates the whole tag-list (the DKIM tag-value
+    // syntax DMARC adopts), so the first occurrence wins and any repeat
+    // makes the record invalid rather than silently replacing a value.
+    const tags = {};
+    let duplicate = false;
+    for (const part of record
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)) {
+        const separator = part.indexOf("=");
+        const [name, value] =
+            separator < 0
+                ? [part.toLowerCase(), ""]
+                : [
+                      part.slice(0, separator).trim().toLowerCase(),
+                      part.slice(separator + 1).trim(),
+                  ];
+        if (Object.hasOwn(tags, name)) duplicate = true;
+        else tags[name] = value;
+    }
     const policy = tags.p?.toLowerCase() ?? null;
     return {
         valid:
+            !duplicate &&
             tags.v?.toLowerCase() === "dmarc1" &&
             ["none", "quarantine", "reject"].includes(policy),
         policy,

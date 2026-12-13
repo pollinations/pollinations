@@ -35,6 +35,6 @@ const environmentConfig = {
 export const config =
     environmentConfig[import.meta.env.MODE as keyof typeof environmentConfig];
 
-export function genDocsUrl(hash = ""): string {
-    return `${config.genBaseUrl}/docs${hash}`;
+export function genDocsUrl(path = ""): string {
+    return `${config.genBaseUrl}/docs${path}`;
 }

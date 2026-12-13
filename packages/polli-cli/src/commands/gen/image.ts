@@ -17,6 +17,7 @@ const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
     "image/jpeg": "jpg",
     "image/png": "png",
     "image/webp": "webp",
+    "image/gif": "gif",
     "image/svg+xml": "svg",
 };
 
@@ -78,7 +79,7 @@ export function createImageCommand() {
             const path = `/image/${encodedPrompt}?${params}`;
 
             // Before the paid request, so a bad --output folder costs nothing.
-            if (opts.output) prepareOutputPath(opts.output);
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
             if (isHuman) printInfo("Generating image...");
 
             try {

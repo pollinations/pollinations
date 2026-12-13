@@ -1,7 +1,7 @@
 /**
  * Search-param contract for /apps.
  *
- * Category is a single-select filter, platform a multi-select one and Pollen
+ * Category is a single-select filter, platform a multi-select one and Pollinations
  * Pay a boolean. Ranking is a separate single-select choice: it changes order
  * without hiding apps.
  *

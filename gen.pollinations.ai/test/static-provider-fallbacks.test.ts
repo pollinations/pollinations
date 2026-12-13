@@ -600,9 +600,7 @@ describe("static provider fallbacks", () => {
     ] as const)(
         "bills image input at the leg's own input rate on %s",
         (route, imageRatePerMillion) => {
-            const model = route.split(
-                ":",
-            )[0] as keyof typeof TEXT_SERVICES;
+            const model = route.split(":")[0] as keyof typeof TEXT_SERVICES;
             const served = TEXT_SERVICES[route];
             const quoted = TEXT_SERVICES[model];
             const billing = calculateUsageBilling({

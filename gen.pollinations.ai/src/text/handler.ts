@@ -482,12 +482,24 @@ async function generateTextResponse(
                 );
                 const finishError = chatCompletionChoiceError(completion);
                 if (finishError) {
+                    // The provider finished this generation (requireChatCompletionUsage
+                    // validated its usage above): a rejected answer is still a paid
+                    // generation, so the failure must carry billedUsage for settlement.
                     throw new UpstreamError(502, {
                         message: finishError,
                         requestUrl: completion.upstreamRequestUrl,
                         responseBody: JSON.stringify(
                             publicChatCompletion(completion),
                         ),
+                        ...(completion.usage
+                            ? {
+                                  billedUsage: openaiUsageToUsage(
+                                      completion.usage as Parameters<
+                                          typeof openaiUsageToUsage
+                                      >[0],
+                                  ),
+                              }
+                            : {}),
                     });
                 }
                 return completion;

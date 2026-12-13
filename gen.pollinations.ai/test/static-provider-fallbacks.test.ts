@@ -544,6 +544,74 @@ describe("static provider fallbacks", () => {
         expect(billing.price.totalPrice).toBeCloseTo(0.00159, 10);
     });
 
+    // Image-input fleet sweep (issue 184): every image-input model served
+    // on a provider that reports promptImageTokens as its own usage
+    // dimension (vercel, openrouter, deepinfra) must bill image tokens at
+    // its input-text rate, mirroring the Kimi K3 regression above. The
+    // providers document the separate image meter: Vercel (issue 45's
+    // qwen4max test), OpenRouter (issue 46 fleet), DeepInfra (the
+    // meta/muse-glimmer-30b sheet).glm-5.3-flashx and inkling-small are
+    // excluded: their sheets document that the provider tokenizes image
+    // into promptTextTokens and reports no separate usage.
+    it.each([
+        ["moonshotai/kimi-k3.1-pro-highspeed", 4],
+        ["stepfun/step-5-preview", 1 * 1.055],
+        ["nvidia/nemotron-3.5-super-vl", 0.15],
+        ["qwen/qwen3-vl-30b-a3b-instruct", 0.15],
+        ["xiaomi/mimo-v2.5", 0.14 * 1.055],
+        ["cohere/command-a-plus", 0.3 * 1.055],
+        ["mistralai/mistral-small-3.2", 0.075 * 1.055],
+        ["thinkingmachines/inkling-2-mini", 0.075 * 1.055],
+        ["thinkingmachines/inkling-2-small", 0.15 * 1.055],
+    ] as const)(
+        "bills %s image input tokens at its input rate",
+        (model, imageRatePerMillion) => {
+            const served = TEXT_SERVICES[model];
+            const billing = calculateUsageBilling({
+                model,
+                usage: {
+                    promptTextTokens: 0,
+                    promptImageTokens: 1_000_000,
+                    completionTextTokens: 0,
+                },
+                servedBy: served,
+                quotedBy: served,
+            });
+            // Pre-fix: the registry has no promptImageTokens rate, so the
+            // engine logs "Missing conversion rate" and bills 0.
+            expect(billing.cost.totalCost).toBeCloseTo(imageRatePerMillion, 10);
+        },
+    );
+
+    // The fallback legs with their own sheets on those providers carry the
+    // same gap (issue 184): the leg serves the image request and bills it at
+    // zero until its own sheet carries the image rate.
+    it.each([
+        ["stepfun/step-5-preview:vercel", 1],
+        ["stepfun/step-3.7-flash:vercel", 0.2],
+        ["tencent/hy4-flash:deepinfra", 0.07],
+        ["mistralai/mistral-small-3.2:deepinfra", 0.075],
+        ["qwen/qwen3-vl-30b-a3b-instruct:openrouter:deepinfra", 0.15 * 1.055],
+    ] as const)(
+        "bills image input at the leg's own input rate on %s",
+        (route, imageRatePerMillion) => {
+            const model = route.split(":")[0] as keyof typeof TEXT_SERVICES;
+            const served = TEXT_SERVICES[route];
+            const quoted = TEXT_SERVICES[model];
+            const billing = calculateUsageBilling({
+                model,
+                usage: {
+                    promptTextTokens: 0,
+                    promptImageTokens: 1_000_000,
+                    completionTextTokens: 0,
+                },
+                servedBy: served,
+                quotedBy: quoted ?? served,
+            });
+            expect(billing.cost.totalCost).toBeCloseTo(imageRatePerMillion, 10);
+        },
+    );
+
     it("bills Kimi K3's image input tokens at the input rate on both Azure routes", () => {
         const model = "moonshotai/kimi-k3";
         const usage = {

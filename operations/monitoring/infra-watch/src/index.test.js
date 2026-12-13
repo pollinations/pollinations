@@ -2209,6 +2209,10 @@ it("opens a memory card on the first kill Cloudflare reports, keeps it while Clo
     await settle(stub);
     expect(await card()).toBeUndefined();
     expect(edits(messageId).at(-1).color).toBe(GREEN);
+    expect(edits(messageId).at(-1).text).toMatch(
+        /3 invocations.*Detected.*Escalated.*Recovered.*No memory failures/s,
+    );
+    expect(posts(INFRA)).toHaveLength(1);
 });
 
 it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {
@@ -2247,7 +2251,11 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
     world.refused = null;
     await stub.check();
     expect(await lockout()).toBeDefined();
-    world.refused = [{ user_id: "stuck", refusals: 14 }];
+    // The 30-minute refusal window ends while the holds still block the account.
+    world.refused = [];
+    await stub.check();
+    expect((await lockout()).messageId).toBe(card.messageId);
+    expect(edits(card.messageId).at(-1).text).toContain("holds still active");
     await env.DB.prepare(
         "DELETE FROM wallet_hold WHERE user_id = 'stuck'",
     ).run();
@@ -2255,4 +2263,35 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
     await settle(stub);
     expect(await lockout()).toBeUndefined();
     expect(edits(card.messageId).at(-1).color).toBe(GREEN);
+
+    const recovered = edits(card.messageId).at(-1).text;
+    expect(recovered).toMatch(
+        /RECOVERED.*POSSIBLE LOCKOUT.*stuck.*12 refusals.*Incident updates.*Detected.*Updated.*🟢 .*Recovered.*Lasted/s,
+    );
+    expect(posts(INFRA)).toHaveLength(1);
+});
+
+it("alerts on sustained loss of either feed and recovers them independently", async () => {
+    const stub = watch();
+    world.memory = null;
+    world.refused = null;
+    await checks(stub, 2);
+    expect(posts(INFRA)).toHaveLength(0);
+    await checks(stub, 2);
+    expect(posts(INFRA)).toHaveLength(2);
+    const { memoryFeed, holdsFeed } = (await stored(stub, "state")).open;
+    for (const post of posts(INFRA)) {
+        expect(post.content).toBe(MAINTAINERS);
+        expect(post.text).toContain("MONITOR BLIND");
+    }
+    world.memory = [];
+    await stub.check();
+    expect(edits(memoryFeed.messageId).at(-1).text).toContain(
+        "Data access restored",
+    );
+    expect((await stored(stub, "state")).open.holdsFeed).toBeDefined();
+    world.refused = [];
+    await stub.check();
+    expect(edits(holdsFeed.messageId).at(-1).color).toBe(GREEN);
+    expect(posts(INFRA)).toHaveLength(2);
 });

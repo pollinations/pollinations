@@ -268,6 +268,7 @@ export class Watch extends DurableObject {
 
     async run() {
         const now = Date.now();
+        const saved = (await this.ctx.storage.get("state")) ?? {};
         let found;
         // Sign-up bursts per email domain; null when the read failed, so
         // their open cards are left as they are.
@@ -303,7 +304,7 @@ export class Watch extends DurableObject {
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
             this.memory(now),
-            this.lockouts(),
+            this.lockouts(saved.open?.lockout?.info.accounts),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -348,7 +349,17 @@ export class Watch extends DurableObject {
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
         if (signIn) Object.assign(found, signInFailing(signIn));
         if (memory) Object.assign(found, memoryKills(memory));
+        else
+            found.memoryFeed = {
+                kind: "SOURCE_DOWN",
+                source: "Cloudflare Workers analytics",
+            };
         if (lockouts) Object.assign(found, lockedOut(lockouts));
+        else
+            found.holdsFeed = {
+                kind: "SOURCE_DOWN",
+                source: "Tinybird or wallet_hold lookup",
+            };
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -360,7 +371,6 @@ export class Watch extends DurableObject {
             if (info.kind === "SIGNUP_BURST")
                 info.sweepPending = sweeps[info.domain]?.followup === true;
 
-        const saved = (await this.ctx.storage.get("state")) ?? {};
         // A card closed by a check whose state save then failed: its record
         // says closed while the saved state still has it open. The record
         // wins, so a new failure opens a new card instead of editing this one.
@@ -775,9 +785,9 @@ export class Watch extends DurableObject {
     }
 
     // The accounts refused at the paid request limit in the last 30 minutes,
-    // at most 10 from Tinybird, each with its stranded holds from D1; null
-    // when either read failed.
-    async lockouts() {
+    // plus accounts on the open card. A refusal ages out before a hold
+    // expires. Check D1 before declaring a quiet account recovered.
+    async lockouts(previous = []) {
         try {
             const refused = await pipe(
                 "infra_watch_request_limit",
@@ -785,6 +795,9 @@ export class Watch extends DurableObject {
                 { tinybirdToken: this.env.TINYBIRD_TOKEN, fetchImpl: fetch },
             );
             const rows = [];
+            for (const { user_id } of previous)
+                if (!refused.some((r) => r.user_id === user_id))
+                    refused.push({ user_id, refusals: null });
             for (const { user_id, refusals } of refused)
                 rows.push({
                     user_id,

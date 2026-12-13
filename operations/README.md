@@ -38,9 +38,12 @@ Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
 Read). The first kill in 30 minutes opens an orange alert, red at three
 within 10 minutes. An account refused at the paid request limit while five
 of its wallet holds are over 15 minutes old opens a lockout alert, red at
-three accounts. Add the secret and release the `infra_watch_request_limit`
-endpoint before the monitoring Worker; until then those two reads fail and
-alert nothing.
+three accounts. Release the `infra_watch_request_limit` endpoint before
+the monitoring Worker. Both cards retain peak impact and a timeline of
+changes after recovery. Infra Watch rechecks unresolved holds even when
+refusals leave the 30-minute window. Three consecutive failed reads open
+a separate alert for the affected check. A failed read cannot clear an
+existing incident.
 
 ### Rate-limit refusals
 

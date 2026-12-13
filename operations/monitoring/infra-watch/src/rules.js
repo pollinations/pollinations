@@ -443,6 +443,8 @@ const CONFIRMED = new Set([
     "analytics",
     "platform",
     "signin",
+    "memoryFeed",
+    "holdsFeed",
 ]);
 const HOSTS = { gen: true, public: true, upstream: true, enter: true };
 // A model incident's model, from its key; null for any other incident.
@@ -505,8 +507,13 @@ export function step(state, found, now) {
     for (const [key, incident] of Object.entries(open)) {
         if (found[key]) continue;
         const gpu = key.startsWith("gpu:");
-        if (found.gen && key !== "enter" && key !== "d1" && !gpu) continue;
-        if (found.analytics && !HOSTS[key] && key !== "d1" && !gpu) continue;
+        const independent =
+            gpu ||
+            key === "d1" ||
+            incident.kind === "SOURCE_DOWN" ||
+            hasIncidentUpdates(incident);
+        if (found.gen && key !== "enter" && !independent) continue;
+        if (found.analytics && !HOSTS[key] && !independent) continue;
         // Model incidents get a complete five-minute sample even after their
         // rolling detection condition clears. The sample decides recovery.
         if (modelOf(key)) {
@@ -529,6 +536,8 @@ export function step(state, found, now) {
         });
     }
 
+    for (const incident of Object.values(open))
+        if (hasIncidentUpdates(incident)) recordUpdate(incident, now);
     return { actions, state: { open, streaks, clears } };
 }
 
@@ -668,6 +677,7 @@ const LABEL = {
     EARLY_ERRORS: "ERROR BURST",
     MEMORY_EXCEEDED: "OUT OF MEMORY",
     LOCKOUT: "POSSIBLE LOCKOUT",
+    SOURCE_DOWN: "MONITOR BLIND",
 };
 const SUBJECT = {
     gen: "gen Worker",
@@ -682,6 +692,8 @@ const SUBJECT = {
     payments: "payments",
     signin: "sign-in (GitHub, Google)",
     lockout: "paid request limit",
+    memoryFeed: "Worker memory checks",
+    holdsFeed: "lockout checks",
 };
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
@@ -734,6 +746,7 @@ export const COLOR = {
     EARLY_ERRORS: RED,
     MEMORY_EXCEEDED: RED,
     LOCKOUT: RED,
+    SOURCE_DOWN: RED,
 };
 const GREEN = 0x639922;
 const NEUTRAL = 0x95a5a6;
@@ -953,34 +966,12 @@ function openRows(incident) {
             ["LAST", utc(info.lastAt)],
             ["ROUTE", info.route],
         ];
-    if (kind === "MEMORY_EXCEEDED")
+    if (kind === "SOURCE_DOWN")
         return [
-            ["WORKER", info.worker],
-            ...info.versions.map((v, i) => [i ? "" : "VERSION", v]),
-            ["KILLED", `${info.kills} invocations in 30 min`],
-            ...(info.severe ? [["", "3 or more within 10 minutes"]] : []),
-            ["LAST", utc(info.lastAt)],
-            ["", "128 MB isolate limit (error 1102)"],
-            ["", "killed requests leave wallet holds"],
+            ["SOURCE", info.source],
+            ["FAILED", `${CONFIRM_CHECKS} consecutive checks`],
+            ["ACTION", "Check credentials and data access"],
         ];
-    if (kind === "LOCKOUT") {
-        const shown = info.accounts.slice(0, MAX_LOCKOUTS);
-        return [
-            ["ACCOUNTS", `${info.accounts.length} refused every paid request`],
-            ...shown.flatMap((a) => [
-                ["USER", a.user_id],
-                [
-                    "",
-                    `${a.holds} holds since ${utc(a.oldest * 1000).slice(11)}`,
-                ],
-                ["", `${a.refusals} refusals in 30 min`],
-            ]),
-            ...(info.accounts.length > shown.length
-                ? [["", `+${info.accounts.length - shown.length} more`]]
-                : []),
-            ["", "holds 15+ min old, count for 1 h"],
-        ];
-    }
     if (kind === "ANALYTICS_DOWN")
         return [
             ["WHY", `unreachable ${CONFIRM_CHECKS}x, gen is up`],
@@ -1141,8 +1132,7 @@ function modelCard(model, incident) {
         }),
         `Detected ${localTime(openedAt)}${closed ? ` · Recovered ${localTime(closedAt)}` : ""}`,
     ];
-    const footer = `\n\n${cardFooter(incident)}`;
-    const omitted = "\n_Earlier updates omitted._";
+
     // Old stored timelines can contain several 4xx-only or idle windows.
     const visible = timeline.filter(
         (sample) =>
@@ -1151,11 +1141,17 @@ function modelCard(model, incident) {
     );
     if (visible.length)
         header.push("", "**5-minute updates**", "Server errors · excludes 4xx");
+    return timelineCard(incident, header, color, visible.map(sampleBlock));
+}
+
+function timelineCard(incident, header, color, blocks) {
+    const footer = `\n\n${cardFooter(incident)}`;
+    const omitted = "\n_Earlier updates omitted._";
     const heading = header.join("\n");
     let history = "";
     let truncated = incident.timelineTruncated;
-    for (let i = visible.length - 1; i >= 0; i--) {
-        const block = sampleBlock(visible[i]);
+    for (let i = blocks.length - 1; i >= 0; i--) {
+        const block = blocks[i];
         if (
             heading.length +
                 footer.length +
@@ -1175,6 +1171,130 @@ function modelCard(model, incident) {
         ping: incident.pinged ?? pings(incident),
         color,
     };
+}
+
+const hasIncidentUpdates = ({ kind }) =>
+    kind === "MEMORY_EXCEEDED" || kind === "LOCKOUT";
+const impact = (info) => info.kills ?? info.accounts.length;
+const invocations = (n) => `${n} invocation${n === 1 ? "" : "s"}`;
+
+function updateDetail(info) {
+    if (info.kind === "MEMORY_EXCEEDED")
+        return `${invocations(info.kills)} exceeded memory in 30 min`;
+    const n = info.accounts.length;
+    const accounts = `${n} account${n === 1 ? "" : "s"} with ${HOLD_LIMIT}+ holds aged 15 min or more`;
+    if (info.accounts.some((a) => a.refusals == null)) return accounts;
+    const refusals = total(info.accounts, "refusals");
+    return `${accounts}\n${refusals} refusal${refusals === 1 ? "" : "s"} in 30 min`;
+}
+
+// Overlapping checks report many of the same failures. Keep the highest
+// observed count, never the sum of rolling windows.
+function recordUpdate(incident, at) {
+    const { info, peak, timeline = [] } = incident;
+    if (
+        !peak ||
+        impact(info) > impact(peak) ||
+        (info.accounts &&
+            impact(info) === impact(peak) &&
+            total(info.accounts, "refusals") > total(peak.accounts, "refusals"))
+    )
+        incident.peak = info;
+    const previous = timeline.at(-1);
+    const detail = updateDetail(info);
+    const color = statusColor(incident);
+    // Expiring minutes alone do not add history unless severity changes.
+    if (
+        previous?.color === color &&
+        (info.kills != null
+            ? info.lastAt === previous.lastAt && info.kills <= previous.kills
+            : previous.detail === detail)
+    )
+        return;
+    let state = previous ? "Updated" : "Detected";
+    if (previous && color !== previous.color)
+        state = info.severe ? "Escalated" : "Easing";
+    incident.timeline = [
+        ...timeline,
+        { at, state, detail, color, lastAt: info.lastAt, kills: info.kills },
+    ];
+    if (incident.timeline.length > 12) {
+        incident.timeline.shift();
+        incident.timelineTruncated = true;
+    }
+}
+
+function impactRows({ kind, closedAt, info: latest, peak }) {
+    const closed = closedAt != null;
+    const info = closed ? peak : latest;
+    if (kind === "MEMORY_EXCEEDED")
+        return [
+            ["WORKER", info.worker],
+            ...info.versions.slice(0, 3).map((v, i) => [i ? "" : "VERSION", v]),
+            [
+                closed ? "PEAK" : "KILLED",
+                `${invocations(info.kills)} in 30 min`,
+            ],
+            ...(info.severe ? [["", "3 or more within 10 minutes"]] : []),
+            ["LAST", utc(latest.lastAt)],
+            ["", "128 MB isolate limit (error 1102)"],
+            ...(!closed ? [["", "wallet holds may remain"]] : []),
+        ];
+    if (kind === "LOCKOUT") {
+        const shown = info.accounts.slice(0, MAX_LOCKOUTS);
+        return [
+            closed
+                ? [
+                      "PEAK",
+                      `${info.accounts.length} suspected lockout${info.accounts.length === 1 ? "" : "s"} at once`,
+                  ]
+                : [
+                      "ACCOUNTS",
+                      `${info.accounts.length} refused every paid request`,
+                  ],
+            ...shown.flatMap((a) => [
+                ["USER", a.user_id],
+                [
+                    "",
+                    `${a.holds} holds since ${utc(a.oldest * 1000).slice(11)}`,
+                ],
+                [
+                    "",
+                    a.refusals == null
+                        ? "Previously refused, holds still active"
+                        : `${a.refusals} refusals in 30 min`,
+                ],
+            ]),
+            ...(info.accounts.length > shown.length
+                ? [["", `+${info.accounts.length - shown.length} more`]]
+                : []),
+            ["", "holds 15+ min old, count for 1 h"],
+        ];
+    }
+}
+
+function incidentCard(key, incident) {
+    const { kind, openedAt, closedAt, timeline = [] } = incident;
+    const closed = closedAt != null;
+    const color = closed ? GREEN : statusColor(incident);
+    const label = closed ? "RECOVERED" : LABEL[kind];
+    const rows = impactRows(incident);
+    if (closed) rows.unshift(["ISSUE", LABEL[kind]]);
+    const header = [
+        panel(`${label}: ${subjectOf(key)}`, rows, color),
+        `Detected ${localTime(openedAt)}${closed ? ` · Recovered ${localTime(closedAt)}` : ""}`,
+        "",
+        "**Incident updates**",
+    ];
+    const blocks = timeline.map(
+        (entry) =>
+            `**${BADGE[entry.color]} ${localTime(entry.at)} · ${entry.state}**\n${entry.detail}`,
+    );
+    if (closed)
+        blocks.push(
+            `**🟢 ${localTime(closedAt)} · Recovered**\n${kind === "LOCKOUT" ? "No suspected lockouts in the latest check" : "No memory failures for 30 minutes"}`,
+        );
+    return timelineCard(incident, header, color, blocks);
 }
 
 // A closing card states what the latest check established. Keep the burst
@@ -1219,8 +1339,7 @@ function closedStatus(incident) {
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
         SIGN_IN_FAILING: "sign-ins create sessions again",
-        MEMORY_EXCEEDED: "no memory kill in the last 30 minutes",
-        LOCKOUT: "no refused account has old holds",
+        SOURCE_DOWN: "Data access restored",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }
@@ -1234,6 +1353,7 @@ export function renderCard(
 ) {
     const model = modelOf(key);
     if (model) return modelCard(model, incident);
+    if (hasIncidentUpdates(incident)) return incidentCard(key, incident);
     const closed = incident.closedAt != null;
     const status =
         specialCardStatus(incident) ??

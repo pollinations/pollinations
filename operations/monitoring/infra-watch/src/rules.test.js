@@ -1117,7 +1117,7 @@ test("a first memory kill opens an orange card; three within 10 minutes make it 
     assert.ok(card.ping);
     assert.equal(card.color, 0xd85a30);
     assert.match(plain(card.text), /┌─ OUT OF MEMORY: gen Worker ─/);
-    assert.match(plain(card.text), /KILLED {2}1 invocations in 30 min/);
+    assert.match(plain(card.text), /KILLED {2}1 invocation in 30 min/);
     assert.match(plain(card.text), /VERSION v1/);
 
     // Three spread over more than 10 minutes stay orange.
@@ -1176,4 +1176,74 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(red.color, 0xe24b4a);
     assert.match(plain(red.text), /ACCOUNTS 4 refused every paid request/);
     assert.match(plain(red.text), /\+1 more/);
+});
+
+test("rolling memory counts keep the peak, escalation and recovery without counting unchanged polls", () => {
+    const key = "memory:pollinations-gen-production";
+    let state = {};
+    const check = (minute, rows) => {
+        const r = step(
+            state,
+            memoryKills(rows),
+            Date.UTC(2026, 11, 11, 16, minute),
+        );
+        state = r.state;
+        return r.actions[0];
+    };
+    check(3, [kill(3, 2)]);
+    check(4, [kill(3, 2)]);
+    check(6, [kill(3, 2), kill(6)]);
+    check(9, [kill(3, 2), kill(6), kill(7), kill(9)]);
+    check(34, [kill(6), kill(7), kill(9)]);
+    check(38, [kill(9)]);
+    const closed = check(39, []).incident;
+    const card = renderCard(key, closed);
+    const text = plain(card.text);
+    assert.equal(card.color, 0x639922);
+    assert.match(text, /RECOVERED: gen Worker/);
+    assert.match(text, /PEAK +5 invocations in 30 min/);
+    assert.match(text, /VERSION v1/);
+    assert.match(
+        text,
+        /Incident updates.*🟠 .*Detected.*🔴 .*Escalated.*5 invocations.*Easing.*🟢 .*Recovered.*Lasted 36 min/s,
+    );
+    assert.deepEqual(
+        closed.timeline.map((entry) => entry.state),
+        ["Detected", "Escalated", "Updated", "Easing"],
+    );
+});
+
+test("extended incidents bound the stored timeline and keep the peak and final recovery on Discord", () => {
+    let state = {};
+    for (let i = 0; i < 80; i++)
+        state = step(state, memoryKills([kill(i, 80 - i)]), i * 60000).state;
+    const closed = step(state, {}, 90 * 60000).actions[0].incident;
+    const card = renderCard("memory:pollinations-gen-production", closed);
+    assert.ok(card.text.length <= 4096);
+    assert.ok(closed.timeline.length <= 12);
+    assert.match(
+        plain(card.text),
+        /80 invocations.*Earlier updates omitted.*Recovered.*No memory failures/s,
+    );
+});
+
+test("lockout recovery shows the peak after fewer accounts are affected", () => {
+    let state = {};
+    for (const [minute, count] of [1, 3, 1, 0].entries()) {
+        const rows = Array.from({ length: count }, (_, i) => ({
+            user_id: `example-${i}`,
+            holds: 5,
+            refusals: 8,
+            oldest: 1,
+        }));
+        const r = step(state, lockedOut(rows), minute * 60000);
+        state = r.state;
+        if (!count) {
+            const card = renderCard("lockout", r.actions[0].incident);
+            assert.match(
+                plain(card.text),
+                /PEAK +3 suspected lockouts at once.*example-2.*Detected.*Escalated.*24 refusals.*Easing.*Recovered.*Lasted 3 min/s,
+            );
+        }
+    }
 });

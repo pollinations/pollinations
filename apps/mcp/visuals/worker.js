@@ -405,7 +405,7 @@ export function createWorker(deps) {
                     buildServer(env, deps, (reported) => {
                         usage = reported;
                     }),
-                { onerror: (error) => console.error(error) },
+                { onerror: () => console.error("MCP transport failed") },
             );
             const response = await handler.fetch(request, requestBody);
             // Read the body first: the tool may finish while it streams, and

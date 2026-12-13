@@ -54,7 +54,7 @@ function buildServer() {
 
 const mcpHandler = createMcpHandler(() => buildServer(), {
     legacy: "stateless",
-    onerror: (error) => console.error(error),
+    onerror: () => console.error("MCP transport failed"),
 });
 
 function readBearerToken(request) {

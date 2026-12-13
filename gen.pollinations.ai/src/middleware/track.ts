@@ -22,6 +22,7 @@ import {
 import { user as userTable } from "@shared/db/better-auth.ts";
 import type { ErrorVariables } from "@shared/error.ts";
 import {
+    errorCategory,
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
@@ -1946,12 +1947,14 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
         explicitCode = error.errorCode;
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
+    const category = error ? errorCategory(error) : "other";
     return {
         // Prefer the error's explicit code (e.g. content_policy_violation) so
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),
         errorSource: source,
-        errorMessage: getDefaultErrorMessage(status),
+        errorMessage:
+            category === "other" ? getDefaultErrorMessage(status) : category,
     };
 }
 

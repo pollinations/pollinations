@@ -15,6 +15,16 @@ describe("collectErrorData", () => {
         expect(data.errorResponseCode).toBe("content_policy_violation");
     });
 
+    it("shares the failure category with the endpoint owner without provider text", () => {
+        const error = UpstreamError.fromProvider(502, {
+            message: "provider timeout with private-marker",
+            responseBody: "private-marker",
+        });
+        const data = collectErrorData(502, error);
+        expect(data.errorMessage).toBe("timeout");
+        expect(JSON.stringify(data)).not.toContain("private-marker");
+    });
+
     it("keeps a user image URL and the provider message out of analytics", () => {
         const error = new UserImageError(
             "Cannot download private-marker",

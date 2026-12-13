@@ -1162,9 +1162,7 @@ describe("tracking observability", () => {
             responseStatus: 503,
             isBilledUsage: false,
             errorResponseCode: "SERVICE_UNAVAILABLE",
-            errorMessage: expect.not.stringContaining(
-                "Generation coordination is unavailable",
-            ),
+            errorMessage: "Generation coordination is unavailable",
         });
         expect(
             events.find(({ name }) => name === "error_event")?.body,

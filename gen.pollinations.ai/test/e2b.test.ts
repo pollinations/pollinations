@@ -1205,6 +1205,11 @@ test("the cron keeps the keeps while E2B blocks our team, and renews them after"
               )
             : stubbed(input, init);
     });
+    const refusal = await post(owner.key, "/sandboxes/due/pause");
+    expect(refusal.status).toBe(502);
+    const refusalBody = await refusal.text();
+    expect(refusalBody).toContain("E2B request failed (403)");
+    expect(refusalBody).not.toContain("team is blocked");
     await cron();
     expect(await keeps()).toHaveLength(2);
     expect(e2b.leases()).toEqual([]);

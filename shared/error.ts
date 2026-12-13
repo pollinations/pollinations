@@ -559,7 +559,7 @@ export function getDefaultErrorMessage(status: number): string {
 
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
-function errorCategory(error: Error): string {
+export function errorCategory(error: Error): string {
     const cause = error.cause instanceof Error ? error.cause.message : "";
     const detail = `${error.message} ${cause}`;
     if (
@@ -579,6 +579,7 @@ function errorCategory(error: Error): string {
         error.message === "Generation cache is temporarily unavailable"
     )
         return error.message;
+    if (error.message === "Better Auth error") return "authentication";
     const upstream = error instanceof UpstreamError ? error : undefined;
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
     if (
@@ -601,7 +602,7 @@ function errorCategory(error: Error): string {
     if (/network|connection|socket|fetch failed|econn/i.test(text))
         return "network";
     if (/not configured|endpoint|config/i.test(text)) return "config";
-    return "other";
+    return upstream ? "upstream_error" : "other";
 }
 
 export async function reportServerError<TEnv extends ErrorHandlerEnv>(

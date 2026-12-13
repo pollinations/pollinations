@@ -606,6 +606,7 @@ describe("error observability", () => {
             status: 502,
             error_code: "BAD_GATEWAY",
             error_class: "UpstreamError",
+            message: "upstream_error",
             upstream_host: "portkey.test",
             model_requested: "openai",
             resolved_model_requested: "openai/gpt-5.4-nano",

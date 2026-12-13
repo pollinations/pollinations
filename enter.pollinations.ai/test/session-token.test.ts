@@ -153,10 +153,9 @@ test("a failed session lookup reports the D1 cause, never the session token", as
             status: 500,
         },
     ]);
-    // Auth requests carry OAuth codes and client secrets.
-    expect(events[0].request_inputs ?? "{}").toBe("{}");
     expect(events[0].message).toContain("D1_ERROR");
     expect(JSON.stringify(events)).not.toContain(token);
+    expect(events[0]).not.toHaveProperty("request_inputs");
 });
 
 test("an existing session without staging access cannot mint a token", async ({

@@ -80,7 +80,6 @@ describe("commandExists", () => {
     });
 });
 
-
 describe("writeTextAtomic", () => {
     const tempDirs: string[] = [];
     const makeTempDir = () => {
@@ -135,7 +134,9 @@ describe("writeTextAtomic", () => {
         mkdirSync(targetDir);
         writeFileSync(join(targetDir, "file.txt"), "keep");
 
-        expect(() => writeTextAtomic(targetDir, "secret-data", 0o600)).toThrow();
+        expect(() =>
+            writeTextAtomic(targetDir, "secret-data", 0o600),
+        ).toThrow();
         const leftovers = readdirSync(dir).filter((f) => f.endsWith(".tmp"));
         expect(leftovers).toEqual([]);
     });

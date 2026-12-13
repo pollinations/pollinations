@@ -204,17 +204,32 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
 // query text: https://developers.cloudflare.com/d1/observability/debug-d1/
 // "Too many resources consumed" also says "overloaded", so it comes first.
 const D1_ERROR_KINDS: [string, RegExp][] = [
-    ["reset", /reset/i],
-    ["resource_limit", /too many resources/i],
-    ["overloaded", /overloaded|queued/i],
-    ["network", /connection lost|replica disconnected|transient issue/i],
+    ["reset", /was reset|be reset|DB reset because|CPU time limit/i],
+    ["resource_limit", /too many resources consumed/i],
+    ["overloaded", /DB is overloaded|requests queued/i],
+    [
+        "network",
+        /network connection lost|replica disconnected|transient issue on remote node/i,
+    ],
 ];
 
-/** The kind of D1 failure in `error` or its causes, if D1 names one. */
+/**
+ * The kind of D1 failure in `error` or its causes, if D1 names one. Reads
+ * only D1's own message, never a wrapper such as Drizzle's "Failed query:",
+ * whose bound params could contain any of these words.
+ */
 export function d1ErrorKind(error: unknown): string | undefined {
-    return D1_ERROR_KINDS.find(([, pattern]) =>
-        d1ErrorMatches(error, pattern),
-    )?.[0];
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (/^(D1_ERROR|D1 DB)\b/.test(e.message)) {
+            const message = e.message;
+            return D1_ERROR_KINDS.find(([, pattern]) =>
+                pattern.test(message),
+            )?.[0];
+        }
+        e = e.cause;
+    }
+    return undefined;
 }
 
 function errorCode(error: unknown): string {

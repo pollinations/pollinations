@@ -126,6 +126,67 @@ export async function recordRewards(
     };
 }
 
+export interface RecordCappedRewardResult {
+    rewardId: string | null;
+    reason?: "duplicate" | "exhausted";
+}
+
+/**
+ * Atomically records a single reward only while total rows for `input.questId`
+ * remain below `maxRedemptions`. Prevents concurrent TOCTOU overshoots on
+ * capped promo codes while preserving duplicate-redemption detection.
+ */
+export async function recordCappedReward(
+    db: AuthDb,
+    input: RecordRewardInput & { questId: string },
+    maxRedemptions: number,
+): Promise<RecordCappedRewardResult> {
+    assertRewardAmount(input.amount);
+    if (!Number.isInteger(maxRedemptions) || maxRedemptions <= 0) {
+        return { rewardId: null, reason: "exhausted" };
+    }
+    const id = crypto.randomUUID();
+    const earnedAt = Math.floor(Date.now() / 1000);
+    const result = (await db.run(sql`
+        INSERT INTO rewards (
+            id,
+            idempotency_key,
+            user_id,
+            quest_id,
+            title,
+            url,
+            pollen_amount,
+            balance_bucket,
+            earned_at
+        )
+        SELECT
+            ${id},
+            ${input.idempotencyKey},
+            ${input.userId},
+            ${input.questId},
+            ${input.title},
+            ${input.url ?? null},
+            ${input.amount},
+            ${input.bucket},
+            ${earnedAt}
+        WHERE (SELECT COUNT(*) FROM rewards WHERE quest_id = ${input.questId}) < ${maxRedemptions}
+        ON CONFLICT(idempotency_key) DO NOTHING
+    `)) as D1Result;
+
+    if (result?.meta?.changes) {
+        return { rewardId: id };
+    }
+    const existing = await db
+        .select({ id: rewards.id })
+        .from(rewards)
+        .where(eq(rewards.idempotencyKey, input.idempotencyKey))
+        .limit(1);
+    return {
+        rewardId: null,
+        reason: existing.length > 0 ? "duplicate" : "exhausted",
+    };
+}
+
 /**
  * Claims one pending reward and credits the chosen balance bucket. The balance
  * update is gated on the preceding `claimed_at IS NULL` update, so retries and

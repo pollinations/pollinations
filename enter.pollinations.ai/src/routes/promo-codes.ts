@@ -1,12 +1,11 @@
 import {
     claimReward,
     MAX_REWARD_AMOUNT,
-    recordRewards,
+    recordCappedReward,
     rewardKey,
 } from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -126,18 +125,8 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
 
         const db = drizzle(c.env.DB, { schema });
         const questId = `promo:${promo.eventId}`;
-        // ponytail: count-then-insert isn't atomic, so simultaneous redemptions
-        // at the limit can overshoot it slightly; fine for event-sized limits.
-        const [redeemed] = await db
-            .select({ count: count() })
-            .from(schema.rewards)
-            .where(eq(schema.rewards.questId, questId));
-        if ((redeemed?.count ?? 0) >= promo.maxRedemptions) {
-            throw new HTTPException(410, {
-                message: "This code has been fully redeemed",
-            });
-        }
-        const { rewardIds } = await recordRewards(db, [
+        const { rewardId, reason } = await recordCappedReward(
+            db,
             {
                 idempotencyKey: rewardKey(questId, user),
                 userId: user.id,
@@ -146,11 +135,16 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
                 questId,
                 title: promo.title,
             },
-        ]);
-        const [rewardId] = rewardIds;
+            promo.maxRedemptions,
+        );
         if (!rewardId) {
-            throw new HTTPException(409, {
-                message: "You have already redeemed a code for this event",
+            if (reason === "duplicate") {
+                throw new HTTPException(409, {
+                    message: "You have already redeemed a code for this event",
+                });
+            }
+            throw new HTTPException(410, {
+                message: "This code has been fully redeemed",
             });
         }
 

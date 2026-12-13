@@ -108,6 +108,8 @@ export const oauthRoutes = new Hono<Env>()
             // its allowlist is the document's redirect_uris. A keyless
             // client registers nothing: as in the fragment flow, the user
             // approved the redirect hostname shown on the consent page.
+            // Only a registered App Key has a stored attribution ID.
+            let clientKeyId: string | null = null;
             if (body.clientId) {
                 let allowlist: string[] | undefined;
                 if (isClientMetadataUrl(body.clientId)) {
@@ -117,7 +119,8 @@ export const oauthRoutes = new Hono<Env>()
                     const result = await c.var.auth.client.api.verifyApiKey({
                         body: { key: body.clientId },
                     });
-                    if (result.valid && result.key) {
+                    if (result.valid && result.key?.prefix === "pk") {
+                        clientKeyId = result.key.id;
                         allowlist = getRedirectUris(result.key.metadata ?? {});
                     }
                 }
@@ -143,7 +146,12 @@ export const oauthRoutes = new Hono<Env>()
             }
 
             const key = await findUsableApiKey(c.env, body.apiKey);
-            if (!key || key.referenceId !== user.id || key.prefix !== "sk") {
+            if (
+                !key ||
+                key.referenceId !== user.id ||
+                key.prefix !== "sk" ||
+                key.byopClientKeyId !== clientKeyId
+            ) {
                 throw new HTTPException(400, {
                     message: "Invalid authorization key",
                 });

@@ -25,6 +25,7 @@ import { MAX_REQUEST_MEDIA_BYTES } from "@/userImage.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import { largeUploadGate } from "../src/middleware/upload-gate.ts";
+import { generationExecutorRoutes } from "../src/routes/generation-executor.ts";
 import {
     formatOpenAIImageResponse,
     prepareOpenAIImageEdit,
@@ -339,6 +340,58 @@ describe("OpenAI image cache", () => {
             expect(result.input.seed).toBe(123);
         },
     );
+    it("rejects repeated inline generation inputs above the upload limit", async () => {
+        const image = `data:image/png;base64,${Buffer.alloc(MAX_REQUEST_MEDIA_BYTES / 2 + 1).toString("base64")}`;
+        const response = await generationIdentityApp()
+            .onError(handleError)
+            .request(
+                "/v1/images/generations",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        prompt: "edit",
+                        image: [image, image],
+                    }),
+                },
+                env,
+                createExecutionContext(),
+            );
+        expect(response.status).toBe(413);
+    });
+
+    it("refuses busy executor requests before parsing either image route", async () => {
+        const app = new Hono<Env>()
+            .route("/", generationExecutorRoutes)
+            .onError(handleError);
+        const headers = {
+            "Content-Type": "application/json",
+            "Content-Length": String(10 * 1024 * 1024),
+        };
+        const stream = new TransformStream<Uint8Array, Uint8Array>();
+        const pending = app.request(
+            "/v1/images/edits",
+            { method: "POST", headers, body: stream.readable },
+            env,
+            createExecutionContext(),
+        );
+        try {
+            for (const route of ["generations", "edits"]) {
+                const response = await app.request(
+                    `/v1/images/${route}`,
+                    { method: "POST", headers, body: "invalid json" },
+                    env,
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(503);
+                expect(response.headers.get("Retry-After")).toBe("5");
+            }
+        } finally {
+            await stream.writable.getWriter().close();
+            await pending;
+        }
+    });
+
     it("refuses a large upload while the isolate is busy with others", async () => {
         const mib = 1024 * 1024;
         let finishFirst = () => {};

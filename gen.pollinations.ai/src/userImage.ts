@@ -41,23 +41,33 @@ export const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
  */
 export const MAX_REQUEST_MEDIA_BYTES = 12 * 1024 * 1024;
 
-// What the running generation has read, per media URL. A URL read again (the
-// edit-size probe, a fallback model) counts once. Reads take turns, so parallel
-// downloads cannot each spend the same allowance.
+// A probe or fallback can reread a reference. Reserve its largest observed
+// size for each position where the caller supplied it.
+type MediaUsage = Map<string, { count: number; bytes: number }>;
 const generationMedia = new AsyncLocalStorage<{
-    read: Map<string, number>;
+    inputs: MediaUsage;
     turn: Promise<unknown>;
 }>();
 
-/** Runs one generation under the request-wide media allowance. */
-export const withRequestMediaAllowance = <T>(run: () => T): T =>
-    generationMedia.run({ read: new Map(), turn: Promise.resolve() }, run);
+export function withRequestMediaAllowance<T>(
+    run: () => T,
+    urls: string[] = [],
+): T {
+    const inputs: MediaUsage = new Map();
+    for (const url of urls) {
+        const input = inputs.get(url);
+        if (input) input.count++;
+        else inputs.set(url, { count: 1, bytes: 0 });
+    }
+    return generationMedia.run({ inputs, turn: Promise.resolve() }, run);
+}
 
-function mediaLeft(read: Map<string, number>, url: string): number {
-    if (read.has(url)) return MAX_IMAGE_SIZE;
-    let used = 0;
-    for (const bytes of read.values()) used += bytes;
-    return MAX_REQUEST_MEDIA_BYTES - used;
+function mediaLeft(inputs: MediaUsage, url: string): number {
+    let remaining = MAX_REQUEST_MEDIA_BYTES;
+    for (const [other, input] of inputs) {
+        if (other !== url) remaining -= input.count * input.bytes;
+    }
+    return Math.floor(remaining / (inputs.get(url)?.count ?? 1));
 }
 
 const overRequestAllowance = () =>
@@ -66,15 +76,14 @@ const overRequestAllowance = () =>
         "image_too_large",
     );
 
-/**
- * Counts an upload whose size is known without reading it. Outside a
- * generation there is no request-wide allowance.
- */
 export function claimRequestMedia(url: string, bytes: number): void {
     const generation = generationMedia.getStore();
     if (!generation) return;
-    if (bytes > mediaLeft(generation.read, url)) throw overRequestAllowance();
-    generation.read.set(url, bytes);
+    const { inputs } = generation;
+    if (bytes > mediaLeft(inputs, url)) throw overRequestAllowance();
+    const input = inputs.get(url);
+    if (input) input.bytes = Math.max(input.bytes, bytes);
+    else inputs.set(url, { count: 1, bytes });
 }
 
 /** Maps the shared user-media URL policy to the image API's error contract. */
@@ -218,17 +227,23 @@ export async function fetchUserImage(
     const generation = generationMedia.getStore();
     if (!generation) return readUserImage(imageUrl, options);
     const mine = generation.turn.then(async () => {
-        const left = mediaLeft(generation.read, imageUrl);
+        const left = mediaLeft(generation.inputs, imageUrl);
         if (left <= 0) throw overRequestAllowance();
         const media = await readUserImage(imageUrl, {
             ...options,
             maxBytes: Math.min(options.maxBytes ?? MAX_IMAGE_SIZE, left),
         });
-        generation.read.set(imageUrl, media.bytes.length);
+        claimRequestMedia(imageUrl, media.bytes.length);
         return media;
     });
     generation.turn = mine.catch(() => {});
     return mine;
+}
+
+/** Provider results keep the URL checks and per-file cap, outside the input budget. */
+export async function downloadGeneratedImage(url: string): Promise<Buffer> {
+    const { bytes } = await readUserImage(url, {});
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 async function readUserImage(

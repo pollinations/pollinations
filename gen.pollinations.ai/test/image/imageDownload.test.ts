@@ -236,6 +236,32 @@ describe("request media allowance", () => {
         expect(again.status).toBe("fulfilled");
     });
 
+    it("counts each listed copy of a link, while probes and retries reuse the same allowance", async () => {
+        const url = "https://example.com/repeated.png";
+        const fetchSpy = servePng(half);
+        await withRequestMediaAllowance(async () => {
+            await downloadUserImage(url);
+            await Promise.all([downloadUserImage(url), downloadUserImage(url)]);
+            await expect(
+                downloadUserImage("https://example.com/extra.png"),
+            ).rejects.toMatchObject(tooLarge.reason);
+            fetchSpy.mockResolvedValueOnce(new Response(png(half + 1)));
+            await expect(downloadUserImage(url)).rejects.toMatchObject(
+                tooLarge.reason,
+            );
+        }, [url, url]);
+    });
+
+    it("counts repeated inline images before sending them to a provider", async () => {
+        const upload = `data:image/png;base64,${Buffer.from(png(half + 1)).toString("base64")}`;
+        await expect(
+            withRequestMediaAllowance(
+                () => toDataUri(upload),
+                [upload, upload],
+            ),
+        ).rejects.toMatchObject(tooLarge.reason);
+    });
+
     it("counts uploads and linked images together", async () => {
         servePng(half);
         const upload = `data:image/png;base64,${Buffer.from(png(half + 3)).toString("base64")}`;

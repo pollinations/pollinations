@@ -450,22 +450,31 @@ export async function resolveEditDimensionsForImage(
         return safeParams;
     }
 }
-export function generateImageOrVideoResponse(
+export async function generateImageOrVideoResponse(
     c: ImageContext,
     prompt: string,
     body: Record<string, unknown> = {},
 ): Promise<Response> {
-    return withRequestMediaAllowance(() => generateMedia(c, prompt, body));
+    const params = parseImageParams(c, body);
+    return withRequestMediaAllowance(
+        () => generateMedia(c, prompt, body, params),
+        [
+            ...params.image,
+            ...(params.reference_images ?? []),
+            ...(params.reference_videos ?? []),
+            ...(params.reference_audios ?? []),
+        ],
+    );
 }
 
 async function generateMedia(
     c: ImageContext,
     prompt: string,
     body: Record<string, unknown>,
+    parsedParams: RuntimeImageParams,
 ): Promise<Response> {
     syncImageEnvironment(c.env);
     const originalPrompt = prompt || "random_prompt";
-    const parsedParams = parseImageParams(c, body);
     const definition = c.var.model.definition;
     const safeParams =
         definition.category === "image" &&

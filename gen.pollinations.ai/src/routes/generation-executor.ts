@@ -240,10 +240,10 @@ generationExecutorRoutes.get(
 
 generationExecutorRoutes.post(
     "/v1/images/generations",
+    imageUploadGate,
     validator("json", CreateImageRequestSchema),
     resolveModel("generate.image"),
     track("generate.image"),
-    imageUploadGate,
     prepareOpenAIImageGeneration,
     prepareGenerationRequest,
     imageExecutionCache,
@@ -254,9 +254,9 @@ generationExecutorRoutes.post(
 
 generationExecutorRoutes.post(
     "/v1/images/edits",
+    imageUploadGate,
     resolveModel("generate.image", { defaultModel: "openai/gpt-image-1-mini" }),
     track("generate.image"),
-    imageUploadGate,
     prepareOpenAIImageEditReplay,
     prepareGenerationRequest,
     imageExecutionCache,

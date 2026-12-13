@@ -1,5 +1,6 @@
 import { collectUpstreamHeaders, UpstreamError } from "@shared/error.ts";
 import debug from "debug";
+import { downloadGeneratedImage } from "@/userImage.ts";
 import type {
     AuthResult,
     ImageGenerationResult,
@@ -99,7 +100,7 @@ export async function callInferencePortImage(
     if (encodedImage) {
         buffer = base64ToBuffer(encodedImage);
     } else if (imageUrl) {
-        buffer = (await downloadUserImage(imageUrl)).buffer;
+        buffer = await downloadGeneratedImage(imageUrl);
     } else {
         throw new UpstreamError(502, {
             message: `InferencePort ${INFERENCEPORT_TITLE} returned no image`,

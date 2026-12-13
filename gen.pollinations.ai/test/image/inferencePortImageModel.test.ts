@@ -4,6 +4,10 @@ import { syncImageEnv } from "../../src/image/env.ts";
 import { callInferencePortImage } from "../../src/image/models/inferencePortImageModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
+import {
+    MAX_REQUEST_MEDIA_BYTES,
+    withRequestMediaAllowance,
+} from "../../src/userImage.ts";
 import { mockImageProviderFetch } from "./mockImageProviderFetch.ts";
 
 const GENERATIONS_ENDPOINT =
@@ -226,6 +230,34 @@ describe("callInferencePortImage", () => {
             status: 500,
             upstreamStatus: 500,
         });
+    });
+
+    it("downloads a generated result after the references use the full input allowance", async () => {
+        const resultUrl = "https://example.com/result.png";
+        mockImageProviderFetch().mockImplementation(async (url) => {
+            if (url.toString() === GENERATIONS_ENDPOINT)
+                return Response.json({
+                    data: [{ url: resultUrl }],
+                    usage: { image_count: 1 },
+                });
+            return new Response(
+                url.toString() === resultUrl
+                    ? OUTPUT_IMAGE
+                    : new Uint8Array(MAX_REQUEST_MEDIA_BYTES),
+                {
+                    headers: { "content-type": "image/png" },
+                },
+            );
+        });
+        const result = await withRequestMediaAllowance(() =>
+            callInferencePortImage(
+                "a lighthouse",
+                { ...baseParams, image: [INPUT_IMAGE_URL] },
+                USER_INFO,
+            ),
+        );
+        expect(result.buffer.equals(OUTPUT_IMAGE)).toBe(true);
+        expect(result.trackingData.usage?.completionImageTokens).toBe(1);
     });
 
     it("downloads and uses image from URL when b64_json is absent", async () => {

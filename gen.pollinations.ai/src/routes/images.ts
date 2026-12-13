@@ -426,6 +426,11 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
         const body = c.req.valid("json" as never) as CreateImageRequest &
             Record<string, unknown>;
 
+        if (body.image) {
+            assertUploadsFit(
+                Array.isArray(body.image) ? body.image : [body.image],
+            );
+        }
         if (c.var.model.resolved === HOTSHOT_XL_MODEL) {
             if (body.stream === true || body.aspect_ratio !== undefined) {
                 throw new UpstreamError(400, {

@@ -1690,7 +1690,7 @@ test("abstract cutting counts characters and preserves surrogate pairs", () => {
     assert.equal(abstractToText(emojiOnly), emojiOnly);
 });
 
-test("stripMarkupTags keeps subscripts attached to their word", () => {
+test("stripMarkupTags keeps the counts of a formula attached", () => {
     const text = (input) => stripMarkupTags(input).replace(/\s+/g, " ").trim();
     assert.equal(
         text(
@@ -1700,13 +1700,13 @@ test("stripMarkupTags keeps subscripts attached to their word", () => {
     );
     assert.equal(
         text("CO<sub>2</sub> and CO<sub>2</sub>flux"),
-        "CO2 and CO2 flux",
+        "CO2 and CO 2 flux",
     );
-    assert.equal(text("log<sub>10</sub>2"), "log10 2");
-    // Removing a subscript tag must not turn a comparison into a tag.
-    assert.equal(text("T<T<sub>c</sub> and x>3"), "T<Tc and x>3");
-    // Joining a superscript would turn 10 to the fifth into 105.
+    // Joining these would change a number.
     assert.equal(text("10<sup>5</sup> cells"), "10 5 cells");
+    assert.equal(text("log<sub>10</sub>2"), "log 10 2");
+    // Joining must not turn a comparison into a tag.
+    assert.equal(text("T<Tc in CO<sub>2</sub> and x>3"), "T<Tc in CO2 and x>3");
 });
 
 test("CrossRef and DataCite keep comparison text", async (t) => {

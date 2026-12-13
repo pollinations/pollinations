@@ -2,21 +2,17 @@
 // abstractToText; any other "<" is prose ("p<0.05 ... p>0.01" in a DataCite
 // description). A tag never contains "<", so a body of unclosed markers is
 // scanned once instead of once per marker.
-const TAG = /<(?:[A-Za-z!?]|\/[A-Za-z])[^<>]*>/g;
+const TAG = /<(?:[A-Za-z!?]|\/[A-Za-z])[^<>]*>/;
 
-// A subscript belongs to the word before it: "CO<jats:sub>2</jats:sub>" is CO2.
-// Depositors often omit the space before the next word or number, so keep one there.
-const SUB_OPEN = /^<(?:[a-z]+:)?sub>$/i;
-const SUB_CLOSE = /^<\/(?:[a-z]+:)?sub>$/i;
-const NEXT_WORD = /^(?:[A-Z]?[a-z]{2}|\d)/;
+// The count in a formula, "CO<jats:sub>2</jats:sub>", belongs to the letter
+// before it. Not when a word or number follows directly ("CO<sub>2</sub>flux").
+const COUNT =
+    /(?<=[A-Za-z)\]])<((?:[a-z]+:)?sub)>(\d{1,3})<\/\1>(?![A-Z]?[a-z]{2}|\d)/;
 
-/** Replace each markup tag in depositor-supplied text with a space, except around subscripts. */
+// One pass, so a joined count can't make "T<Tc ... CO2 ... x>3" look like a tag.
+const MARKUP = new RegExp(`${COUNT.source}|${TAG.source}`, "g");
+
+/** Replace each markup tag in depositor-supplied text with a space; keep formulas together. */
 export function stripMarkupTags(input) {
-    // One pass, so removing a tag can't turn "T<T<sub>c</sub> ... x>3" into a tag.
-    return String(input).replace(TAG, (tag, offset, text) => {
-        if (SUB_OPEN.test(tag)) return "";
-        if (!SUB_CLOSE.test(tag)) return " ";
-        const end = offset + tag.length;
-        return NEXT_WORD.test(text.slice(end, end + 3)) ? " " : "";
-    });
+    return String(input).replace(MARKUP, (_, _name, count) => count ?? " ");
 }

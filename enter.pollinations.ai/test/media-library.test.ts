@@ -4,7 +4,7 @@ import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
 import { test } from "./fixtures.ts";
 
-test("the dashboard lists and extends only for the signed-in account", async ({
+test("the dashboard lists, extends and removes only for the signed-in account", async ({
     sessionToken,
     accountToken,
 }) => {
@@ -21,9 +21,15 @@ test("the dashboard lists and extends only for the signed-in account", async ({
         deleted: true as const,
         id: "one",
     }));
+    const removeFromLibrary = vi.fn(async () => null);
     const bindings: Env["Bindings"] = {
         ...env,
-        MEDIA_LIBRARY: { listLibrary, extendLibrary, deleteUpload },
+        MEDIA_LIBRARY: {
+            listLibrary,
+            extendLibrary,
+            deleteUpload,
+            removeFromLibrary,
+        },
     };
     const request = (path: string, init?: RequestInit) =>
         worker.fetch(
@@ -54,8 +60,20 @@ test("the dashboard lists and extends only for the signed-in account", async ({
     } = await session.json<{ user: { id: string } }>();
     expect(listLibrary).toHaveBeenCalledWith(userId, null, {
         limit: 5,
-        mediaOnly: true,
     });
+    const filtered = await request("?q=+beach+&source=uploaded&type=audio", {
+        headers,
+    });
+    expect(filtered.status).toBe(200);
+    await filtered.json();
+    expect(listLibrary).toHaveBeenLastCalledWith(userId, null, {
+        limit: 20,
+        q: "beach",
+        source: "uploaded",
+        type: "audio",
+    });
+    expect((await request("?source=shared", { headers })).status).toBe(400);
+    expect((await request("?type=document", { headers })).status).toBe(400);
     expect((await request("?cursor=bad", { headers })).status).toBe(400);
     const body = JSON.stringify({ storedAt, user_id: "another-account" });
     const extend = await request("/one/extend", {
@@ -80,6 +98,9 @@ test("the dashboard lists and extends only for the signed-in account", async ({
     expect(deleteUpload).not.toHaveBeenCalled();
     expect((await request("/one", deletion)).status).toBe(200);
     expect(deleteUpload).toHaveBeenCalledWith(userId, "one", storedAt);
+    const removal = await request("/two/remove", { method: "POST", headers });
+    expect(removal.status).toBe(404);
+    expect(removeFromLibrary).toHaveBeenCalledWith(userId, "two");
     expect((await request("?limit=26", { headers })).status).toBe(400);
     bindings.MEDIA_LIBRARY = {
         ...bindings.MEDIA_LIBRARY,

@@ -6,7 +6,7 @@ Canonical vendor: `assemblyai`
 
 - Status: no supported billing or historical-usage API was found.
 - Use the authenticated Usage dashboard and provider invoices as external cost
-  truth. Use OP Pollen only for Pollinations' internal model allocation.
+  truth. Use the credit usage ledger only for Pollinations' internal model allocation.
 
 Collection steps:
 
@@ -14,7 +14,7 @@ Collection steps:
 2. Record the provider total and any available product/model breakdown.
 3. Download the matching invoice or save a dashboard export/screenshot.
 4. Preserve the raw evidence in `<collection-dir>/evidence/assemblyai/` and Google Drive.
-5. Reconcile the provider total against OP Pollen. Never replace the provider
+5. Reconcile the provider total against the credit usage ledger. Never replace the provider
    total with an internally inferred amount.
 
 ## Verified — 2026-09-06

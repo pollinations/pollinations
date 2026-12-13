@@ -21,6 +21,23 @@ describe("ImageParamsSchema", () => {
         ).toBe(false);
     });
 
+    it("keeps a string data URI whole and still splits remote URL lists", () => {
+        const dataUri = "data:image/png;base64,iVBORw0KGgo=";
+        expect(
+            ImageParamsSchema.parse({
+                model: "black-forest-labs/flux.1-kontext-pro",
+                image: dataUri,
+            }).image,
+        ).toEqual([dataUri]);
+
+        expect(
+            ImageParamsSchema.parse({
+                model: "microsoft/mai-image-2.7",
+                image: "https://example.com/a.png,https://example.com/b.png",
+            }).image,
+        ).toEqual(["https://example.com/a.png", "https://example.com/b.png"]);
+    });
+
     it("normalizes seed -1 to the sentinel seed", () => {
         const result = ImageParamsSchema.parse({
             model: "black-forest-labs/flux.1-schnell",
@@ -257,11 +274,19 @@ describe("ImageParamsSchema", () => {
         },
     );
 
-    it("enforces the public Gemini Omni 1.1 Flash contract", () => {
+    it("rejects retired Gemini Omni 1.1 Flash", () => {
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "google/gemini-omni-1.1-flash",
+            }).success,
+        ).toBe(false);
+    });
+
+    it("enforces the public Gemini Omni 1.2 Flash contract", () => {
         for (const resolution of ["360p", "720p", "1080p", "4k"] as const) {
             expect(
                 ImageParamsSchema.safeParse({
-                    model: "google/gemini-omni-1.1-flash",
+                    model: "google/gemini-omni-1.2-flash",
                     resolution,
                 }).success,
             ).toBe(true);
@@ -269,7 +294,7 @@ describe("ImageParamsSchema", () => {
         for (const params of [{ aspectRatio: "1:1" }, { fps: 30 }]) {
             expect(
                 ImageParamsSchema.safeParse({
-                    model: "google/gemini-omni-1.1-flash",
+                    model: "google/gemini-omni-1.2-flash",
                     ...params,
                 }).success,
             ).toBe(false);

@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 // Based on tomdacatto's Wikipedia tools: pollinations/pollinations#17745.
+// Wikimedia edition codes are 2-12 letter language tags with optional
+// hyphen-separated variants; `be-x-old` also has a one-letter variant.
 const language = z
     .string()
-    .regex(/^[a-z]{2,12}(?:-[a-z]{2,12})?$/)
+    .regex(/^[a-z]{2,12}(?:-[a-z0-9]{1,12})*$/)
     .default("en")
-    .describe("Wikipedia edition, e.g. en, de, simple.");
+    .describe("Wikipedia edition, e.g. en, de, simple, or zh-min-nan.");
 const title = z.string().trim().min(1).max(300);
 
 export const wikipediaTools = [

@@ -228,6 +228,31 @@ describe("Fal fallback media models", () => {
         });
     });
 
+    it("bills a Seedream 5 edit per output image, not per reference", async () => {
+        const requests = mockFal({
+            images: [{ url: MEDIA_URL, content_type: "image/jpeg" }],
+        });
+        const image = [
+            "https://example.com/a.png",
+            "https://example.com/b.png",
+        ];
+        const resultPromise = callFalFallbackImage("make it snow", {
+            ...baseParams,
+            image,
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await resultPromise;
+
+        expect(requests[0]).toMatchObject({
+            url: "https://queue.fal.run/bytedance/seedream/v5/lite/edit",
+            body: { image_urls: image },
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "bytedance/seedream-5.0-lite:fal",
+            usage: { completionImageTokens: 1 },
+        });
+    });
+
     it.each([
         [[], "fal-ai/flux-2/klein/4b", {}],
         [

@@ -42,7 +42,8 @@ export function recordProbe(previous, result) {
 
 // The community text and image proxies to probe now: public (gen's catalog
 // lists no private model) and not agents, due by their backoff, and either
-// at 80% catalog health or less, or without real traffic or at 80% final
+// at 80% catalog health or less or hidden from listings (probes help a
+// hidden model earn its way back), or without real traffic or at 80% final
 // success or less in the last 4 hours. `rows` are gen's status rows for
 // regular traffic over those 4 hours, which leaves the probes out, and
 // legacy-API and other internal traffic too. A model's rollup counts
@@ -64,6 +65,7 @@ export function dueProbes(catalog, rows, schedule, now) {
             ["text", "image"].includes(m.category) &&
             now >= nextProbeAt(schedule[m.name]) &&
             ((m.health?.success_rate ?? 100) <= 80 ||
+                m.health?.listed === false ||
                 !recent.has(m.name) ||
                 recent.get(m.name) <= 0.8),
     );

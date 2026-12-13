@@ -26,10 +26,12 @@ const CONVENTIONAL_PATHS = [
 // The page fetch plus this many candidate reads is the whole cost of one call.
 const MAX_CANDIDATES = 6;
 
+// A name starts only where no name character precedes it, so a giant tag of
+// name characters is read once instead of once per character.
 function attributes(tag) {
     const found = {};
     for (const match of tag.matchAll(
-        /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
+        /(?<![-a-zA-Z0-9_:.])([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
     ))
         found[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
     return found;
@@ -37,7 +39,10 @@ function attributes(tag) {
 
 function declaredFeeds(html, base) {
     const feeds = [];
-    for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
+    // An unclosed "<link" runs to the end of the page and ends the scan, so a
+    // page of unclosed markers is read once instead of once per marker.
+    for (const match of html.matchAll(/<link\b[^>]*(>|$)/gi)) {
+        if (!match[1]) break;
         const found = attributes(match[0]);
         const rel = (found.rel ?? "").toLowerCase().split(/\s+/);
         // A media type can carry parameters; only the type itself decides.
@@ -71,14 +76,16 @@ function withoutComments(text) {
     }
 }
 
-// The root element, with the XML declaration, comments, whitespace and a possible
-// document type declaration removed first.
+// Whitespace (including a BOM), processing instructions and a document type
+// declaration, whose quoted identifiers may hold "[" or ">". Anchored, and no
+// two neighbouring parts can match the same character, so a page built to
+// make it backtrack is still read once.
+const PROLOG =
+    /^\s*(?:(?:<\?[\s\S]*?\?>|<!DOCTYPE(?:[^>"'[]|"[^"]*"|'[^']*')*(?:\[[^\]]*\]\s*)?>)\s*)*/i;
+
+// The root element, with comments and the prolog removed first.
 function rootElement(xml) {
-    const body = withoutComments(xml)
-        .replace(/^\uFEFF/, "")
-        .replace(/<\?xml[\s\S]*?\?>/g, "")
-        .replace(/<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?[^>]*>/gi, "")
-        .trimStart();
+    const body = withoutComments(xml).replace(PROLOG, "");
     if (/^<rss\b/i.test(body)) return "rss";
     if (/^<feed\b/i.test(body)) return "atom";
     if (/^<rdf:RDF\b/i.test(body)) return "rdf";
@@ -137,7 +144,7 @@ export const discoverTools = [
             if (direct) return { url: page.url, feeds: [direct] };
 
             const candidates = [
-                ...declaredFeeds(page.text, page.url),
+                ...declaredFeeds(page.text, documentBase(page.text, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post
                 // URL would probe /2024/01/post/feed instead of /feed.
                 ...CONVENTIONAL_PATHS.map(
@@ -169,3 +176,22 @@ export const discoverTools = [
         },
     ],
 ];
+
+// A <base href> sets the document base for every relative URL, so a declared
+// feed link resolves against it rather than the page's own path. Only the first
+// <base> tag is read: one search and one indexOf keep a page of unclosed markers
+// linear.
+function documentBase(html, fallback) {
+    const start = html.search(/<base\b/i);
+    const end = start < 0 ? -1 : html.indexOf(">", start);
+    const href = end < 0 ? null : attributes(html.slice(start, end + 1)).href;
+    if (!href) return fallback;
+    try {
+        const url = new URL(href.replaceAll("&amp;", "&"), fallback);
+        if (url.protocol === "http:" || url.protocol === "https:")
+            return url.href;
+    } catch {
+        // A malformed base leaves the page URL as the document base.
+    }
+    return fallback;
+}

@@ -151,13 +151,32 @@ async function fetchTinybirdByWeek(
 
 export const kpiRoutes = new Hono<Env>();
 
-// Tinybird: Weekly registrations (from Oct 1, 2025)
+// Tinybird: Weekly registrations from the week of Oct 1, 2025, with running
+// account totals. Every week is read so the totals include older accounts; the
+// snapshot holds current accounts only, so deleted ones are not counted.
+// `banned` is the week's signups that are banned now.
 kpiRoutes.get("/registrations", async (c) => {
-    const result = await fetchTinybird(c.env, "kpi_registrations", {
-        min_created_at: DATA_START_TIMESTAMP_SEC,
-    });
+    const result = await fetchTinybird(c.env, "kpi_registrations");
     if (result.error) return c.json({ error: result.error, data: [] }, 500);
-    return c.json({ data: result.data });
+    const firstWeek = getWeekStart(new Date(DATA_START_TIMESTAMP_SEC * 1000));
+    let total = 0;
+    let unbanned = 0;
+    const data = [];
+    for (const row of result.data as Array<{
+        week_start: string;
+        registrations: number;
+        banned: number;
+    }>) {
+        total += row.registrations;
+        unbanned += row.registrations - row.banned;
+        if (row.week_start < firstWeek) continue;
+        data.push({
+            ...row,
+            total_accounts: total,
+            unbanned_accounts: unbanned,
+        });
+    }
+    return c.json({ data });
 });
 
 kpiRoutes.get("/registrations/daily", async (c) => {
@@ -386,6 +405,20 @@ kpiRoutes.get("/app-submissions", async (c) => {
     if (!res.ok) {
         return c.json(
             { error: "App submission snapshots unavailable", data: [] },
+            502,
+        );
+    }
+    return c.json({ data: await res.json() });
+});
+
+// Daily Actions snapshot of the public Discord invite counts.
+kpiRoutes.get("/discord", async (c) => {
+    const res = await fetchPublicGithub(
+        "https://raw.githubusercontent.com/pollinations/pollinations/kpi-data/discord-members.json",
+    );
+    if (!res.ok) {
+        return c.json(
+            { error: "Discord member snapshots unavailable", data: [] },
             502,
         );
     }

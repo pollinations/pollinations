@@ -14,6 +14,26 @@ afterEach(() => {
 });
 
 describe("gen video request", () => {
+    it("rejects an empty --output before fetching", async () => {
+        setKeyOverride("sk_test");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--output", ""], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("empty output path");
+    });
+
     it("sends --aspect-ratio without a default size and joins --image frames", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-video-test-"));
         process.chdir(folder);

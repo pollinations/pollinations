@@ -147,7 +147,7 @@ const imageParamsSchema = {
         .optional()
         .describe("Image size as WIDTHxHEIGHT, for example 1024x1024"),
     quality: z
-        .enum(["standard", "hd", "low", "medium", "high"])
+        .enum(["standard", "hd", "low", "medium", "high", "auto"])
         .optional()
         .describe("Image quality"),
     user: z.string().optional().describe("End-user identifier"),

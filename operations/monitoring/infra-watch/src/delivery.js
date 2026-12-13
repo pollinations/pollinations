@@ -22,42 +22,82 @@ const withWait = (url) => {
     return u.toString();
 };
 const MAX_TRIES = 3;
+export const MAX_429_RETRY_AFTER_MS = 120_000;
+
+function readJsonWithSignal(res, signal) {
+    if (!res.json) return Promise.resolve(null);
+    if (signal.aborted) {
+        res.body?.cancel?.().catch?.(() => {});
+        return Promise.reject(new Error("timeout"));
+    }
+    return new Promise((resolve, reject) => {
+        const onAbort = () => {
+            res.body?.cancel?.().catch?.(() => {});
+            reject(new Error("timeout"));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        Promise.resolve(res.json()).then(
+            (saved) => {
+                signal.removeEventListener("abort", onAbort);
+                resolve(saved);
+            },
+            () => {
+                signal.removeEventListener("abort", onAbort);
+                resolve(null);
+            },
+        );
+    });
+}
 
 // Truthy only once Discord accepted the message: the saved message (wait=true
 // returns it, with its id and channel), so the card can be edited and linked
-// later. Retries a 429 once Discord's whole cooldown has passed, as its
-// rate limits require, and 5xx/network errors after at most 5 seconds.
-export async function send(url, body, { fetchImpl = fetch, sleep } = {}) {
+// later. Retries a 429 once Discord's cooldown has passed (bounded so a bad
+// header can never wedge the run lease), and 5xx/network errors after at most
+// 5 seconds.
+export async function send(
+    url,
+    body,
+    { fetchImpl = fetch, sleep, timeoutMs = TIMEOUT_MS } = {},
+) {
     const wait = sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
         let res;
         try {
             // wait=true: Discord answers only after the message is saved.
-            res = await withTimeout(TIMEOUT_MS, (signal) =>
-                fetchImpl(withWait(url), {
+            // Keep body consumption inside withTimeout so a stalled 200 body
+            // cannot hang the exclusive() run lease indefinitely.
+            const outcome = await withTimeout(timeoutMs, async (signal) => {
+                const r = await fetchImpl(withWait(url), {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify(body),
                     redirect: "error",
                     signal,
-                }),
-            );
+                });
+                if (r?.ok) {
+                    const saved = await readJsonWithSignal(r, signal);
+                    return { done: true, value: saved ?? true };
+                }
+                await r?.body?.cancel?.().catch?.(() => {});
+                return { done: false, res: r };
+            });
+            if (outcome.done) return outcome.value;
+            res = outcome.res;
         } catch {
             res = null;
         }
-        if (res?.ok) {
-            const saved = await res.json?.().catch(() => null);
-            return saved ?? true;
-        }
-        res?.body?.cancel?.().catch?.(() => {});
         if (res && res.status < 500 && res.status !== 429) return false;
         if (attempt === MAX_TRIES) break;
         const header = res?.headers?.get?.("retry-after");
         const retryAfter = header == null ? Number.NaN : Number(header);
         const ms = Number.isFinite(retryAfter)
-            ? retryAfter * 1000
+            ? Math.max(0, retryAfter * 1000)
             : 1000 * attempt;
-        await wait(res?.status === 429 ? ms : Math.min(ms, 5000));
+        await wait(
+            res?.status === 429
+                ? Math.min(ms, MAX_429_RETRY_AFTER_MS)
+                : Math.min(ms, 5000),
+        );
     }
     return false;
 }

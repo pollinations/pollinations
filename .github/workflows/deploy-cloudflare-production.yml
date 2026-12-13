@@ -358,7 +358,7 @@ jobs:
         run: npm run deploy:production --workspace pollinations-enter
 
       - name: Setup SOPS
-        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+        uses: nhedger/setup-sops@v3
 
       # Same ordering as deploy-gen below: deploy first so the secret push
       # edits the deployed version. Re-applies secrets/prod.vars.json; a new
@@ -379,7 +379,7 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v5
-      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+      - uses: nhedger/setup-sops@v3
 
       # Code agents run a copy of the enter runtime frozen at upload time.
       # Re-upload them so they pick up this deploy. Per-agent failures are
@@ -430,7 +430,7 @@ jobs:
         run: npm ci
 
       - name: Setup SOPS
-        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+        uses: nhedger/setup-sops@v3
 
       # Re-apply the reviewed production secrets after every Gen deploy so the
       # deployed worker stays in sync with the encrypted source of truth.
@@ -546,7 +546,7 @@ jobs:
         working-directory: ./media.pollinations.ai
 
       - name: Setup SOPS
-        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+        uses: nhedger/setup-sops@v3
 
       # Deploy first so the secret push edits the deployed version (see
       # deploy-gen). Re-applies secrets/prod.vars.json; a new or changed value
@@ -589,7 +589,7 @@ jobs:
 
       - name: Setup SOPS
         if: matrix.app.sops != 'none'
-        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+        uses: nhedger/setup-sops@v3
 
       - name: Verify Docker
         if: matrix.app.docker

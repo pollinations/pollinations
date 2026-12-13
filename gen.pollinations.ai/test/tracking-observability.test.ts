@@ -64,12 +64,10 @@ import {
 } from "../src/fallback.ts";
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
-import {
-    type GenerationModelEntry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import type { GenerationModelEntry } from "../src/model-registry.ts";
 import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 afterEach(async () => {
@@ -1614,7 +1612,14 @@ describe("tracking observability", () => {
         );
 
         const ctx = createExecutionContext();
-        const response = await createHeaderApp({}, trackingUser, 502).fetch(
+        // A provider failure: the fallback runner records the provider call.
+        const response = await createHeaderApp(
+            {},
+            trackingUser,
+            502,
+            "openai/gpt-5.4-nano",
+            createStaticEntry("openai/gpt-5.4-nano"),
+        ).fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
@@ -1820,6 +1825,7 @@ describe("tracking observability", () => {
     });
 
     it("emits the credited community model reward amount", async () => {
+        // Settled without a hold (no attempt runs here), so the paid balance pays and the reward lands there.
         const db = drizzle(env.DB);
         const payerId = `track-community-payer-${crypto.randomUUID()}`;
         const ownerId = `track-community-owner-${crypto.randomUUID()}`;
@@ -1828,8 +1834,8 @@ describe("tracking observability", () => {
                 id: payerId,
                 email: `${payerId}@test.local`,
                 name: "Track Community Payer",
-                tierBalance: 1,
-                packBalance: 0,
+                tierBalance: 0,
+                packBalance: 1,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             },
@@ -1909,14 +1915,15 @@ describe("tracking observability", () => {
         expect(event).not.toHaveProperty("communityModelRewardModelId");
 
         const [owner] = await db
-            .select({ tierBalance: userTable.tierBalance })
+            .select({ packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, ownerId))
             .limit(1);
-        expect(owner?.tierBalance).toBeCloseTo(0.15, 10);
+        expect(owner?.packBalance).toBeCloseTo(0.15, 10);
     });
 
     it("charges the price the caller asked for and rewards the rescuer on their own", async () => {
+        // Settled without a hold (no attempt runs here), so the paid balance pays and the reward lands there.
         const db = drizzle(env.DB);
         const payerId = `track-fallback-payer-${crypto.randomUUID()}`;
         const primaryOwnerId = `track-fallback-primary-${crypto.randomUUID()}`;
@@ -1926,8 +1933,8 @@ describe("tracking observability", () => {
                 id,
                 email: `${id}@test.local`,
                 name: id,
-                tierBalance: id === payerId ? 1 : 0,
-                packBalance: 0,
+                tierBalance: 0,
+                packBalance: id === payerId ? 1 : 0,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             })),
@@ -2018,20 +2025,21 @@ describe("tracking observability", () => {
         });
 
         const balances = await db
-            .select({ id: userTable.id, tierBalance: userTable.tierBalance })
+            .select({ id: userTable.id, packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, fallbackOwnerId))
             .limit(1);
-        expect(balances[0]?.tierBalance).toBeCloseTo(0.075, 10);
+        expect(balances[0]?.packBalance).toBeCloseTo(0.075, 10);
         const [primaryOwner] = await db
-            .select({ tierBalance: userTable.tierBalance })
+            .select({ packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, primaryOwnerId))
             .limit(1);
-        expect(primaryOwner?.tierBalance).toBe(0);
+        expect(primaryOwner?.packBalance).toBe(0);
     });
 
     it("rewards a public model owner when their private fallback serves", async () => {
+        // Settled without a hold (no attempt runs here), so the paid balance pays and the reward lands there.
         const db = drizzle(env.DB);
         const payerId = `track-private-fallback-payer-${crypto.randomUUID()}`;
         const ownerId = `track-private-fallback-owner-${crypto.randomUUID()}`;
@@ -2040,8 +2048,8 @@ describe("tracking observability", () => {
                 id,
                 email: `${id}@test.local`,
                 name: id,
-                tierBalance: id === payerId ? 1 : 0,
-                packBalance: 0,
+                tierBalance: 0,
+                packBalance: id === payerId ? 1 : 0,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             })),
@@ -2122,11 +2130,11 @@ describe("tracking observability", () => {
         });
 
         const [owner] = await db
-            .select({ tierBalance: userTable.tierBalance })
+            .select({ packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, ownerId))
             .limit(1);
-        expect(owner?.tierBalance).toBeCloseTo(0.075, 10);
+        expect(owner?.packBalance).toBeCloseTo(0.075, 10);
     });
 
     it("does not bill image generation that returns a JSON (non-image) content-type", async () => {
@@ -2515,6 +2523,50 @@ describe("tracking observability", () => {
             tokenCountCompletionVideoSeconds: 5,
         });
         expect(event.totalPrice).toBeGreaterThan(0);
+    });
+
+    it("bills a failed video at the resolution the provider reported", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const failedPrice = async (resolution?: string) => {
+            const ctx = createExecutionContext();
+            await createTrackedResponseApp(
+                "generate.image",
+                UpstreamError.fromProvider(502, {
+                    message: "The upscaled video could not be downloaded",
+                    billedUsage: { completionVideoSeconds: 4 },
+                    billedPricingInput: resolution ? { resolution } : undefined,
+                }),
+                "prunaai/p-video-upscale",
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream"),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            const event = (await tinybirdRequests.at(-1)?.json()) as {
+                totalPrice: number;
+            };
+            return event.totalPrice;
+        };
+        // The request asked for the default 1080p; Replicate rendered 4K.
+        const requested = await failedPrice();
+        expect(requested).toBeGreaterThan(0);
+        expect(await failedPrice("4k")).toBeCloseTo(requested * 4);
     });
 
     it("does not bill ordinary TTS when a provider returns JSON with HTTP 200", async () => {
@@ -3064,7 +3116,10 @@ describe("tracking observability", () => {
             });
             if (usageKind === "recovered") {
                 bindings.GENERATION_COORDINATOR = {
-                    getByName: () => ({ startAndWait }),
+                    getByName: () => ({
+                        startAndWait,
+                        join: async () => null,
+                    }),
                 } as unknown as CloudflareBindings["GENERATION_COORDINATOR"];
             }
             const ctx = createExecutionContext();

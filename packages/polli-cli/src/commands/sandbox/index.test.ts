@@ -7,7 +7,7 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +30,9 @@ let home: string;
 beforeEach(() => {
     vi.resetModules();
     // Short, so ssh's connection-sharing socket path fits.
-    home = mkdtempSync("/tmp/polli-");
+    home = mkdtempSync(
+        process.platform === "win32" ? join(tmpdir(), "polli-") : "/tmp/polli-",
+    );
     vi.mocked(homedir).mockReturnValue(home);
     mkdirSync(join(home, ".pollinations", "ssh"), { recursive: true });
     // Avoid generating an SSH key; setup only needs this file to exist.
@@ -39,10 +41,12 @@ beforeEach(() => {
     writeFileSync(join(home, ".ssh", "config"), "Host existing.example\n");
 });
 
-afterEach(() => {
+afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     rmSync(home, { recursive: true, force: true });
+    const { setOutputMode } = await import("../../lib/output.js");
+    setOutputMode("human");
 });
 
 describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
@@ -139,7 +143,7 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
 
     it("shows gen's notice when the sandbox's login needs a budget", async () => {
         const notice =
-            "This sandbox's polli login has a budget of 0 Pollen. Give the login a budget at https://enter.pollinations.ai/edit-key?id=k1";
+            "This sandbox's polli login has a budget of $0. Give the login a budget at https://enter.pollinations.ai/edit-key?id=k1";
         const command = await prepare(
             Response.json({ sandboxID: "created123", notice }),
         );
@@ -219,17 +223,31 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
 });
 
 describe("sandbox timeout and pause", () => {
-    async function prepare() {
+    async function prepare(
+        mode: "human" | "json" = "human",
+        responses: Response[] = [],
+    ) {
         const { setKeyOverride } = await import("../../lib/config.js");
+        const { setOutputMode } = await import("../../lib/output.js");
         setKeyOverride("sk_test");
+        setOutputMode(mode);
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
         vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-        const fetch = vi.fn(async () => Response.json({ sandboxID: "sbx1" }));
+        let call = 0;
+        const fetch = vi.fn(async (_url: string, _init?: RequestInit) => {
+            return responses[call++] ?? Response.json({ sandboxID: "sbx1" });
+        });
         vi.stubGlobal("fetch", fetch);
         const { sandboxCommand } = await import("./index.js");
         return {
             run: (...args: string[]) =>
                 sandboxCommand.parseAsync(args, { from: "user" }),
             fetch,
+            stdout: () => stdout,
         };
     }
 
@@ -256,6 +274,41 @@ describe("sandbox timeout and pause", () => {
             expect.stringContaining("/alpha/e2b/sandboxes/sbx1/pause"),
             expect.objectContaining({ method: "POST" }),
         );
+    });
+
+    it("prints the sandbox id and end time as JSON for a timeout", async () => {
+        const endAt = "2026-12-09T00:00:00.000Z";
+        const command = await prepare("json", [
+            Response.json({ sandboxID: "sbx1" }),
+            Response.json({ sandboxID: "sbx1", endAt }),
+        ]);
+
+        await command.run("timeout", "sbx1", "600");
+
+        expect(JSON.parse(command.stdout())).toEqual({ id: "sbx1", endAt });
+    });
+
+    it("prints the paused sandbox id as JSON", async () => {
+        const command = await prepare("json", [
+            new Response(null, { status: 204 }),
+        ]);
+
+        await command.run("pause", "sbx1");
+
+        expect(JSON.parse(command.stdout())).toEqual({ id: "sbx1" });
+    });
+
+    it("prints every killed sandbox id as JSON", async () => {
+        const command = await prepare("json", [
+            new Response(null, { status: 204 }),
+            new Response(null, { status: 204 }),
+        ]);
+
+        await command.run("kill", "sbx1", "sbx2");
+
+        expect(JSON.parse(command.stdout())).toEqual({
+            ids: ["sbx1", "sbx2"],
+        });
     });
 });
 
@@ -289,9 +342,15 @@ describe("ssh connections", () => {
             join(home, ".pollinations", "ssh", "config"),
             "utf8",
         );
-        expect(config).toContain("ControlMaster auto");
-        expect(config).toContain("ControlPersist 10m");
         expect(config).toContain("ServerAliveInterval 30");
+        // SHARES_CONNECTIONS is false on win32: Windows' ssh cannot reuse one
+        // connection between ssh, scp and rsync, so the file must not offer it.
+        if (process.platform === "win32") {
+            expect(config).not.toContain("ControlMaster");
+        } else {
+            expect(config).toContain("ControlMaster auto");
+            expect(config).toContain("ControlPersist 10m");
+        }
     });
 
     it("doesn't share connections when the socket path would be too long", async () => {
@@ -308,6 +367,27 @@ describe("ssh connections", () => {
             "utf8",
         );
         expect(config).not.toContain("ControlMaster");
+    });
+
+    it("prints JSON after writing the ssh config", async () => {
+        const { setKeyOverride } = await import("../../lib/config.js");
+        const { setOutputMode } = await import("../../lib/output.js");
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const { sandboxCommand } = await import("./index.js");
+
+        await sandboxCommand.parseAsync(["ssh-config"], { from: "user" });
+
+        expect(JSON.parse(stdout)).toEqual({ configured: true });
+        expect(readFileSync(join(home, ".ssh", "config"), "utf8")).toContain(
+            "Include ~/.pollinations/ssh/config",
+        );
     });
 
     it("reaches envd and sshd at the domain connect returns", async () => {
@@ -367,14 +447,19 @@ describe("ssh connections", () => {
     it("prints Gen's refusal as a sentence on the terminal, where ssh doesn't hide it", async () => {
         const tty = join(home, "tty");
         const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
-        // ssh with ControlPersist gives the proxy /dev/null as stderr.
-        vi.mocked(fstatSync).mockImplementation(((fd: number) =>
-            fd === 2
-                ? fs.statSync("/dev/null")
-                : fs.fstatSync(fd)) as typeof fstatSync);
-        vi.mocked(openSync).mockImplementation((path, ...rest) =>
-            fs.openSync(path === "/dev/tty" ? tty : path, ...rest),
-        );
+        // ssh with ControlPersist gives the proxy /dev/null as stderr, and
+        // stderrToTerminal() rewrites the refusal to /dev/tty. Both devices are
+        // POSIX-only, so on win32 the helper is a no-op and the refusal has to
+        // reach stderr instead (asserted below).
+        if (process.platform !== "win32") {
+            vi.mocked(fstatSync).mockImplementation(((fd: number) =>
+                fd === 2
+                    ? fs.statSync("/dev/null")
+                    : fs.fstatSync(fd)) as typeof fstatSync);
+            vi.mocked(openSync).mockImplementation((path, ...rest) =>
+                fs.openSync(path === "/dev/tty" ? tty : path, ...rest),
+            );
+        }
         const command = await prepare(
             Response.json(
                 {
@@ -390,11 +475,14 @@ describe("ssh connections", () => {
             command.run("proxy", "paused1.polli"),
         ).rejects.toMatchObject({ code: 1 });
 
-        const shown = readFileSync(tty, "utf8");
-        expect(shown).toContain(
-            "Could not reach sandbox paused1.polli: At most 3 sandboxes can run at once. Kill or pause one first.\nSee your sandboxes: polli sandbox list",
-        );
-        expect(command.stderr()).toBe("");
+        const sentence =
+            "Could not reach sandbox paused1.polli: At most 3 sandboxes can run at once. Kill or pause one first.\nSee your sandboxes: polli sandbox list";
+        if (process.platform === "win32") {
+            expect(command.stderr()).toContain(sentence);
+        } else {
+            expect(readFileSync(tty, "utf8")).toContain(sentence);
+            expect(command.stderr()).toBe("");
+        }
     });
 });
 
@@ -435,5 +523,60 @@ describe("sandbox list", () => {
 
         expect(stdout).toMatch(/sbx1\s+brave-otter\s+pollinations/);
         expect(stdout).toMatch(/sbx2\s+pollinations/);
+    });
+});
+
+describe("sandbox id validation", () => {
+    async function prepare() {
+        const { setKeyOverride } = await import("../../lib/config.js");
+        setKeyOverride("sk_test");
+        let stderr = "";
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            stderr += String(value);
+            return true;
+        });
+        const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+            Response.json({ sandboxID: "sbx1" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+        const { sandboxCommand } = await import("./index.js");
+        return {
+            run: (...args: string[]) =>
+                sandboxCommand.parseAsync(args, { from: "user" }),
+            fetch,
+            stderr: () => stderr,
+        };
+    }
+
+    it("rejects a sandbox id that could escape the sandbox URL path", async () => {
+        const command = await prepare();
+
+        // A traversal id must never reach fetch as an authenticated path
+        // (it would normalize to another gen route with the account's key).
+        await expect(
+            command.run("kill", "../../../account/keys"),
+        ).rejects.toMatchObject({ code: 1 });
+        await expect(command.run("pause", "sbx1?x=2")).rejects.toMatchObject({
+            code: 1,
+        });
+        await expect(command.run("logs", "sbx1#end")).rejects.toMatchObject({
+            code: 1,
+        });
+        await expect(
+            command.run("timeout", "../../../account/keys", "0"),
+        ).rejects.toMatchObject({ code: 1 });
+
+        expect(command.stderr()).toContain("Expected a sandbox id");
+
+        // The same shape ssh.ts accepts still works.
+        await expect(command.run("pause", "sbx1")).resolves.toEqual(
+            expect.anything(),
+        );
+        expect(command.fetch).toHaveBeenCalledTimes(1);
+        for (const call of command.fetch.mock.calls) {
+            expect(String(call[0])).toMatch(
+                /\/alpha\/e2b\/sandboxes\/[a-z0-9-]+(\/(connect|pause|logs))?/,
+            );
+        }
     });
 });

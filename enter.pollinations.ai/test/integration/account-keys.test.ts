@@ -1,19 +1,188 @@
-import { env, SELF } from "cloudflare:test";
-import { signGrantAgent } from "@shared/auth/agent-run-token.ts";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
+import {
+    signAgentRunToken,
+    signGrantAgent,
+} from "@shared/auth/agent-run-token.ts";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import { communityModelId } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import {
     initialKeyEditValues,
     keyEditUpdates,
 } from "../../frontend/src/components/keys/key-edit-values.ts";
 import type { ApiKey } from "../../frontend/src/components/keys/types.ts";
-import { createApiKeyViaApi, test } from "../fixtures.ts";
+import worker from "../../src/index.ts";
+import {
+    createApiKeyViaApi,
+    expireKeyCreationCooldown,
+    test,
+} from "../fixtures.ts";
 
 describe("Account Key Management API", () => {
     describe("POST /api/account/keys (create)", () => {
+        test("the general API flood limit still runs before key creation auth", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Rejected requests must not reach D1");
+            });
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/keys", {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_test_key_creation_limit",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ name: "test", type: "secret" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    EDGE_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(limit).toHaveBeenCalledWith({
+                key: expect.stringMatching(/^key:[a-f0-9]{64}$/),
+            });
+            expect(prepare).not.toHaveBeenCalled();
+        });
+
+        test("an invalid session token is refused before D1", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Unexpected D1 access");
+            });
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/keys", {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sess_invalid",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ name: "test" }),
+                }),
+                { ...env, DB: { prepare } as unknown as D1Database },
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(401);
+            expect(prepare).not.toHaveBeenCalled();
+        });
+
+        test("a signed account token creates a key and its cooldown applies", async ({
+            accountToken,
+        }) => {
+            for (const status of [200, 429]) {
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${accountToken}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "dashboard" }),
+                    },
+                );
+                expect(response.status).toBe(status);
+            }
+        });
+
+        test("an expired or disabled key with account:keys can't create keys", async ({
+            accountToken,
+        }) => {
+            const db = drizzle(env.DB);
+            for (const change of [
+                { expiresAt: new Date(Date.now() - 1000) },
+                { enabled: false },
+            ]) {
+                const parent = await createApiKeyViaApi(accountToken, {
+                    name: "inactive-parent",
+                    accountPermissions: ["keys"],
+                });
+                await db
+                    .update(schema.apikey)
+                    .set(change)
+                    .where(eq(schema.apikey.id, parent.id));
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${parent.key}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "from-inactive" }),
+                    },
+                );
+                expect(response.status).toBe(401);
+            }
+        });
+
+        test("concurrent dashboard and delegated creation share one cooldown", async ({
+            accountToken,
+        }) => {
+            const parent = await createApiKeyViaApi(accountToken, {
+                name: "parent",
+                accountPermissions: ["keys"],
+            });
+            const responses = await Promise.all(
+                [accountToken, parent.key].map((token) =>
+                    SELF.fetch("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "concurrent" }),
+                    }),
+                ),
+            );
+            expect(responses.map((r) => r.status).sort()).toEqual([200, 429]);
+            expect(
+                responses
+                    .find((r) => r.status === 429)
+                    ?.headers.get("Retry-After"),
+            ).toBe("10");
+            expect(
+                await drizzle(env.DB)
+                    .select({ id: schema.apikey.id })
+                    .from(schema.apikey)
+                    .where(eq(schema.apikey.name, "concurrent")),
+            ).toHaveLength(1);
+        });
+
+        test("another account can create a key during the first account's cooldown", async ({
+            accountToken,
+        }) => {
+            const id = "other-key-owner";
+            await drizzle(env.DB)
+                .insert(schema.user)
+                .values({ id, name: "Other", email: "other@example.test" });
+            const otherToken = await signSessionToken({
+                secret: env.BETTER_AUTH_SECRET,
+                userId: id,
+            });
+            for (const token of [accountToken, otherToken]) {
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "independent" }),
+                    },
+                );
+                expect(response.status).toBe(200);
+            }
+        });
+
         test("should create a secret key via session auth", async ({
             accountToken,
         }) => {
@@ -78,6 +247,7 @@ describe("Account Key Management API", () => {
                 "file://localhost/tmp/callback",
                 "http://app.example/callback",
             ]) {
+                await expireKeyCreationCooldown();
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
                     {
@@ -165,7 +335,8 @@ describe("Account Key Management API", () => {
             ]);
             expect(child.metadata.createdByApiKeyId).toBe(parentKey.id);
 
-            // The child can mint its own key in turn.
+            await expireKeyCreationCooldown();
+            // The child can mint its own key once the cooldown expires.
             const createGrandchild = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -184,7 +355,7 @@ describe("Account Key Management API", () => {
             expect(grandchild.permissions?.account ?? []).not.toContain("keys");
         });
 
-        test("should keep keys created by a Quest Pollen only key Quest Pollen only", async ({
+        test("should keep keys created by a quest-only key quest-only", async ({
             accountToken,
         }) => {
             const parentKey = await createApiKeyViaApi(accountToken, {
@@ -523,13 +694,15 @@ describe("Account Key Management API", () => {
     });
 
     describe("keys managed with an API key stay within it", () => {
-        const call = (
+        const call = async (
             key: string,
             path: string,
             method: string,
             body?: unknown,
-        ) =>
-            SELF.fetch(`http://localhost:3000/api/account${path}`, {
+        ) => {
+            if (method === "POST" && path === "/keys")
+                await expireKeyCreationCooldown();
+            return SELF.fetch(`http://localhost:3000/api/account${path}`, {
                 method,
                 headers: {
                     "Content-Type": "application/json",
@@ -537,6 +710,7 @@ describe("Account Key Management API", () => {
                 },
                 body: body === undefined ? undefined : JSON.stringify(body),
             });
+        };
         const budgetOf = async (key: string) =>
             (
                 await (
@@ -585,6 +759,15 @@ describe("Account Key Management API", () => {
             expect(Date.parse(inherited.expiresAt)).toBeLessThanOrEqual(
                 Date.parse(caller.expiresAt),
             );
+            // The stored expiry is the caller's, not one recounted later.
+            const [callerInfo, inheritedInfo] = await Promise.all(
+                [caller.key, inherited.key].map(async (key) =>
+                    (await call(key, "/key", "GET")).json<{
+                        expiresAt: string;
+                    }>(),
+                ),
+            );
+            expect(inheritedInfo.expiresAt).toBe(callerInfo.expiresAt);
             const narrower = await call(caller.key, "/keys", "POST", {
                 name: "one-text-model",
                 allowedModels: ["openai/gpt-5.4-nano"],
@@ -824,7 +1007,86 @@ describe("Account Key Management API", () => {
             expect((await call(child.key, "/key", "GET")).status).toBe(401);
         });
 
-        test("a Quest Pollen only key can't revoke a key that spends paid Pollen", async ({
+        test("a key with a stale model can still be edited within the caller's limits", async ({
+            accountToken,
+        }) => {
+            const caller = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "limited",
+                    accountPermissions: ["keys"],
+                    allowedModels: ["text"],
+                    pollenBudget: 5,
+                    expiresIn: 3600,
+                })
+            ).json();
+            const target = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "stale-model",
+                    accountPermissions: ["keys"],
+                    allowedModels: ["text"],
+                    pollenBudget: 1,
+                    expiresIn: 60,
+                })
+            ).json();
+            // Simulate a model that left the catalog after the key was created.
+            await drizzle(env.DB)
+                .update(schema.apikey)
+                .set({
+                    permissions: JSON.stringify({
+                        account: ["keys"],
+                        models: ["text", "removed/model"],
+                    }),
+                })
+                .where(eq(schema.apikey.id, target.id));
+
+            // Edits that leave the models alone keep working too.
+            const renamed = await call(
+                caller.key,
+                `/keys/${target.id}`,
+                "PATCH",
+                { name: "renamed" },
+            );
+            expect(renamed.status).toBe(200);
+
+            const updated = await call(
+                caller.key,
+                `/keys/${target.id}`,
+                "PATCH",
+                { allowedModels: ["text"] },
+            );
+            expect(updated.status).toBe(200);
+            expect((await updated.json()).permissions.models).toEqual(["text"]);
+        });
+
+        test("a child key drops a caller's stale model instead of inheriting it", async ({
+            accountToken,
+        }) => {
+            const caller = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "stale-caller",
+                    accountPermissions: ["keys"],
+                    allowedModels: ["text"],
+                    expiresIn: 3600,
+                })
+            ).json();
+            await drizzle(env.DB)
+                .update(schema.apikey)
+                .set({
+                    permissions: JSON.stringify({
+                        account: ["keys"],
+                        models: ["text", "removed/model"],
+                    }),
+                })
+                .where(eq(schema.apikey.id, caller.id));
+
+            const child = await call(caller.key, "/keys", "POST", {
+                name: "child",
+            });
+            expect(child.status).toBe(200);
+            expect((await child.json()).permissions.models).toEqual(["text"]);
+        });
+
+        test("a quest-only key can't revoke a key that spends paid credit", async ({
             accountToken,
         }) => {
             const caller = await createApiKeyViaApi(accountToken, {
@@ -1284,6 +1546,160 @@ describe("Account Key Management API", () => {
             );
 
             expect(response.status).toBe(404);
+        });
+    });
+
+    describe("POST /api/account/keys/:id/rotate", () => {
+        const rotate = (id: string, token: string) =>
+            SELF.fetch(`http://localhost:3000/api/account/keys/${id}/rotate`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+            });
+        const keyInfo = (key: string) =>
+            SELF.fetch("http://localhost:3000/api/account/key", {
+                headers: { Authorization: `Bearer ${key}` },
+            });
+
+        test("issues a new value, keeps the settings and revokes the old value", async ({
+            accountToken,
+        }) => {
+            const created = await createApiKeyViaApi(accountToken, {
+                name: "rotate-me",
+                allowedModels: ["openai/gpt-5.4-nano"],
+                pollenBudget: 7,
+                accountPermissions: ["usage"],
+                questPollenOnly: true,
+            });
+            const expiresAt = "2030-01-01T00:00:00.000Z";
+            const patch = await SELF.fetch(
+                `http://localhost:3000/api/account/keys/${created.id}`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${accountToken}`,
+                    },
+                    body: JSON.stringify({
+                        expiresAt,
+                        description: "used by the backend",
+                    }),
+                },
+            );
+            expect(patch.status).toBe(200);
+            const before = await patch.json();
+
+            const response = await rotate(created.id, accountToken);
+            expect(response.status).toBe(200);
+            const rotated = await response.json();
+
+            expect(rotated.key).toMatch(/^sk_[A-Za-z0-9]{32}$/);
+            expect(rotated.key).not.toBe(created.key);
+            expect(rotated.start).toBe(rotated.key.slice(0, 10));
+            expect(rotated).toMatchObject({
+                id: created.id,
+                name: "rotate-me",
+                prefix: "sk",
+                expiresAt,
+                permissions: {
+                    models: ["openai/gpt-5.4-nano"],
+                    account: ["usage"],
+                },
+                pollenBalance: 7,
+                questPollenOnly: true,
+                createdAt: before.createdAt,
+                metadata: before.metadata,
+            });
+
+            expect((await keyInfo(created.key)).status).toBe(401);
+            const info = await keyInfo(rotated.key);
+            expect(info.status).toBe(200);
+            expect(await info.json()).toMatchObject({
+                valid: true,
+                pollenBudget: 7,
+            });
+
+            // Still one row: the list shows the key once, with its new start.
+            const list = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                { headers: { Authorization: `Bearer ${accountToken}` } },
+            );
+            const listed = (await list.json()).data.filter(
+                (key: { id: string }) => key.id === created.id,
+            );
+            expect(listed).toHaveLength(1);
+            expect(listed[0].start).toBe(rotated.start);
+            expect(listed[0]).not.toHaveProperty("key");
+        });
+
+        test("agent run tokens from before the rotation work until they expire", async ({
+            accountToken,
+        }) => {
+            const created = await createApiKeyViaApi(accountToken, {
+                name: "agent-parent",
+            });
+            // A run token names its parent key by ID, not by value.
+            const runToken = await signAgentRunToken({
+                secret: env.BETTER_AUTH_SECRET,
+                parentApiKeyId: created.id,
+                parentRequestId: crypto.randomUUID(),
+            });
+
+            expect((await rotate(created.id, accountToken)).status).toBe(200);
+            expect((await keyInfo(created.key)).status).toBe(401);
+            expect((await keyInfo(runToken)).status).toBe(200);
+        });
+
+        test("lets a key with account:keys rotate itself", async ({
+            accountToken,
+        }) => {
+            const created = await createApiKeyViaApi(accountToken, {
+                name: "self-rotate",
+                accountPermissions: ["keys"],
+            });
+
+            const response = await rotate(created.id, created.key);
+            expect(response.status).toBe(200);
+            const rotated = await response.json();
+            expect((await keyInfo(created.key)).status).toBe(401);
+            expect((await keyInfo(rotated.key)).status).toBe(200);
+        });
+
+        test("rejects a key without account:keys permission", async ({
+            accountToken,
+        }) => {
+            const created = await createApiKeyViaApi(accountToken, {
+                name: "no-account-keys",
+            });
+            expect((await rotate(created.id, created.key)).status).toBe(403);
+            expect((await keyInfo(created.key)).status).toBe(200);
+        });
+
+        test("an API key can't rotate another key", async ({
+            accountToken,
+        }) => {
+            const manager = await createApiKeyViaApi(accountToken, {
+                name: "key-manager",
+                accountPermissions: ["keys"],
+                pollenBudget: 0,
+            });
+            const funded = await createApiKeyViaApi(accountToken, {
+                name: "funded",
+                pollenBudget: 100,
+            });
+
+            expect((await rotate(funded.id, manager.key)).status).toBe(403);
+            expect((await keyInfo(funded.key)).status).toBe(200);
+        });
+
+        test("rejects app keys and unknown keys", async ({ accountToken }) => {
+            const app = await createApiKeyViaApi(accountToken, {
+                name: "app-key",
+                type: "publishable",
+            });
+            expect((await rotate(app.id, accountToken)).status).toBe(400);
+            expect((await rotate("nonexistent-id", accountToken)).status).toBe(
+                404,
+            );
         });
     });
 

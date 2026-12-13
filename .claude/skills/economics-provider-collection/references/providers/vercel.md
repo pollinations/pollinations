@@ -35,7 +35,7 @@ Collection steps:
 3. Purchased prepaid balance funds paid usage. Classify usage as credit-funded
    only when a promotional grant is evidenced. The provider label “Credits”
    does not establish funding identity.
-4. Reconcile the official report against OP Pollen and keep any meter difference
+4. Reconcile the official report against the credit usage ledger and keep any meter difference
    visible rather than replacing the provider total with the internal estimate.
 5. Save the raw response in `<collection-dir>/evidence/vercel/` and Google Drive.
 

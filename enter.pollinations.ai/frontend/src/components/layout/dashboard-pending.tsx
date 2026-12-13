@@ -9,10 +9,11 @@ const pageTitles: Record<string, readonly string[]> = {
     "/agents": ["Agents"],
     "/my-models": ["My listings"],
     "/sandboxes": ["Sandboxes"],
+    "/media": ["Media"],
     "/keys": ["Keys"],
-    "/pollen": ["Pollen", "Top-up", "Billing"],
+    "/pollen": ["Balances", "Top-up", "Billing"],
     "/activity": ["Overview", "Last events"],
-    "/quests": ["Claimed"],
+    "/quests": ["Progress", "Leaderboard"],
     "/account": [
         "Profile",
         "Community",

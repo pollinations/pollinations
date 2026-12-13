@@ -102,7 +102,11 @@ function zeroAudioBase64(byteLength: number): string {
     return btoa("\0".repeat(byteLength));
 }
 
-function mockRealtimeProvider(initialMessage?: string, estimatedCost = 0) {
+function mockRealtimeProvider(
+    initialMessage?: string,
+    estimatedCost = 0,
+    model = "openai/gpt-realtime-2.1",
+) {
     let upstreamRequest: Request | undefined;
     let upstreamClient: WebSocket | undefined;
     let upstreamServer: WebSocket | undefined;
@@ -124,7 +128,7 @@ function mockRealtimeProvider(initialMessage?: string, estimatedCost = 0) {
                         estimatedCost > 0
                             ? [
                                   {
-                                      model: "openai/gpt-realtime-2.1",
+                                      model,
                                       avg_cost_usd: estimatedCost,
                                   },
                               ]
@@ -565,7 +569,7 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     const { key, userId } = await createTestApiKey({
         name: "gpt-live-transcribe-quest-key",
         pollenBudget: 1,
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
     const upstream = mockRealtimeProvider();
     const { response, ctx } = await fetchWorkerWithContext(
@@ -689,8 +693,9 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     const balances = await getUserBalances(userId);
     const expectedCost = 0.017;
     const expectedPrice = roundPollenLedgerAmount(expectedCost * 0.75);
-    expect(balances?.tierBalance).toBeCloseTo(1 - expectedPrice, 8);
-    expect(balances?.packBalance).toBe(0);
+    // Live sessions have no cost known up front, so the paid balance pays.
+    expect(balances?.packBalance).toBeCloseTo(1 - expectedPrice, 8);
+    expect(balances?.tierBalance).toBe(0);
     expect(telemetry.resolvedModelRequested).toBe("openai/gpt-live-transcribe");
     expect(telemetry.modelUsed).toBe("openai/gpt-live-transcribe");
     expect(telemetry.modelProviderUsed).toBe("azure");
@@ -1363,6 +1368,160 @@ test("deducts aggregate session usage from paid pack balance on close", async ()
     expect(telemetry.tokenCountCompletionText).toBe(100);
     expect(telemetry.tokenCountCompletionAudio).toBe(50);
     expect(telemetry.totalPrice).toBeCloseTo(expectedCharge, 8);
+});
+
+test.each([
+    [
+        "openai/gpt-realtime-2.1-mini",
+        0.01578,
+        false,
+        "about $0.0158 (7-day model median)",
+    ],
+    [
+        "openai/gpt-realtime-2.1",
+        0.006541,
+        false,
+        "about $0.0065 (7-day model median)",
+    ],
+    [
+        "openai/gpt-realtime-2.1",
+        0.04,
+        true,
+        "$0.0500 (7-day model median plus 25% app markup)",
+    ],
+] as const)(
+    "explains the estimated budget before opening %s (median %s, app markup %s)",
+    async (model, median, withMarkup, expectedEstimate) => {
+        const budget = withMarkup ? 0.045 : 0.0027;
+        const { key, id, userId } = await createTestApiKey({
+            pollenBudget: budget,
+            user: { tierBalance: 0, packBalance: 1 },
+        });
+        if (withMarkup) {
+            const app = await createTestApiKey({
+                type: "publishable",
+                metadata: { earningsEnabled: true },
+            });
+            await drizzle(env.DB)
+                .update(apiKeyTable)
+                .set({ byopClientKeyId: app.id })
+                .where(eq(apiKeyTable.id, id));
+        }
+        const upstream = mockRealtimeProvider(undefined, median, model);
+        const response = await fetchWorker(`/v1/realtime?model=${model}`, {
+            headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" },
+        });
+        expect(response.status).toBe(402);
+        const body = await response.json<{
+            error: { message: string; code: string; fixUrl: string };
+        }>();
+        expect(body.error.code).toBe("KEY_BUDGET_EXHAUSTED");
+        expect(body.error.message).toContain(
+            `This key has $${budget.toFixed(4)} left.`,
+        );
+        expect(body.error.message).toContain(
+            `Opening a session needs ${expectedEstimate}.`,
+        );
+        expect(new URL(body.error.fixUrl).searchParams.get("id")).toBe(id);
+        expect(upstream.maybeServer).toBeUndefined();
+        expect(await getApiKeyBalance(id)).toBe(budget);
+        expect((await getUserBalances(userId))?.packBalance).toBe(1);
+    },
+);
+
+async function walletHoldAmounts(userId: string) {
+    const { results } = await env.DB.prepare(
+        "SELECT amount FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .all<{ amount: number }>();
+    return results.map(({ amount }) => amount);
+}
+
+async function waitForWalletHolds(userId: string, expected: number[]) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        const amounts = await walletHoldAmounts(userId);
+        if (JSON.stringify(amounts) === JSON.stringify(expected))
+            return amounts;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return walletHoldAmounts(userId);
+}
+
+async function openRealtimeSocket(key: string) {
+    return fetchWorkerWithContext("/v1/realtime?model=gpt-realtime-2.1", {
+        headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" },
+    });
+}
+
+test("holds funds for each open realtime session, so the balance bounds parallel sessions", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "realtime-session-hold-key",
+        user: { tierBalance: 0, packBalance: 0.25 },
+    });
+    const upstream = mockRealtimeProvider();
+
+    const first = await openRealtimeSocket(key);
+    expect(first.response.status).toBe(101);
+    expect(await walletHoldAmounts(userId)).toEqual([0.25]);
+
+    const second = await openRealtimeSocket(key);
+    expect(second.response.status).toBe(402);
+    await waitOnExecutionContext(second.ctx);
+
+    const client = first.response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    await closeRealtimeSession({ client, ctx: first.ctx, upstream });
+
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
+    expect((await getUserBalances(userId))?.packBalance).toBe(0.25);
+});
+
+test("grows a realtime session's hold with its usage and ends the session when the balance runs out", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "realtime-growing-hold-key",
+        user: { tierBalance: 0, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await openRealtimeSocket(key);
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    // 10,000 output audio tokens: $0.64 cost, $0.48 price.
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                output_tokens: 10_000,
+                output_token_details: { audio_tokens: 10_000 },
+            },
+        },
+    });
+
+    upstream.server.send(usageEvent);
+    expect(await waitForWalletHolds(userId, [0.73])).toEqual([0.73]);
+
+    const messages: { type?: string; error?: { code?: string } }[] = [];
+    client.addEventListener("message", ({ data }) => {
+        if (typeof data === "string") messages.push(JSON.parse(data));
+    });
+    const closed = nextClose(client);
+    // $0.96 spent needs a $1.21 hold, more than the $1 balance.
+    upstream.server.send(usageEvent);
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(messages.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "insufficient_balance" },
+    });
+    await waitOnExecutionContext(ctx);
+
+    const user = await waitForPackBalanceBelow(userId, 0.5);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.96, 8);
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
 });
 
 test("releases a realtime API key reservation when the session has no usage", async () => {

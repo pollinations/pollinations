@@ -70,10 +70,15 @@ function colorStatus(status: QuestStatus): string {
     }
 }
 
+// The icon says which balance a reward lands in; the amount is dollars.
+const bucketIcon = (quest: QuestEntry) =>
+    (quest.reward?.balanceBucket ?? quest.balanceBucket) === "pack"
+        ? "💳"
+        : "🌱";
+
 function rewardLabel(quest: QuestEntry): string {
     const amount = quest.reward?.pollenAmount ?? quest.rewardAmount;
-    const bucket = quest.reward?.balanceBucket ?? quest.balanceBucket;
-    return `${amount} ${bucket}`;
+    return `${bucketIcon(quest)} $${amount}`;
 }
 
 function filterQuests(
@@ -84,6 +89,7 @@ function filterQuests(
     if (opts.open) wanted.add("open");
     if (opts.claimable) wanted.add("claimable");
     if (opts.claimed) wanted.add("claimed");
+    if (opts.closed) wanted.add("closed");
     if (opts.comingSoon) wanted.add("coming");
     if (wanted.size === 0) return quests;
     return quests.filter((quest) => wanted.has(questStatus(quest)));
@@ -119,6 +125,7 @@ export const questsCommand = new Command("quests")
     .option("--open", "Show only open quests")
     .option("--claimable", "Show only quests with a reward ready to claim")
     .option("--claimed", "Show only already-claimed quests")
+    .option("--closed", "Show only quests completed by someone else")
     .option("--coming-soon", "Show only coming-soon quests")
     .action(async (opts) => {
         try {
@@ -137,8 +144,10 @@ export const questsCommand = new Command("quests")
                             sum + (q.reward?.pollenAmount ?? q.rewardAmount),
                         0,
                     );
+                    const icons = new Set(claimable.map(bucketIcon));
+                    const icon = icons.size === 1 ? `${[...icons][0]} ` : "";
                     printInfo(
-                        `${claimable.length} reward(s) ready to claim (${total} pollen) — claim them at ${ENTER_URL}/quests`,
+                        `${claimable.length} reward(s) ready to claim (${icon}$${Number(total.toFixed(4))}) — claim them at ${ENTER_URL}/quests`,
                     );
                 }
             }

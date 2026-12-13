@@ -30,6 +30,8 @@ type CreateApiKeyForUserInput = {
     name: string;
     type: ApiKeyType;
     expiresIn?: number;
+    /** A fixed deadline, stored as given. Overrides `expiresIn`. */
+    expiresAt?: Date | null;
     allowedModels?: string[] | null;
     pollenBudget?: number | null;
     questPollenOnly?: boolean;
@@ -233,7 +235,8 @@ export async function createApiKeyForUser({
     userId,
     name,
     type,
-    expiresIn,
+    expiresIn: requestedExpiresIn,
+    expiresAt: requestedExpiresAt,
     allowedModels,
     pollenBudget,
     questPollenOnly = false,
@@ -253,7 +256,7 @@ export async function createApiKeyForUser({
     const isPublishable = type === "publishable";
     if (isPublishable && pollenBudget != null && pollenBudget !== 0) {
         throw new HTTPException(400, {
-            message: "Publishable keys must have a pollen budget of 0",
+            message: "Publishable keys must have a budget of 0",
         });
     }
     const effectivePollenBudget = isPublishable ? 0 : pollenBudget;
@@ -277,6 +280,14 @@ export async function createApiKeyForUser({
     }
 
     const prefix = isPublishable ? "pk" : "sk";
+    // Better Auth counts a lifetime from its own clock, so a fixed deadline
+    // is written back below as checked, in the whole seconds D1 stores.
+    const expiresAt =
+        requestedExpiresAt &&
+        new Date(Math.floor(requestedExpiresAt.getTime() / 1000) * 1000);
+    const expiresIn = expiresAt
+        ? Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000))
+        : requestedExpiresIn;
     const baseMetadata = {
         ...callerMetadata,
         keyType: type,
@@ -314,6 +325,7 @@ export async function createApiKeyForUser({
     if (effectivePollenBudget != null) {
         d1Updates.pollenBalance = effectivePollenBudget;
     }
+    if (expiresAt) d1Updates.expiresAt = expiresAt;
     if (questPollenOnly) d1Updates.questPollenOnly = true;
     if (!isPublishable && attribution) {
         d1Updates.byopClientKeyId = attribution.clientId;
@@ -331,7 +343,7 @@ export async function createApiKeyForUser({
         type,
         prefix,
         start: created.start,
-        expiresAt: created.expiresAt,
+        expiresAt: expiresAt ?? created.expiresAt,
         expiresIn,
         permissions: Object.keys(permissions).length > 0 ? permissions : null,
         pollenBudget: effectivePollenBudget ?? null,

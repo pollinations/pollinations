@@ -25,6 +25,50 @@ function paymentSignature(c: {
     return c.req.header("payment-signature") ?? c.req.header("x-payment");
 }
 
+const X402_DOCS_URL = "https://gen.pollinations.ai/docs/llm.txt?section=x402";
+
+// x402 Bazaar discovery metadata, in the shape @x402/extensions
+// declareDiscoveryExtension builds for a GET without query parameters, so
+// x402 indexes can describe what a buyer gets for the payment.
+const BAZAAR_DISCOVERY = {
+    bazaar: {
+        info: {
+            input: { type: "http", method: "GET" },
+            output: {
+                type: "json",
+                example: { id: "key_id", key: "sk_...", pollen: 0.5 },
+            },
+        },
+        schema: {
+            $schema: "https://json-schema.org/draft/2020-12/schema",
+            type: "object",
+            properties: {
+                input: {
+                    type: "object",
+                    properties: {
+                        type: { type: "string", const: "http" },
+                        method: {
+                            type: "string",
+                            enum: ["GET", "HEAD", "DELETE"],
+                        },
+                    },
+                    required: ["type", "method"],
+                    additionalProperties: false,
+                },
+                output: {
+                    type: "object",
+                    properties: {
+                        type: { type: "string" },
+                        example: { type: "object" },
+                    },
+                    required: ["type"],
+                },
+            },
+            required: ["input"],
+        },
+    },
+};
+
 export const x402KeysRoutes = new Hono<Env>()
     .get(
         "/",
@@ -32,11 +76,20 @@ export const x402KeysRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Choose an x402 prepaid API key amount",
             description:
-                "Buy a new secret API key without a Pollinations login. GET or POST to /api/x402/keys/0.50 for 0.50 Pollen, or use one of the existing pack URLs below. Choose any amount from $0.01 to $10,000 in cents.",
+                "Buy a new secret API key without a Pollinations login. GET or POST to /api/x402/keys/0.50 for a $0.50 key, or use one of the existing pack URLs below. Choose any amount from $0.01 to $10,000 in cents.",
+            // OpenAPI requires at least one response code per operation.
+            responses: {
+                200: {
+                    description:
+                        "The URL template for any amount, and the fixed packs",
+                },
+            },
         }),
         (c) => {
             c.header("Cache-Control", "public, max-age=300");
             return c.json({
+                docs: X402_DOCS_URL,
+                amountUrl: `${new URL("/api/x402/keys/", c.req.url)}{amountUsd}`,
                 packs: POLLEN_PACKS.map((pack) => ({
                     packKey: pack.packKey,
                     priceUsd: pack.amountUsd,
@@ -57,10 +110,13 @@ export const x402KeysRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Buy a prepaid API key with x402",
             description:
-                "GET or POST to /api/x402/keys/{amountUsd} to pay that amount in USDC and receive the same amount of Pollen in a new secret API key. Existing pack keys also work. Returns 402 with exact payment terms; retry with PAYMENT-SIGNATURE. Each payment returns its key once; any later request with it gets 409.",
+                "GET or POST to /api/x402/keys/{amountUsd} to pay that amount in USDC and receive a new secret API key with that budget. Existing pack keys also work. Returns 402 with exact payment terms; retry with PAYMENT-SIGNATURE. Each payment returns its key once; any later request with it gets 409.",
             responses: {
                 200: { description: "Prepaid API key" },
+                400: { description: "Invalid x402 payment signature" },
                 402: { description: "x402 payment required" },
+                404: { description: "Invalid prepaid amount or pack" },
+                409: { description: "x402 payment already used" },
                 503: { description: "Purchases are not configured" },
             },
         }),
@@ -70,7 +126,7 @@ export const x402KeysRoutes = new Hono<Env>()
             const amountUsd = purchaseAmountUsd(purchaseKey);
             if (!amountUsd)
                 throw new HTTPException(404, {
-                    message: "Invalid prepaid amount or Pollen pack",
+                    message: "Invalid prepaid amount or pack",
                 });
 
             const { WEFT_SELLER_API_KEY, WEFT_PAY_TO, WEFT_NETWORK } = c.env;
@@ -129,7 +185,8 @@ export const x402KeysRoutes = new Hono<Env>()
                         price: `$${amountUsd}`,
                     },
                 ],
-                description: `${amountUsd} prepaid Pollinations Pollen in a new API key`,
+                description: `Pollinations API key with $${amountUsd} prepaid. Send it as a Bearer token to gen.pollinations.ai for image, text, audio and video generation.`,
+                mimeType: "application/json",
             };
             const payment = (
                 weftPaymentMiddlewareHono as unknown as (
@@ -138,7 +195,7 @@ export const x402KeysRoutes = new Hono<Env>()
                 ) => MiddlewareHandler<Env>
             )(
                 {
-                    "GET *": paymentRoute,
+                    "GET *": { ...paymentRoute, extensions: BAZAAR_DISCOVERY },
                     "POST *": paymentRoute,
                 },
                 {
@@ -191,7 +248,7 @@ export const x402KeysRoutes = new Hono<Env>()
                 // would be ignored and the unfunded key sent with a 200.
                 c.res = c.json(
                     {
-                        error: "Payment settled but key activation failed. Contact hello@pollinations.ai with the transaction.",
+                        error: "Payment settled but key activation failed. Contact billing@pollinations.ai with the transaction hash.",
                     },
                     503,
                 );

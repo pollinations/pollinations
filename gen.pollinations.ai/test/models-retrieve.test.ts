@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { PROMPT_AGENT_BASE_URL_PLACEHOLDER } from "@shared/community-endpoints.ts";
 import { communityEndpoint } from "@shared/db/better-auth.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
@@ -15,10 +16,12 @@ import {
 } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, vi } from "vitest";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+    HIDDEN_COMMUNITY_MODELS_KEY,
+    updateHiddenCommunityModels,
+} from "../src/routes/model-catalog.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
     const { default: worker } = await import("../src/index.ts");
@@ -315,39 +318,42 @@ test("community reliability is discovery-only and legacy hide metadata no longer
     await drizzle(env.DB)
         .insert(communityEndpoint)
         .values(
-            ["public", "passing", "private", "hidden"].map((name) => ({
-                id: crypto.randomUUID(),
-                ownerUserId,
-                name,
-                title: name,
-                type: "proxy" as const,
-                baseUrl: "https://provider.example/v1/chat/completions",
-                upstreamModel: "test",
-                visibility:
-                    name === "private"
-                        ? ("private" as const)
-                        : ("public" as const),
-                hiddenAt: name === "hidden" ? new Date() : null,
-                hiddenBy: name === "hidden" ? "owner" : null,
-                payload: JSON.stringify({
-                    paidOnly: false,
-                    bearerTokenCiphertext:
-                        "test-placeholder-not-used-for-generation",
-                    api: "chat_completions",
-                    modality: "text",
-                    imagePricing: "request",
-                    inputModalities: ["text"],
-                    perUserRpm: null,
-                    fallbacks: [],
-                    prices: {},
+            ["public", "passing", "private", "hidden", "few-requests"].map(
+                (name) => ({
+                    id: crypto.randomUUID(),
+                    ownerUserId,
+                    name,
+                    title: name,
+                    type: "proxy" as const,
+                    baseUrl: "https://provider.example/v1/chat/completions",
+                    upstreamModel: "test",
+                    visibility:
+                        name === "private"
+                            ? ("private" as const)
+                            : ("public" as const),
+                    hiddenAt: name === "hidden" ? new Date() : null,
+                    hiddenBy: name === "hidden" ? "owner" : null,
+                    payload: JSON.stringify({
+                        paidOnly: false,
+                        bearerTokenCiphertext:
+                            "test-placeholder-not-used-for-generation",
+                        api: "chat_completions",
+                        modality: "text",
+                        imagePricing: "request",
+                        inputModalities: ["text"],
+                        perUserRpm: null,
+                        fallbacks: [],
+                        prices: {},
+                    }),
                 }),
-            })),
+            ),
         );
     await resetGenerationModelRegistryCache(env);
     const id = `community/${owner}/public`;
     const passingId = `community/${owner}/passing`;
     const privateId = `community/${owner}/private`;
     const legacyHiddenId = `community/${owner}/hidden`;
+    const fewRequestsId = `community/${owner}/few-requests`;
     mockCatalogHealth([
         {
             model: id,
@@ -370,12 +376,22 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             status_2xx: 0,
             errors_5xx: 10,
         },
+        {
+            model: fewRequestsId,
+            event_type: "generate.text",
+            is_rollup: 1,
+            status_2xx: 2,
+            errors_5xx: 1,
+        },
     ]);
     const normal = await fetchWorker("/models?source=community");
     const normalModels = (await normal.json()) as { name: string }[];
     expect(normalModels.some((model) => model.name === id)).toBe(false);
     expect(normalModels.some((model) => model.name === passingId)).toBe(true);
     expect(normalModels.some((model) => model.name === legacyHiddenId)).toBe(
+        true,
+    );
+    expect(normalModels.some((model) => model.name === fewRequestsId)).toBe(
         true,
     );
     const ownerList = await fetchWorker("/models?source=community", {
@@ -394,12 +410,249 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             .filter((model) => model.name.startsWith(`community/${owner}/`))
             .map((model) => model.name)
             .sort(),
-    ).toEqual([passingId, id, legacyHiddenId].sort());
+    ).toEqual([passingId, id, legacyHiddenId, fewRequestsId].sort());
+    // An explicit cutoff replaces the default 80% one and drops unmeasured
+    // models, without needing reliability=all.
+    const namesAt = async (min: number) =>
+        (
+            (await (
+                await fetchWorker(
+                    `/models?source=community&min_success_rate=${min}`,
+                )
+            ).json()) as { name: string }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+    expect(await namesAt(50)).toEqual([passingId, id, fewRequestsId].sort());
+    expect(await namesAt(81)).toEqual([passingId]);
     expect(
         (await fetchWorker(`/v1/models/${encodeURIComponent(id)}`)).status,
     ).toBe(200);
     const registry = await getGenerationModelRegistry(env);
     expect(registry.resolve(id)?.visible).toBe(true);
+});
+
+test("a hidden community model is listed again only above 85%", async () => {
+    const owner = `relist-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const names = ["hidden-83", "hidden-86", "listed-79", "listed-83"];
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values(
+            names.map((name) => ({
+                id: crypto.randomUUID(),
+                ownerUserId,
+                name,
+                title: name,
+                type: "proxy" as const,
+                baseUrl: "https://provider.example/v1/chat/completions",
+                upstreamModel: "test",
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext:
+                        "test-placeholder-not-used-for-generation",
+                    api: "chat_completions",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+            })),
+        );
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    mockCatalogHealth(
+        names.map((name) => {
+            const percent = Number(name.split("-")[1]);
+            return {
+                model: id(name),
+                event_type: "generate.text",
+                is_rollup: 1,
+                status_2xx: percent,
+                errors_5xx: 100 - percent,
+            };
+        }),
+    );
+    const listed = async () =>
+        (
+            (await (await fetchWorker("/models?source=community")).json()) as {
+                name: string;
+            }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    // Without listing memory, the stateless 80% rule applies.
+    expect(await listed()).toEqual(
+        [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+    );
+
+    // Once the cron has saved a set, lists follow it until its next run.
+    await env.KV.put(
+        HIDDEN_COMMUNITY_MODELS_KEY,
+        JSON.stringify([id("hidden-83"), id("hidden-86")]),
+    );
+    expect(await listed()).toEqual([id("listed-79"), id("listed-83")].sort());
+
+    // The cron keeps 83% hidden, relists 86% and hides 79%.
+    await updateHiddenCommunityModels(env);
+    expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
+        [id("hidden-83"), id("listed-79")].sort(),
+    );
+    expect(await listed()).toEqual([id("hidden-86"), id("listed-83")].sort());
+    const retrieved = (await (
+        await fetchWorker(`/v1/models/${encodeURIComponent(id("hidden-83"))}`)
+    ).json()) as { health: { listed: boolean } };
+    expect(retrieved.health.listed).toBe(false);
+
+    // A value that is not a string array fails open and the cron replaces it.
+    for (const bad of ["{}", "42", "not json"]) {
+        await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, bad);
+        expect(await listed()).toEqual(
+            [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+        );
+        await updateHiddenCommunityModels(env);
+        expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual([
+            id("listed-79"),
+        ]);
+    }
+});
+
+test("agents follow the community reliability rule and a missing base model counts as down", async () => {
+    const owner = `agents-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const bases = {
+        flaky: "openai/gpt-5.4-nano",
+        orphan: "community/deleted/base-model",
+        fresh: "openai/gpt-5.4-nano",
+    };
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values(
+            Object.entries(bases).map(([name, baseModel]) => {
+                const id = crypto.randomUUID();
+                return {
+                    id,
+                    ownerUserId,
+                    name,
+                    title: name,
+                    type: "prompt_agent" as const,
+                    baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                    upstreamModel: id,
+                    visibility: "public" as const,
+                    payload: JSON.stringify({
+                        systemPrompt: "Test",
+                        baseModel,
+                        mcpServers: [],
+                    }),
+                };
+            }),
+        );
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    mockCatalogHealth([
+        {
+            model: id("flaky"),
+            event_type: "generate.text",
+            is_rollup: 1,
+            status_2xx: 25,
+            errors_5xx: 25,
+        },
+    ]);
+    const names = async (query: string) =>
+        (
+            (await (
+                await fetchWorker(`/models?agent=true${query}`)
+            ).json()) as {
+                name: string;
+            }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+    expect(await names("")).toEqual([id("fresh")]);
+    expect(await names("&reliability=all")).toEqual(
+        [id("flaky"), id("fresh"), id("orphan")].sort(),
+    );
+    expect(await names("&min_success_rate=50")).toEqual([id("flaky")]);
+    // The orphan's 0% is synthetic, not measured, so even a zero cutoff drops it.
+    expect(await names("&min_success_rate=0")).toEqual([id("flaky")]);
+    const orphan = (await (
+        await fetchWorker(`/v1/models/${encodeURIComponent(id("orphan"))}`)
+    ).json()) as { health: { status: string } };
+    expect(orphan.health.status).toBe("down");
+});
+
+test("free=true lists only models that cannot cost credits", async () => {
+    const owner = `free-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const proxy = (name: string, prices: Record<string, number>) => ({
+        id: crypto.randomUUID(),
+        ownerUserId,
+        name,
+        title: name,
+        type: "proxy" as const,
+        baseUrl: "https://provider.example/v1/chat/completions",
+        upstreamModel: "test",
+        visibility: "public" as const,
+        payload: JSON.stringify({
+            paidOnly: false,
+            bearerTokenCiphertext: "test-placeholder-not-used-for-generation",
+            api: "chat_completions",
+            modality: "text",
+            imagePricing: "request",
+            inputModalities: ["text"],
+            perUserRpm: null,
+            fallbacks: [],
+            prices,
+        }),
+    });
+    const agentId = crypto.randomUUID();
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values([
+            proxy("zero", {}),
+            proxy("priced", { promptTextPrice: 0.2 }),
+            {
+                id: agentId,
+                ownerUserId,
+                name: "agent",
+                title: "agent",
+                type: "prompt_agent" as const,
+                baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                upstreamModel: agentId,
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    systemPrompt: "Test",
+                    baseModel: "openai/gpt-5.4-nano",
+                    mcpServers: [],
+                }),
+            },
+        ]);
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    const list = async (free: string) =>
+        (await (
+            await fetchWorker(`/models?source=community&free=${free}`)
+        ).json()) as { name: string; pricing: Record<string, unknown> }[];
+    const ours = (models: { name: string }[]) =>
+        models
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    const free = await list("true");
+    expect(ours(free)).toEqual([id("zero")]);
+    // The agent's own price is zero, but its generations bill the caller.
+    expect(ours(await list("false"))).toEqual([id("agent"), id("priced")]);
+    expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({
+        currency: "pollen",
+    });
 });
 
 test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {
@@ -481,6 +734,82 @@ test("model listings carry billing units so agents can price a call", async () =
     }
 });
 
+test("model listings expose pricing variants so agents can price long-context calls", async () => {
+    type ListedModel = {
+        id: string;
+        pricing?: Record<string, string>;
+        pricing_variants?: {
+            name: string;
+            label: string;
+            description: string;
+            pricing: Record<string, string>;
+        }[];
+        pricing_default_label?: string;
+        pricing_dimensions?: {
+            key: string;
+            label: string;
+            unit?: string;
+            values: Record<string, string>;
+        }[];
+    };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        const info = registry.resolve(model.id)?.info;
+        expect(model.pricing_variants, model.id).toEqual(
+            info?.pricing_variants,
+        );
+        expect(model.pricing_default_label, model.id).toEqual(
+            info?.pricing_default_label,
+        );
+        expect(model.pricing_dimensions, model.id).toEqual(
+            info?.pricing_dimensions,
+        );
+    }
+
+    const withVariants = list.data.filter(
+        (model) => model.pricing_variants?.length,
+    );
+    expect(withVariants.length).toBeGreaterThan(0);
+    // The variant must actually change the price, or it is noise: Haiku 5.5
+    // bills 5x past 100K prompt tokens, so a 150K-token call priced from the
+    // base rate alone would underestimate cost 5x.
+    const haiku = withVariants.find(
+        (model) => model.id === "anthropic/claude-haiku-5.5",
+    );
+    expect(haiku, "claude-haiku-5.5 listed with variants").toBeDefined();
+    expect(haiku?.pricing_default_label).toBe("≤100K context");
+    expect(haiku?.pricing_dimensions?.[0]?.key).toBe("context");
+    const longContext = haiku?.pricing_variants?.find(
+        (variant) => variant.name === "long_context",
+    );
+    expect(longContext?.label).toBe("Long context (>100K)");
+    const baseRate = Number(haiku?.pricing?.promptTextTokens);
+    const variantRate = Number(longContext?.pricing.promptTextTokens);
+    expect(baseRate).toBeGreaterThan(0);
+    expect(variantRate / baseRate).toBeCloseTo(5, 5);
+
+    for (const model of withVariants) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(retrieved.pricing_variants, model.id).toEqual(
+            model.pricing_variants,
+        );
+        expect(retrieved.pricing_default_label, model.id).toEqual(
+            model.pricing_default_label,
+        );
+        expect(retrieved.pricing_dimensions, model.id).toEqual(
+            model.pricing_dimensions,
+        );
+    }
+});
+
 test("model listings expose reference media limits on /v1/models", async () => {
     type ListedModel = {
         id: string;
@@ -503,6 +832,110 @@ test("model listings expose reference media limits on /v1/models", async () => {
         );
     }
     expect(list.data.some((model) => model.max_reference_images)).toBe(true);
+});
+
+test("lists and retrieves the same image output format contracts", async () => {
+    const textAndImage = ["text", "image"];
+    const svg = { svg: { mode: "native", input_modalities: textAndImage } };
+    const gif = {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
+    const expected = [
+        ["recraft/recraft-v4.1-vector", svg],
+        ["ideogram-ai/ideogram-vector-1", svg],
+        ["quiverai/arrow-2", svg],
+        [
+            "recraft/recraft-v4.1-pro-vector",
+            { svg: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "hotshotco/hotshot-xl",
+            { gif: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "openai/gpt-image-2.6-flare",
+            {
+                png: { mode: "default", input_modalities: textAndImage },
+                webp: { mode: "selectable", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+        [
+            "openai/gpt-image-2.6-sunburst",
+            {
+                jpeg: { mode: "default", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+    ] as const;
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, formats] of expected) {
+            expect(
+                entries.find((m) => ("id" in m ? m.id : m.name) === id)
+                    ?.output_formats,
+                path,
+            ).toEqual(formats);
+        }
+    }
+    for (const [id, formats] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as ModelInfo).output_formats).toEqual(
+            formats,
+        );
+    }
+});
+
+test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const expected = [
+        ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
+        ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
+        ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
+        ["inferenceport-ai/lightning-image-turbo", { sizes: ["1024x1024"] }],
+    ] as const;
+    const limits = (model?: ModelInfo) => ({
+        aspect_ratios: model?.aspect_ratios,
+        sizes: model?.sizes,
+    });
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, fields] of expected) {
+            expect(
+                limits(entries.find((m) => ("id" in m ? m.id : m.name) === id)),
+                path,
+            ).toEqual({
+                aspect_ratios: undefined,
+                sizes: undefined,
+                ...fields,
+            });
+        }
+    }
+    for (const [id, fields] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(limits((await response.json()) as ModelInfo)).toEqual({
+            aspect_ratios: undefined,
+            sizes: undefined,
+            ...fields,
+        });
+    }
 });
 
 test("retrieves a model by canonical ID", async () => {
@@ -961,4 +1394,63 @@ test("model listings expose pricing adjustments so agents can see Gemini surchar
             model.pricing_adjustments,
         );
     }
+});
+
+test("model listings expose is_specialized so agents can tell specialist models from general-purpose ones", async () => {
+    type ListedModel = { id: string; is_specialized?: boolean };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.is_specialized, model.id).toEqual(
+            registry.resolve(model.id)?.info.is_specialized || undefined,
+        );
+    }
+    const specializedModels = list.data.filter((model) => model.is_specialized);
+    expect(specializedModels.length).toBeGreaterThan(0);
+    // A decision model answers with choices, not free text — it must be flagged.
+    const decisionModel = specializedModels.find(
+        (model) => model.id === "typesafe/jev-1.14",
+    );
+    expect(decisionModel?.is_specialized, "typesafe/jev-1.14").toBe(true);
+    // A general-purpose model and an unmarked model both omit the field.
+    const generalModel = list.data.find(
+        (model) => model.id === "openai/gpt-5.4-nano",
+    );
+    expect(generalModel?.is_specialized, "openai/gpt-5.4-nano").toBeUndefined();
+    const unmarkedModel = list.data.find(
+        (model) => model.id === "tongyi-mai/z-image-turbo",
+    );
+    expect(
+        unmarkedModel?.is_specialized,
+        "tongyi-mai/z-image-turbo",
+    ).toBeUndefined();
+    const response = await fetchWorker("/v1/models/typesafe%2Fjev-1.14");
+    expect(response.status, "typesafe/jev-1.14").toBe(200);
+    const retrieved = (await response.json()) as ListedModel;
+    expect(retrieved.is_specialized, "typesafe/jev-1.14").toBe(true);
+});
+test("experimental models advertise that they are alpha", async () => {
+    type ListedModel = { id: string; alpha?: boolean };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.alpha, model.id).toEqual(
+            registry.resolve(model.id)?.info.alpha || undefined,
+        );
+    }
+    const alphaModels = list.data.filter((model) => model.alpha);
+    expect(alphaModels.length).toBeGreaterThan(0);
+    const first = alphaModels[0];
+    const response = await fetchWorker(
+        `/v1/models/${encodeURIComponent(first.id)}`,
+    );
+    expect(response.status, first.id).toBe(200);
+    const retrieved = (await response.json()) as ListedModel;
+    expect(retrieved.alpha, first.id).toBe(true);
 });

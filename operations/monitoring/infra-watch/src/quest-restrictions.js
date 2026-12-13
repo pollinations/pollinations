@@ -114,3 +114,46 @@ export async function sweepDomains(db, kv, storage, now) {
     }
     return pending;
 }
+
+// A burst leaving its 24-hour window does not lift its domain's hold.
+// Observe the release markers of these still-open cards, in KV's 100-key batches.
+export async function trackDomainHolds(kv, open, found, unposted, sweeps) {
+    for (const [key, info] of Object.entries(found)) {
+        if (info.kind !== "SIGNUP_BURST" || info.hold !== "released") continue;
+        if (open[key]) open[key] = { ...open[key], info };
+        delete found[key];
+        delete unposted[key];
+    }
+    const held = Object.entries(open).filter(
+        ([key, incident]) =>
+            incident.kind === "SIGNUP_BURST" &&
+            !found[key] &&
+            incident.info.hold === "held",
+    );
+    for (let i = 0; i < held.length; i += 100) {
+        const batch = held.slice(i, i + 100);
+        let releases;
+        try {
+            releases = await kv.get(
+                batch.map(([, { info }]) => `release:${info.domain}`),
+            );
+        } catch (error) {
+            console.error("Reading signup holds:", error.message);
+        }
+        for (const [key, incident] of batch) {
+            const { info } = incident;
+            if (releases?.get(`release:${info.domain}`) != null) {
+                open[key] = {
+                    ...incident,
+                    info: { ...info, hold: "released" },
+                };
+            } else {
+                found[key] = {
+                    ...info,
+                    burstEnded: true,
+                    sweepPending: sweeps[info.domain]?.followup === true,
+                };
+            }
+        }
+    }
+}

@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Latest finalized production Pollen economics snapshot for staging and
+    Latest finalized production credit usage snapshot for staging and
     local Economics development. This endpoint contains no locally materialized
     staging usage and therefore cannot double-count the production snapshot.
 

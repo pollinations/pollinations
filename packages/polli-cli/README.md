@@ -168,6 +168,8 @@ Bloom is key-only and keeps its own model selection.
 ```bash
 polli harness --help              # supported harnesses
 polli harness bloom on            # creates a dedicated key for Bloom CLI
+polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
+polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
 polli harness crumb on            # dedicated key for Crumb's default models and connectors
 polli harness dsh on --model moonshotai/kimi-k2.6
@@ -186,6 +188,10 @@ polli harness <harness> off
 ```
 
 Bloom stores its dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`).
+Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic
+Messages API; launch with `claude --settings` so native Claude login stays
+untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
+provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
 Crumb reads its dedicated key from `~/.crumb/pollinations.key` (Crumb 1.7.1+); its
 `agent.json` and model packs are left as they are.

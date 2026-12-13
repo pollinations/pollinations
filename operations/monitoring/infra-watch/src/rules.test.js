@@ -22,6 +22,7 @@ import {
     snapshot,
     step,
     waiting,
+    weakDigest,
 } from "./rules.js";
 
 const row = (model, ok, total, extra = {}) => ({
@@ -50,12 +51,6 @@ const route = (model, provider, ok, total, extra = {}) =>
         fallback_used: false,
         ...extra,
     });
-// Live case: gemma-4-26b's primary fails 3 in 4, its fallback saves all.
-const weakPrimary = [
-    row("a/model", 64, 64),
-    route("a/model", "openrouter", 26, 102),
-    route("a/model", "deepinfra", 38, 38, { fallback_used: true }),
-];
 const MIN = 60 * 1000;
 // A card's text as the phone shows it: without the title's colour codes.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI codes start with ESC
@@ -90,8 +85,31 @@ test("degraded needs at least 5 failed requests", () => {
 });
 
 test("primary weak: the primary route fails but callers are fine", () => {
-    const found = conditions(quiet(weakPrimary));
+    // Live case: gemma-4-26b's primary fails 3 in 4, its fallback saves all.
+    const found = conditions(
+        quiet([
+            row("a/model", 64, 64),
+            route("a/model", "openrouter", 26, 102),
+            route("a/model", "deepinfra", 38, 38, { fallback_used: true }),
+        ]),
+    );
     assert.equal(found["model:a/model"].kind, "PRIMARY_WEAK");
+});
+
+test("a full GPU queue spilling 503s to the fallback is no weak primary", () => {
+    // Live case, 11 Dec 09:51: flux's Vast workers answered 26 of 85
+    // requests with queue-full 503s, and DeepInfra served them.
+    const flux = (retried) =>
+        conditions(
+            quiet([
+                row("a/model", 85, 85),
+                route("a/model", "vast", 59, 85, { retried_503s: retried }),
+                route("a/model", "deepinfra", 26, 26, { fallback_used: true }),
+            ]),
+        );
+    assert.deepEqual(flux(26), {});
+    // Other primary failures still count.
+    assert.equal(flux(0)["model:a/model"].kind, "PRIMARY_WEAK");
 });
 
 test("our own failures before any provider call do not weaken the primary", () => {
@@ -106,22 +124,26 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("a mostly healthy primary stays quiet, even with retried 503s", () => {
-    // Live case: flux's primary at 94%, plus a primary too thin to judge.
-    const found = conditions(
-        quiet([
-            row("a/model", 335, 335, {
-                retried_503s: 20,
-                fallback_rescues: 20,
-            }),
-            route("a/model", "vast", 315, 335, { retried_503s: 20 }),
-            route("a/model", "deepinfra", 20, 20, { fallback_used: true }),
-            row("b/model", 4, 4),
-            route("b/model", "openrouter", 0, 4),
-            route("b/model", "deepinfra", 4, 4, { fallback_used: true }),
-        ]),
-    );
-    assert.deepEqual(found, {});
+test("primary-weak models are counted per UTC day and posted the next day", () => {
+    const day = Date.parse("2026-12-11T00:00:00Z");
+    let r = weakDigest(undefined, ["a/model"], day + MIN);
+    for (let t = 2; t <= 3; t++)
+        r = weakDigest(r.state, ["a/model", "b/model"], day + t * MIN);
+    assert.equal(r.post, null);
+    assert.deepEqual(r.state, {
+        day: "2026-12-11",
+        counts: { "a/model": 3, "b/model": 2 },
+    });
+    r = weakDigest(r.state, ["b/model"], day + 24 * 60 * MIN);
+    assert.deepEqual(r.state, {
+        day: "2026-12-12",
+        counts: { "b/model": 1 },
+    });
+    assert.match(r.post.text, /Primary weak · 2026-12-11 UTC/);
+    assert.match(r.post.text, /• a\/model · 3 min\n• b\/model · 2 min$/);
+    // A day without primary-weak models posts nothing.
+    r = weakDigest({ day: "2026-12-12", counts: {} }, [], day + 48 * 60 * MIN);
+    assert.equal(r.post, null);
 });
 
 test("platform drop against the previous 50 minutes", () => {
@@ -169,30 +191,27 @@ test("an incident opens once, then only updates while the problem lasts", () => 
     assert.equal(r.state.open["model:a/model"].openedAt, 0);
 });
 
-test("a status change counts only after it held for 3 checks", () => {
-    const weak = degraded(1, { kind: "PRIMARY_WEAK" });
-    let r = step({}, weak, 0);
-    for (let t = 1; t < CONFIRM_CHECKS; t++) {
-        r = step(r.state, degraded(), t * MIN);
-        assert.equal(r.state.open["model:a/model"].kind, "PRIMARY_WEAK");
-    }
-    r = step(r.state, degraded(), CONFIRM_CHECKS * MIN);
-    assert.equal(r.state.open["model:a/model"].kind, "DEGRADED");
-    // The newest numbers are always kept, even before a change counts.
-    assert.equal(r.state.open["model:a/model"].info.kind, "DEGRADED");
-});
+// Enter's card moves between throttled and down.
+const throttled = { enter: { kind: "ENTER_THROTTLED", error: "HTTP 429" } };
+const enterDown = { enter: { kind: "ENTER_DOWN", error: "HTTP 500" } };
+// Enter's card opens once confirmed, here at minute 0.
+const openThrottled = () => {
+    let r = {};
+    for (let t = 1 - CONFIRM_CHECKS; t <= 0; t++)
+        r = step(r.state ?? {}, throttled, t * MIN);
+    return r;
+};
 
-test("an incident remembers the worst status it reached", () => {
-    const weak = degraded(1, { kind: "PRIMARY_WEAK" });
-    let r = step({}, weak, 0);
-    assert.equal(r.state.open["model:a/model"].worst, "PRIMARY_WEAK");
-    for (let t = 1; t <= CONFIRM_CHECKS; t++)
-        r = step(r.state, degraded(), t * MIN);
-    for (let t = 1; t <= CONFIRM_CHECKS; t++)
-        r = step(r.state, weak, (CONFIRM_CHECKS + t) * MIN);
-    const incident = r.state.open["model:a/model"];
-    assert.equal(incident.kind, "PRIMARY_WEAK");
-    assert.equal(incident.worst, "DEGRADED");
+test("a status change counts only after it held for 3 checks", () => {
+    let r = openThrottled();
+    for (let t = 1; t < CONFIRM_CHECKS; t++) {
+        r = step(r.state, enterDown, t * MIN);
+        assert.equal(r.state.open.enter.kind, "ENTER_THROTTLED");
+    }
+    r = step(r.state, enterDown, CONFIRM_CHECKS * MIN);
+    assert.equal(r.state.open.enter.kind, "ENTER_DOWN");
+    // The newest numbers are always kept, even before a change counts.
+    assert.equal(r.state.open.enter.info.kind, "ENTER_DOWN");
 });
 
 test("an open model keeps sampling when its 15-minute opening condition clears", () => {
@@ -798,7 +817,6 @@ test("who an opening card pings", () => {
     });
     assert.equal(ping(one), false);
     assert.equal(ping(opened({ affectedAccounts: 2 })), true);
-    assert.equal(ping(opened({ kind: "PRIMARY_WEAK" })), false);
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
     assert.equal(ping(host("PUBLIC_DOWN")), true);
     assert.equal(ping(host("UPSTREAM_DOWN")), false);
@@ -817,19 +835,6 @@ test("durations read plainly", () => {
     assert.equal(duration(20 * 1000), "under 1 min");
     assert.equal(duration(47 * MIN), "47 min");
     assert.equal(duration(121 * MIN), "2 h 01 min");
-});
-
-test("a status change must hold on consecutive checks; a clean check resets it", () => {
-    const weak = degraded(1, { kind: "PRIMARY_WEAK" });
-    let r = step({}, weak, 0);
-    // bad, healthy, bad, healthy, bad: never 3 bad checks in a row.
-    const pattern = [true, false, true, false, true];
-    pattern.forEach((bad, i) => {
-        r = bad
-            ? step(r.state, degraded(), (i + 1) * MIN)
-            : step(r.state, {}, (i + 1) * MIN);
-    });
-    assert.equal(r.state.open["model:a/model"].kind, "PRIMARY_WEAK");
 });
 
 test("an AI line pending for too long counts as abandoned", () => {

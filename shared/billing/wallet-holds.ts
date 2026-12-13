@@ -88,16 +88,20 @@ export async function raiseWalletHold(
     const { id, userId, bucket, amount } = hold;
     if (!Number.isFinite(amount) || amount <= 0)
         throw new RangeError(`Invalid wallet hold ${amount}`);
+    const questAllowed =
+        bucket === "tier"
+            ? sql`AND COALESCE(quest_pollen_restricted, 0) = 0`
+            : sql``;
     const row = await db.get<{ id: string }>(sql`
         UPDATE wallet_hold SET amount = ${amount}, created_at = unixepoch()
-        WHERE id = ${id} AND user_id = ${userId} AND (
+        WHERE id = ${id} AND user_id = ${userId} AND bucket = ${bucket} AND (
             SELECT ROUND(COALESCE(${balanceColumn[bucket]}, 0) - COALESCE((
                 SELECT SUM(other.amount) FROM wallet_hold other
                 WHERE other.user_id = ${userId} AND other.bucket = ${bucket}
                     AND other.id != ${id}
                     AND other.created_at > unixepoch() - ${HOLD_TTL_SECONDS}
             ), 0), ${POLLEN_BILLING_PRECISION})
-            FROM user WHERE user.id = ${userId}
+            FROM user WHERE user.id = ${userId} ${questAllowed}
         ) >= ${amount}
         RETURNING id`);
     return row?.id === id;

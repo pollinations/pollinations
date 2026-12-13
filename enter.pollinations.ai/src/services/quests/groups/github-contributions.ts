@@ -142,7 +142,7 @@ const reportedIssueQuest: QuestDefinition = {
 const securityReportQuest: QuestDefinition = {
     id: "security_report",
     title: "Report a security vulnerability",
-    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). Each finder or reporter who accepts GitHub's credit earns, once per published advisory, $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical.`,
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical. Accept GitHub's credit on the advisory to get it.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).

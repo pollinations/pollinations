@@ -5,7 +5,10 @@
 // These tests pin the capped reads: an oversized endpoint answer is rejected
 // as a 502 before it is buffered, and small valid answers still parse.
 
-import type { ProxyCommunityEndpointRuntime } from "@shared/community-endpoints.ts";
+import {
+    communityEndpointPrices,
+    type ProxyCommunityEndpointRuntime,
+} from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
 import { describe, expect, it, vi } from "vitest";
@@ -36,6 +39,7 @@ function endpoint(): ProxyCommunityEndpointRuntime {
         paidOnly: false,
         perUserRpm: null,
         fallbacks: [],
+        ...communityEndpointPrices({}),
     };
 }
 
@@ -122,7 +126,11 @@ describe("community endpoint response caps", () => {
             () =>
                 generateCommunityEmbeddings(
                     ep,
-                    { model: "audit-owner/oversized", input: ["hello"] },
+                    {
+                        model: "audit-owner/oversized",
+                        input: ["hello"],
+                        encoding_format: "float",
+                    },
                     "audit-owner/oversized",
                     SECRET,
                 ),
@@ -203,7 +211,11 @@ describe("community endpoint response caps", () => {
             () =>
                 generateCommunityEmbeddings(
                     ep,
-                    { model: "audit-owner/oversized", input: ["hello"] },
+                    {
+                        model: "audit-owner/oversized",
+                        input: ["hello"],
+                        encoding_format: "float",
+                    },
                     "audit-owner/oversized",
                     SECRET,
                 ),

@@ -1840,7 +1840,10 @@ export function Playground({
             !modelId || draft?.params.model === modelId ? draft : undefined;
         linkedModelRef.current = "";
         setParams({
-            ...(saved?.params ?? { model: modelId }),
+            ...(saved?.params ?? {
+                model: modelId,
+                prompt: draft?.params.prompt,
+            }),
             task: saved || modelId ? next.id : undefined,
             tab: next.workspace.category,
         });

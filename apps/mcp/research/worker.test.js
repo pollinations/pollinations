@@ -5,6 +5,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { abstractToText } from "./tools/europe-pmc.js";
+import { extractSection } from "./tools/rfc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -1688,4 +1689,22 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
     // strip finishes in milliseconds.
     assert.ok(crossMs < 2000, `crossref strip took ${crossMs} ms`);
     assert.ok(dataMs < 2000, `datacite strip took ${dataMs} ms`);
+});
+
+test("RFC section truncation distinguishes exact boundaries from omitted lines", () => {
+    const section = "1.  Introduction\nText";
+    const next = "\n2.  Next\nOther";
+    for (const text of [section, section + next]) {
+        const result = extractSection(text, { section: "1", maxLines: 2 });
+        assert.equal(result.content, section);
+        assert.equal(result.truncated, false);
+    }
+    for (const extra of ["\nMore text", "\n1.1.  Subsection"]) {
+        const result = extractSection(section + extra + next, {
+            section: "1",
+            maxLines: 2,
+        });
+        assert.equal(result.content, section);
+        assert.equal(result.truncated, true);
+    }
 });

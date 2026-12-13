@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
     Client,
@@ -594,4 +595,15 @@ test("reports usage for executed failures", async () => {
         assert.equal(calls.destroy, 1);
         await client.close();
     }
+});
+
+test("enables global_fetch_strictly_public in wrangler.jsonc to enforce public-only egress", () => {
+    const config = JSON.parse(
+        readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8"),
+    );
+    assert.ok(
+        Array.isArray(config.compatibility_flags) &&
+            config.compatibility_flags.includes("global_fetch_strictly_public"),
+        "apps/mcp/ffmpeg/wrangler.jsonc must enable global_fetch_strictly_public",
+    );
 });

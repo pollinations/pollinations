@@ -196,11 +196,12 @@ export async function readMultipart<File>(
     });
     parser.on("file", (field, file, info) => {
         const index = parts.push(undefined) - 1;
-        // A queued file can break before its turn, e.g. a cut-off form.
-        let broken = false;
-        file.on("error", () => {
-            broken = true;
-            fail(invalidBody());
+        let started = false;
+        let streamError: unknown;
+        file.on("error", (error) => {
+            streamError = error;
+            // A queued file can break before its turn, e.g. a cut-off form.
+            if (!started) fail(invalidBody());
         });
         files = files.then(async () => {
             // Files after a failure are drained, never stored.
@@ -208,14 +209,16 @@ export async function readMultipart<File>(
                 file.resume();
                 return;
             }
+            started = true;
             try {
                 const result = await onFile(field, file, info);
                 if (result !== undefined)
                     parts[index] = { kind: "file", file: result };
             } catch (error) {
                 file.resume();
-                // Storage failures stay server errors; a broken file is the body's fault.
-                fail(broken ? invalidBody() : error);
+                // The file's own stream error is a broken body; anything
+                // else, such as a storage failure, stays as it is.
+                fail(error === streamError ? invalidBody() : error);
             }
         });
     });

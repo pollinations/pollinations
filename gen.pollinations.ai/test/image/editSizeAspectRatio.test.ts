@@ -74,10 +74,16 @@ describe("image edit dimensions", () => {
 
     it("reads the size of an inline image from its first bytes", async () => {
         // Over the 20 MiB image limit, so decoding it whole would fail.
-        const resolved = await resolveEditDimensionsForImage(
-            makeParams({ image: [pngDataUri(800, 1200, 21 * 1024 * 1024)] }),
-        );
-        expect(resolved).toMatchObject({ width: 688, height: 1024 });
+        const large = pngDataUri(800, 1200, 21 * 1024 * 1024);
+        // MIME-style base64 wraps every 76 characters.
+        const [header, data] = large.split(",");
+        const wrapped = `${header},${data.slice(0, 400_000).replace(/.{76}/g, "$&\n")}`;
+        for (const image of [large, wrapped]) {
+            const resolved = await resolveEditDimensionsForImage(
+                makeParams({ image: [image] }),
+            );
+            expect(resolved).toMatchObject({ width: 688, height: 1024 });
+        }
     });
 
     it("leaves an explicit size unchanged", async () => {

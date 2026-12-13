@@ -4238,7 +4238,10 @@ describe("media.pollinations.ai", () => {
 
         it("keeps a storage failure a server error", async () => {
             const form = new FormData();
-            form.append("image", pngFile("a.png", variant(41)));
+            form.append(
+                "image",
+                pngFile("a.png", new Uint8Array(2 * 1024 * 1024)),
+            );
             const request = new Request("https://example.test", {
                 method: "POST",
                 body: form,
@@ -4250,8 +4253,14 @@ describe("media.pollinations.ai", () => {
                     request.headers.get("content-type") ?? "",
                     { fieldSize: 1024, fields: 1, files: 1 },
                     async (_field, file) => {
-                        file.resume();
-                        throw outage;
+                        try {
+                            // Leaving the loop early destroys the file stream.
+                            for await (const _ of file) throw outage;
+                        } finally {
+                            await new Promise((resolve) =>
+                                setTimeout(resolve, 10),
+                            );
+                        }
                     },
                 ),
             ).rejects.toBe(outage);

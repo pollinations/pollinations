@@ -145,11 +145,17 @@ function decodeDataUri(
 
     let binary: string;
     try {
-        const data = imageUrl.slice(comma + 1);
-        // Four base64 characters hold three bytes.
-        binary = atob(
-            prefixBytes ? data.slice(0, Math.ceil(prefixBytes / 3) * 4) : data,
-        );
+        let data = imageUrl.slice(comma + 1);
+        if (prefixBytes) {
+            // Four base64 characters hold three bytes. Wrapped base64 has a
+            // line break every 76 characters, so twice the length is enough.
+            const length = Math.ceil(prefixBytes / 3) * 4;
+            data = data
+                .slice(0, length * 2)
+                .replace(/\s/g, "")
+                .slice(0, length);
+        }
+        binary = atob(data);
     } catch {
         throw new UserImageError(
             "Invalid media data URI: the base64 payload could not be decoded.",

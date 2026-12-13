@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -120,6 +120,48 @@ describe("gen 3d output", () => {
             "https://example.com/a.png|https://example.com/b.png",
         );
     });
+
+    it.each([
+        ["model.glb", "model/gltf-binary"],
+        ["model.ply", "model/ply"],
+    ])(
+        "rejects a directory at default path %s before fetching",
+        async (path, contentType) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-3d-test-"));
+            process.chdir(folder);
+            try {
+                mkdirSync(path);
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                const errors: string[] = [];
+                vi.spyOn(process.stderr, "write").mockImplementation(
+                    (value) => {
+                        errors.push(String(value));
+                        return true;
+                    },
+                );
+                const fetch = vi.fn(
+                    async () =>
+                        new Response(new Uint8Array([1]), {
+                            headers: { "content-type": contentType },
+                        }),
+                );
+                vi.stubGlobal("fetch", fetch);
+                await expect(
+                    createModel3dCommand().parseAsync(["a fox"], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow();
+
+                expect(fetch).not.toHaveBeenCalled();
+                expect(errors.join("")).toContain(path);
+                expect(errors.join("")).toContain("--output");
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
 
     it("rejects an empty --output before fetching", async () => {
         setKeyOverride("sk_test");

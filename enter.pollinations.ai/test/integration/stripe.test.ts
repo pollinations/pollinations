@@ -137,7 +137,12 @@ test("limits all billing session creation for the same buyer while purchase stat
 }) => {
     await mocks.enable("stripe", "tinybird");
     const userId = await getSeededUserId();
-    const limit = vi.fn(async () => ({ success: false }));
+    // Exhaust only the session-creation bucket: the read routes claim a
+    // separate `stripe-read:` allowance, so purchase-status polling must
+    // stay accessible while session creation is rate-limited.
+    const limit = vi.fn(async ({ key }: { key: string }) => ({
+        success: !key.startsWith("stripe-session:"),
+    }));
     const request = (path: string, method: string) =>
         worker.fetch(
             new Request(`${base}${path}`, {
@@ -164,9 +169,10 @@ test("limits all billing session creation for the same buyer while purchase stat
     }
     const status = await request("/checkout/sessions/missing", "GET");
     expect(status.status).toBe(404);
-    expect(limit.mock.calls).toEqual(
-        Array(3).fill([{ key: `stripe-session:user:${userId}` }]),
-    );
+    expect(limit.mock.calls).toEqual([
+        ...Array(3).fill([{ key: `stripe-session:user:${userId}` }]),
+        [{ key: `stripe-read:user:${userId}` }],
+    ]);
     expect(mocks.stripe.state.checkoutSessions).toHaveLength(0);
 });
 
@@ -4751,4 +4757,104 @@ test("GET /api/stripe/billing lists saved payment methods and the customer's bil
         city: "Tallinn",
         country: "EE",
     });
+});
+
+test("throttles Stripe API amplification on the session-authenticated read routes", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const db = drizzle(env.DB);
+    const [user] = await db.select().from(userTable).limit(1);
+    expect(user).toBeTruthy();
+    if (!user) throw new Error("Expected seeded test user");
+
+    // Give the seeded buyer a Stripe customer + default payment method so
+    // GET /billing fans out into the full live-read set (customers.retrieve,
+    // paymentMethods.retrieve, listPaymentMethods, listTaxIds).
+    const customer = mockCustomer("cus_read_throttle");
+    const paymentMethod = mockCardPaymentMethod("pm_read_throttle", customer.id);
+    customer.invoice_settings.default_payment_method = paymentMethod.id;
+    mocks.stripe.state.customers.push(customer);
+    mocks.stripe.state.paymentMethods.push(paymentMethod);
+    await db
+        .update(userTable)
+        .set({ stripeCustomerId: customer.id })
+        .where(eq(userTable.id, user.id));
+
+    // Mirrors the production ACTION_RATE_LIMITER allowance: 10 per key per
+    // minute. The read routes claim their own `stripe-read:user:` bucket, so
+    // purchase polling neither rides nor exhausts the session-creation
+    // allowance.
+    const perKey = new Map<string, number>();
+    const limit = vi.fn(async ({ key }: { key: string }) => {
+        const seen = perKey.get(key) ?? 0;
+        perKey.set(key, seen + 1);
+        return { success: seen < 10 };
+    });
+    const request = (path: string, method: string, body?: unknown) =>
+        worker.fetch(
+            new Request(`${base}${path}`, {
+                method,
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                    ...(body === undefined
+                        ? {}
+                        : { "content-type": "application/json" }),
+                },
+                body: body === undefined ? undefined : JSON.stringify(body),
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            createExecutionContext(),
+        );
+
+    // GET /billing — 3-5 live Stripe reads per request, unthrottled at base.
+    let ok = 0;
+    let throttled = 0;
+    const beforeBilling = mocks.stripe.state.requests.length;
+    for (let i = 0; i < 15; i += 1) {
+        const response = await request("/billing", "GET");
+        if (response.status === 429) throttled += 1;
+        else if (response.status === 200) ok += 1;
+    }
+    const billingFanout = mocks.stripe.state.requests.length - beforeBilling;
+    expect(ok).toBe(10);
+    expect(throttled).toBe(5);
+    expect(billingFanout).toBeGreaterThanOrEqual(30); // 10 allowed x 3-5 reads
+    expect(billingFanout).toBeLessThanOrEqual(50); // base: 15 x 4+ unthrottled
+
+    // GET /checkout/sessions/:sessionId — attacker-chosen ids reach the live
+    // retrieve (plus paymentIntents on complete sessions) before the
+    // ownership check.
+    perKey.clear();
+    let statusOk = 0;
+    let statusThrottled = 0;
+    const beforeStatus = mocks.stripe.state.requests.length;
+    for (let i = 0; i < 15; i += 1) {
+        const response = await request(
+            "/checkout/sessions/cs_probe_amplification",
+            "GET",
+        );
+        if (response.status === 429) statusThrottled += 1;
+        else if (response.status === 404) statusOk += 1;
+    }
+    const statusFanout = mocks.stripe.state.requests.length - beforeStatus;
+    expect(statusOk).toBe(10);
+    expect(statusThrottled).toBe(5);
+    expect(statusFanout).toBeLessThanOrEqual(30); // base: 15 x 1-2 unthrottled
+
+    // PATCH /auto-top-up — the idempotent disable path (no side effects)
+    // triggers getBillingOverview and shares the read bucket.
+    perKey.clear();
+    let patchOk = 0;
+    let patchThrottled = 0;
+    for (let i = 0; i < 15; i += 1) {
+        const response = await request("/auto-top-up", "PATCH", {
+            enabled: false,
+        });
+        if (response.status === 429) patchThrottled += 1;
+        else if (response.status === 200) patchOk += 1;
+    }
+    expect(patchOk).toBe(10);
+    expect(patchThrottled).toBe(5);
 });

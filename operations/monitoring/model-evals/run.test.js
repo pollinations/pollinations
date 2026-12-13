@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import aiw from "./evals/aiw.js";
-import { estimateCost } from "./lib/gen.js";
+import { ask, estimateCost, fetchTextModels } from "./lib/gen.js";
 import { createRng } from "./lib/rng.js";
 import { scoreOf } from "./lib/stats.js";
 import { formatTable, runEvals, saveRun, selectModels } from "./run.js";
@@ -495,5 +495,81 @@ describe("saveRun", () => {
                 twinRate: 0.9,
             },
         ]);
+    });
+});
+
+describe("gen fetch hardening", () => {
+    test("fetchTextModels passes an AbortSignal timeout and rejects oversized payloads", async () => {
+        const origFetch = globalThis.fetch;
+        let seenSignal;
+        let cancelled = false;
+        globalThis.fetch = async (_url, init) => {
+            seenSignal = init?.signal;
+            const stream = new ReadableStream({
+                pull(controller) {
+                    controller.enqueue(new Uint8Array(2048));
+                },
+                cancel() {
+                    cancelled = true;
+                },
+            });
+            return new Response(stream, { status: 200 });
+        };
+        try {
+            await assert.rejects(
+                fetchTextModels({
+                    baseUrl: "https://gen.test",
+                    key: "k",
+                    maxBytes: 1024,
+                }),
+                /response exceeded 1024 bytes/,
+            );
+            assert.ok(seenSignal instanceof AbortSignal);
+            assert.equal(cancelled, true);
+        } finally {
+            globalThis.fetch = origFetch;
+        }
+    });
+
+    test("ask cancels error/429 bodies and rejects oversized JSON replies", async () => {
+        const origFetch = globalThis.fetch;
+        let retryBodyCancelled = false;
+        let hugeBodyCancelled = false;
+        let call = 0;
+        globalThis.fetch = async () => {
+            call++;
+            if (call === 1) {
+                return new Response(
+                    new ReadableStream({
+                        pull(c) { c.enqueue(new Uint8Array(64)); },
+                        cancel() { retryBodyCancelled = true; },
+                    }),
+                    { status: 429, headers: { "retry-after": "0" } },
+                );
+            }
+            return new Response(
+                new ReadableStream({
+                    pull(c) { c.enqueue(new Uint8Array(2048)); },
+                    cancel() { hugeBodyCancelled = true; },
+                }),
+                { status: 200 },
+            );
+        };
+        try {
+            const res = await ask({
+                baseUrl: "https://gen.test",
+                key: "k",
+                model: "m",
+                prompt: "hi",
+                seed: 1,
+                maxResponseBytes: 1024,
+                wait: async () => {},
+            });
+            assert.deepEqual(res, { error: "invalid_response" });
+            assert.equal(retryBodyCancelled, true);
+            assert.equal(hugeBodyCancelled, true);
+        } finally {
+            globalThis.fetch = origFetch;
+        }
     });
 });

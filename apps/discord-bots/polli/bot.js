@@ -12,6 +12,7 @@
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
     chatMessages,
+    fetchAttachmentBatch,
     HISTORY_LIMIT,
     hourlyLimit,
     splitImages,
@@ -95,18 +96,16 @@ async function answerIn(thread, client, trigger) {
     // for the channel, say), the links still reach the thread.
     if (!images.length) return;
     try {
-        await thread.send({
-            files: images.map((url, index) => ({
-                attachment: url,
-                name: `visual-${index + 1}.png`,
-            })),
-        });
+        const files = await fetchAttachmentBatch(images);
+        await thread.send({ files });
     } catch (error) {
         console.error("polli attachment failed:", error.message);
-        await thread.send({
-            content: images.join("\n"),
-            allowedMentions: NO_PINGS,
-        });
+        for (const part of splitReply(images.join("\n"))) {
+            await thread.send({
+                content: part,
+                allowedMentions: NO_PINGS,
+            });
+        }
     }
 }
 

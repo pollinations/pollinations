@@ -449,6 +449,26 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     }
 });
 
+test("loan payment preserves principal at subnormal interest rates", async (t) => {
+    const client = await clientFor(t);
+    for (const [principal, payment] of [
+        [0.12, 0.01],
+        [12.12, 1.01],
+        [120.12, 10.01],
+        [1000.12, 83.34],
+    ]) {
+        const result = await call(client, "loan_payment", {
+            principal,
+            annual_rate_percent: 5e-321,
+            years: 1,
+            payments_per_year: 12,
+        });
+        assert.equal(result.payment, payment);
+        assert.equal(result.total_paid, principal);
+        assert.equal(result.total_interest, 0);
+    }
+});
+
 test("contrast uses real ratios, with shorthand and sorted palette", async (t) => {
     const client = await clientFor(t);
     assert.equal(
@@ -1271,6 +1291,37 @@ test("integer_math uses the whole digit budget for a power", async (t) => {
     assert.match(overCap.content[0].text, /100001 digits/);
 });
 
+for (const [label, a, b] of [
+    ["positive", "9".repeat(100), "1000"],
+    ["negative", "-" + "9".repeat(800), "125"],
+]) {
+    test(`integer_math checks exact digit cap for ${label} powers`, async (t) => {
+        const client = await clientFor(t);
+        const exact = (BigInt(a) ** BigInt(b)).toString();
+        assert.equal(exact.replace(/^-/, "").length, 100000);
+        const result = await call(client, "integer_math", {
+            a,
+            operator: "power",
+            b,
+        });
+        assert.equal(result.result, exact);
+    });
+}
+
+test("integer_math still rejects exact powers over the digit cap", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "integer_math",
+        arguments: {
+            a: "1" + "0".repeat(99) + "1",
+            operator: "power",
+            b: "1000",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /100001 digits/);
+});
+
 test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "summarize_numbers", {
@@ -1354,6 +1405,19 @@ test("summarize_numbers stays accurate at extreme magnitudes", async (t) => {
         arguments: { numbers: [1e308, 1e308] },
     });
     assert.equal(result.isError, true);
+});
+
+test("summarize_numbers preserves small spreads around a large offset", async (t) => {
+    const client = await clientFor(t);
+    for (const offset of [0, 1e16, -1e16]) {
+        const result = await call(client, "summarize_numbers", {
+            numbers: [offset, offset + 2],
+        });
+        assert.equal(result.standard_deviation, 1.41421356237);
+        assert.equal(result.standard_deviation_population, 1);
+        assert.equal(result.variance, 2);
+        assert.equal(result.variance_population, 1);
+    }
 });
 
 test("summarize_numbers reports mode and variance", async (t) => {
@@ -3232,6 +3296,25 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&constructor;",
     ])
         assert.equal((await decode(text, "html")).output, text, text);
+});
+
+test("transform_encoding rejects incomplete explicit base64 padding", async (t) => {
+    const client = await clientFor(t);
+    for (const format of ["base64", "base64url"]) {
+        const malformed = await client.callTool({
+            name: "transform_encoding",
+            arguments: { text: "TQ=", format, direction: "decode" },
+        });
+        assert.equal(malformed.isError, true);
+        for (const text of ["TQ", "TQ==", "TQ= ="]) {
+            const result = await call(client, "transform_encoding", {
+                text,
+                format,
+                direction: "decode",
+            });
+            assert.equal(result.output, "M");
+        }
+    }
 });
 
 test("text stats counts characters, words, lines and sentences", async (t) => {

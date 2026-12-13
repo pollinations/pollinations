@@ -117,6 +117,7 @@ export type {
     CompletionUsage,
     CreatedKey,
     CreateKeyOptions,
+    DailyUsageOptions,
     DailyUsageRecord,
     DailyUsageResponse,
     DecisionAnswer,

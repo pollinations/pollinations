@@ -45,7 +45,9 @@ describe("validatedSSEStream maxEventChars cap", () => {
         const decoder = new TextDecoder();
         const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
             start(controller) {
-                controller.enqueue(encoder.encode("data: hello\n\ndata: world\n\n"));
+                controller.enqueue(
+                    encoder.encode("data: hello\n\ndata: world\n\n"),
+                );
                 controller.close();
             },
         });

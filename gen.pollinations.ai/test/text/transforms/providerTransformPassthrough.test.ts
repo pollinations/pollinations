@@ -77,6 +77,22 @@ describe("provider transform passthrough", () => {
         ]);
     });
 
+    it.each([
+        ["moonshotai/kimi-k3.1-pro-highspeed", { effort: "low" }, "low"],
+        ["moonshotai/kimi-k3.1-pro-highspeed", { enabled: false }, "none"],
+        ["inception/mercury-3", { enabled: false }, "instant"],
+    ])(
+        "maps the reasoning object to reasoning_effort for %s",
+        async (modelName, reasoning, effort) => {
+            const transform = findModelByName(modelName)?.transform;
+            if (!transform) throw new Error(`${modelName} transform missing`);
+
+            const result = await transform([], { reasoning });
+
+            expect(result.options.reasoning_effort).toBe(effort);
+        },
+    );
+
     it.each(["mistral", "mimo-v2.5"])(
         "does not transform %s requests",
         (modelName) => {

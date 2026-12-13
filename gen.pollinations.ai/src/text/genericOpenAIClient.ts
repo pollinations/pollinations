@@ -5,6 +5,7 @@ import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
 import { classifyTextApiError, textProviderRejection } from "./errors.ts";
 import { prepareMessages } from "./textGenerationUtils.js";
+import { DIRECT_PROVIDER_TIMEOUT_MS } from "./timeLimits.js";
 import type {
     ChatCompletion,
     ChatMessage,
@@ -505,6 +506,9 @@ export async function genericOpenAIClient(
                 redirect: "manual",
                 headers,
                 body,
+                // A silent provider must throw (and fall back) before the
+                // platform proxy cut, not hang until it.
+                signal: AbortSignal.timeout(DIRECT_PROVIDER_TIMEOUT_MS),
             });
         } catch (thrown: unknown) {
             throw withUpstreamContext(thrown, requestUrl);

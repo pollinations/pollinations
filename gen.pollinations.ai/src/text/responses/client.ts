@@ -12,6 +12,7 @@ import { imageUrlToBase64Transform } from "../transforms/imageUrlToBase64Transfo
 import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
+import { DIRECT_PROVIDER_TIMEOUT_MS } from "../timeLimits.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
 import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
 
@@ -246,6 +247,9 @@ export async function callDirectResponses(
             redirect: "manual",
             headers,
             body,
+            // A silent provider must throw (and fall back) before the
+            // platform proxy cut, not hang until it.
+            signal: AbortSignal.timeout(DIRECT_PROVIDER_TIMEOUT_MS),
         });
     } catch (thrown) {
         const error =

@@ -632,7 +632,9 @@ describe("direct Responses transport", () => {
                 expect(new Headers(init?.headers).get("Authorization")).toBe(
                     "Bearer openrouter-test-key",
                 );
-                expect(init?.signal).toBeUndefined();
+                // No caller signal reaches the transport; the only signal is
+                // the internal fetch deadline.
+                expect(init?.signal).toBeInstanceOf(AbortSignal);
                 expect(init?.redirect).toBe("manual");
                 return Response.json(body);
             },

@@ -292,6 +292,24 @@ function parseChatStreamData(data: string): ChatStreamChunk {
  * const client = new Pollinations();
  * ```
  */
+/** Encode a single URL path segment and reject dot-segment traversal ('.', '..'). */
+export function encodePathSegment(value: string, label: string): string {
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value === "." ||
+        value === ".." ||
+        value.includes("\0")
+    ) {
+        throw new PollinationsError(
+            `Invalid ${label}: must be a non-empty path segment (not '.' or '..')`,
+            "INVALID_INPUT",
+            400,
+        );
+    }
+    return encodeURIComponent(value);
+}
+
 export class Pollinations {
     private apiKey: string;
     private baseUrl: string;
@@ -2351,7 +2369,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<Site> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            `${this.baseUrl}/account/sites/${encodePathSegment(name, "site name")}`,
             {
                 method: "PUT",
                 headers: this.getHeaders("application/json"),
@@ -2379,7 +2397,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<void> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            `${this.baseUrl}/account/sites/${encodePathSegment(name, "site name")}`,
             { method: "DELETE", headers: this.getHeaders() },
             this.textTimeout,
             options.signal,
@@ -2410,7 +2428,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/account/keys/${encodeURIComponent(id)}`,
+            `${this.baseUrl}/account/keys/${encodePathSegment(id, "key id")}`,
             {
                 method: "DELETE",
                 headers: this.getHeaders(),
@@ -2431,7 +2449,10 @@ const MAX_IMAGE_RESPONSE_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_REDIRECTS = 3;
 
 function isDisallowedImageHost(hostname: string): boolean {
-    const host = hostname.replace(/\.$/, "").replace(/^\[|\]$/g, "").toLowerCase();
+    const host = hostname
+        .replace(/\.$/, "")
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase();
     if (
         !host ||
         host === "localhost" ||

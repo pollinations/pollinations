@@ -1,3 +1,19 @@
+/** Encode a single URL path segment and reject dot-segment traversal ('.', '..'). */
+export function encodePathSegment(value: string, label = "identifier"): string {
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value === "." ||
+        value === ".." ||
+        value.includes("\0")
+    ) {
+        throw new Error(
+            `Invalid ${label}: must be a non-empty path segment (not '.' or '..')`,
+        );
+    }
+    return encodeURIComponent(value);
+}
+
 import { POLLI_CLIENT } from "./client.js";
 import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";

@@ -4,13 +4,16 @@ import { getJson } from "../fetch.js";
 const GITHUB_SEARCH_URL = "https://api.github.com/search/repositories";
 
 export async function getTrendingRepos({ language, days, limit, sort }) {
-    const since = new Date(Date.now() - days * 86_400_000)
+    // Preserve the UTC time so the window is N elapsed days, not calendar dates.
+    const since = new Date(
+        Math.ceil(Date.now() / 1000) * 1000 - days * 86_400_000,
+    )
         .toISOString()
-        .slice(0, 10);
+        .replace(".000Z", "+00:00");
     // GitHub needs multiword qualifier values quoted, e.g. "Jupyter Notebook".
     const q = language
-        ? `created:>${since} language:"${language}"`
-        : `created:>${since}`;
+        ? `created:>=${since} language:"${language}"`
+        : `created:>=${since}`;
     const params = new URLSearchParams({
         q,
         sort,

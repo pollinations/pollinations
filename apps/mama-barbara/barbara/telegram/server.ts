@@ -41,6 +41,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, 
 import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
+import { canAnswerPermission } from './permissions.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'channels', 'telegram')
@@ -298,7 +299,7 @@ function gate(ctx: Context): GateResult {
 
   if (chatType === 'group' || chatType === 'supergroup') {
     const groupId = String(ctx.chat!.id)
-    // With owners, handleInbound has already checked that one is in the group.
+    // handleInbound verifies current owner membership before delivery.
     const policy =
       access.groups[groupId] ??
       (OWNER_IDS.size > 0
@@ -426,10 +427,7 @@ const mcp = new Server(
       experimental: INJECT_TMUX ? {} : {
         'claude/channel': {},
         // Permission-relay opt-in (anthropics/claude-cli-internal#23061).
-        // Declaring this asserts we authenticate the replier — which we do:
-        // gate()/access.allowFrom already drops non-allowlisted senders before
-        // handleInbound runs. A server that can't authenticate the replier
-        // should NOT declare this.
+        // Both replies and buttons require an allowlisted DM.
         'claude/channel/permission': {},
       },
     },
@@ -466,8 +464,9 @@ mcp.setNotificationHandler(
   }),
   async ({ params }) => {
     const { request_id, tool_name, description, input_preview } = params
-    pendingPermissions.set(request_id, { tool_name, description, input_preview })
     const access = loadAccess()
+    if (access.dmPolicy === 'disabled') return
+    pendingPermissions.set(request_id, { tool_name, description, input_preview })
     const text = `🔐 Permission: ${tool_name}`
     const keyboard = new InlineKeyboard()
       .text('See more', `perm:more:${request_id}`)
@@ -780,19 +779,18 @@ bot.on('callback_query:data', async ctx => {
     return
   }
   const access = loadAccess()
-  const senderId = String(ctx.from.id)
-  if (!access.allowFrom.includes(senderId)) {
+  if (!canAnswerPermission(access, ctx.chat, ctx.from.id)) {
     await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
     return
   }
   const [, behavior, request_id] = m
 
+  const details = pendingPermissions.get(request_id)
+  if (!details) {
+    await ctx.answerCallbackQuery({ text: 'Request no longer available.' }).catch(() => {})
+    return
+  }
   if (behavior === 'more') {
-    const details = pendingPermissions.get(request_id)
-    if (!details) {
-      await ctx.answerCallbackQuery({ text: 'Details no longer available.' }).catch(() => {})
-      return
-    }
     const { tool_name, description, input_preview } = details
     let prettyInput: string
     try {
@@ -828,13 +826,8 @@ bot.on('callback_query:data', async ctx => {
   }
 })
 
-// Whether an owner is in a group, asked at most every 10 minutes; leaving
-// clears it right away.
-const ownerSeen = new Map<string, { present: boolean; at: number }>()
+// A departure update can be missed. Never reuse a previous membership check.
 async function ownerInGroup(chatId: string): Promise<boolean> {
-  const seen = ownerSeen.get(chatId)
-  if (seen && Date.now() - seen.at < 10 * 60_000) return seen.present
-  let present = false
   for (const id of OWNER_IDS) {
     const member = await bot.api.getChatMember(chatId, Number(id)).catch(() => null)
     if (
@@ -842,12 +835,10 @@ async function ownerInGroup(chatId: string): Promise<boolean> {
       (['creator', 'administrator', 'member'].includes(member.status) ||
         (member.status === 'restricted' && member.is_member))
     ) {
-      present = true
-      break
+      return true
     }
   }
-  ownerSeen.set(chatId, { present, at: Date.now() })
-  return present
+  return false
 }
 
 // Added to a group: stay only if an owner is in it.
@@ -856,7 +847,6 @@ bot.on('my_chat_member', async ctx => {
   const status = ctx.myChatMember.new_chat_member.status
   if (chat.type === 'private' || OWNER_IDS.size === 0) return
   if (status !== 'member' && status !== 'administrator') return
-  ownerSeen.delete(String(chat.id))
   if (await ownerInGroup(String(chat.id))) {
     await ctx
       .reply(`Hi! Mention me (@${botUsername}) or reply to one of my messages, and I'll help.`)
@@ -870,7 +860,6 @@ bot.on('my_chat_member', async ctx => {
 bot.on('message:left_chat_member', async ctx => {
   const chatId = String(ctx.chat.id)
   if (!OWNER_IDS.has(String(ctx.message.left_chat_member.id))) return
-  ownerSeen.delete(chatId)
   if (await ownerInGroup(chatId)) return
   await ctx.reply(`My owner left, so I'm leaving too.`).catch(() => {})
   await ctx.leaveChat().catch(() => {})
@@ -997,13 +986,6 @@ async function handleInbound(
 ): Promise<void> {
   const chatType = ctx.chat?.type
   const inGroup = chatType === 'group' || chatType === 'supergroup'
-  if (
-    inGroup &&
-    OWNER_IDS.size > 0 &&
-    !(await ownerInGroup(String(ctx.chat!.id)))
-  )
-    return
-
   const result = gate(ctx)
 
   if (result.action === 'drop') return
@@ -1021,16 +1003,17 @@ async function handleInbound(
   const chat_id = String(ctx.chat!.id)
   const msgId = ctx.message?.message_id
 
-  // Permission-reply intercept: if this looks like "yes xxxxx" for a
-  // pending permission request, emit the structured event instead of
-  // relaying as chat. The sender is already gate()-approved at this point
-  // (non-allowlisted senders were dropped above), so we trust the reply.
+  if (inGroup && OWNER_IDS.size > 0 && !(await ownerInGroup(chat_id))) return
+
   const permMatch = INJECT_TMUX ? null : PERMISSION_REPLY_RE.exec(text)
   if (permMatch) {
+    if (!canAnswerPermission(access, ctx.chat, from.id)) return
+    const request_id = permMatch[2]!.toLowerCase()
+    if (!pendingPermissions.delete(request_id)) return
     void mcp.notification({
       method: 'notifications/claude/channel/permission',
       params: {
-        request_id: permMatch[2]!.toLowerCase(),
+        request_id,
         behavior: permMatch[1]!.toLowerCase().startsWith('y') ? 'allow' : 'deny',
       },
     })

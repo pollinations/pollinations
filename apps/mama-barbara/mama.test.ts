@@ -1,6 +1,7 @@
 // Run with: node --test mama.test.ts
 import assert from "node:assert/strict";
 import test from "node:test";
+import { canAnswerPermission } from "./barbara/telegram/permissions.ts";
 
 process.env.TELEGRAM_BOT_TOKEN = "test-token";
 const {
@@ -284,4 +285,19 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
         calls.some((call) => call.startsWith("POST /alpha/e2b/sandboxes")),
     );
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
+});
+
+test("Telegram permissions require an enabled, allowlisted DM from the sender", () => {
+    const access = { dmPolicy: "allowlist", allowFrom: ["42"] };
+    const dm = { type: "private", id: 42 };
+    assert.ok(canAnswerPermission(access, dm, 42));
+    assert.ok(
+        !canAnswerPermission({ ...access, dmPolicy: "disabled" }, dm, 42),
+    );
+    assert.ok(!canAnswerPermission({ ...access, allowFrom: [] }, dm, 42));
+    assert.ok(!canAnswerPermission(access, undefined, 42));
+    assert.ok(!canAnswerPermission(access, { ...dm, id: 43 }, 42));
+    for (const type of ["group", "supergroup"]) {
+        assert.ok(!canAnswerPermission(access, { type, id: -1 }, 42));
+    }
 });

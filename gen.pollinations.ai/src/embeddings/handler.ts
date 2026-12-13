@@ -39,6 +39,7 @@ const EMBEDDING_PROVIDER_MODEL_IDS: Record<EmbeddingServiceId, string> = {
     "openai/text-embedding-3-large": "text-embedding-3-large",
     "openai/text-embedding-3-large:openai": "text-embedding-3-large",
     "cohere/embed-v4.0": "embed-v-4-0",
+    "cohere/embed-v5.0-pro": "Cohere-Embed-V5-Pro",
     "cohere/embed-v4.0:aws": "global.cohere.embed-v4:0",
     "qwen/qwen3-embedding-8b": "Qwen/Qwen3-Embedding-8B",
     "qwen/qwen3-embedding-8b:fireworks":
@@ -66,6 +67,10 @@ const EMBEDDING_DIMENSIONS: Record<
     "openai/text-embedding-3-large": { max: 3072 },
     "openai/text-embedding-3-large:openai": { max: 3072 },
     "cohere/embed-v4.0": { max: 1536, allowed: [256, 512, 1024, 1536] },
+    "cohere/embed-v5.0-pro": {
+        max: 2048,
+        allowed: [256, 512, 768, 1024, 1536, 2048],
+    },
     "cohere/embed-v4.0:aws": {
         max: 1536,
         allowed: [256, 512, 1024, 1536],

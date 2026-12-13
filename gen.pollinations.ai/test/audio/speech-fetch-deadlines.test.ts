@@ -43,7 +43,9 @@ describe("Speech fetch deadlines (issue 187 — the issue-125 handoff fleet)", (
                             total_cost: 0,
                         },
                         output: {
-                            audio: { url: "https://artifact.example/audio.wav" },
+                            audio: {
+                                url: "https://artifact.example/audio.wav",
+                            },
                         },
                         usage: { characters: 5 },
                     }),

@@ -8,6 +8,7 @@ import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits } from "../utils/falBillableUnits.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const logOps = debug("pollinations:kling:ops");
@@ -24,6 +25,7 @@ const KLING_UNIT_PRICES = {
     "kwaivgi/kling-v4.0-flash": 0.094,
 } as const;
 const KLING_POLL_INTERVAL_MS = 3_000;
+const FAL_QUEUE_FETCH_TIMEOUT_MS = 30_000;
 // Text-to-video's aspect_ratio enum; image-to-video has no such field and
 // instead follows the supplied start image.
 const KLING_ASPECT_RATIOS = ["16:9", "9:16", "1:1"] as const;
@@ -62,13 +64,22 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 
 // Retrying a status/result GET is safe; never retry the paid submission.
 // fal can keep running and billing the job after a polling connection drops.
+// Credentialed queue-API reads never follow redirects and are bounded per
+// attempt; plain output downloads keep fetch's default behavior.
 async function fetchKlingRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
+    credentialed = false,
 ) {
     for (let attempt = 0; ; attempt++) {
         try {
-            return await fetchUpstream(url, options);
+            return await fetchUpstream(url, {
+                ...options,
+                ...(credentialed && {
+                    redirect: "manual" as const,
+                    signal: AbortSignal.timeout(FAL_QUEUE_FETCH_TIMEOUT_MS),
+                }),
+            });
         } catch (error) {
             if (
                 !(error instanceof UpstreamError) ||
@@ -101,6 +112,8 @@ async function generateFalKling(
         headers: { ...authorization, "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
         errorLabel: "Kling submission failed",
+        redirect: "manual",
+        signal: AbortSignal.timeout(FAL_QUEUE_FETCH_TIMEOUT_MS),
     });
     const submission = await readJson<FalQueueSubmission>(
         submissionResponse,
@@ -111,12 +124,20 @@ async function generateFalKling(
             message: "Kling returned an invalid submission",
         });
     }
+    // The queue URLs come from the upstream response; pin them to fal's
+    // queue origin before any credentialed fetch uses them.
+    const statusUrl = assertFalQueueUrl(submission.status_url, "Kling");
+    const responseUrl = assertFalQueueUrl(submission.response_url, "Kling");
 
     while (true) {
-        const statusResponse = await fetchKlingRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: "Kling status check failed",
-        });
+        const statusResponse = await fetchKlingRead(
+            statusUrl,
+            {
+                headers: authorization,
+                errorLabel: "Kling status check failed",
+            },
+            true,
+        );
         const status = await readJson<FalQueueStatus>(
             statusResponse,
             "Kling returned an invalid status",
@@ -135,10 +156,14 @@ async function generateFalKling(
         await sleep(KLING_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchKlingRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: "Kling result fetch failed",
-    });
+    const resultResponse = await fetchKlingRead(
+        responseUrl,
+        {
+            headers: authorization,
+            errorLabel: "Kling result fetch failed",
+        },
+        true,
+    );
     return resultResponse;
 }
 

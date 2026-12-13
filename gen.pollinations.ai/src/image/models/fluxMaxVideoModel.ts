@@ -6,12 +6,14 @@ import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const FLUX_MAX_MODEL = "black-forest-labs/flux-3-max";
 const FLUX_MAX_TEXT_ENDPOINT_ID = "blackforestlabs/flux-3-max/text-to-video";
 const FLUX_MAX_IMAGE_ENDPOINT_ID = "blackforestlabs/flux-3-max/image-to-video";
 const FLUX_MAX_POLL_INTERVAL_MS = 3_000;
+const FAL_QUEUE_FETCH_TIMEOUT_MS = 30_000;
 const FLUX_MAX_ASPECT_RATIOS = [
     "21:9",
     "2:1",
@@ -50,13 +52,22 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 
 // Retrying a status/result GET is safe; never retry the paid submission.
 // fal can keep running and billing the job after a polling connection drops.
+// Credentialed queue-API reads never follow redirects and are bounded per
+// attempt; plain output downloads keep fetch's default behavior.
 async function fetchFluxMaxRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
+    credentialed = false,
 ) {
     for (let attempt = 0; ; attempt++) {
         try {
-            return await fetchUpstream(url, options);
+            return await fetchUpstream(url, {
+                ...options,
+                ...(credentialed && {
+                    redirect: "manual" as const,
+                    signal: AbortSignal.timeout(FAL_QUEUE_FETCH_TIMEOUT_MS),
+                }),
+            });
         } catch (error) {
             if (
                 !(error instanceof UpstreamError) ||
@@ -120,6 +131,8 @@ async function runFluxVideoJob(
             headers: { ...authorization, "Content-Type": "application/json" },
             body: JSON.stringify(requestBody),
             errorLabel: `${label} submission failed`,
+            redirect: "manual",
+            signal: AbortSignal.timeout(FAL_QUEUE_FETCH_TIMEOUT_MS),
         },
     );
     const submission = await readJson<FalQueueSubmission>(
@@ -131,12 +144,20 @@ async function runFluxVideoJob(
             message: `${label} returned an invalid submission`,
         });
     }
+    // The queue URLs come from the upstream response; pin them to fal's
+    // queue origin before any credentialed fetch uses them.
+    const statusUrl = assertFalQueueUrl(submission.status_url, label);
+    const responseUrl = assertFalQueueUrl(submission.response_url, label);
 
     while (true) {
-        const statusResponse = await fetchFluxMaxRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: `${label} status check failed`,
-        });
+        const statusResponse = await fetchFluxMaxRead(
+            statusUrl,
+            {
+                headers: authorization,
+                errorLabel: `${label} status check failed`,
+            },
+            true,
+        );
         const status = await readJson<FalQueueStatus>(
             statusResponse,
             `${label} returned an invalid status`,
@@ -155,10 +176,14 @@ async function runFluxVideoJob(
         await sleep(FLUX_MAX_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchFluxMaxRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: `${label} result fetch failed`,
-    });
+    const resultResponse = await fetchFluxMaxRead(
+        responseUrl,
+        {
+            headers: authorization,
+            errorLabel: `${label} result fetch failed`,
+        },
+        true,
+    );
     const units = falBillableUnits(resultResponse);
     const result = await readJson<FluxMaxResult>(
         resultResponse,

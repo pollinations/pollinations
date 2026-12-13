@@ -45,8 +45,8 @@ access and SSH configured. From a clean checkout of the intended release, run
 
 | App source | Sandbox directory under `/home/user/discord-bots/` | Discord token variable | Text model | Image model |
 | --- | --- | --- | --- | --- |
-| [CatGPT](../catgpt/) | `catgpt-bot/` | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | GPT Image 2.5 Sunburst, medium |
-| [Opposite Prompt](../opposite-prompt/) | `opposite-prompt-bot/` | `BOT_TOKEN_OPPOSITE_PROMPT` | GPT-6 Luna | GPT Image 2.5 Sunburst, medium |
+| [CatGPT](../catgpt/) | `catgpt-bot/` | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | MAI Image 2.7 Flash |
+| [Opposite Prompt](../opposite-prompt/) | `opposite-prompt-bot/` | `BOT_TOKEN_OPPOSITE_PROMPT` | GPT-6 Luna | MAI Image 2.7 Flash |
 
 Before copying either bot's entry point, stage the shared
 [`interactions.ts`](azure/interactions.ts) at

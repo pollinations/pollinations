@@ -5,6 +5,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { abstractToText } from "./tools/europe-pmc.js";
+import { stripMarkupTags } from "./tools/markup.js";
 import { extractSection } from "./tools/rfc.js";
 import worker from "./worker.js";
 
@@ -1687,6 +1688,25 @@ test("abstract cutting counts characters and preserves surrogate pairs", () => {
 
     const emojiOnly = "😀".repeat(5000);
     assert.equal(abstractToText(emojiOnly), emojiOnly);
+});
+
+test("stripMarkupTags keeps subscripts attached to their word", () => {
+    const text = (input) => stripMarkupTags(input).replace(/\s+/g, " ").trim();
+    assert.equal(
+        text(
+            "<jats:p>Fe<jats:sub>3</jats:sub>O<jats:sub>4</jats:sub></jats:p>",
+        ),
+        "Fe3O4",
+    );
+    assert.equal(
+        text("CO<sub>2</sub> and CO<sub>2</sub>flux"),
+        "CO2 and CO2 flux",
+    );
+    assert.equal(text("log<sub>10</sub>2"), "log10 2");
+    // Removing a subscript tag must not turn a comparison into a tag.
+    assert.equal(text("T<T<sub>c</sub> and x>3"), "T<Tc and x>3");
+    // Joining a superscript would turn 10 to the fifth into 105.
+    assert.equal(text("10<sup>5</sup> cells"), "10 5 cells");
 });
 
 test("CrossRef and DataCite keep comparison text", async (t) => {

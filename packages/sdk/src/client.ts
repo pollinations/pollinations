@@ -544,7 +544,7 @@ export class Pollinations {
             },
         );
 
-        const item = json.data?.[0];
+        const item = json?.data?.[0];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -624,7 +624,7 @@ export class Pollinations {
             },
         );
 
-        const [item] = json.data || [];
+        const [item] = json?.data || [];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",

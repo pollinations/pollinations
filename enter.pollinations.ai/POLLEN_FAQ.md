@@ -14,7 +14,7 @@ The [Classic API](https://github.com/pollinations/pollinations/blob/master/APIDO
 
 ## What limits apply to free models?
 
-On the [Models page](https://enter.pollinations.ai/models), **Quest** means either a positive Quest balance or a positive paid balance qualifies. **Paid** requires a positive paid balance. **∞ / $1** means requests cost nothing and do not deduct credit.
+On the [Models page](https://enter.pollinations.ai/models), the blue **Free** badge and **∞ / $1** mean requests cost nothing. A sprout means you need a positive Quest or paid balance. A card means you need a positive paid balance. Hover over or tap the badge for details.
 
 All zero-price models except agents share **10 requests per minute** and **2,000 requests per rolling 24 hours** across your account’s API keys. Each request frees up a daily slot 24 hours later. Individual models may have lower rates.
 

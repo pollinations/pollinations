@@ -1,8 +1,15 @@
-import { Chip, SparklesIcon, Tooltip } from "@pollinations/ui";
+import {
+    CardIcon,
+    Chip,
+    SparklesIcon,
+    SproutIcon,
+    Tooltip,
+} from "@pollinations/ui";
 import { PaidChip, TierChip, WalletKindIcon } from "@pollinations/ui/wallet";
 import {
     FREE_MODEL_LIMITS,
     FREE_MODEL_RPM,
+    freeModelAccess,
 } from "@shared/registry/free-model-limits.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { FC } from "react";
@@ -20,6 +27,7 @@ type ModelStatusChipsProps = {
 
 type BalanceAccessChipProps = {
     access: BalanceAccess;
+    freeModel?: boolean;
     className?: string;
     explanation?: string;
 };
@@ -243,10 +251,13 @@ export const PerUserRateLimit: FC<{ value: number; shared?: boolean }> = ({
     );
 };
 
+const freeIcons = { quest: SproutIcon, paid: CardIcon, free: SparklesIcon };
+
 export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
     access,
     className,
-    explanation,
+    freeModel,
+    explanation = freeModel ? freeModelAccess(access === "paid") : undefined,
 }) => {
     const tooltipLabel =
         access === "free"
@@ -284,10 +295,11 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
             </span>
         );
 
+    const FreeIcon = freeIcons[access];
     const chip =
-        access === "free" ? (
+        freeModel || access === "free" ? (
             <Chip intent="free" size="sm" className={className}>
-                <SparklesIcon className="h-3.5 w-3.5 shrink-0" />
+                <FreeIcon className="h-3.5 w-3.5 shrink-0" />
                 Free
             </Chip>
         ) : access === "paid" ? (

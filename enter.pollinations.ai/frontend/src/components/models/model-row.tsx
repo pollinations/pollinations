@@ -253,11 +253,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                     requestBadge={
                         <BalanceAccessChip
                             access={showPaidOnly ? "paid" : "quest"}
-                            explanation={
-                                model.free
-                                    ? freeModelAccess(showPaidOnly)
-                                    : undefined
-                            }
+                            freeModel={model.free}
                         />
                     }
                     hasTools={pollinationsTools}

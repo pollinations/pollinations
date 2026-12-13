@@ -485,11 +485,11 @@ test("Pollinations tools are shown only for agents with the MCP capability", () 
 });
 
 test.each([
-    [false, "Quest"],
-    [true, "Paid"],
+    [false, "Quest", "Quest or paid"],
+    [true, "Paid", "paid"],
 ] as const)(
-    "zero-price cards show balance eligibility and requests per dollar (paidOnly=%s)",
-    (paidOnly, label) => {
+    "free and priced cards distinguish cost from balance eligibility (paidOnly=%s)",
+    (paidOnly, label, balance) => {
         const model: ComponentProps<typeof ModelRow>["model"] = {
             name: "example/zero",
             type: "text",
@@ -500,10 +500,19 @@ test.each([
             perUserRpm: 10,
         };
         const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
-        expect(markup).toContain(`>${label}<`);
-        expect(markup).not.toContain(">Free<");
+        expect(markup).toContain(">Free<");
+        expect(markup).not.toContain(`>${label}<`);
+        expect(markup).toContain(`A positive ${balance} balance is required.`);
         expect(markup).toContain(">∞<");
         expect(markup).toContain("2,000 in any 24 hours");
+
+        const priced = renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: { ...model, free: false, realAvgCost: 0.01 },
+            }),
+        );
+        expect(priced).toContain(`>${label}<`);
+        expect(priced).not.toContain(">Free<");
     },
 );
 

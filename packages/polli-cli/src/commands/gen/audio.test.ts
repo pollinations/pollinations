@@ -22,6 +22,28 @@ afterEach(() => {
 });
 
 describe("gen audio output", () => {
+    it.each([[["--format", "vp9"]], [["--timestamps", "--format", "flac"]]])(
+        "rejects unsupported audio options before fetching (%j)",
+        async (args) => {
+            setKeyOverride("sk_test");
+            const fetchMock = vi.fn(async () =>
+                Response.json(
+                    { error: "Unsupported audio format" },
+                    { status: 400 },
+                ),
+            );
+            vi.stubGlobal("fetch", fetchMock);
+            vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+            const command = createAudioCommand()
+                .exitOverride()
+                .configureOutput({ writeErr: () => {} });
+            await expect(
+                command.parseAsync(["hi", ...args], { from: "user" }),
+            ).rejects.toThrow();
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
     it("rejects a directory at the timestamps sidecar before fetching", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
         try {
@@ -88,7 +110,7 @@ describe("gen audio output", () => {
         }
     });
 
-    it.each(["mp3", "opus", "aac", "flac", "wav"])(
+    it.each(["mp3", "opus", "aac", "flac", "wav", "pcm"])(
         "uses the requested %s format for the default filename",
         async (format) => {
             const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));

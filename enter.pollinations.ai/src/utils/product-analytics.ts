@@ -80,9 +80,11 @@ export async function captureProductEvent(
                     timestamp: new Date().toISOString(),
                     environment: env.ENVIRONMENT,
                 }),
+                redirect: "manual",
                 signal: AbortSignal.timeout(3000),
             },
         );
+        await response.body?.cancel();
         if (!response.ok)
             console.warn("Product event ingest failed", response.status);
     } catch {

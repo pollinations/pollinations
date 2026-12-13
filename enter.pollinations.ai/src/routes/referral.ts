@@ -5,6 +5,8 @@ import { Hono } from "hono";
 import { createAuth } from "../auth.ts";
 import type { Env } from "../env.ts";
 
+const REFERRAL_INGEST_TIMEOUT_MS = 5_000;
+
 async function trackReferral(
     env: CloudflareBindings,
     ref: string,
@@ -42,9 +44,12 @@ async function trackReferral(
                 ref,
                 metadata: JSON.stringify({ logged_in: loggedIn }),
             }),
+            redirect: "manual",
+            signal: AbortSignal.timeout(REFERRAL_INGEST_TIMEOUT_MS),
         },
     );
 
+    await response.body?.cancel();
     if (!response.ok) {
         log.warn("Referral event ingest failed: status={status}", {
             status: response.status,

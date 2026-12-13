@@ -281,8 +281,8 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             const execution = await executeGeneration(job, this.env);
             settlement = execution.settlement;
             await this.finish(execution.result, stored.bodyChunks);
-        } catch (error) {
-            console.error("Detached generation failed", error);
+        } catch {
+            console.error("Detached generation failed");
             await this.finish(
                 unavailable("Detached generation failed"),
                 stored.bodyChunks,

@@ -15,15 +15,11 @@ export type TinybirdErrorEvent = {
     error_code?: string;
     error_class?: string;
     message?: string;
-    stack?: string;
     upstream_host?: string;
     upstream_status?: number;
-    upstream_body?: string;
     edge_colo?: string;
-    upstream_headers?: string;
     model_requested?: string;
     resolved_model_requested?: string;
-    request_inputs?: string;
     user_id?: string;
     user_tier?: string;
     api_key_id?: string;
@@ -98,8 +94,8 @@ export async function sendErrorEventToTinybird(
                 status: response.status,
             });
         }
-    } catch (error) {
-        log.warn("Tinybird error event ingest failed: {error}", { error });
+    } catch {
+        log.warn("Tinybird error event ingest failed");
     }
 }
 

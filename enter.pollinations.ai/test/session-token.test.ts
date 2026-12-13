@@ -151,11 +151,11 @@ test("a failed session lookup reports the D1 cause, never the session token", as
             route_path: "/api/auth/*",
             method: "GET",
             status: 500,
-            // Auth requests carry OAuth codes and client secrets.
-            request_inputs: "{}",
         },
     ]);
-    expect(events[0].message).toContain("no such table: session");
+    // Auth requests carry OAuth codes and client secrets.
+    expect(events[0].request_inputs ?? "{}").toBe("{}");
+    expect(events[0].message).toContain("D1_ERROR");
     expect(JSON.stringify(events)).not.toContain(token);
 });
 

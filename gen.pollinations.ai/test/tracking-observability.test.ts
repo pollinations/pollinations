@@ -843,7 +843,6 @@ describe("tracking observability", () => {
             upstream_status: 200,
             error_code: "usage_missing",
             error_class: "UpstreamUsageError",
-            upstream_body: expect.any(String),
         });
         expect(event.modelUsed).toBe("openai/gpt-5.4-nano");
     });
@@ -928,35 +927,18 @@ describe("tracking observability", () => {
             upstream_status: 200,
             error_code: "upstream_finish_reason_error",
             error_class: "UpstreamFinishReasonError",
-            message: "Upstream ended generation with finish_reason=error",
             model_requested: "openai/gpt-5.4-nano",
             resolved_model_requested: "openai/gpt-5.4-nano",
-            request_inputs: expect.any(String),
-            upstream_body: expect.any(String),
         });
-        expect(JSON.parse(errorEvent.request_inputs as string)).toMatchObject({
-            body: {
-                model: "openai/gpt-5.4-nano",
-                stream: true,
-                messages: [{ role: "user", content: "test" }],
-            },
-        });
-        const loggedOutput = JSON.parse(errorEvent.upstream_body as string) as {
-            streamEvents: unknown[];
-        };
-        expect(loggedOutput).toMatchObject({ chunks: 3, doneSeen: true });
-        expect(loggedOutput.streamEvents).toHaveLength(3);
-        expect(loggedOutput.streamEvents[1]).toMatchObject({
-            choices: [
-                {
-                    finish_reason: "error",
-                    native_finish_reason: "UPSTREAM_ERROR",
-                },
-            ],
+        expect(errorEvent).not.toHaveProperty("request_inputs");
+        expect(errorEvent).not.toHaveProperty("upstream_body");
+        expect(JSON.parse(errorEvent.message as string)).toEqual({
+            chunks: 3,
+            doneSeen: true,
         });
     });
 
-    it("logs the head and tail of a long stream that ends without usage", async () => {
+    it("logs only counts and completion state for a long stream that ends without usage", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
@@ -1033,15 +1015,11 @@ describe("tracking observability", () => {
             string,
             unknown
         >;
-        const loggedOutput = JSON.parse(errorEvent.upstream_body as string) as {
-            streamEvents: { id: string }[];
-        };
-        expect(loggedOutput).toMatchObject({ chunks: 50, doneSeen: true });
-        expect(loggedOutput.streamEvents.map((event) => event.id)).toEqual([
-            "chunk-0",
-            "chunk-1",
-            ...Array.from({ length: 30 }, (_, index) => `chunk-${index + 20}`),
-        ]);
+        expect(JSON.parse(errorEvent.message as string)).toEqual({
+            chunks: 50,
+            doneSeen: true,
+        });
+        expect(JSON.stringify(errorEvent)).not.toContain("chunk-");
     });
 
     it.each([
@@ -3444,10 +3422,9 @@ describe("tracking observability", () => {
             totalPrice: 0,
             errorResponseCode: "usage_missing",
         });
-        const error = (await tinybirdRequests[1].json()) as {
-            upstream_body: string;
-        };
-        expect(JSON.parse(error.upstream_body)).toHaveProperty("streamEvents");
+        const error = await tinybirdRequests[1].json();
+        expect(error).toMatchObject({ error_code: "usage_missing" });
+        expect(error).not.toHaveProperty("upstream_body");
 
         const [after] = await db
             .select({ tierBalance: userTable.tierBalance })
@@ -3713,7 +3690,7 @@ describe("trackResponse modelUsed", () => {
                 errorResponseCode: "upstream_stream_error",
                 errorMessage: error.message,
             },
-            errorOutput: { streamEvents: events },
+            streamSummary: { chunks: events.length },
         });
     });
 
@@ -3780,44 +3757,18 @@ describe("trackResponse modelUsed", () => {
         });
     });
 
-    it("keeps terminal diagnostics within the log budget despite oversized earlier chunks", () => {
-        const error = {
-            error: { code: "upstream_stream_error", message: "socket closed" },
-        };
+    it("only keeps stream counts and completion state, even for oversized terminal errors", () => {
         const streamEvents = [
             { content: "x".repeat(20_000) },
-            ...Array.from({ length: 40 }, () => ({
-                content: "y".repeat(1_000),
-            })),
-            error,
+            { error: { message: "terminal detail" } },
         ];
-        const original = JSON.stringify(streamEvents);
-        const summary = summarizeStreamForLog({
-            streamEvents,
+        expect(summarizeStreamForLog({ streamEvents })).toEqual({
+            chunks: 2,
             doneSeen: false,
         });
-        const logged = JSON.stringify(summary);
-        expect(logged.length).toBeLessThanOrEqual(16_000);
-        expect(JSON.parse(logged).streamEvents.at(-1)).toEqual(error);
-        expect(JSON.parse(logged)).toMatchObject({
-            chunks: 42,
-            doneSeen: false,
-        });
-        expect(JSON.stringify(streamEvents)).toBe(original);
-    });
-
-    it("retains the ending of a single oversized terminal chunk as valid JSON", () => {
-        const summary = summarizeStreamForLog({
-            streamEvents: [
-                { error: { message: `${'\\"'.repeat(20_000)}socket closed` } },
-            ],
-        });
-        const logged = JSON.stringify(summary);
-        expect(logged.length).toBeLessThanOrEqual(16_000);
-        expect(JSON.parse(logged).streamEvents[0]).toMatchObject({
-            truncated: true,
-        });
-        expect(logged).toContain("socket closed");
+        expect(
+            summarizeStreamForLog({ error: "provider detail" }),
+        ).toBeUndefined();
     });
 
     it("does not attribute a model to a cache hit", async () => {
@@ -4009,7 +3960,7 @@ describe("trackResponse missing usage", () => {
         expect(tracking.isBilledUsage).toBe(false);
         expect(tracking.cost?.totalCost).toBeGreaterThan(0);
         expect(tracking.errorTracking?.errorResponseCode).toBe("usage_missing");
-        expect(summarizeStreamForLog(tracking.errorOutput)).toMatchObject({
+        expect(tracking.streamSummary).toMatchObject({
             chunks: 2,
             doneSeen: false,
         });
@@ -4033,7 +3984,7 @@ describe("trackResponse missing usage", () => {
         );
         expect(tracking.responseStatus).toBe(502);
         expect(tracking.errorTracking?.errorResponseCode).toBe("usage_missing");
-        expect(summarizeStreamForLog(tracking.errorOutput)).toMatchObject({
+        expect(tracking.streamSummary).toMatchObject({
             chunks: 2,
             doneSeen: true,
         });
@@ -4225,8 +4176,6 @@ describe("trackResponse community proxy usage", () => {
                 isBilledUsage: false,
                 usage: {},
                 errorTracking: { errorResponseCode: "usage_invalid" },
-                // The claim itself is kept for the error log.
-                errorOutput: { usage: expect.any(Object) },
             });
             expect(tracking.price).toBeUndefined();
         },

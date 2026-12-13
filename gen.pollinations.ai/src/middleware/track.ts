@@ -33,10 +33,6 @@ import {
     sendToTinybird,
 } from "@shared/events.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
-import {
-    collectRequestInputs,
-    stringifyRequestInputs,
-} from "@shared/observability/request-inputs.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
 import {
     type BillingAdjustment,
@@ -163,8 +159,7 @@ type ResponseTrackingData = {
     // A failure the response status cannot show. Replaces the status-derived
     // error data when the settlement row is emitted.
     errorTracking?: ErrorData;
-    // Parsed response/SSE output retained for the private 24-hour error log.
-    errorOutput?: unknown;
+    streamSummary?: ReturnType<typeof summarizeStreamForLog>;
 };
 
 export type TrackVariables = {
@@ -574,15 +569,9 @@ export const track = (eventType: EventType) =>
                     ) {
                         shouldRunAutoTopUp = true;
                     }
-                } catch (error) {
+                } catch {
                     log.error(
-                        "Billing deduction failed after response; continuing tracking: {error}",
-                        {
-                            error:
-                                error instanceof Error
-                                    ? error.message
-                                    : String(error),
-                        },
+                        "Billing deduction failed after response; continuing tracking",
                     );
                 }
                 const committedBalanceTracking = payerBucket
@@ -609,10 +598,12 @@ export const track = (eventType: EventType) =>
                 });
 
                 if (
-                    responseTracking.errorOutput !== undefined &&
+                    responseTracking.errorTracking &&
                     responseTracking.responseStatus >= 500
                 ) {
-                    const errorTracking = responseTracking.errorTracking;
+                    const code = streamErrorCode(
+                        responseTracking.errorTracking.errorResponseCode,
+                    );
                     await sendErrorEventToTinybird(
                         {
                             timestamp: endTime.toISOString(),
@@ -625,15 +616,12 @@ export const track = (eventType: EventType) =>
                             status: responseTracking.responseStatus,
                             duration_ms:
                                 endTime.getTime() - startTime.getTime(),
-                            error_code: errorTracking?.errorResponseCode,
-                            error_class: streamErrorClass(
-                                errorTracking?.errorResponseCode,
-                            ),
-                            message: errorTracking?.errorMessage,
+                            error_code: code,
+                            error_class: streamErrorClass(code),
+                            message: responseTracking.streamSummary
+                                ? JSON.stringify(responseTracking.streamSummary)
+                                : code,
                             upstream_status: response.status,
-                            upstream_body: stringifyErrorOutput(
-                                responseTracking.errorOutput,
-                            ),
                             edge_colo: (
                                 c.req.raw as Request & {
                                     cf?: { colo?: string };
@@ -643,9 +631,6 @@ export const track = (eventType: EventType) =>
                                 finalEvent.modelRequested ?? undefined,
                             resolved_model_requested:
                                 finalEvent.resolvedModelRequested,
-                            request_inputs: stringifyRequestInputs(
-                                await collectRequestInputs(c),
-                            ),
                             user_id: finalEvent.userId,
                             user_tier: finalEvent.userTier,
                             api_key_id: finalEvent.apiKeyId,
@@ -739,11 +724,8 @@ async function triggerAutoTopUp(
                 status: response.status,
             });
         }
-    } catch (error) {
-        log.warn("Auto top-up trigger errored for user {userId}: {error}", {
-            userId,
-            error: error instanceof Error ? error.message : String(error),
-        });
+    } catch {
+        log.warn("Auto top-up trigger errored for user {userId}", { userId });
     }
 }
 
@@ -938,9 +920,8 @@ export async function trackResponse(
     );
     if (contentTypeGuard && !contentTypeGuard.isExpected(contentType)) {
         log.warn(
-            "Unexpected content-type for billing: {contentType} for model {model} (kind={kind})",
+            "Unexpected content-type for billing for model {model} (kind={kind})",
             {
-                contentType,
                 model: resolvedModelRequested,
                 kind: contentTypeGuard.kind,
             },
@@ -995,7 +976,7 @@ export async function trackResponse(
                         ? "Upstream rejected generation for content policy"
                         : "Upstream ended generation with finish_reason=error"),
             },
-            errorOutput: output,
+            streamSummary: summarizeStreamForLog(output),
         };
     }
     if (!modelUsage) {
@@ -1040,7 +1021,7 @@ export async function trackResponse(
                     errorResponseCode: "usage_missing",
                     errorMessage: `Provider omitted valid usage for model ${resolvedModelRequested}`,
                 },
-                errorOutput: output ?? { streamEvents: [] },
+                streamSummary: summarizeStreamForLog(output),
             };
         }
         const hasKnownProviderCost = adjustmentOnlyBilling.cost.totalCost > 0;
@@ -1073,7 +1054,6 @@ export async function trackResponse(
                 errorResponseCode: "usage_invalid",
                 errorMessage: `Community provider reported implausible usage: ${JSON.stringify(modelUsage.usage)}`,
             },
-            errorOutput: { usage: modelUsage.usage },
         });
     }
     // Provider cost follows the serving route; price follows its caller choice.
@@ -1198,7 +1178,19 @@ function zeroUsageNote(
     };
 }
 
-function streamErrorClass(code: string | undefined): string {
+// Providers can put arbitrary text in an error code.
+function streamErrorCode(code: string | undefined) {
+    switch (code) {
+        case "usage_missing":
+        case "usage_invalid":
+        case "upstream_stream_error":
+            return code;
+        default:
+            return "upstream_finish_reason_error";
+    }
+}
+
+function streamErrorClass(code: string): string {
     if (code === "usage_missing" || code === "usage_invalid") {
         return "UpstreamUsageError";
     }
@@ -1263,17 +1255,6 @@ function finishReasonError(
         }
     }
     return undefined;
-}
-
-function stringifyErrorOutput(output: unknown): string {
-    try {
-        return JSON.stringify(summarizeStreamForLog(output)).slice(0, 16_000);
-    } catch (error) {
-        return JSON.stringify({
-            error: "error_output_json_stringify_failed",
-            message: error instanceof Error ? error.message : String(error),
-        });
-    }
 }
 
 // The fallback loop reports the served candidate as "config.targets[N]" via

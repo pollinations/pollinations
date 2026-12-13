@@ -1,5 +1,6 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { EMBEDDING_UPSTREAM_TIMEOUT_MS } from "./limits.ts";
 import type { OpenAIEmbeddingResponse } from "./openai.ts";
 
 // This Cohere deployment exposes image embeddings only on this Azure preview
@@ -75,6 +76,8 @@ async function callCohereAzure(
             "api-key": apiKey,
         },
         body: JSON.stringify(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(EMBEDDING_UPSTREAM_TIMEOUT_MS),
     }).catch((cause: unknown) => {
         throw new UpstreamError(502, {
             message: "Cohere Azure request failed",
@@ -93,10 +96,15 @@ export function extractCohereAzureUsage(
 ): Usage {
     const promptTokens = response.usage?.prompt_tokens;
 
-    if (typeof promptTokens !== "number") {
-        throw new Error(
-            "Cohere Azure embedding response is missing prompt_tokens",
-        );
+    if (
+        typeof promptTokens !== "number" ||
+        !Number.isSafeInteger(promptTokens) ||
+        promptTokens < 0
+    ) {
+        throw new UpstreamError(502, {
+            message:
+                "Cohere Azure embedding response is missing valid prompt_tokens",
+        });
     }
 
     // Azure reports one aggregate count for image requests, including any

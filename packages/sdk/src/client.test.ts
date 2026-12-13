@@ -1762,6 +1762,49 @@ describe("Pollinations simple text facade", () => {
 });
 
 describe("Pollinations.imageEdit — response resolution (characterization)", () => {
+    it("uploads a local image with its name and MIME type", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({ data: [{ b64_json: "AAAA" }] }),
+        );
+
+        const file = new File(["local image"], "photo.png", {
+            type: "image/png",
+        });
+        await newClient().imageEdit("make it blue", {
+            image: file,
+            model: "edit-model",
+        });
+
+        const request = fetchMock.mock.calls[0][1] as RequestInit;
+        expect(new Headers(request.headers).has("content-type")).toBe(false);
+        const form = request.body as FormData;
+        expect(form).toBeInstanceOf(FormData);
+        expect(form.get("prompt")).toBe("make it blue");
+        expect(form.get("model")).toBe("edit-model");
+        const uploaded = form.get("image") as File;
+        expect(uploaded.name).toBe("photo.png");
+        expect(uploaded.type).toBe("image/png");
+        expect(await uploaded.text()).toBe("local image");
+    });
+
+    it("keeps mixed URL and Blob references in order", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({ data: [{ b64_json: "AAAA" }] }),
+        );
+
+        const url = "https://in.test/a.png";
+        await newClient().imageEdit("combine these", {
+            image: [url, new Blob(["local image"], { type: "image/png" })],
+        });
+
+        const request = fetchMock.mock.calls[0][1] as RequestInit;
+        const images = (request.body as FormData).getAll("image");
+        expect(images).toHaveLength(2);
+        expect(images[0]).toBe(url);
+        expect((images[1] as Blob).type).toBe("image/png");
+        expect(await (images[1] as Blob).text()).toBe("local image");
+    });
+
     it("maps an image array to the OpenAI { image_url } shape the edits endpoint accepts", async () => {
         const client = newClient();
 

@@ -75,8 +75,8 @@ export interface ImageGenerateOptions extends RequestOptions {
 export interface ImageEditOptions extends RequestOptions {
     /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
     model?: ImageModel;
-    /** Source image URL(s) for editing */
-    image?: string | string[];
+    /** Source image URLs or local files for editing */
+    image?: string | Blob | Array<string | Blob>;
 }
 
 /** Response from image generation */

@@ -29,10 +29,7 @@ async function keepalive(
     apps,
     fetchMedia = fetch,
     runId = Date.now(),
-    {
-        timeoutMs = REQUEST_TIMEOUT_MS,
-        maxBytes = MAX_SCREENSHOT_BYTES,
-    } = {},
+    { timeoutMs = REQUEST_TIMEOUT_MS, maxBytes = MAX_SCREENSHOT_BYTES } = {},
 ) {
     const urls = [
         ...new Set(apps.map((app) => app.screenshotUrl).filter(Boolean)),

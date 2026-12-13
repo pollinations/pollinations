@@ -90,9 +90,7 @@ test("admin grant records one claimable reward per user and campaign", async ({
     });
 });
 
-test("a pack grant credits paid pollen when claimed", async ({
-    accountToken,
-}) => {
+test("a pack grant adds paid credit when claimed", async ({ accountToken }) => {
     const db = drizzle(env.DB, { schema });
     const [user] = await db
         .select({
@@ -111,7 +109,7 @@ test("a pack grant credits paid pollen when claimed", async ({
         },
         body: JSON.stringify({
             campaignId: "paid-bonus-2026-08",
-            title: "Paid pollen bonus",
+            title: "Paid credit bonus",
             pollenAmount: 5,
             balanceBucket: "pack",
             githubUsernames: [user?.githubUsername ?? ""],

@@ -2,7 +2,7 @@ import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { rewards as rewardsTable } from "@shared/db/better-auth.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
-import { gt, sql } from "drizzle-orm";
+import { and, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
@@ -10,29 +10,24 @@ import { z } from "zod";
 import { ADMIN_USER_IDS } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { TOP_UP_QUEST_IDS } from "../services/quests/groups/account-setup.ts";
-import { BYOM_QUEST_IDS } from "../services/quests/groups/agent-usage.ts";
-import { BYOP_QUEST_IDS } from "../services/quests/groups/app-growth.ts";
 import { POLLINATIONS_AI_GITHUB_ID } from "../services/quests/groups/referrals.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
 } from "../services/tinybird.ts";
 
-// Every quest reward counts except the BYOP app-growth and BYOM model/agent
-// rewards, which pay for other people using what you built.
-const EXCLUDED_QUEST_IDS = new Set<string>([
-    ...BYOP_QUEST_IDS,
-    ...BYOM_QUEST_IDS,
-]);
 const SUPPORTER_QUEST_IDS = new Set<string>(TOP_UP_QUEST_IDS);
 
 const LEADERBOARD_CACHE_KEY = "quests:leaderboard:v1";
 const STANDINGS_CACHE_KEY = "quests:standings:v2";
 const LEADERBOARD_LIMIT = 50;
-// Rewards copied to Tinybird so far, as the last copied rowid.
-const REWARD_COPY_CURSOR_KEY = "quests:reward-copy:v2";
+// The last claim copied to Tinybird, as JSON {claimedAt (seconds), id}.
+const REWARD_COPY_CURSOR_KEY = "quests:reward-copy:v3";
+// A claim's time is set just before its write commits; the copy leaves the
+// latest minute to the next run so it never steps past a claim still saving.
+const REWARD_COPY_SETTLE_MS = 60_000;
 // 10 pages a run, paused so a full recopy never fills D1's 10-second
-// resource window: a recopy of every reward finishes within a few runs.
+// resource window: a recopy of every claim finishes within a few runs.
 const REWARD_COPY_PAGE_ROWS = 5_000;
 const REWARD_COPY_MAX_PAGES = 10;
 const REWARD_COPY_PAGE_PAUSE_MS = 5_000;
@@ -66,7 +61,7 @@ export const questLeaderboardRoutes = new Hono<Env>().get(
         summary: "Get Quest Leaderboard",
         security: [],
         description:
-            "Returns public aggregate totals and top contributors for quest rewards, excluding rewards for app growth and usage of published models and agents.",
+            "Returns public aggregate totals and top contributors for claimed quest rewards.",
         responses: {
             200: {
                 description: "Quest leaderboard",
@@ -92,18 +87,18 @@ export const questLeaderboardRoutes = new Hono<Env>().get(
     },
 );
 
-// The cron copies new rewards to Tinybird, then publishes both boards from
-// Tinybird's totals. Until a refresh succeeds, visitors keep the last boards.
-// Tinybird's user list syncs every 4 hours, so a new player can take that
-// long to appear.
+// Both boards count every claimed reward, by claim time. The cron copies new
+// claims to Tinybird, then publishes both boards from Tinybird's totals. Until
+// a refresh succeeds, visitors keep the last boards. Tinybird's user list
+// syncs every 4 hours, so a new player can take that long to appear.
 export async function refreshQuestBoards(
     env: CloudflareBindings,
     pagePauseMs = REWARD_COPY_PAGE_PAUSE_MS,
     now = new Date(),
 ): Promise<void> {
     try {
-        // Publish only once Tinybird has every reward, never partial boards.
-        if (!(await copyRewardsToTinybird(env, pagePauseMs))) return;
+        // Publish only once Tinybird has every claim, never partial boards.
+        if (!(await copyRewardsToTinybird(env, pagePauseMs, now))) return;
         const boards = await fetchQuestBoards(env, now);
         await Promise.all([
             env.KV.put(
@@ -117,37 +112,41 @@ export async function refreshQuestBoards(
     }
 }
 
-// Send rewards in insertion (rowid) order, in pages Tinybird confirms before
-// the cursor moves; a resent reward replaces its copy. Insertion order also
-// covers rewards saved late or backdated. Rewards are never deleted, so
-// rowids only grow; if a table rebuild ever renumbers them below the cursor,
-// copy everything again. Returns true once every reward is in Tinybird.
+// Send claimed rewards in (claimed_at, id) order, in pages Tinybird confirms
+// before the cursor moves; a resent reward replaces its copy. A claim is set
+// once and never undone, so each reward is sent once its claim has settled.
+// Returns true once every settled claim is in Tinybird.
 export async function copyRewardsToTinybird(
     env: CloudflareBindings,
     pagePauseMs: number,
+    now: Date,
     pageRows = REWARD_COPY_PAGE_ROWS,
 ): Promise<boolean> {
     const db = drizzle(env.DB);
-    const rowid = sql<number>`${rewardsTable}.rowid`;
-    const [{ lastRowid }] = await db
-        .select({ lastRowid: sql<number>`coalesce(max(${rowid}), 0)` })
-        .from(rewardsTable);
-    let after = Number((await env.KV.get(REWARD_COPY_CURSOR_KEY)) ?? 0);
-    if (after > lastRowid) after = 0;
+    const settled = new Date(now.getTime() - REWARD_COPY_SETTLE_MS);
+    let after: { claimedAt: number; id: string } = (await env.KV.get(
+        REWARD_COPY_CURSOR_KEY,
+        "json",
+    )) ?? { claimedAt: 0, id: "" };
     for (let page = 0; page < REWARD_COPY_MAX_PAGES; page++) {
         if (page > 0 && pagePauseMs > 0) await scheduler.wait(pagePauseMs);
         const rows = await db
             .select({
-                rowid,
                 id: rewardsTable.id,
                 userId: rewardsTable.userId,
                 questId: rewardsTable.questId,
                 pollenAmount: rewardsTable.pollenAmount,
                 earnedAt: rewardsTable.earnedAt,
+                claimedAt: sql<number>`${rewardsTable.claimedAt}`,
             })
             .from(rewardsTable)
-            .where(gt(rowid, after))
-            .orderBy(rowid)
+            .where(
+                and(
+                    sql`(${rewardsTable.claimedAt}, ${rewardsTable.id}) > (${after.claimedAt}, ${after.id})`,
+                    lte(rewardsTable.claimedAt, settled),
+                ),
+            )
+            .orderBy(rewardsTable.claimedAt, rewardsTable.id)
             .limit(pageRows);
         if (rows.length === 0) return true;
 
@@ -173,6 +172,9 @@ export async function copyRewardsToTinybird(
                         quest_id: row.questId,
                         pollen_amount: row.pollenAmount,
                         earned_at: tinybirdDateTime(row.earnedAt),
+                        claimed_at: tinybirdDateTime(
+                            new Date(row.claimedAt * 1000),
+                        ),
                     }),
                 )
                 .join("\n"),
@@ -193,15 +195,17 @@ export async function copyRewardsToTinybird(
             );
         }
 
-        after = rows[rows.length - 1].rowid;
-        await env.KV.put(REWARD_COPY_CURSOR_KEY, String(after));
+        const last = rows[rows.length - 1];
+        after = { claimedAt: last.claimedAt, id: last.id };
+        await env.KV.put(REWARD_COPY_CURSOR_KEY, JSON.stringify(after));
         if (rows.length < pageRows) return true;
     }
     return false;
 }
 
-// Admins and the pollinations-ai GitHub user don't compete; the query takes
-// the quest groups and these IDs so the rules stay defined here.
+// Admins and the pollinations-ai GitHub user (which also receives internal
+// automation credit) don't compete; the query takes these IDs and the top-up
+// quests so the rules stay defined here.
 async function fetchQuestBoards(
     env: CloudflareBindings,
     now: Date,
@@ -220,7 +224,6 @@ async function fetchQuestBoards(
             today_start: tinybirdDateTime(todayStart),
             admin_user_ids: ADMIN_USER_IDS.join(","),
             excluded_github_id: String(POLLINATIONS_AI_GITHUB_ID),
-            excluded_quest_ids: [...EXCLUDED_QUEST_IDS].join(","),
             supporter_quest_ids: [...SUPPORTER_QUEST_IDS].join(","),
         },
     );
@@ -245,9 +248,9 @@ function questBoardCutoffs(now: Date) {
     };
 }
 
-// One login's totals. quests and pollen: competing rewards outside the
-// excluded quests (all-time board). monthly and yesterday: every competing
-// reward this month, and the part earned before today (monthly race).
+// One login's claimed totals. quests: distinct quests claimed; pollen: all
+// claimed credit (all-time board). monthly and yesterday: credit claimed this
+// month, and the part claimed before today (monthly race).
 type QuestBoardRow = {
     githubLogin: string;
     quests: number;
@@ -265,7 +268,7 @@ type QuestBoards = {
 function rankQuestBoards(rows: QuestBoardRow[], now: Date): QuestBoards {
     const { period } = questBoardCutoffs(now);
     const contributors = rows
-        .filter((row) => row.quests > 0)
+        .filter((row) => row.pollen > 0)
         .map((row) => ({
             githubLogin: row.githubLogin,
             completedQuests: row.quests,

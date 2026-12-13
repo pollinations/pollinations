@@ -27,6 +27,9 @@ export const mediaItem = sqliteTable(
         }),
         appKeyId: text("app_key_id"),
         contentType: text("content_type").notNull(),
+        // The uploader's file name, "" when there was none. NULL until the
+        // media worker backfills a row written before this column existed.
+        name: text("name"),
         size: integer("size"),
         storedAt: text("stored_at"),
         checkAfter: integer("check_after", { mode: "timestamp" }),
@@ -40,6 +43,9 @@ export const mediaItem = sqliteTable(
             table.ownerUserId,
             table.createdAt,
         ),
+        index("idx_media_item_name_pending")
+            .on(table.id)
+            .where(sql`${table.name} IS NULL`),
         // Listing with an app-issued key filters by app as well.
         index("idx_media_item_owner_app_created").on(
             table.ownerUserId,

@@ -72,7 +72,7 @@ describe("Official app requests", () => {
     });
 });
 
-describe("Pollen spend by category", () => {
+describe("Credit spend by category", () => {
     const row = KPIS.find((item) => item.key === "pollenByCategory");
 
     it("graphs the top three regular categories by last completed week", () => {
@@ -533,12 +533,12 @@ describe("Paid share of spend", () => {
 });
 
 describe("gross margin row", () => {
-    it("measures Pollen revenue against cost, not Stripe cash", () => {
+    it("measures usage revenue against cost, not Stripe cash", () => {
         // Stripe cash that week was 2278 — using it would read −64%.
         expect(kpiValue(margin, marginWeek)).toBeCloseTo(-7.81, 1);
     });
 
-    it("blanks a week with no Pollen spent rather than reading zero", () => {
+    it("blanks a week with no credits spent rather than reading zero", () => {
         expect(kpiValue(margin, { pollenRevenue: 0, costUsd: 10 })).toBeNull();
     });
 });

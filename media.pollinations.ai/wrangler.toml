@@ -65,6 +65,9 @@ crons = ["* * * * *"]
 
 [env.staging.vars]
 MEDIA_ORIGIN = "https://staging.media.pollinations.ai"
+ENVIRONMENT = "staging"
+D1_CALL_TELEMETRY = "on"
+TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
 REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"
 
@@ -133,6 +136,11 @@ crons = ["* * * * *"]
 [env.production.vars]
 REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"  # 400 MiB in bytes
+# Records media's D1 calls in Tinybird d1_call_event (shared/d1-calls.ts).
+# TINYBIRD_INGEST_TOKEN comes from secrets/prod.vars.json.
+ENVIRONMENT = "production"
+D1_CALL_TELEMETRY = "on"
+TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
 
 # Keeps media's own log lines, such as upload attribution, for 7 days.
 # Invocation logs stay off: they record request URLs, which can carry ?key=,

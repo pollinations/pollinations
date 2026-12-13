@@ -349,7 +349,7 @@ export const BuyPollenPanel: FC<BuyPollenPanelProps> = ({
         </Surface>
         <Footnotes>
             {/* When auto top-up charges, stated before anyone turns it on.
-                "Paid": Quest Pollen doesn't trigger it. */}
+                "Paid": quest credit doesn't trigger it. */}
             <p className="flex items-start gap-1.5">
                 <RefreshIcon
                     aria-hidden="true"

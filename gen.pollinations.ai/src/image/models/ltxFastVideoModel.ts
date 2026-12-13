@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import { runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
@@ -25,8 +25,8 @@ export async function callLtxFastVideo(
     const fps = params.fps ?? 25;
     const aspectRatio =
         params.aspectRatio ??
-        closestRatioLogSpace(params.width, params.height, ["16:9", "9:16"]);
-    if (!["16:9", "9:16"].includes(aspectRatio)) {
+        closestRatioLogSpace(params.width, params.height, LTX_ASPECT_RATIOS);
+    if (!(LTX_ASPECT_RATIOS as readonly string[]).includes(aspectRatio)) {
         throw new UpstreamError(400, {
             message: "LTX 2.5 Fast supports 16:9 and 9:16.",
         });

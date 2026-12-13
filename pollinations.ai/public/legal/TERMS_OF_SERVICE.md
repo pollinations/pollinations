@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated: 2026-11-28**
+**Last updated: 2026-12-10**
 
 ## About Pollinations
 
@@ -69,7 +69,7 @@ If you publish an externally hosted community model, you are responsible for the
 
 Fees are per plan/order/invoice; currency is by default USD. Top-ups, including auto top-up charges, include a service fee shown before payment.
 
-**Balance.** Your balance is in-service credit, counted in US dollars, used only to pay for Pollinations API usage. We previously called it "Pollen"; the API and earlier documents may still use that name. Your balance is not legal tender, e-money, cryptocurrency, a deposit, a bank account balance, or stored value outside the Service. It is not transferable, withdrawable, or redeemable for cash except where required by law or expressly approved by us as a refund under these Terms.
+**Balance.** Your balance is in-service credit, counted in US dollars, used only to pay for Pollinations API usage. Older API field names and documents may use a different name for the same credit. Your balance is not legal tender, e-money, cryptocurrency, a deposit, a bank account balance, or stored value outside the Service. It is not transferable, withdrawable, or redeemable for cash except where required by law or expressly approved by us as a refund under these Terms.
 
 **Balances.** Your account may hold two types of credit:
 

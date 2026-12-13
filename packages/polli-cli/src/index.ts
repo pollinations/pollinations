@@ -102,6 +102,15 @@ if (process.argv.length <= 2) {
     program.help();
 }
 
+// A closed pipe (`polli models | head`) is a successful query with nowhere
+// to write, not a failure: ignore EPIPE and let the event loop drain with
+// exit code 0 (no process.exit, see ExitSignal). Other stream errors throw.
+for (const stream of [process.stdout, process.stderr]) {
+    stream.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPIPE") throw err;
+    });
+}
+
 program.parseAsync(process.argv).catch((err) => {
     if (err instanceof ExitSignal) {
         // Set the code and let the event loop drain: an immediate

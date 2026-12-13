@@ -39,6 +39,18 @@ export function parseMcpUsageHeaders(
     return receipt as McpUsageReceipt;
 }
 
+// Header values are ByteStrings and cannot contain line breaks. Tool names and
+// errors can be caller-controlled text with non-ASCII characters or emoji, so
+// replace them before Headers.set throws. Bound the value so a hostile name
+// cannot create an oversized header. The tool name comes from the caller's
+// JSON-RPC body and need not be a string at runtime.
+function headerValue(value: string, maxLength: number): string {
+    return String(value)
+        .replace(/[\r\n]+/g, " ")
+        .replace(/[^\t\x20-\x7e]/gu, "?")
+        .slice(0, maxLength);
+}
+
 export function withMcpUsageHeaders(
     response: Response,
     receipt: McpUsageReceipt | undefined,
@@ -46,7 +58,12 @@ export function withMcpUsageHeaders(
     if (!receipt) return response;
     const result = new Response(response.body, response);
     result.headers.set(MCP_USAGE_HEADERS.cost, String(receipt.cost));
-    result.headers.set(MCP_USAGE_HEADERS.tool, receipt.tool);
+    // Headers trim whitespace, so a blank name would arrive empty and Gen
+    // would reject the receipt as invalid.
+    result.headers.set(
+        MCP_USAGE_HEADERS.tool,
+        headerValue(receipt.tool, 128).trim() || "unknown",
+    );
     result.headers.set(MCP_USAGE_HEADERS.status, String(receipt.status));
     result.headers.set(MCP_USAGE_HEADERS.adjustmentId, receipt.adjustmentId);
     result.headers.set(
@@ -54,15 +71,9 @@ export function withMcpUsageHeaders(
         String(receipt.adjustmentUnits),
     );
     if (receipt.error) {
-        // Header values are ByteStrings. A tool error can contain non-ASCII
-        // text (a language name, an emoji); Headers.set throws on those, so
-        // replace them before attaching the receipt.
         result.headers.set(
             MCP_USAGE_HEADERS.error,
-            receipt.error
-                .replace(/[\r\n]+/g, " ")
-                .replace(/[^\t\x20-\x7e]/gu, "?")
-                .slice(0, 1000),
+            headerValue(receipt.error, 1000),
         );
     }
     return result;

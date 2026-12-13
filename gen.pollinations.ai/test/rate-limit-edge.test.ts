@@ -6,8 +6,7 @@ import {
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { hashIp } from "@shared/client-ip.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
-import { rateLimit } from "@shared/rate-limit.ts";
-import { recordDenial } from "@shared/rate-limit-metrics.ts";
+import { rateLimit, recordDenial } from "@shared/rate-limit.ts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";

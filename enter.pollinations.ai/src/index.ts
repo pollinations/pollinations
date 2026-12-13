@@ -5,6 +5,7 @@ import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
+import { recordDenial } from "@shared/rate-limit-metrics.ts";
 import { createCookieGetter } from "better-auth/cookies";
 import { parseCookies } from "better-call";
 import type { Context } from "hono";
@@ -75,6 +76,7 @@ const app = new Hono<Env>()
         }),
     )
     .use("*", requestId())
+    .use("*", recordDenial)
     .use("*", nameD1Caller)
     .use("*", logger)
     // Prevent search engines from indexing API responses (except docs)

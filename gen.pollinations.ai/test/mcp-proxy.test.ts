@@ -1370,3 +1370,59 @@ test.each([
         });
     },
 );
+
+test.for([
+    ["read_file", "repo.read_file"],
+    ["web_search_exa", "repo"],
+    ["constructor", "repo"],
+    ["private-marker", "repo"],
+])(
+    "only attributes a failed Repo receipt to its own registered tools (%s)",
+    async ([tool, source]) => {
+        const tinybird = createMockTinybird();
+        const mocks = createFetchMock({ tinybird });
+        await mocks.enable("tinybird");
+        onTestFinished(teardownFetchMock);
+        const { key } = await createTestApiKey();
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/mcp/repo", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    ...MCP_REQUEST,
+                    params: { name: "read_file", arguments: {} },
+                }),
+            }),
+            {
+                ...env,
+                REPO_MCP: {
+                    connect: env.REPO_MCP.connect,
+                    fetch: async () =>
+                        withMcpUsageHeaders(new Response("{}"), {
+                            status: 503,
+                            tool,
+                            error: "private-marker",
+                            cost: 0,
+                            adjustmentId: "repo.read_file.v1",
+                            adjustmentUnits: 1,
+                        }),
+                },
+            },
+            ctx,
+        );
+        expect(response.status).toBe(200);
+        await waitOnExecutionContext(ctx);
+        expect(tinybird.state.events[0]).toMatchObject({
+            errorSource: source,
+            errorMessage: "MCP repo failed (503 SERVICE_UNAVAILABLE)",
+            isBilledUsage: false,
+        });
+        expect(JSON.stringify(tinybird.state.events)).not.toContain(
+            "private-marker",
+        );
+    },
+);

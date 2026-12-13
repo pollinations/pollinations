@@ -18,6 +18,7 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    COMPOSIO_ROUTER_TOOLS,
     COMPOSIO_TOOL_CALL_COST,
     EXA_CONTENTS_PRICE_PER_PAGE,
     EXA_MAX_FETCH_URLS,
@@ -200,6 +201,9 @@ async function settleUsage(
                 ? `MCP ${server.id} failed (${usage.status} ${getErrorCode(usage.status)})`
                 : undefined,
     };
+    if (event.errorSource && isRegisteredTool(server, usage.tool)) {
+        event.errorSource += `.${usage.tool}`;
+    }
     c.executionCtx.waitUntil(
         sendToTinybird(
             event,
@@ -231,6 +235,23 @@ const perItemToolCosts: Partial<
         unitCost: EXA_CONTENTS_PRICE_PER_PAGE,
     },
 };
+
+// Metered tools need no fixed-price entry. Never infer a name from a
+// receipt's adjustment ID or trust a tool registered on a different server.
+const meteredTools: Partial<Record<string, ReadonlySet<string>>> = {
+    composio: COMPOSIO_ROUTER_TOOLS,
+    computer: new Set(["bash", "javascript"]),
+    ffmpeg: new Set(["runFfmpeg", "probeMedia"]),
+    visuals: new Set(["renderChart", "renderDiagram", "renderTable"]),
+};
+
+function isRegisteredTool(server: McpServerDefinition, tool: string) {
+    return (
+        Object.hasOwn(server.toolCallCosts ?? {}, tool) ||
+        perItemToolCosts[server.id]?.tool === tool ||
+        meteredTools[server.id]?.has(tool)
+    );
+}
 
 function mcpToolCallHoldPrice(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,

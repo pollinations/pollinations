@@ -4,7 +4,15 @@ import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { requireFile } from "../../lib/input-file.js";
 import { mimeTypeFor } from "../../lib/mime.js";
-import { getOutputMode, printInfo, printResult } from "../../lib/output.js";
+import {
+    fail,
+    getOutputMode,
+    printInfo,
+    printResult,
+} from "../../lib/output.js";
+
+const MAX_TRANSCRIPTION_BYTES = 50 * 1024 * 1024;
+const TOO_LARGE = "Transcription audio must be 50 MB or smaller.";
 
 export function createTranscribeCommand() {
     return new Command("transcribe")
@@ -18,11 +26,13 @@ export function createTranscribeCommand() {
         .option("--language <lang>", "Language hint (ISO code)")
         .action(async (file, opts) => {
             const isHuman = getOutputMode() === "human";
-            requireFile(file);
+            if (requireFile(file) > MAX_TRANSCRIPTION_BYTES) fail(TOO_LARGE);
             if (isHuman) printInfo("Transcribing...");
 
             try {
                 const buffer = readFileSync(file);
+                if (buffer.length === 0) fail("Transcription audio is empty.");
+                if (buffer.length > MAX_TRANSCRIPTION_BYTES) fail(TOO_LARGE);
                 const blob = new Blob([buffer], { type: mimeTypeFor(file) });
 
                 const formData = new FormData();

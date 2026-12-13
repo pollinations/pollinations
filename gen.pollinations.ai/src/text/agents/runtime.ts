@@ -42,6 +42,20 @@ type McpTool = Awaited<ReturnType<McpClient["tools"]>>[string];
 const MAX_STEPS = 24;
 const MAX_TOOL_CALLS = 48;
 const MCP_INITIALIZATION_TIMEOUT_MS = 15_000;
+const MCP_REQUEST_TIMEOUT_MS = 30_000;
+const MCP_CLOSE_TIMEOUT_MS = 5_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+        }),
+    ]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
 const STEP_LIMIT_MESSAGE =
     "The agent reached its maximum number of tool-use steps without a final answer.";
 
@@ -82,19 +96,45 @@ async function loadMcpTools(
             type: "http",
             url,
             headers: { Authorization: `Bearer ${apiKey}` },
-            // The MCP client asks for redirect "error", which workerd does
-            // not support. Use a valid fetch mode for the hosted endpoint.
-            fetch: async (input, init) =>
-                fetcher(input, {
-                    ...init,
-                    redirect: "follow",
-                }),
+            // workerd does not support redirect: "error"; enforce manual mode
+            // and explicitly refuse 3xx responses so Authorization is never forwarded.
+            fetch: async (input, init) => {
+                const targetUrl =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                if (new URL(targetUrl).origin !== new URL(url).origin) {
+                    throw new Error("Refusing cross-origin MCP subrequest");
+                }
+                const response = await withTimeout(
+                    fetcher(input, {
+                        ...init,
+                        redirect: "manual",
+                    }),
+                    MCP_REQUEST_TIMEOUT_MS,
+                    `MCP request to ${serverId}`,
+                );
+                if (response.status >= 300 && response.status < 400) {
+                    await response.body?.cancel().catch(() => {});
+                    throw new Error(
+                        `Refusing HTTP ${response.status} redirect from MCP server ${serverId}`,
+                    );
+                }
+                return response;
+            },
         },
     });
     const tools: Record<string, McpTool> = {};
 
     try {
-        for (const [name, definition] of Object.entries(await client.tools())) {
+        const discoveredTools = await withTimeout(
+            client.tools(),
+            MCP_INITIALIZATION_TIMEOUT_MS,
+            `MCP tool discovery for ${serverId}`,
+        );
+        for (const [name, definition] of Object.entries(discoveredTools)) {
             tools[`mcp__${serverId}__${name}`] = definition;
         }
         log.info("MCP_SERVER_LOADED: name={name} url={url} tools={tools}", {
@@ -144,7 +184,15 @@ async function createAgent(
         result.status === "fulfilled" ? [result.value] : [],
     );
     const close = async () => {
-        await Promise.all(loadedServers.map((server) => server.client.close()));
+        await Promise.allSettled(
+            loadedServers.map((server) =>
+                withTimeout(
+                    server.client.close(),
+                    MCP_CLOSE_TIMEOUT_MS,
+                    "MCP client close",
+                ),
+            ),
+        );
     };
     const failure = serverResults.find(
         (result) => result.status === "rejected",

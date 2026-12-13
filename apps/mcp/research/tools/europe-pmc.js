@@ -217,7 +217,9 @@ export const europePmcTools = [
                 .string()
                 .min(1)
                 .max(200)
-                .regex(/^[A-Za-z0-9._/():-]+$/)
+                .regex(
+                    /^(?:10\.\d{4,9}\/[A-Za-z0-9._/():;<>-]+|[A-Za-z0-9._/():-]+)$/,
+                )
                 .describe(
                     "PMID (32554568), DOI (10.1016/S0140-6736(20)30752-2), or PMCID (PMC7566194).",
                 ),

@@ -1826,12 +1826,87 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json([
+            {},
+            [
+                {
+                    countryiso3code: "",
+                    country: { id: "JP", value: "Japan" },
+                    date: "2021",
+                    value: 1,
+                },
+                {
+                    countryiso3code: "",
+                    country: { id: "US", value: "United States" },
+                    date: "2021",
+                    value: 2,
+                },
+                {
+                    countryiso3code: "BRA",
+                    country: { id: "BR", value: "Brazil" },
+                    date: "2021",
+                    value: 3,
+                },
+            ],
+        ]),
+    );
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["JP", "US", "BR"],
+        start_year: 2021,
+        end_year: 2021,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).countries, [
+        {
+            country: "Japan",
+            country_code: "JP",
+            observations: [{ year: "2021", value: 1 }],
+        },
+        {
+            country: "United States",
+            country_code: "US",
+            observations: [{ year: "2021", value: 2 }],
+        },
+        {
+            country: "Brazil",
+            country_code: "BRA",
+            observations: [{ year: "2021", value: 3 }],
+        },
+    ]);
+});
+
 test("abstract entity decoding preserves unknown names from Object.prototype", () => {
     assert.equal(
         abstractToText("<p>A &constructor; &amp; &unknown; B</p>"),
         "A &constructor; & &unknown; B",
     );
     assert.equal(abstractToText("&#65; &#x42; &lt;"), "A B <");
+});
+
+test("get_article accepts legacy publisher DOIs with SICI punctuation", async (t) => {
+    const doi =
+        "10.1002/(sici)1522-2683(20000301)21:5<889::aid-elps889>3.0.co;2-u";
+    const request = mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "www.ebi.ac.uk");
+        assert.equal(url.searchParams.get("query"), `DOI:"${doi}"`);
+        return Response.json({
+            resultList: {
+                result: [{ id: "10768773", source: "MED", doi }],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_article", { id: doi });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(value(result).doi, doi);
+    assert.equal(value(result).id, "10768773");
+    const invalid = await call(c, "get_article", { id: '10.1002/a"b' });
+    assert.equal(invalid.isError, true);
+    assert.equal(request.mock.callCount(), 1);
 });
 
 test("RFC section truncation distinguishes exact boundaries from omitted lines", () => {

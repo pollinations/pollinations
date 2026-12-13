@@ -20,7 +20,7 @@ import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
 import type { DeveloperEarningsRow } from "../components/activity/types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
-import { type ApiKey, SidebarKeys } from "../components/keys";
+import type { ApiKey } from "../components/keys";
 import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
@@ -29,16 +29,11 @@ import {
     SIGNED_OUT_NAV_ITEMS,
 } from "../components/layout/dashboard-theme.ts";
 import { OutageBanner } from "../components/layout/outage-banner.tsx";
-import { SidebarBalance, SidebarEarnings } from "../components/pollen";
 import {
     isOutOfCredit,
     OutOfPollenBanner,
 } from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
-import {
-    forgetSandboxCount,
-    SidebarSandboxes,
-} from "../components/sandboxes.tsx";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -92,7 +87,6 @@ export const Route = createFileRoute("/_dashboard")({
         // with the previous account's token.
         if (user?.id !== lastDashboardSession?.user?.id) {
             forgetSessionToken();
-            forgetSandboxCount();
         }
         lastDashboardSession = { user };
         return lastDashboardSession;
@@ -209,7 +203,6 @@ function DashboardLayout() {
                     <SignedOutAccountArea />
                 )
             }
-            showQuestStatus={Boolean(data.user)}
             signInBanner={
                 data.user || data.sessionUnavailable ? undefined : (
                     <DashboardSignInBanner />
@@ -218,71 +211,10 @@ function DashboardLayout() {
             rowStatus={
                 user
                     ? {
-                          pollen: (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.balance}>
-                                      {(balance) =>
-                                          balance ? (
-                                              // Both balances fit the row
-                                              // with one gap between them
-                                              // instead of each chip's padding.
-                                              <span className="flex flex-wrap items-center justify-end gap-x-2 pr-2 [&>*]:px-0!">
-                                                  <SidebarBalance
-                                                      kind="paid"
-                                                      balance={
-                                                          balance.packBalance
-                                                      }
-                                                  />
-                                                  {/* Quests' row shows what
-                                                      you can claim; what you
-                                                      claimed sits here. */}
-                                                  {(balance.tierBalance > 0 ||
-                                                      balance.questPollenRestricted) && (
-                                                      <SidebarBalance
-                                                          kind="tier"
-                                                          balance={
-                                                              balance.tierBalance
-                                                          }
-                                                          restricted={
-                                                              balance.questPollenRestricted
-                                                          }
-                                                      />
-                                                  )}
-                                              </span>
-                                          ) : (
-                                              <BalanceOutage />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
-                          ),
-                          "my-models": (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.earnings}>
-                                      {(earnings) =>
-                                          earnings && (
-                                              <SidebarEarnings {...earnings} />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
-                          ),
                           media: (
                               <span className="text-xs font-medium text-theme-text-soft">
                                   New!
                               </span>
-                          ),
-                          sandboxes: <SidebarSandboxes />,
-                          keys: (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.apiKeys}>
-                                      {(apiKeys) =>
-                                          apiKeys && (
-                                              <SidebarKeys apiKeys={apiKeys} />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
                           ),
                       }
                     : undefined
@@ -334,13 +266,8 @@ function DashboardLayout() {
     );
 }
 
-/** The Credits row's warning while the balance is down; the banner explains. */
-function BalanceOutage() {
-    return useOutage([BALANCE_PATH]) ? <SidebarBalance kind="paid" /> : null;
-}
-
-/** The usual balance error, or nothing during an outage: the Credits row
- * shows the warning then. */
+/** The usual balance error, or nothing during an outage: the outage banner
+ * explains then. */
 function WalletLoadError({ onRetry }: { onRetry: () => unknown }) {
     const outage = useOutage([BALANCE_PATH]);
     // The same resource as the Credits page's balance: one retry for both.

@@ -9,6 +9,8 @@ import {
     nextImageOperation,
     nextProbeAt,
     parseChatStream,
+    probe,
+    readBoundedText,
     recordProbe,
     textProbeResult,
 } from "./probes.js";
@@ -440,4 +442,64 @@ test("a fallback's success resets the backoff, like a direct one", () => {
         recordProbe(previous, { ...answer, timestamp: HOUR }).failures,
         0,
     );
+});
+
+test("probe bounds oversized text/image responses, cancels error bodies, and disables redirects", async () => {
+    const inits = [];
+    let cancelled = false;
+    const oversizedStream = new ReadableStream({
+        pull(controller) {
+            controller.enqueue(new Uint8Array(64).fill(65));
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+    const textRes = await probe(
+        "https://gen.test",
+        "sk_probe",
+        { name: "community/o/giant", category: "text" },
+        undefined,
+        {
+            maxBytes: 128,
+            fetchImpl: async (_url, init) => {
+                inits.push(init);
+                return new Response(oversizedStream, {
+                    status: 200,
+                    headers: { "x-request-id": "req-giant" },
+                });
+            },
+        },
+    );
+    assert.equal(inits[0].redirect, "error");
+    assert.equal(cancelled, true);
+    assert.equal(textRes.ok, false);
+    assert.equal(textRes.status, "PROTOCOL");
+    assert.match(textRes.protocolError, /maximum response size/i);
+    assert.equal(textRes.requestId, "req-giant");
+
+    let errorCancelled = false;
+    const errorStream = new ReadableStream({
+        start(controller) {
+            controller.enqueue(new TextEncoder().encode("huge error body"));
+        },
+        cancel() {
+            errorCancelled = true;
+        },
+    });
+    const errRes = await probe(
+        "https://gen.test",
+        "sk_probe",
+        { name: "community/o/err", category: "image" },
+        undefined,
+        {
+            fetchImpl: async () => new Response(errorStream, { status: 502 }),
+        },
+    );
+    assert.equal(errorCancelled, true);
+    assert.equal(errRes.ok, false);
+    assert.equal(errRes.status, 502);
+
+    const okRead = await readBoundedText(new Response("hello"), 10);
+    assert.deepEqual(okRead, { overflow: false, text: "hello" });
 });

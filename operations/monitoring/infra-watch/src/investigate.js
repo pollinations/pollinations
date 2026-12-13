@@ -174,6 +174,7 @@ export async function pipe(name, params, { tinybirdToken, fetchImpl }) {
     return withTimeout(TOOL_TIMEOUT_MS, async (signal) => {
         const res = await fetchImpl(url, {
             headers: { authorization: `Bearer ${tinybirdToken}` },
+            redirect: "error",
             signal,
         });
         if (!res.ok) {
@@ -340,6 +341,7 @@ async function chat(
                 tool_choice: offerTools ? "auto" : "none",
             }),
         }),
+        redirect: "error",
         signal,
     });
     if (!res.ok) {
@@ -350,8 +352,12 @@ async function chat(
 }
 
 async function runTool(tools, call) {
-    const tool = tools[call.function?.name];
-    if (!tool) return { error: "unknown tool" };
+    const name = call.function?.name;
+    const tool =
+        typeof name === "string" && Object.hasOwn(tools, name)
+            ? tools[name]
+            : null;
+    if (typeof tool !== "function") return { error: "unknown tool" };
     try {
         return await tool(JSON.parse(call.function.arguments || "{}"));
     } catch {

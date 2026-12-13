@@ -38,6 +38,7 @@ export async function send(url, body, { fetchImpl = fetch, sleep } = {}) {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify(body),
+                    redirect: "error",
                     signal,
                 }),
             );
@@ -48,6 +49,7 @@ export async function send(url, body, { fetchImpl = fetch, sleep } = {}) {
             const saved = await res.json?.().catch(() => null);
             return saved ?? true;
         }
+        res?.body?.cancel?.().catch?.(() => {});
         if (res && res.status < 500 && res.status !== 429) return false;
         if (attempt === MAX_TRIES) break;
         const header = res?.headers?.get?.("retry-after");
@@ -135,9 +137,10 @@ export async function edit(url, id, body, { fetchImpl = fetch } = {}) {
                           method: "PATCH",
                           headers: { "content-type": "application/json" },
                           body: JSON.stringify(body),
+                          redirect: "error",
                           signal,
                       }
-                    : { method: "DELETE", signal },
+                    : { method: "DELETE", redirect: "error", signal },
             ),
         );
         res.body?.cancel();

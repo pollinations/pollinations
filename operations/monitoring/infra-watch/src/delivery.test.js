@@ -252,3 +252,33 @@ test("a Discord account linked on Enter wins over the map, which covers owners w
         new: "555555555555555555",
     });
 });
+
+test("send and edit disable redirects and cancel non-OK response bodies", async () => {
+    const inits = [];
+    let cancelled = 0;
+    const fetchImpl = async (_url, init) => {
+        inits.push(init);
+        return {
+            ok: false,
+            status: 400,
+            headers: { get: () => null },
+            body: {
+                cancel: async () => {
+                    cancelled++;
+                },
+            },
+        };
+    };
+    assert.equal(
+        await send("https://x.test/h", { content: "hi" }, { fetchImpl, sleep: noSleep }),
+        false,
+    );
+    assert.equal(cancelled, 1);
+    assert.equal(inits[0].redirect, "error");
+
+    assert.equal(
+        await edit("https://x.test/h", "123", { content: "hi" }, { fetchImpl }),
+        false,
+    );
+    assert.equal(inits[1].redirect, "error");
+});

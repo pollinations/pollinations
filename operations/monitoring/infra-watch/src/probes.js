@@ -4,6 +4,8 @@ import { withTimeout } from "./delivery.js";
 const HOUR_MS = 60 * 60 * 1000;
 const TEXT_TIMEOUT_MS = 45_000;
 const IMAGE_TIMEOUT_MS = 150_000;
+export const MAX_TEXT_PROBE_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_PROBE_BYTES = 12 * 1024 * 1024;
 
 // Retry budget only: this state never decides model visibility or health.
 // A model is probed again 4 hours after its last probe, doubling with each
@@ -267,7 +269,38 @@ export function imageProbeResult(response, body) {
 // One probe of a community model through gen, with `key`. Image models
 // alternate as above, from the operation in `previous`. The timeout covers
 // the whole body read, so a stalled stream can't hang the batch.
-export async function probe(gen, key, model, previous) {
+export async function readBoundedText(res, maxBytes) {
+    if (!res.body) return { overflow: false, text: "" };
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let text = "";
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value || value.byteLength === 0) continue;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel().catch(() => {});
+                return { overflow: true, text: "" };
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return { overflow: false, text };
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+export async function probe(
+    gen,
+    key,
+    model,
+    previous,
+    { fetchImpl = fetch, maxBytes } = {},
+) {
     const timestamp = Date.now();
     const image = model.category === "image";
     const operation = image
@@ -278,20 +311,46 @@ export async function probe(gen, key, model, previous) {
         ? imageProbeRequest(model, marker, operation)
         : textProbeRequest(model, marker);
     const base = { model: model.name, operation };
+    const limit =
+        maxBytes ?? (image ? MAX_IMAGE_PROBE_BYTES : MAX_TEXT_PROBE_BYTES);
     try {
         const result = await withTimeout(
             image ? IMAGE_TIMEOUT_MS : TEXT_TIMEOUT_MS,
             async (signal) => {
-                const res = await fetch(`${gen}${requestPath}`, {
+                const res = await fetchImpl(`${gen}${requestPath}`, {
                     method: "POST",
                     headers: {
                         authorization: `Bearer ${key}`,
                         "content-type": "application/json",
                     },
                     body: JSON.stringify(body),
+                    redirect: "error",
                     signal,
                 });
-                const text = await res.text();
+                if (!res.ok) {
+                    await res.body?.cancel?.().catch?.(() => {});
+                    return image
+                        ? imageProbeResult(res, "")
+                        : textProbeResult(res, "", marker);
+                }
+                const { overflow, text } = await readBoundedText(res, limit);
+                if (overflow) {
+                    return image
+                        ? {
+                              ok: false,
+                              status: "INVALID",
+                              requestId: res.headers.get("x-request-id"),
+                          }
+                        : {
+                              ok: false,
+                              status: "PROTOCOL",
+                              protocolError:
+                                  "stream exceeded maximum response size",
+                              modelUsed: res.headers.get("x-model-used"),
+                              servedModel: undefined,
+                              requestId: res.headers.get("x-request-id"),
+                          };
+                }
                 return image
                     ? imageProbeResult(res, text)
                     : textProbeResult(res, text, marker);

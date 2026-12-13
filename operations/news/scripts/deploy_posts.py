@@ -289,7 +289,7 @@ def links_for(app: dict) -> dict:
 
 def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     """The post: one card titled with the PR's change, the text's bullets with known links only,
-    a line of labels (Area, PR), the picture, and the author, Source and merge time."""
+    a line of labels (Area, PR, change counts), the picture, and the author and merge time."""
     title, _, rest = text.strip().partition("\n")
     # A trailing slash added or dropped by the writer still matches.
     allowed = {url.rstrip("/") for url in links_for(app).values()}
@@ -298,13 +298,15 @@ def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
         rest += f"\n\n🔗 [{app['app_name']}]({app['app_url']})"
     # Inline code is the only text with a background that Discord gives a card.
     labels = " ".join(f"`{label}`" for label in (fields.get("area"), f"PR #{pr['number']}") if label)
-    footer = " · ".join(filter(None, (pr["user"]["login"], fields.get("source"))))
+    additions, deletions, files = pr.get("additions"), pr.get("deletions"), pr.get("changed_files")
+    if None not in (additions, deletions, files):
+        labels += f" `+{additions:,} −{deletions:,} · {files:,} {'file' if files == 1 else 'files'}`"
     embed = {
         "title": safe_truncate(title.strip("#* "), 256),
         "url": pr["html_url"],
         "description": "\n\n".join(filter(None, (safe_truncate(rest.strip(), 3900), labels))),
         "image": {"url": "attachment://image.jpg"},  # the picture send_discord uploads, under the text
-        "footer": {"text": footer, "icon_url": pr["user"]["avatar_url"]},
+        "footer": {"text": pr["user"]["login"], "icon_url": pr["user"]["avatar_url"]},
         "timestamp": pr["merged_at"],
     }
     # A field the PR lacks is left out, never sent empty or guessed.

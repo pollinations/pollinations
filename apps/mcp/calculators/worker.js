@@ -83,16 +83,19 @@ const handler = createMcpHandler(
                 },
                 async (args) => {
                     const result = await run(args);
+                    const text =
+                        typeof result === "string"
+                            ? result
+                            : JSON.stringify(result);
+                    // Same output ceiling as the research worker: refuse the
+                    // whole result instead of shipping a partial or oversized
+                    // payload back through Gen.
+                    if (new TextEncoder().encode(text).length > 512 * 1024)
+                        throw new Error(
+                            "Result exceeds 512 KiB; narrow the inputs. No partial result returned.",
+                        );
                     return {
-                        content: [
-                            {
-                                type: "text",
-                                text:
-                                    typeof result === "string"
-                                        ? result
-                                        : JSON.stringify(result),
-                            },
-                        ],
+                        content: [{ type: "text", text }],
                     };
                 },
             );

@@ -109,6 +109,30 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("worker refuses a result over 512 KiB instead of shipping it", async (t) => {
+    const client = await clientFor(t);
+    // 100 000 CJK chars are a legal input; percent-encoding each to %E3%81%82
+    // yields a ~900 KB result, 12x the input size.
+    const result = await client.callTool({
+        name: "transform_encoding",
+        arguments: {
+            text: "あ".repeat(100000),
+            format: "url",
+            direction: "encode",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /512 KiB/);
+});
+test("worker still returns results under the cap", async (t) => {
+    const client = await clientFor(t);
+    const encoded = await call(client, "transform_encoding", {
+        text: "あ",
+        format: "url",
+        direction: "encode",
+    });
+    assert.equal(encoded.output, "%E3%81%82");
+});
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {

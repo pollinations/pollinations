@@ -3133,7 +3133,7 @@ test("Bee Census quest pays 3 credits once for the user's own labelled survey is
     ]);
 });
 
-test("Feature wish quest pays $1 once per person for any answer, however many wishes they open", async ({
+test("Feature wish quest pays $2 once per person for any answer, however many wishes they open", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -3167,7 +3167,7 @@ test("Feature wish quest pays $1 once per person for any answer, however many wi
     const paidOnce = [
         {
             idempotencyKey: `quest:feature_wish:github:${user.githubId}`,
-            pollenAmount: 1,
+            pollenAmount: 2,
         },
     ];
 

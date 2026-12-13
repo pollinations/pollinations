@@ -194,10 +194,10 @@ const honeyCensusQuest: QuestDefinition = {
 const featureWishQuest: QuestDefinition = {
     id: "feature_wish",
     title: "The one feature you want most",
-    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $${ISSUE_REPORT_REWARD}.`,
+    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you earn another $${ISSUE_REPORT_REWARD}.`,
     category: "community",
     scope: "perUser",
-    rewardAmount: 1,
+    rewardAmount: 2,
     balanceBucket: "tier",
     url: `https://github.com/${REPO}/issues/new?template=feature-wish.yml`,
 };

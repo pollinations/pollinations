@@ -263,18 +263,10 @@ export async function loginWithDeviceFlow(
 
 const login = new Command("login")
     .description("Authenticate with Pollinations")
-    .addOption(
-        new Option(
-            "--token <key>",
-            "Secret API key (sk_) for direct auth",
-        ).hideHelp(),
-    )
     .option("--with-token", "Read an existing API key from stdin")
     .option("--no-browser", "Print URL instead of opening browser")
     .action(async (opts: LoginOptions) => {
-        if (opts.token) {
-            await authenticateWithKey(assertApiKey(opts.token));
-        } else if (opts.withToken) {
+        if (opts.withToken) {
             const key = assertApiKey(await readStdinToken());
             await authenticateWithKey(key);
         } else {

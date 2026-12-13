@@ -2488,3 +2488,56 @@ test("the envd proxy serves only sandboxes gen made", async () => {
     expect(own.status).toBe(200);
     expect(await own.text()).toBe("envd says hi");
 });
+
+test("peekResponsePrefix and readResponsePrefix bound untrusted 502 bodies without buffering", async () => {
+    const { peekResponsePrefix, readResponsePrefix } = await import(
+        "../src/routes/e2b.ts"
+    );
+
+    let chunksPulled = 0;
+    let cancelled = false;
+    const makeStream = (totalChunks: number) =>
+        new ReadableStream<Uint8Array>({
+            pull(controller) {
+                chunksPulled += 1;
+                if (chunksPulled > totalChunks) {
+                    controller.close();
+                    return;
+                }
+                controller.enqueue(new Uint8Array(1024).fill(65));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+
+    const peeked = await peekResponsePrefix(
+        new Response(makeStream(50), { status: 502 }),
+        4096,
+    );
+    expect(peeked.prefix.length).toBe(4096);
+    expect(chunksPulled).toBeLessThanOrEqual(5);
+    expect(peeked.response.status).toBe(502);
+    const full = await peeked.response.text();
+    expect(full.length).toBe(50 * 1024);
+
+    chunksPulled = 0;
+    cancelled = false;
+    const prefix = await readResponsePrefix(
+        new Response(makeStream(50), { status: 502 }),
+        4096,
+    );
+    expect(prefix.length).toBe(4096);
+    expect(chunksPulled).toBeLessThanOrEqual(5);
+    expect(cancelled).toBe(true);
+
+    const notFound = await peekResponsePrefix(
+        new Response(
+            JSON.stringify({ message: "The sandbox was not found" }),
+            { status: 502 },
+        ),
+        4096,
+    );
+    expect(notFound.prefix.includes("sandbox was not found")).toBe(true);
+    await notFound.response.body?.cancel();
+});

@@ -21,6 +21,7 @@ import {
 } from "./observability/request-inputs.ts";
 import type { PricingInput } from "./registry/cost-variants.ts";
 import type { Usage } from "./registry/registry.ts";
+import { readResponseText } from "./response-bytes.ts";
 import { getRoutePath } from "./util.ts";
 
 export type ErrorVariables = {
@@ -111,6 +112,8 @@ export function collectUpstreamHeaders(
     return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
+const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
+
 export async function ensureUpstreamOk(
     response: Response,
     requestUrl: string | URL,
@@ -118,10 +121,23 @@ export async function ensureUpstreamOk(
     if (response.ok) return response;
     let responseBody: string | undefined;
     let cause: unknown;
+    let oversized = false;
     try {
-        responseBody = await response.text();
+        responseBody = await readResponseText(
+            response,
+            MAX_UPSTREAM_ERROR_BODY_BYTES,
+            () => {
+                oversized = true;
+                return new Error("upstream error body is too large");
+            },
+        );
     } catch (error) {
-        cause = error;
+        // A body over the cap is a diagnostic limitation, not the cause of
+        // the upstream failure; leave cause undefined so the status-based
+        // message is used instead of exposing the size guard.
+        if (!oversized) cause = error;
+    } finally {
+        await response.body?.cancel().catch(() => undefined);
     }
     const rawMessage =
         (responseBody && extractUpstreamMessage(responseBody)) ||
@@ -765,11 +781,12 @@ function toTinybirdErrorEvent(
     };
 }
 
-function truncateString(
+export function truncateString(
     value: string | undefined,
     maxLength: number,
 ): string | undefined {
     if (!value) return undefined;
-    if (value.length <= maxLength) return value;
-    return `${value.slice(0, maxLength)}...`;
+    const characters = [...value];
+    if (characters.length <= maxLength) return value;
+    return `${characters.slice(0, maxLength).join("")}...`;
 }

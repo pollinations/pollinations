@@ -1056,7 +1056,9 @@ describe("generateTextPortkey", () => {
             await generateTextPortkey(
                 [{ role: "user", content: "hello" }],
                 {
-                    model: "gpt-5.6-luna",
+                    // A model outside the catalog has no transform that could
+                    // drop `stop`, so the adapter's own guard still applies.
+                    model: "community-responses-model",
                     stop: ["END"],
                     modelConfig: azureModelConfig,
                 },

@@ -281,7 +281,6 @@ describe("processParameters", () => {
                         presence_penalty: 0.5,
                         repetition_penalty: 1.1,
                         max_tokens: 128,
-                        stop: ["END"],
                         logprobs: true,
                     };
                     const transformed = await transform(messages, options);
@@ -311,7 +310,6 @@ describe("processParameters", () => {
                     expect(result.options).toMatchObject({
                         stream,
                         max_completion_tokens: 128,
-                        stop: ["END"],
                         logprobs: true,
                     });
                     expect(result.options.stream_options).toEqual(

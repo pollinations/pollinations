@@ -127,6 +127,10 @@ const omitOpenAISampling = omitParameters(
     "repetition_penalty",
     "seed",
 );
+// Azure-hosted GPT rejects `stop` with "Unsupported parameter", which fails
+// the whole request. Dropping it keeps Chat Completions and Messages working
+// instead of erroring for callers that send a stop sequence (#22426).
+const azureGptTransform = pipe(omitOpenAISampling, omitParameters("stop"));
 const omitClaudeSampling = omitParameters("temperature", "top_p", "top_k");
 
 interface ModelDefinition {
@@ -273,13 +277,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.4-nano",
         config: portkeyConfig["gpt-5.4-nano"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: maxToXhigh,
     },
     {
         name: "openai/gpt-5-nano",
         config: portkeyConfig["gpt-5-nano-2025-08-07"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: maxToHigh,
     },
     {
@@ -299,7 +303,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.3-codex",
         config: portkeyConfig["gpt-5.3-codex"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: maxToXhighAndMinimalToLow,
         useResponsesApi: true,
     },
@@ -335,7 +339,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.4",
         config: portkeyConfig["gpt-5.4"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: maxToXhigh,
     },
     {
@@ -348,13 +352,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.4-mini",
         config: portkeyConfig["gpt-5.4-mini"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: maxToXhigh,
     },
     {
         name: "openai/gpt-5.5",
         config: portkeyConfig["gpt-5.5"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: maxToXhighAndMinimalToLow,
     },
     {
@@ -374,7 +378,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.6-sol",
         config: portkeyConfig["gpt-5.6-sol"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
     },
@@ -416,7 +420,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.6-terra",
         config: portkeyConfig["gpt-5.6-terra"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
     },
@@ -437,7 +441,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.6-luna",
         config: portkeyConfig["gpt-5.6-luna"],
-        transform: omitOpenAISampling,
+        transform: azureGptTransform,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
     },
@@ -849,12 +853,12 @@ const models: ModelDefinition[] = [
     {
         name: "x-ai/grok-4.6",
         config: portkeyConfig["grok-4.6"],
-        transform: grok46Effort,
+        transform: pipe(grok46Effort, omitParameters("stop")),
     },
     {
         name: "x-ai/grok-4.7",
         config: portkeyConfig["grok-4.7"],
-        transform: grok46Effort,
+        transform: pipe(grok46Effort, omitParameters("stop")),
     },
     {
         name: "x-ai/grok-4.7:azure:datazone",

@@ -90,6 +90,7 @@ import {
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
 import { decisionForm, questionTypeLabel, URGENCY_EXAMPLE } from "./decision";
+import { imageDimensions, minImageSide } from "./image-dimensions";
 import {
     type ImageFormats,
     imageActionLabel,
@@ -1707,12 +1708,8 @@ export function Playground({
         format !== "gif" &&
         currentModel?.category === "image" &&
         currentModel.resolutions.length === 0;
-    const imageSize = customSize
-        ? {
-              width: Number(width) || undefined,
-              height: Number(height) || undefined,
-          }
-        : {};
+    const dimensions = customSize ? imageDimensions(width, height) : null;
+    const imageSize = dimensions?.size ?? {};
     // A blank field sends the shown random seed. It changes only after a
     // success, so resending a failed run reuses the same generation and cache.
     const requestSeed = Number(seed) || autoSeed;
@@ -1764,7 +1761,7 @@ export function Playground({
           ? "/v1/audio/speech"
           : currentAudioEndpoint;
     const routePrompt = videoWithoutPrompt ? "generate" : prompt.trim();
-    const apiUrl = currentModel
+    const previewApiUrl = currentModel
         ? apiMethod === "POST"
             ? `${API_BASE_URL}${postEndpoint}`
             : `${API_BASE_URL}/${currentModel.category}/${encodeURIComponent(
@@ -1815,6 +1812,7 @@ export function Playground({
                   ),
               )}`
         : null;
+    const apiUrl = dimensions?.error ? null : previewApiUrl;
 
     useEffect(() => {
         if (!currentModel) return;
@@ -2170,12 +2168,13 @@ export function Playground({
             : undefined;
 
     /** Why the button cannot fire, or null when it can. Shown beside the button. */
+    const formError = inputError ?? dimensions?.error;
     const blockedReason = recording
         ? "Finish recording first"
         : needsSignIn
           ? null
-          : inputError
-            ? inputError
+          : formError
+            ? formError
             : needsEditImage
               ? "Add an image to edit"
               : missingInput
@@ -2897,7 +2896,9 @@ export function Playground({
                                                                 className="w-24 min-w-0 px-2"
                                                                 type="number"
                                                                 hideNumberSteppers
-                                                                min={1}
+                                                                min={
+                                                                    minImageSide
+                                                                }
                                                                 step={1}
                                                                 placeholder="Auto"
                                                                 value={value}

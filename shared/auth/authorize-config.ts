@@ -9,6 +9,12 @@ import {
  * comma-separated format (`permissions=usage,keys`).
  */
 export function parseScopeList(val: unknown): string[] | null {
+    // The router JSON-encodes arrays in search params, so a scope list passed
+    // to navigate() (as /device does) comes back as an array.
+    if (Array.isArray(val))
+        return parseScopeList(
+            val.filter((item) => typeof item === "string").join(" "),
+        );
     if (typeof val !== "string" || !val) return null;
     const items = val
         .split(/[\s,]+/)

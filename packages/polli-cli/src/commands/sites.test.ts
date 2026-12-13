@@ -10,10 +10,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setKeyOverride } from "../lib/config.js";
+import { setOutputMode } from "../lib/output.js";
 import {
     assetType,
     collectSiteFiles,
     siteRoot,
+    sitesCommand,
     verifySiteFiles,
 } from "./sites.js";
 
@@ -195,4 +198,35 @@ describe("verifySiteFiles", () => {
             }
         },
     );
+});
+
+describe("sites delete", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        setKeyOverride(undefined);
+        setOutputMode("human");
+    });
+
+    it("emits the deleted site name as JSON", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+            Response.json({ name: "demo" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+
+        await sitesCommand.parseAsync(["delete", "demo"], { from: "user" });
+
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toMatch(/\/account\/sites\/demo$/);
+        expect(init.method).toBe("DELETE");
+        expect(JSON.parse(stdout)).toEqual({ name: "demo" });
+    });
 });

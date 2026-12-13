@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -32,14 +33,6 @@ const H3_MAX_RESOLUTIONS = {
     "768p": "768P",
     "1080p": "1080P",
 } as const;
-const H3_MAX_ASPECT_RATIOS = [
-    "21:9",
-    "16:9",
-    "4:3",
-    "1:1",
-    "3:4",
-    "9:16",
-] as const;
 
 interface H3QueueSubmission {
     status_url?: string;
@@ -312,7 +305,7 @@ async function callFalMinimaxMaxVariant(
                               ? closestRatioLogSpace(
                                     safeParams.width,
                                     safeParams.height,
-                                    H3_MAX_ASPECT_RATIOS,
+                                    MINIMAX_H3_MAX_ASPECT_RATIOS,
                                 )
                               : "16:9"),
                       ...(safeParams.reference_images?.length
@@ -346,7 +339,7 @@ async function callFalMinimaxMaxVariant(
                                 ? closestRatioLogSpace(
                                       safeParams.width,
                                       safeParams.height,
-                                      H3_MAX_ASPECT_RATIOS,
+                                      MINIMAX_H3_MAX_ASPECT_RATIOS,
                                   )
                                 : "16:9"),
                     }),

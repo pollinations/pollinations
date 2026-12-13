@@ -14,8 +14,10 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const here = new URL(".", import.meta.url).pathname;
+// fileURLToPath decodes %20, so a checkout path with spaces still resolves.
+const here = fileURLToPath(new URL(".", import.meta.url));
 const wrangler = `${here}../../../gen.pollinations.ai/wrangler.toml`;
 // Staging first: the builder box runs there, and a broken image fails there
 // before production imports it.

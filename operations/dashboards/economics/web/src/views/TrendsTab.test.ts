@@ -28,10 +28,10 @@ it("renders charts and unknown values without repeating the reconciliation messa
     expect(html).not.toContain('aria-label="Expenses before credits scope"');
     expect(html).not.toContain("Company performance");
     expect(html.match(/<svg[^>]+aria-label=/g)).toHaveLength(7);
-    expect(html).not.toContain("Retained over time · Pollen");
+    expect(html).not.toContain("Retained over time · Credits");
     expect(html).not.toContain("Monthly details");
     expect(html).not.toContain("Provider credit dates &amp; limits");
-    expect(html).toContain("Pollen consumed. Pollen by month");
+    expect(html).toContain("Credits consumed. Credits by month");
     expect(html).toContain("Quest serving costs");
     expect(html).not.toContain('aria-label="Trends focus"');
     expect(html).not.toContain("No wallet snapshot");
@@ -92,7 +92,7 @@ it("shows only available 2026 history in the twelve-month view", () => {
     expect(html).not.toContain("2025");
 });
 
-it("omits current balances while retaining monthly Pollen activity", () => {
+it("omits current balances while retaining monthly credit usage", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-15T12:00:00Z"));
     const html = renderToStaticMarkup(
@@ -115,11 +115,11 @@ it("omits current balances while retaining monthly Pollen activity", () => {
     );
     expect(html).not.toContain("Latest recorded balances");
     expect(html).not.toContain("Recorded provider credits");
-    expect(html).not.toContain("Unspent Paid Pollen");
-    expect(html).not.toContain("Unspent Quest Pollen");
+    expect(html).not.toContain("Unspent Paid credit");
+    expect(html).not.toContain("Unspent Quest credit");
     expect(html).not.toContain("1,234");
     expect(html).not.toContain("4,567");
-    expect(html).toContain("Pollen consumed");
+    expect(html).toContain("Credits consumed");
     expect(html).toContain("Quest serving costs");
 });
 

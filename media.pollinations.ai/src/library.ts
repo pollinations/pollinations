@@ -1,8 +1,10 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { type D1Env, rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import { mediaExtension } from "@shared/db/media-catalog.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
     type MediaLibraryPage,
+    type MediaType,
 } from "@shared/media-library.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
@@ -26,7 +28,10 @@ import { mediaUrl } from "./media-upload.ts";
 export type ListOptions = {
     limit: number;
     cursor?: string;
-    mediaOnly?: boolean;
+    // Searches upload names and tags, and the model of generated files.
+    q?: string;
+    source?: "uploaded" | "generated";
+    type?: MediaType;
 };
 type Receipt = { id: string; received_at: number; stored_at: string };
 export type LibraryEnv = {
@@ -44,8 +49,16 @@ export type LibraryEnv = {
                 ids?: string[];
                 before_time?: number;
                 before_id?: string;
+                model?: string;
+                media_type?: string;
             },
         ) => Promise<Receipt[]>;
+        removals: (
+            userId: string,
+            appId: string | null,
+            ids: string[],
+        ) => Promise<{ id: string; removed_at: number }[]>;
+        remove: (userId: string, appId: string | null, id: string) => unknown;
     };
 };
 
@@ -82,35 +95,47 @@ export async function listLibrary(
     const before = cursor && cursor.createdAt.getTime() / 1000;
     const db = getDb(env.DB);
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
+    const withUploads = options.source !== "generated";
+    const withGenerated =
+        options.source !== "uploaded" && options.type !== "other";
     const [uploads, recent, extended] = await Promise.all([
-        listOwnerMedia(db, {
-            ownerUserId: userId,
-            appKeyId: appId,
-            cursor,
-            limit,
-            mediaOnly: options.mediaOnly,
-        }),
-        env.LIBRARY_RECEIPTS.list(userId, appId, {
-            limit: limit + 1,
-            ...(cursor && { before_time: before, before_id: cursor.id }),
-        }),
-        db
-            .select({
-                id: mediaExtension.id,
-                stored_at: mediaExtension.storedAt,
-                received_at: received,
-                expires: sql<number>`max(${mediaExtension.expiresAt})`,
-            })
-            .from(mediaExtension)
-            .where(extensionScope(userId, appId))
-            .groupBy(mediaExtension.id, mediaExtension.storedAt)
-            .having(
-                cursor
-                    ? sql`(${received}, ${mediaExtension.id}) < (${before}, ${cursor.id})`
-                    : undefined,
-            )
-            .orderBy(sql`${received} DESC, ${mediaExtension.id} DESC`)
-            .limit(limit + 1),
+        withUploads
+            ? listOwnerMedia(db, {
+                  ownerUserId: userId,
+                  appKeyId: appId,
+                  cursor,
+                  limit,
+                  q: options.q,
+                  mediaType: options.type,
+              })
+            : { items: [], hasMore: false, nextCursor: null },
+        withGenerated
+            ? env.LIBRARY_RECEIPTS.list(userId, appId, {
+                  limit: limit + 1,
+                  ...(cursor && { before_time: before, before_id: cursor.id }),
+                  model: options.q,
+                  media_type: options.type,
+              })
+            : [],
+        withGenerated
+            ? db
+                  .select({
+                      id: mediaExtension.id,
+                      stored_at: mediaExtension.storedAt,
+                      received_at: received,
+                      expires: sql<number>`max(${mediaExtension.expiresAt})`,
+                  })
+                  .from(mediaExtension)
+                  .where(extensionScope(userId, appId))
+                  .groupBy(mediaExtension.id, mediaExtension.storedAt)
+                  .having(
+                      cursor
+                          ? sql`(${received}, ${mediaExtension.id}) < (${before}, ${cursor.id})`
+                          : undefined,
+                  )
+                  .orderBy(sql`${received} DESC, ${mediaExtension.id} DESC`)
+                  .limit(limit + 1)
+            : [],
     ]);
 
     const candidates: Candidate[] = [
@@ -190,6 +215,22 @@ export async function listLibrary(
             );
         for (const row of saved) remember(row, row.expires);
     }
+    // Tinybird already hides removed receipts. An Extend row outlives its
+    // receipt, so check it against the removals too: one made from a
+    // delivery before the removal stays hidden.
+    const extendedIds = [
+        ...new Set(
+            extended
+                .map((row) => row.id)
+                .filter((id) => generatedIds.includes(id)),
+        ),
+    ];
+    const removedAt = new Map(
+        (extendedIds.length
+            ? await env.LIBRARY_RECEIPTS.removals(userId, appId, extendedIds)
+            : []
+        ).map((row) => [row.id, row.removed_at]),
+    );
     const items = await Promise.all(
         scanned.map(async (row) => {
             const object = await env.MEDIA_BUCKET.head(row.id);
@@ -210,11 +251,28 @@ export async function listLibrary(
                     return null;
             }
             let expires = object.uploaded.getTime() + R2_LIFECYCLE_TTL_MS;
+            const model =
+                row.source === "generated"
+                    ? object.customMetadata?.["header_x-model-used"] || null
+                    : null;
+            const contentType =
+                object.httpMetadata?.contentType ?? "application/octet-stream";
             if (row.source === "generated") {
                 if (object.customMetadata?.keyType !== "generation")
                     return null;
+                // Extended files are filtered here, from the stored file.
+                if (
+                    (options.q &&
+                        !model
+                            ?.toLowerCase()
+                            .includes(options.q.toLowerCase())) ||
+                    (options.type &&
+                        !contentType.startsWith(`${options.type}/`))
+                )
+                    return null;
                 const current = associations.get(`${row.id}/${storedAt}`);
                 if (!current || row.time !== current.time) return null;
+                if (row.time <= (removedAt.get(row.id) ?? 0)) return null;
                 expires = Math.min(expires, current.expires);
             }
             if (expires <= Date.now()) return null;
@@ -222,11 +280,17 @@ export async function listLibrary(
                 id: row.id,
                 source: row.source,
                 url: mediaUrl(row.id, env.MEDIA_ORIGIN),
-                contentType:
-                    object.httpMetadata?.contentType ??
-                    "application/octet-stream",
+                contentType,
                 size: object.size,
+                name:
+                    row.source === "uploaded"
+                        ? object.customMetadata?.originalName || null
+                        : null,
                 tags: tags.get(row.id) ?? [],
+                model,
+                // The list is already scoped to this caller's own uploads,
+                // and DELETE accepts every one of them.
+                canDelete: row.source === "uploaded",
                 storedAt,
                 createdAt: new Date(row.time * 1000).toISOString(),
                 expiresAt: new Date(expires).toISOString(),
@@ -257,30 +321,41 @@ export async function extendLibrary(
     )
         return 429 as const;
     const db = getDb(env.DB);
-    const generated = /^[0-9a-f]{64}$/.test(id);
+    // Chat inputs have hex IDs too, but their library row makes them uploads.
+    const owner = await catalogItemOwner(db, id);
+    const generated = !owner && /^[0-9a-f]{64}$/.test(id);
     let receivedAt: number | undefined;
     if (generated) {
-        const [saved] = await db
-            .select({ time: mediaExtension.receivedAt })
-            .from(mediaExtension)
-            .where(
-                and(
-                    extensionScope(userId, appId),
-                    eq(mediaExtension.id, id),
-                    eq(mediaExtension.storedAt, storedAt),
-                ),
-            )
-            .orderBy(sql`${mediaExtension.receivedAt} DESC`)
-            .limit(1);
+        const [[saved], [removal]] = await Promise.all([
+            db
+                .select({ time: mediaExtension.receivedAt })
+                .from(mediaExtension)
+                .where(
+                    and(
+                        extensionScope(userId, appId),
+                        eq(mediaExtension.id, id),
+                        eq(mediaExtension.storedAt, storedAt),
+                    ),
+                )
+                .orderBy(sql`${mediaExtension.receivedAt} DESC`)
+                .limit(1),
+            env.LIBRARY_RECEIPTS.removals(userId, appId, [id]),
+        ]);
+        const removedAt = removal?.removed_at ?? 0;
+        // A saved delivery from before a removal no longer counts: only a
+        // later receipt brings the file back.
         receivedAt =
-            saved?.time ??
-            (
-                await env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 })
-            ).find((row) => row.id === id && row.stored_at === storedAt)
-                ?.received_at;
-        if (receivedAt === undefined) return null;
+            saved && saved.time > removedAt
+                ? saved.time
+                : (
+                      await env.LIBRARY_RECEIPTS.list(userId, appId, {
+                          id,
+                          limit: 1,
+                      })
+                  ).find((row) => row.id === id && row.stored_at === storedAt)
+                      ?.received_at;
+        if (receivedAt === undefined || receivedAt <= removedAt) return null;
     } else {
-        const owner = await catalogItemOwner(db, id);
         if (
             owner?.ownerUserId !== userId ||
             (appId !== null && owner.appKeyId !== appId) ||
@@ -397,16 +472,6 @@ export async function deleteUpload(
         } as const;
     }
 
-    // Untagged random-ID uploads are served as immutable and may sit in
-    // CDN caches, so deleting them would not take effect. They are listed
-    // but not deletable yet.
-    if (!id.startsWith("u_") && !(await tagsForItems(db, [id])).has(id)) {
-        return {
-            error: "Untagged uploads can't be deleted yet",
-            status: 409,
-        } as const;
-    }
-
     if (id.startsWith("u_") || storedAt) {
         const object = await env.MEDIA_BUCKET.head(id);
         if (
@@ -434,13 +499,60 @@ export async function deleteUpload(
     return { deleted: true, id } as const;
 }
 
-export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
+// Generated files are shared by everyone who made the same request, so the
+// owner of a library can only hide one. A dashboard removal (appId null)
+// hides it in every app; an app's removal only in that app. A later
+// delivery shows it again.
+export async function removeFromLibrary(
+    env: LibraryEnv,
+    userId: string,
+    appId: string | null,
+    id: string,
+) {
+    if (
+        !(await env.PRIVATE_LIBRARY_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return 429 as const;
+    const db = getDb(env.DB);
+    const [received, extended] = await Promise.all([
+        env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 }),
+        db
+            .select({ time: mediaExtension.receivedAt })
+            .from(mediaExtension)
+            .where(
+                and(extensionScope(userId, appId), eq(mediaExtension.id, id)),
+            ),
+    ]);
+    if (!received.some((row) => row.id === id)) {
+        // Uploads are deleted instead; their IDs have no receipts.
+        if (!extended.length) return null;
+        // Only Extend rows are left: if none is newer than the last removal,
+        // the file is already hidden, so a retry adds no record.
+        const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
+            id,
+        ]);
+        const latest = Math.max(...extended.map((row) => row.time));
+        if (latest <= (removal?.removed_at ?? 0))
+            return { removed: true, id } as const;
+    }
+    // Extend rows stay: another app's row can keep the file in the
+    // dashboard. Listing hides rows from deliveries before the removal.
+    await env.LIBRARY_RECEIPTS.remove(userId, appId, id);
+    return { removed: true, id } as const;
+}
+
+// Gen calls these over RPC; each call is recorded like a request.
+export class MediaLibrary extends WorkerEntrypoint<LibraryEnv & D1Env> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
-        return listLibrary(this.env, userId, appId, options);
+        return this.recorded("listLibrary", () =>
+            listLibrary(this.env, userId, appId, options),
+        );
     }
 
     deleteUpload(userId: string, id: string, storedAt: string) {
-        return deleteUpload(this.env, userId, null, id, storedAt);
+        return this.recorded("deleteUpload", () =>
+            deleteUpload(this.env, userId, null, id, storedAt),
+        );
     }
 
     extendLibrary(
@@ -449,6 +561,24 @@ export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
         id: string,
         storedAt: string,
     ) {
-        return extendLibrary(this.env, userId, appId, id, storedAt);
+        return this.recorded("extendLibrary", () =>
+            extendLibrary(this.env, userId, appId, id, storedAt),
+        );
+    }
+
+    removeFromLibrary(userId: string, id: string) {
+        return this.recorded("removeFromLibrary", () =>
+            removeFromLibrary(this.env, userId, null, id),
+        );
+    }
+
+    private recorded<T>(method: string, run: () => T): T {
+        return withD1Calls(
+            "media",
+            this.env,
+            this.ctx,
+            rpcCaller(`MediaLibrary.${method}`),
+            run,
+        );
     }
 }

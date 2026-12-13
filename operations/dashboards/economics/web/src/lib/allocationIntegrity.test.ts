@@ -197,7 +197,7 @@ describe("GPU allocation integrity", () => {
         expect(rows.flatMap((row) => row.resources)).toHaveLength(3);
         for (const row of rows) {
             expect(row.flags).toContain("ambiguous workload allocation");
-            expect(row.flags).not.toContain("missing Pollen");
+            expect(row.flags).not.toContain("missing credit usage");
             expect(row.currentResultUsd).toBeNull();
             expect(row.fullCostResultUsd).toBeNull();
         }

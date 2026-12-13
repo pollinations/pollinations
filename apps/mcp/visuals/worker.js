@@ -10,6 +10,10 @@ import { VISUALS_BROWSER_PRICE_PER_SECOND } from "../../../shared/registry/mcp.t
 
 const ADJUSTMENT_ID = "cloudflare.browser_run.v1";
 const RENDER_TIMEOUT_MS = 30_000;
+// How long to wait for browser.close() before giving up on it. The browser
+// time is measured after this wait, so it must be bounded for the receipt
+// to be written at all.
+const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_TABLE_ROWS = 60;
 const MAX_TABLE_COLUMNS = 12;
 // In CSS pixels. At deviceScaleFactor 2 the PNG is at most 4,000 px a side
@@ -90,6 +94,20 @@ class ToolFailure extends Error {
     }
 }
 
+// Puppeteer's page.evaluate() and screenshot() take no timeout:
+// setDefaultTimeout covers waits and navigations only, and the CDP protocol
+// timeout defaults to 180 s (the Cloudflare launch() does not forward
+// protocolTimeout). Racing the drawing against the render deadline keeps that
+// deadline real, so input that keeps the browser busy cannot pin a shared
+// browser for minutes. The same race bounds browser.close().
+async function within(promise, ms, timedOut) {
+    let timer;
+    const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(timedOut), ms);
+    });
+    return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
 // The functions below run inside the browser page, not in the Worker. Each
 // returns the library's message when the caller's input cannot be drawn, so
 // a rejected evaluate() always means the browser itself failed.
@@ -141,7 +159,7 @@ function drawTable({ title, headers, rows }) {
 
 // Draws into #out on a page that can load nothing from the network and
 // returns a PNG of it.
-async function capture(browser, deps, scripts, draw, input) {
+async function capture(browser, deps, scripts, draw, input, timeoutMs) {
     const page = await browser.newPage();
     page.setDefaultTimeout(RENDER_TIMEOUT_MS);
     await page.setRequestInterception(true);
@@ -153,6 +171,20 @@ async function capture(browser, deps, scripts, draw, input) {
     for (const name of scripts) {
         await page.addScriptTag({ content: deps.libraries[name] });
     }
+    // From here the caller's input sets the cost: a drawing or capture still
+    // running at the deadline is a 422, billed like any other. A stall in the
+    // setup above is the renderer's own failure and stays an unbilled 502.
+    return within(
+        drawAndCapture(page, draw, input),
+        timeoutMs,
+        new ToolFailure(
+            422,
+            `Rendering took longer than ${timeoutMs / 1000} seconds. Simplify the input (fewer rows, facets, marks or nodes) and try again.`,
+        ),
+    );
+}
+
+async function drawAndCapture(page, draw, input) {
     // The library's own message names the bad field or line.
     const inputError = await page.evaluate(draw, input);
     if (inputError) throw new ToolFailure(422, inputError);
@@ -196,6 +228,8 @@ async function host(env, tool, png) {
 // a crash, and an image storage could not keep cost the caller nothing. The
 // receipt is written last, so it carries the call's real outcome.
 async function render(env, deps, reportUsage, tool, scripts, draw, input) {
+    // Tests shorten the deadline; production uses RENDER_TIMEOUT_MS.
+    const timeoutMs = deps.renderTimeoutMs ?? RENDER_TIMEOUT_MS;
     let browserMs = 0;
     let image;
     let failure;
@@ -209,9 +243,13 @@ async function render(env, deps, reportUsage, tool, scripts, draw, input) {
         const openedAt = Date.now();
         let png;
         try {
-            png = await capture(browser, deps, scripts, draw, input);
+            png = await capture(browser, deps, scripts, draw, input, timeoutMs);
         } finally {
-            await browser.close().catch(() => undefined);
+            await within(
+                browser.close().catch(() => undefined),
+                CLOSE_TIMEOUT_MS,
+                new Error("browser.close() timed out"),
+            ).catch(() => undefined);
             browserMs = Date.now() - openedAt;
         }
         image = await host(env, tool, png);

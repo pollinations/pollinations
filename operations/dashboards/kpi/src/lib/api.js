@@ -14,6 +14,7 @@ export const activations = () => getRows("/kpi/activations");
 export const revenue = (weeks) => getRows(`/kpi/revenue?weeks_back=${weeks}`);
 export const dailyRevenue = () => getRows("/kpi/revenue/daily");
 export const appSubmissions = () => getRows("/kpi/app-submissions");
+export const discord = () => getRows("/kpi/discord");
 
 export const weekly = (pipe, weeks) =>
     getRows(`/kpi/${pipe}?weeks_back=${weeks}`);

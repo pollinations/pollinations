@@ -266,6 +266,7 @@ const remove = new Command("delete")
                 apiKey: key,
             });
             printSuccess(`Site deleted: ${name}`);
+            if (getOutputMode() === "json") printResult({ name });
         } catch (error) {
             printError(`Failed to delete site: ${errorMessage(error)}`);
             throw new ExitSignal(1);

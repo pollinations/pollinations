@@ -13,7 +13,7 @@ import type { HarnessContext } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
     resolveHarnessKey: vi.fn(
-        async (harness: { existingKey: string | null }) =>
+        async (_ctx: unknown, harness: { existingKey: string | null }) =>
             harness.existingKey ?? "sk_new",
     ),
     fetchHarnessModels: vi.fn(async (selected: string) => ({
@@ -263,6 +263,7 @@ describe("Codex harness", () => {
         expect(readState().models).toEqual(["openai/gpt-6-sol"]);
         await codex.on(ctx, {});
         expect(mocks.resolveHarnessKey).toHaveBeenLastCalledWith(
+            ctx,
             expect.objectContaining({ existingKey: "sk_new" }),
             expect.anything(),
         );
@@ -274,6 +275,7 @@ describe("Codex harness", () => {
         const selected = await codex.on(ctx, { model: "openai/gpt-5.4-mini" });
         expect(selected.model).toBe("pollinations/openai/gpt-5.4-mini");
         expect(mocks.resolveHarnessKey).toHaveBeenCalledWith(
+            ctx,
             expect.objectContaining({ existingKey: "sk_new" }),
             expect.anything(),
         );

@@ -158,12 +158,16 @@ describe("quoteMediaRequest", () => {
         expect(quote("mirelo/sfx-2.0", withVideo)).toBeUndefined();
         expect(quote("bytedance/seedance-2.5", withVideo)).toBeUndefined();
         expect(quote("alibaba/wan-3.0", withVideo)).toBeUndefined();
+        expect(quote("alibaba/happywan", withVideo)).toBeUndefined();
+        expect(quote("alibaba/happywan-prime", withVideo)).toBeUndefined();
         expect(
             quote("black-forest-labs/flux.2-pro", { image: referenceImage }),
         ).toBeUndefined();
         // The same models are quotable when the options alone set the length.
         expect(quote("bytedance/seedance-2.5")).toBeGreaterThan(0);
         expect(quote("alibaba/wan-3.0")).toBeGreaterThan(0);
+        expect(quote("alibaba/happywan")).toBeGreaterThan(0);
+        expect(quote("alibaba/happywan-prime")).toBeGreaterThan(0);
     });
 
     it.each([

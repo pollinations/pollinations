@@ -27,14 +27,16 @@ describe("loading the public app directory", () => {
             const limit = Number(params.get("limit") ?? "1000");
             return {
                 ok: true,
-                json: async () => ({ data: rows.slice(offset, offset + limit) }),
+                json: async () => ({
+                    data: rows.slice(offset, offset + limit),
+                }),
             };
         });
         vi.stubGlobal("fetch", fetch);
 
         const catalog = await fetchAppDirectory();
         expect(catalog).toHaveLength(1_001);
-        expect(catalog.at(-1)).toEqual(extra);
+        expect(catalog[catalog.length - 1]).toEqual(extra);
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 

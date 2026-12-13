@@ -75,7 +75,8 @@ function emit(): void {
 }
 
 function handleStorage(event: StorageEvent): void {
-    if (event.key !== STORAGE_KEY) return;
+    // Clearing storage in another tab broadcasts a null key.
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
     const next = readStored() ?? systemMode();
     if (next === current) return;
     current = next;

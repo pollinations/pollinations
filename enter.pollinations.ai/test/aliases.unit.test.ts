@@ -193,7 +193,6 @@ test("Azure models use the approved public-price multipliers", () => {
         ["openai/gpt-image-2", 1],
         // Hidden route for the free Classic API, billed to Classic's account.
         ["openai/gpt-6-luna:classic", 1],
-        ["deepseek/deepseek-v4.1-flash", 0.5],
         ["deepseek/deepseek-v4.1-flash-1017", 0.5],
     ]);
 
@@ -257,24 +256,20 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
     };
 
     const expectedProviders = {
-        "deepseek/deepseek-v4-flash": "azure",
-        "deepseek/deepseek-v4.1-flash": "azure",
+        "deepseek/deepseek-v4.1-flash-1017": "azure",
         "deepseek/deepseek-v4-pro": "openrouter",
     } as const;
     const expectedPaidOnly = {
-        "deepseek/deepseek-v4-flash": false,
-        "deepseek/deepseek-v4.1-flash": false,
+        "deepseek/deepseek-v4.1-flash-1017": false,
         "deepseek/deepseek-v4-pro": true,
     } as const;
     const expectedMultipliers = {
-        "deepseek/deepseek-v4-flash": 0.75,
-        "deepseek/deepseek-v4.1-flash": 0.5,
+        "deepseek/deepseek-v4.1-flash-1017": 0.5,
         "deepseek/deepseek-v4-pro": 1,
     } as const;
 
     for (const model of [
-        "deepseek/deepseek-v4-flash",
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1017",
         "deepseek/deepseek-v4-pro",
     ] as const) {
         const definition = getRegistryModelDefinition(model);
@@ -298,9 +293,19 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
     }
 });
 
-test("legacy DeepSeek aliases continue to resolve to V4 Flash", () => {
-    expect(resolveModelName("deepseek")).toBe("deepseek/deepseek-v4-flash");
-    expect(resolveModelName("deepseek-flash")).toBe(
+test("retired DeepSeek Flash IDs and aliases resolve to V4.1 Flash 1017", () => {
+    for (const name of [
         "deepseek/deepseek-v4-flash",
-    );
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek-v4",
+        "deepseek-v4-flash",
+        "deepseek-v4-lite",
+        "deepseek-lite",
+        "deepseek-flash",
+        "deepseek",
+    ]) {
+        expect(resolveModelName(name)).toBe(
+            "deepseek/deepseek-v4.1-flash-1017",
+        );
+    }
 });

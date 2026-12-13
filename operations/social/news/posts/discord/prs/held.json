@@ -23,11 +23,6 @@
         "deploy-portkey-cloudflare.yml:deploy"
       ]
     },
-    "20668": {
-      "merge_sha": "806cc0dfdfc6547c16d7a33d30d7ed0dec08b328",
-      "merged_at": "2026-12-13T20:56:11Z",
-      "required": []
-    },
     "21991": {
       "merge_sha": "262106d2ed288161b7642c13ea0c7f31e8ecd81b",
       "merged_at": "2026-12-13T20:58:09Z",

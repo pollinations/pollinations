@@ -104,6 +104,7 @@ import {
     normalizeResponsesTerminalEvent,
 } from "@/text/responses/tracking.ts";
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
+import { UserImageError } from "@/userImage.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
 import {
     releaseApiKeyBudgetReservation,
@@ -133,7 +134,6 @@ type RequestTrackingData = {
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
     disconnect?: { deadline: AbortSignal; held: number };
-    referrerData: ReferrerData;
 };
 
 type ResponseTrackingData = {
@@ -765,7 +765,6 @@ async function trackRequest(
         );
     }
     const streamRequested = await extractStreamRequested(request);
-    const referrerData = extractReferrerHeader(request);
 
     return {
         modelRequested,
@@ -776,7 +775,6 @@ async function trackRequest(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
-        referrerData,
     };
 }
 
@@ -990,7 +988,7 @@ export async function trackResponse(
                         ? CONTENT_POLICY_ERROR_CODE
                         : "upstream_finish_reason_error"),
                 errorMessage:
-                    finishError.message ??
+                    finishError.code ??
                     (finishError.status === CONTENT_POLICY_STATUS
                         ? "Upstream rejected generation for content policy"
                         : "Upstream ended generation with finish_reason=error"),
@@ -1038,7 +1036,7 @@ export async function trackResponse(
                 contentFilterResults,
                 errorTracking: {
                     errorResponseCode: "usage_missing",
-                    errorMessage: `Provider omitted valid usage for model ${resolvedModelRequested}`,
+                    errorMessage: "Provider omitted valid usage",
                 },
                 errorOutput: output ?? { streamEvents: [] },
             };
@@ -1071,7 +1069,7 @@ export async function trackResponse(
             contentFilterResults,
             errorTracking: {
                 errorResponseCode: "usage_invalid",
-                errorMessage: `Community provider reported implausible usage: ${JSON.stringify(modelUsage.usage)}`,
+                errorMessage: "Community provider reported implausible usage",
             },
             errorOutput: { usage: modelUsage.usage },
         });
@@ -1152,6 +1150,18 @@ function isImplausibleProxyUsage(
     );
 }
 
+const ZeroUsageCounts = CompletionUsageSchema.pick({
+    prompt_tokens: true,
+    completion_tokens: true,
+});
+const FinishReason = z.enum([
+    "stop",
+    "length",
+    "tool_calls",
+    "function_call",
+    "content_filter",
+]);
+
 // A text answer reporting no tokens is billed at zero. Say why on its row,
 // without the content, so the cause can be traced. Community agents report
 // no usage by design.
@@ -1189,12 +1199,17 @@ function zeroUsageNote(
     return {
         errorResponseCode: "usage_zero",
         errorMessage: JSON.stringify({
-            streamEvents: stream?.streamEvents?.length,
-            doneSeen: stream?.doneSeen,
-            finishReason,
+            streamEvents: Array.isArray(stream?.streamEvents)
+                ? stream.streamEvents.length
+                : undefined,
+            doneSeen:
+                typeof stream?.doneSeen === "boolean"
+                    ? stream.doneSeen
+                    : undefined,
+            finishReason: FinishReason.safeParse(finishReason).data,
             contentChars,
-            usage: reportedUsage,
-        }).slice(0, 1000),
+            usage: ZeroUsageCounts.safeParse(reportedUsage).data,
+        }),
     };
 }
 
@@ -1206,7 +1221,7 @@ function streamErrorClass(code: string | undefined): string {
     return "UpstreamFinishReasonError";
 }
 
-type StreamError = { status: number; code?: string; message?: string };
+type StreamError = { status: number; code?: string };
 
 // Every text protocol carries its terminal error in one of three places:
 // Chat `{error}`, Responses `{type:"error", ...}` or
@@ -1221,16 +1236,25 @@ function streamErrorObject(event: object): object | undefined {
     return found && typeof found === "object" ? found : undefined;
 }
 
+// Provider-supplied error codes and messages can echo the request. Keep
+// gateway classifications and known stream codes only.
 function streamError(raw: unknown): StreamError {
-    const { code, message } = (raw ?? {}) as {
-        code?: unknown;
-        message?: unknown;
-    };
-    return {
-        status: classifyTextApiError(raw ?? {}, 502).status,
-        code: typeof code === "string" ? code : undefined,
-        message: typeof message === "string" ? message : undefined,
-    };
+    const classification = classifyTextApiError(raw ?? {}, 502);
+    const { status } = classification;
+    if ("errorCode" in classification) {
+        return { status, code: classification.errorCode };
+    }
+    const code = (raw as { code?: unknown } | null)?.code;
+    if (
+        code === "usage_missing" ||
+        code === "upstream_stream_error" ||
+        code === "upstream_error" ||
+        code === "agent_error" ||
+        code === "unsupported_parameter"
+    ) {
+        return { status, code };
+    }
+    return { status };
 }
 
 function finishReasonError(
@@ -1547,7 +1571,6 @@ function createTrackingEvent({
         }),
 
         ...userTracking,
-        ...requestTracking.referrerData,
 
         modelRequested: requestTracking.modelRequested,
         resolvedModelRequested: requestTracking.resolvedModelRequested,
@@ -1872,25 +1895,6 @@ async function extractUsageAndContentFilterResults(
     return await extractUsageAndContentFilterResultsHeaders(response);
 }
 
-type ReferrerData = {
-    referrerUrl?: string;
-    referrerDomain?: string;
-};
-
-function extractReferrerHeader(request: HonoRequest): ReferrerData {
-    const referrerUrl = request.header("referer") || undefined;
-    const referrerDomain = referrerUrl && safeUrl(referrerUrl)?.hostname;
-    return { referrerUrl, referrerDomain };
-}
-
-function safeUrl(url: string): URL | null {
-    try {
-        return new URL(url);
-    } catch {
-        return null;
-    }
-}
-
 // Boolean moderation flags arrive as header strings ("true"/"false" via
 // String(value) in contentFilterResultsToHeaders), so parse them back here.
 const HeaderBooleanSchema = z
@@ -1960,18 +1964,17 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
     let source: string | undefined;
     let explicitCode: string | undefined;
     if (error instanceof UpstreamError) {
-        source = error.requestUrl?.hostname;
+        if (!(error instanceof UserImageError))
+            source = error.requestUrl?.hostname;
         explicitCode = error.errorCode;
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
-    // Note: errorStack and errorDetails removed to reduce D1 memory usage
-    // Stack traces and details are still logged but not stored in the database
     return {
         // Prefer the error's explicit code (e.g. content_policy_violation) so
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),
         errorSource: source,
-        errorMessage: error?.message || getDefaultErrorMessage(status),
+        errorMessage: getDefaultErrorMessage(status),
     };
 }
 

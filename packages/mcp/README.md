@@ -61,6 +61,7 @@ For all Pollinations-hosted MCP servers, see the
 | `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` | Model registry routes |
 | `getModelStatus` | Inspect recent requests, errors, and latency | `/models/status` |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
+| `listSkills` | List published Agent Skills, artifact URLs, and SHA-256 digests | `/.well-known/agent-skills/index.json` |
 | `getBalance` | Check the remaining balance; requires `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
 | `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |

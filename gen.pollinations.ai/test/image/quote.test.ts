@@ -152,11 +152,30 @@ describe("quoteMediaRequest", () => {
         expect(quote("minimax/minimax-h3-max")).toBeUndefined();
     });
 
+    it("quotes seedance-2.0 with an explicit duration but defers when omitted", () => {
+        const model = "bytedance/seedance-2.0";
+        expect(
+            quote(model, { duration: 10, reference_videos: referenceVideo }),
+        ).toBe(
+            billed(
+                model,
+                { completionVideoSeconds: 10 },
+                { hasReferenceVideo: true },
+            ),
+        );
+        expect(
+            quote(model, { reference_videos: referenceVideo }),
+        ).toBeUndefined();
+    });
+
     it("gives no price when the reference media sets the charge", () => {
         const withVideo = { reference_videos: referenceVideo };
 
         expect(quote("mirelo/sfx-2.0", withVideo)).toBeUndefined();
         expect(quote("bytedance/seedance-2.5", withVideo)).toBeUndefined();
+        // Seedance 2.0 only lets the provider pick the length when the caller
+        // omits duration; an explicit duration stays quotable.
+        expect(quote("bytedance/seedance-2.0", withVideo)).toBeUndefined();
         expect(quote("alibaba/wan-3.0", withVideo)).toBeUndefined();
         expect(quote("alibaba/happywan", withVideo)).toBeUndefined();
         expect(quote("alibaba/happywan-prime", withVideo)).toBeUndefined();

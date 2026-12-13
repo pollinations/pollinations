@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
+
+// Explicit opt-in live checks. Never follow redirects to a different account.
+async function check(url, status = 200, options = {}) {
+    const response = await fetch(url, {
+        ...options,
+        redirect: "manual",
+        signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(response.status, status, url);
+    if (status === 200)
+        assert.match(response.headers.get("x-robots-tag") ?? "", /noindex/);
+    console.log(response.status, url);
+    return response;
+}
+
+const { enter, gen } = STAGING_WORKERS;
+const site = await check("https://website.myceli-staging.workers.dev/");
+assert.match(await site.text(), /Staging preview/);
+assert.ok(
+    site.headers
+        .get("content-security-policy")
+        ?.includes(`connect-src 'self' ${enter} ${gen};`),
+);
+
+const issuer = await check(`${enter}/.well-known/oauth-authorization-server`);
+assert.equal((await issuer.json()).service_documentation, `${gen}/docs`);
+const resource = await check(`${gen}/.well-known/oauth-protected-resource`);
+assert.deepEqual((await resource.json()).authorization_servers, [enter]);
+const docs = await check(`${gen}/docs`, 302);
+assert.equal(docs.headers.get("location"), `${gen}/docs/llm.txt`);
+await check(`${gen}/docs/llm.txt`);
+const models = await check(`${gen}/v1/models`);
+assert.ok((await models.json()).data.length > 0);
+
+const lookup = await check(`${enter}/api/app-lookup?client_id=pk_example`);
+assert.deepEqual(await lookup.json(), { found: false });
+const status = await check(`${enter}/api/status-notice`);
+assert.ok("notice" in (await status.json()));
+await check(`${enter}/api/account/balance`, 401);
+await check(`${gen}/account/balance`, 401);
+await check(`${enter}/api/app-lookup?client_id=pk_other`, 404);
+await check(`${gen}/models`, 403, { headers: { Authorization: "test" } });
+await check(`${gen}/v1/chat/completions`, 403, { method: "POST" });

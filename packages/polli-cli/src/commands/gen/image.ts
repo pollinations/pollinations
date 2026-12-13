@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { printEstimate } from "../../lib/estimate.js";
@@ -90,10 +91,23 @@ export function createImageCommand() {
                     .toLowerCase();
                 const extension =
                     EXTENSION_BY_CONTENT_TYPE[contentType] ?? "png";
-                const output = opts.output ?? `image.${extension}`;
+                const preferred = opts.output ?? `image.${extension}`;
+                // Only the response tells us which default path to use.
+                const useFallback =
+                    opts.output === undefined &&
+                    statSync(preferred, {
+                        throwIfNoEntry: false,
+                    })?.isDirectory();
+                const output = useFallback
+                    ? `image-${randomUUID()}.${extension}`
+                    : preferred;
 
                 const buffer = Buffer.from(await res.arrayBuffer());
-                writeFileSync(output, buffer);
+                writeFileSync(
+                    output,
+                    buffer,
+                    useFallback ? { flag: "wx" } : undefined,
+                );
 
                 printMeta({
                     path: output,

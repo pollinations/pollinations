@@ -74,121 +74,116 @@ async function generateText(params, context) {
         user,
     };
 
-    try {
-        const result = await postChatCompletion(requestBody, context);
+    const result = await postChatCompletion(requestBody, context);
 
-        if (result.error != null) {
-            throw new Error(
-                typeof result.error === "string"
-                    ? result.error
-                    : (result.error.message ?? "Chat completion failed"),
-            );
-        }
+    if (result.error != null) {
+        throw new Error(
+            typeof result.error === "string"
+                ? result.error
+                : (result.error.message ?? "Chat completion failed"),
+        );
+    }
 
-        const choice = result.choices?.[0];
-        const assistantMessage = choice?.message;
+    const choice = result.choices?.[0];
+    const assistantMessage = choice?.message;
 
-        // The gateway returns 200 with finish_reason "error" when generation
-        // fails part way; don't hand the partial text back as a success.
-        if (result.choices?.some((c) => c?.finish_reason === "error")) {
-            throw new Error("Chat completion failed");
-        }
+    // The gateway returns 200 with finish_reason "error" when generation
+    // fails part way; don't hand the partial text back as a success.
+    if (result.choices?.some((c) => c?.finish_reason === "error")) {
+        throw new Error("Chat completion failed");
+    }
 
-        const responseContent = [];
+    const responseContent = [];
 
-        if (assistantMessage?.content) {
-            responseContent.push(createTextContent(assistantMessage.content));
-        } else if (assistantMessage?.refusal) {
-            responseContent.push(createTextContent(assistantMessage.refusal));
-        }
+    if (assistantMessage?.content) {
+        responseContent.push(createTextContent(assistantMessage.content));
+    } else if (assistantMessage?.refusal) {
+        responseContent.push(createTextContent(assistantMessage.refusal));
+    }
 
-        if (assistantMessage?.reasoning_content) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        reasoning: assistantMessage.reasoning_content,
-                    },
-                    true,
-                ),
-            );
-        }
-
-        if (assistantMessage?.tool_calls?.length > 0) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        tool_calls: assistantMessage.tool_calls,
-                    },
-                    true,
-                ),
-            );
-        }
-
-        if (assistantMessage?.function_call) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        function_call: assistantMessage.function_call,
-                    },
-                    true,
-                ),
-            );
-        }
-
-        if (assistantMessage?.audio) {
-            const format = audio?.format || "mp3";
-            responseContent.push({
-                type: "audio",
-                data: assistantMessage.audio.data,
-                // pcm16 is raw PCM, which the API labels audio/pcm; audio/pcm16
-                // is not the media type clients expect.
-                mimeType:
-                    format === "mp3"
-                        ? "audio/mpeg"
-                        : format === "pcm16"
-                          ? "audio/pcm"
-                          : `audio/${format}`,
-            });
-            if (assistantMessage.audio.transcript) {
-                responseContent.push(
-                    createTextContent(
-                        {
-                            audio_transcript: assistantMessage.audio.transcript,
-                        },
-                        true,
-                    ),
-                );
-            }
-        }
-
-        if (result.citations?.length > 0) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        citations: result.citations,
-                    },
-                    true,
-                ),
-            );
-        }
-
+    if (assistantMessage?.reasoning_content) {
         responseContent.push(
             createTextContent(
                 {
-                    model: result.model,
-                    finish_reason: choice?.finish_reason,
-                    usage: result.usage,
-                    logprobs: choice?.logprobs,
+                    reasoning: assistantMessage.reasoning_content,
                 },
                 true,
             ),
         );
-
-        return createMCPResponse(responseContent);
-    } catch (error) {
-        console.error("Error in chat completion:", error);
-        throw error;
     }
+
+    if (assistantMessage?.tool_calls?.length > 0) {
+        responseContent.push(
+            createTextContent(
+                {
+                    tool_calls: assistantMessage.tool_calls,
+                },
+                true,
+            ),
+        );
+    }
+
+    if (assistantMessage?.function_call) {
+        responseContent.push(
+            createTextContent(
+                {
+                    function_call: assistantMessage.function_call,
+                },
+                true,
+            ),
+        );
+    }
+
+    if (assistantMessage?.audio) {
+        const format = audio?.format || "mp3";
+        responseContent.push({
+            type: "audio",
+            data: assistantMessage.audio.data,
+            // pcm16 is raw PCM, which the API labels audio/pcm; audio/pcm16
+            // is not the media type clients expect.
+            mimeType:
+                format === "mp3"
+                    ? "audio/mpeg"
+                    : format === "pcm16"
+                      ? "audio/pcm"
+                      : `audio/${format}`,
+        });
+        if (assistantMessage.audio.transcript) {
+            responseContent.push(
+                createTextContent(
+                    {
+                        audio_transcript: assistantMessage.audio.transcript,
+                    },
+                    true,
+                ),
+            );
+        }
+    }
+
+    if (result.citations?.length > 0) {
+        responseContent.push(
+            createTextContent(
+                {
+                    citations: result.citations,
+                },
+                true,
+            ),
+        );
+    }
+
+    responseContent.push(
+        createTextContent(
+            {
+                model: result.model,
+                finish_reason: choice?.finish_reason,
+                usage: result.usage,
+                logprobs: choice?.logprobs,
+            },
+            true,
+        ),
+    );
+
+    return createMCPResponse(responseContent);
 }
 
 const messageSchema = z.object({

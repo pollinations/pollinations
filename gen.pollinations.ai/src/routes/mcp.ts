@@ -155,13 +155,10 @@ async function settleUsage(
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });
-    } catch (error) {
-        c.var.log.error(
-            "MCP billing deduction failed after response; continuing tracking: {error}",
-            {
-                error: error instanceof Error ? error.message : String(error),
-            },
-        );
+    } catch {
+        c.var.log.error("MCP billing deduction failed for {server}", {
+            server: server.id,
+        });
     }
     const endedAt = new Date();
     const event: TinybirdEvent = {
@@ -373,18 +370,10 @@ export const mcpRoutes = new Hono<Env>()
             try {
                 usage = parseMcpUsageHeaders(response.headers);
                 if (usage) cost = usageCost(server, usage);
-            } catch (error) {
+            } catch {
                 await releaseHold();
-                c.var.log.error("Invalid MCP usage receipt: {error}", {
+                c.var.log.error("Invalid MCP usage receipt for {server}", {
                     server: server.id,
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                    receipt: Object.fromEntries(
-                        Object.values(MCP_USAGE_HEADERS).map((header) => [
-                            header,
-                            response.headers.get(header),
-                        ]),
-                    ),
                 });
                 throw new HTTPException(502, {
                     message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
@@ -393,12 +382,9 @@ export const mcpRoutes = new Hono<Env>()
             if (usage) {
                 try {
                     await settleUsage(c, server, usage, cost, startedAt, hold);
-                } catch (error) {
-                    c.var.log.error("MCP billing failed: {error}", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
+                } catch {
+                    c.var.log.error("MCP billing failed for {server}", {
+                        server: server.id,
                     });
                 }
             }

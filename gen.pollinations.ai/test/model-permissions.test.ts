@@ -29,7 +29,7 @@ async function fetchWorker(path: string, init: RequestInit = {}) {
     return SELF.fetch(new Request(`https://gen.pollinations.ai${path}`, init));
 }
 
-test("Lipsync requires Paid Pollen and advertises audio and video inputs", async ({
+test("Lipsync requires paid credit and advertises audio and video inputs", async ({
     apiKey,
     paidApiKey,
 }) => {
@@ -61,7 +61,7 @@ test("Lipsync requires Paid Pollen and advertises audio and video inputs", async
 
 for (const variant of ["flare", "sunburst"]) {
     const model = `openai/gpt-image-2.6-${variant}`;
-    test(`${model} requires purchased Pollen and hides its fallback`, async ({
+    test(`${model} requires paid credit and hides its fallback`, async ({
         apiKey,
         paidApiKey,
     }) => {
@@ -519,13 +519,11 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
     const paidModels = (await paidResponse.json()) as {
         data: { id: string }[];
     };
-    // Approved Quest Pollen exceptions outside Azure and Fireworks.
+    // Approved quest credit exceptions outside Azure and Fireworks.
     const questExceptions = [
         "qwen/qwen3guard-gen-8b",
-        "openai/gpt-oss-20b",
         "respan/span-01-lite",
         "vllm-sr/d3",
-        "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
     ];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
@@ -559,7 +557,7 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
     }
 }, 15_000);
 
-test("makes Azure GPT-6 models available to Quest Pollen accounts", async ({
+test("makes Azure GPT-6 models available to quest credit accounts", async ({
     apiKey,
     paidApiKey,
 }) => {

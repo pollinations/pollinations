@@ -126,7 +126,7 @@ function TrendChart({
     onInspect: (month: string | null) => void;
     hiddenSeries?: Series["key"][];
     onToggleSeries?: (key: Series["key"]) => void;
-    unit?: "USD" | "Pollen";
+    unit?: "USD" | "Credits";
     note?: string;
     creditKey?: "credits" | "questCredits";
     scope?: TrendScope;
@@ -144,10 +144,10 @@ function TrendChart({
         row &&
         (series.every((s) => s.key === "gross" || s.key === "revenue")
             ? row.salesProvisional
-            : unit === "Pollen"
+            : unit === "Credits"
               ? row.pollenProvisional
               : row.provisional);
-    const format = unit === "Pollen" ? fmtNumber : usd;
+    const format = unit === "Credits" ? fmtNumber : usd;
     const funded = active && creditKey ? active[creditKey] : null;
     const total =
         active && visibleSeries.every((s) => active[s.key] != null)
@@ -371,7 +371,7 @@ function TrendChart({
                             fill="currentColor"
                             fontSize="16"
                         >
-                            {unit === "Pollen"
+                            {unit === "Credits"
                                 ? fmtNumber(value)
                                 : axisUsd(value)}
                         </text>
@@ -669,10 +669,10 @@ export function TrendsTab({
                     onInspect={setActiveMonth}
                 />
                 <TrendChart
-                    title="Pollen consumed"
+                    title="Credits consumed"
                     note="Usage, not sales"
                     series={USAGE_SERIES}
-                    unit="Pollen"
+                    unit="Credits"
                     {...chartProps}
                 />
                 <TrendChart

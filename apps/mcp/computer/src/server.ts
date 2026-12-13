@@ -2,6 +2,7 @@ import type { WorkspaceClient } from "@cloudflare/computer";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { truncate } from "./truncate.ts";
 
 const SERVER_INSTRUCTIONS =
     "A private, persistent computer with two tools: bash and javascript. " +
@@ -37,10 +38,13 @@ export const HOME = "/workspace";
 export const JAVASCRIPT_BACKEND = "javascript";
 
 const TMP_DIR = "/tmp";
-const MAX_OUTPUT_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT_MS = 60_000;
 
-export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
+/** `onExec` runs once per call whose command started: the billable fact. */
+export function createComputerMcpServer(
+    workspace: WorkspaceClient,
+    onExec: () => void,
+): McpServer {
     const server = new McpServer(
         { name: "computer", version: "0.1.0" },
         { instructions: SERVER_INSTRUCTIONS },
@@ -62,7 +66,7 @@ export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
             },
         },
         ({ command, stdin, cwd = HOME }, context) =>
-            run(workspace, command, { cwd, stdin }, context.signal),
+            run(workspace, command, { cwd, stdin }, context.signal, onExec),
     );
     server.registerTool(
         "javascript",
@@ -82,6 +86,7 @@ export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
                 code,
                 { cwd, backend: JAVASCRIPT_BACKEND },
                 context.signal,
+                onExec,
             ),
     );
     return server;
@@ -93,6 +98,7 @@ async function run(
     source: string,
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
+    onExec: () => void,
 ): Promise<CallToolResult> {
     try {
         await workspace.fs
@@ -104,6 +110,9 @@ async function run(
             encoding: "utf8",
             timeoutMs: COMMAND_TIMEOUT_MS,
         });
+        // The command started, so it is billed even if it exits non-zero:
+        // the caller chooses the exit code.
+        onExec();
         const onAbort = () => void handle.kill().catch(() => undefined);
         signal.addEventListener("abort", onAbort, { once: true });
         try {
@@ -150,9 +159,4 @@ function formatOutput(result: {
     }
     if (result.exitCode !== 0) parts.push(`[exit code ${result.exitCode}]`);
     return parts.join("\n");
-}
-
-function truncate(text: string): string {
-    if (text.length <= MAX_OUTPUT_BYTES) return text;
-    return `${text.slice(0, MAX_OUTPUT_BYTES)}\n[output truncated]`;
 }

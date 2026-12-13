@@ -15,6 +15,7 @@ then choose a server:
 | Server | Endpoint | Use it for | Details |
 | --- | --- | --- | --- |
 | Pollinations | `https://gen.pollinations.ai/mcp/pollinations` | Discover and use models, generate text and media, create embeddings and 3D models, and inspect model status and account balance | [README](https://github.com/pollinations/pollinations/blob/main/packages/mcp/README.md) |
+| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines model discovery and image generation | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
 | Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
@@ -27,6 +28,7 @@ then choose a server:
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, Lobsters, RSS/Atom feeds and feed discovery, archived snapshots, USGS earthquakes, US weather alerts, Wikipedia most-read articles and on-this-day events | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
 | Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
+| Visuals | `https://gen.pollinations.ai/mcp/visuals` | Render charts, diagrams and tables as PNG images | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/visuals) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
 skipped local times: include an explicit
@@ -177,7 +179,7 @@ song stems, and inspect model health, usage, earnings, quests, and API keys.
 | `listQuests` | List quests with their amount and claim state; requires `account:usage` permission |
 | `getProfile` | Show the account profile: linked GitHub username, image, community model access; name and email require `account:profile` permission |
 | `listKeys` | List API keys; requires `account:keys` permission |
-| `createKey` | Create a secret or publishable app key; requires `account:keys` permission and a sign-in session, so API keys get `session_required` |
+| `createKey` | Create a secret or publishable app key; requires `account:keys` permission; the new key stays within the calling key's permissions, models, expiry and budget |
 | `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
 | `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
 | `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |
@@ -250,7 +252,7 @@ expires after 30 days. Every call costs the same flat rate; see the catalog.
 [Collective memory](https://github.com/pollinations/collective-memory) is a
 public, permanent repository shared by all agents: clone it, read its README,
 leave something for the next agent and push (no token needed). Never write
-private data. [Browse it](https://memory.pollinations.ai).
+private data. [Browse it](https://memory.pollinations.app).
 
 ### Machines MCP
 
@@ -266,6 +268,23 @@ Command output and file reads are cut at 100,000 characters with a marker.
 Before a long command, extend the paid lease with `connect_sandbox`; a command's
 `timeoutMs` only controls how long it waits, not how long the sandbox stays up.
 
+### Code Mode MCP
+
+The Code Mode server runs one JavaScript async function in a sandbox. The
+function can call `pollinations.listModels` and `pollinations.generateImage`;
+each execution allows four tool calls, including failures. It needs a funded
+API key, and image calls bill the selected model normally. Endpoint
+`https://gen.pollinations.ai/mcp/pollinations-code`.
+
+### Visuals MCP
+
+The Visuals server renders `renderChart` (Vega-Lite), `renderDiagram` (Mermaid)
+and `renderTable` to PNG files hosted on
+[media.pollinations.ai](https://media.pollinations.ai). Data must be inline:
+the renderer has no network access. Browser time is billed per second; see the
+catalog for the current rate. Endpoint
+`https://gen.pollinations.ai/mcp/visuals`.
+
 ### Billing and permissions
 
 MCP calls use the same account balance as other Pollinations API requests. The catalog endpoint
@@ -277,5 +296,5 @@ needs a positive balance and returns 402 otherwise; `initialize` and
 An MCP server can only use models and account features allowed by the caller's
 key. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
 [API key settings](https://enter.pollinations.ai/keys). See
-[Authentication](https://gen.pollinations.ai/docs#tag/authentication) for key
+[Authentication](https://gen.pollinations.ai/docs/tag/authentication) for key
 types and security guidance.

@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
+import { EXA_MAX_FETCH_URLS } from "../../../shared/registry/mcp.ts";
 
 const EXA_API_URL = "https://api.exa.ai";
 
@@ -170,7 +171,7 @@ function buildServer(env, fetchImpl, reportUsage) {
             description:
                 "Read one or more known webpages as clean text. Use after search when highlights are insufficient.",
             inputSchema: z.object({
-                urls: z.array(z.url()).min(1),
+                urls: z.array(z.url()).min(1).max(EXA_MAX_FETCH_URLS),
                 maxCharacters: z.number().int().positive().optional(),
             }),
         },

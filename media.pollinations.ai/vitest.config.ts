@@ -29,7 +29,7 @@ export default defineConfig(async () => {
                             compatibilityDate: "2025-11-12",
                             modules: true,
                             script: `import {WorkerEntrypoint} from "cloudflare:workers";
-                            export default class extends WorkerEntrypoint { list() { return []; } }`,
+                            export default class extends WorkerEntrypoint { list() { return []; } removals() { return []; } remove() {} }`,
                         },
                     ],
                     serviceBindings: {

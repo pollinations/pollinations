@@ -17,6 +17,7 @@ export function serveInteractions(
     filename: string,
     generate: (prompt: string, avatarUrl: string | null) => Promise<Buffer>,
     publish: (image: Buffer) => Promise<void>,
+    allowed: (userId: string) => boolean,
 ) {
     const processed = new Set<string>();
     const server = createServer(async (req, res) => {
@@ -68,6 +69,24 @@ export function serveInteractions(
                 ? `https://cdn.discordapp.com/avatars/${author.id}/${author.avatar}.png?size=1024`
                 : null;
         const url = `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`;
+        const say = async (content: string) => {
+            const reply = await fetch(url, {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ content }),
+                redirect: "error",
+                signal: AbortSignal.timeout(5000),
+            }).catch(() => null);
+            await reply?.body?.cancel().catch(() => {});
+        };
+        // The same per-user hourly cap as mentions: each command spends the
+        // shared org key.
+        if (!allowed(author?.id ?? "")) {
+            await say(
+                "You've reached the limit of answers an hour. Try again a bit later.",
+            );
+            return;
+        }
         try {
             const image = await generate(prompt.trim(), avatarUrl);
             const form = new FormData();
@@ -90,16 +109,7 @@ export function serveInteractions(
             if (!reply.ok) throw new Error("Discord reply failed");
             await publish(image);
         } catch {
-            const reply = await fetch(url, {
-                method: "PATCH",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                    content: "Generation failed. Please try again.",
-                }),
-                redirect: "error",
-                signal: AbortSignal.timeout(5000),
-            }).catch(() => null);
-            await reply?.body?.cancel().catch(() => {});
+            await say("Generation failed. Please try again.");
             console.error(`Discord command ${command} failed`);
         }
     });

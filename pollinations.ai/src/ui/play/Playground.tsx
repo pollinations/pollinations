@@ -124,7 +124,7 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
-import { videoOptions } from "./video-options";
+import { videoOptions, videoReferenceCountError } from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
 
@@ -1670,7 +1670,20 @@ export function Playground({
                       0,
               )
             : null;
-    const inputError = decision?.error ?? clipError ?? audioRequestError;
+    const referenceCountError =
+        currentModel?.category === "video"
+            ? videoReferenceCountError(
+                  currentModel.id,
+                  videoReferenceMedia.map(
+                      (media) => videoReferences[media].length,
+                  ),
+              )
+            : null;
+    const inputError =
+        decision?.error ??
+        referenceCountError ??
+        clipError ??
+        audioRequestError;
     // An input image or video fixes the output shape, so Auto follows it;
     // otherwise Auto may render square and the default ratio applies.
     const sendsVisualInput =

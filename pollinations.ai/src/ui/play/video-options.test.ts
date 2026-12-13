@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { videoOptions } from "./video-options";
+import { videoOptions, videoReferenceCountError } from "./video-options";
 
 describe("video controls", () => {
     it("retains the gateway-supported square aspect ratio for Kling text-to-video links", () => {
@@ -109,5 +109,25 @@ describe("video controls", () => {
         expect(videoOptions("bytedance/seedance-2.5", []).ratios).toContain(
             "21:9",
         );
+    });
+});
+
+describe("Playground video reference limits", () => {
+    const fluxVideo = "black-forest-labs/flux-3.1-video";
+
+    it("rejects nine references across images, videos and audio for FLUX 3.1 Video", () => {
+        expect(videoReferenceCountError(fluxVideo, [4, 3, 2])).toBe(
+            "Use at most 8 reference images, videos and audio clips in total.",
+        );
+    });
+
+    it("allows eight mixed references for FLUX 3.1 Video", () => {
+        expect(videoReferenceCountError(fluxVideo, [4, 2, 2])).toBeNull();
+    });
+
+    it("does not apply the FLUX cap to other models", () => {
+        expect(
+            videoReferenceCountError("bytedance/seedance-2.5", [4, 3, 2]),
+        ).toBeNull();
     });
 });

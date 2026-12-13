@@ -18,3 +18,15 @@ export function videoOptions(id: string, capabilities: readonly string[]) {
         exclusiveReferences: rules?.exclusiveReferences ?? false,
     } as const;
 }
+
+export function videoReferenceCountError(
+    id: string,
+    referenceCounts: readonly number[],
+): string | null {
+    const max = playgroundModelOverride(id)?.maxVideoReferences;
+    if (max === undefined) return null;
+    const count = referenceCounts.reduce((total, value) => total + value, 0);
+    return count > max
+        ? `Use at most ${max} reference images, videos and audio clips in total.`
+        : null;
+}

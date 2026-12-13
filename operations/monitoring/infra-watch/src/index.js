@@ -67,6 +67,7 @@ import {
     snapshot,
     step,
     waiting,
+    weakDigest,
 } from "./rules.js";
 
 const PUBLIC = "https://gen.pollinations.ai";
@@ -427,6 +428,19 @@ export class Watch extends DurableObject {
                 unposted,
                 sweeps,
             );
+        // Primary-weak models go to the daily digest, never a card.
+        const weakKeys = Object.keys(found).filter(
+            (key) => found[key].kind === "PRIMARY_WEAK",
+        );
+        const savedWeak = await this.ctx.storage.get("weak");
+        const weak = weakDigest(savedWeak, weakKeys.map(modelOf), now);
+        for (const key of weakKeys) delete found[key];
+        // A failed digest keeps its day's counts, so the next check retries it.
+        const sent =
+            !weak.post || (await this.writes(() => post(this.env, weak.post)));
+        if (!sent) console.error("primary-weak digest: post failed");
+        else if (weakKeys.length || weak.state.day !== savedWeak?.day)
+            await this.ctx.storage.put("weak", weak.state);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -538,7 +552,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigates(incident.kind) && reserve();
+                const closing = investigates(key, incident.kind) && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -563,7 +577,7 @@ export class Watch extends DurableObject {
 
             if (action.type === "open") {
                 incident.pinged = pings(incident, next.state.open);
-                const checking = investigates(incident.kind) && reserve();
+                const checking = investigates(key, incident.kind) && reserve();
                 const card = renderCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
@@ -622,7 +636,10 @@ export class Watch extends DurableObject {
                 now - incident.notedAt >= NOTE_EVERY_MS &&
                 record.lines.length < MAX_LINES - 1;
             const due =
-                wanted && !pending && investigates(incident.kind) && reserve();
+                wanted &&
+                !pending &&
+                investigates(key, incident.kind) &&
+                reserve();
             if (due) {
                 Object.assign(incident, { noted: current, notedAt: now });
                 await this.ctx.storage.put(`lines:${id}`, {

@@ -5,6 +5,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { abstractToText } from "./tools/europe-pmc.js";
+import { extractSection } from "./tools/rfc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -188,6 +189,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                 "labels|descriptions|aliases|sitelinks/urls",
             );
             assert.equal(q.get("languages"), "de|en");
+            assert.equal(q.get("sitefilter"), "dewiki|enwiki");
             return Response.json({
                 entities: {
                     Q42: {
@@ -248,6 +250,224 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
         "http://www.wikidata.org/entity/Q1985727",
     );
     assert.equal(actions.length, 3);
+});
+
+test("Wikidata counts only valued statements toward the per-property cap", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: { en: { value: "Universe" } },
+                        sitelinks: {},
+                    },
+                },
+            });
+        }
+        assert.equal(action, "wbgetclaims");
+        assert.equal(url.searchParams.get("property"), "P31");
+        return Response.json({
+            claims: {
+                P31: [
+                    {
+                        rank: "normal",
+                        mainsnak: { snaktype: "novalue" },
+                    },
+                    {
+                        rank: "normal",
+                        mainsnak: {
+                            datatype: "wikibase-item",
+                            datavalue: { value: { id: "Q5" } },
+                        },
+                    },
+                    {
+                        rank: "normal",
+                        mainsnak: {
+                            datatype: "wikibase-item",
+                            datavalue: { value: { id: "Q6" } },
+                        },
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        properties: ["P31"],
+        max_claims_per_property: 1,
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).claims, {
+        P31: [{ value: { id: "Q5" }, rank: "normal" }],
+    });
+    assert.equal(value(result).returned_properties, 1);
+});
+
+test("Wikidata keeps the preferred statement and dates when it caps claims", async (t) => {
+    const population = (amount, rank, time) => ({
+        rank,
+        mainsnak: {
+            datatype: "quantity",
+            datavalue: { value: { amount, unit: "1" } },
+        },
+        qualifiers: {
+            P585: [
+                {
+                    datatype: "time",
+                    datavalue: {
+                        value: {
+                            time,
+                            precision: 9,
+                            calendarmodel:
+                                "http://www.wikidata.org/entity/Q1985727",
+                        },
+                    },
+                },
+            ],
+        },
+    });
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.searchParams.get("action") === "wbgetentities")
+            return Response.json({ entities: { Q30: { type: "item" } } });
+        return Response.json({
+            claims: {
+                P1082: [
+                    population("+1", "deprecated", "+1780-00-00T00:00:00Z"),
+                    population("+3929214", "normal", "+1790-00-00T00:00:00Z"),
+                    population("+5308483", "normal", "+1800-00-00T00:00:00Z"),
+                    population("+340", "preferred", "+2024-00-00T00:00:00Z"),
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q30",
+        properties: ["P1082"],
+        max_claims_per_property: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).claims.P1082, [
+        {
+            value: { amount: "+340", unit: null },
+            rank: "preferred",
+            point_in_time: {
+                time: "+2024-00-00T00:00:00Z",
+                precision: 9,
+                calendar: "http://www.wikidata.org/entity/Q1985727",
+            },
+        },
+        {
+            value: { amount: "+3929214", unit: null },
+            rank: "normal",
+            point_in_time: {
+                time: "+1790-00-00T00:00:00Z",
+                precision: 9,
+                calendar: "http://www.wikidata.org/entity/Q1985727",
+            },
+        },
+    ]);
+});
+
+test("Wikidata uses the base language for labels and sitelinks on variants", async (t) => {
+    let sitefilter;
+    let languages;
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            sitefilter = url.searchParams.get("sitefilter");
+            languages = url.searchParams.get("languages");
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: {
+                            zh: { value: "\u5b87\u5b99" },
+                            en: { value: "Universe" },
+                        },
+                        aliases: {
+                            "zh-hans": [],
+                            zh: [{ value: "\u5927\u5b87\u5b99" }],
+                        },
+                        sitelinks: {
+                            zhwiki: {
+                                title: "宇宙",
+                                url: "https://zh.wikipedia.org/wiki/宇宙",
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        language: "zh-hans",
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(sitefilter, "zh-hanswiki|zhwiki|enwiki");
+    assert.equal(languages, "zh-hans|zh|en");
+    assert.equal(value(result).label, "\u5b87\u5b99");
+    assert.deepEqual(value(result).aliases, ["\u5927\u5b87\u5b99"]);
+    assert.equal(
+        value(result).wikipedia.url,
+        "https://zh.wikipedia.org/wiki/宇宙",
+    );
+});
+
+test("Wikidata accepts numeric region variants such as es-419", async (t) => {
+    let sitefilter;
+    let languages;
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            sitefilter = url.searchParams.get("sitefilter");
+            languages = url.searchParams.get("languages");
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: {
+                            "es-419": { value: "Universo (Latinoamérica)" },
+                            es: { value: "Universo" },
+                        },
+                        sitelinks: {
+                            eswiki: {
+                                title: "Universo",
+                                url: "https://es.wikipedia.org/wiki/Universo",
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        language: "es-419",
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(sitefilter, "es-419wiki|eswiki|enwiki");
+    assert.equal(languages, "es-419|es|en");
+    assert.equal(value(result).label, "Universo (Latinoamérica)");
+    assert.equal(
+        value(result).wikipedia.url,
+        "https://es.wikipedia.org/wiki/Universo",
+    );
 });
 
 test("Europe PMC keeps core journal titles, PMID source, abstract text and search filters", async (t) => {
@@ -372,6 +592,11 @@ test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).id, "math.GT/0309136");
     assert.equal(value(result).version, 2);
+    assert.equal(value(result).url, "https://arxiv.org/abs/math.GT/0309136v2");
+    assert.equal(
+        value(result).pdf_url,
+        "https://arxiv.org/pdf/math.GT/0309136v2",
+    );
 });
 
 test("arXiv error entries pass on arXiv's message", async (t) => {
@@ -1131,6 +1356,41 @@ test("UniProt search scopes organism and review status and keeps curated functio
     assert.equal(urls[1].searchParams.get("size"), "2");
 });
 
+test("UniProt cuts function text on code points, not UTF-16 units", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            results: [
+                {
+                    entryType: "UniProtKB reviewed (Swiss-Prot)",
+                    primaryAccession: "P04637",
+                    proteinDescription: {
+                        recommendedName: {
+                            fullName: { value: "Cellular tumor antigen p53" },
+                        },
+                    },
+                    comments: [
+                        {
+                            commentType: "FUNCTION",
+                            texts: [
+                                {
+                                    value: `${"a".repeat(1499)}\u{1F600}tail`,
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    const c = await client(t);
+    const result = await call(c, "uniprot_search", { query: "TP53" });
+    const protein = value(result).proteins[0];
+    assert.equal([...protein.function].length, 1500);
+    assert.equal([...protein.function].at(-1), "\u{1F600}");
+    assert.equal(protein.function.isWellFormed(), true);
+    assert.equal(protein.functionTruncated, true);
+});
+
 test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", async (t) => {
     const urls = [];
     mock.method(globalThis, "fetch", async (url) => {
@@ -1165,6 +1425,31 @@ test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", 
     assert.deepEqual(parsed.books[0].authors, ["Martin Kleppmann"]);
     assert.equal(parsed.books[0].url, "https://openlibrary.org/works/OL123W");
     assert.match(urls[0], /^https:\/\/openlibrary\.org\/search\.json\?q=/);
+});
+
+test("DataCite search finds a title with a colon and keeps field searches", async (t) => {
+    const queries = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const query = new URL(input).searchParams.get("query");
+        queries.push(query);
+        const found = query !== "Data from: soil";
+        return Response.json({
+            meta: { total: found ? 1 : 0 },
+            data: found ? [{ id: "10.5061/dryad.1", attributes: {} }] : [],
+        });
+    });
+    const c = await client(t);
+    const search = async (query) =>
+        value(await call(c, "datacite_search", { query }));
+    const title = await search("Data from: soil");
+    assert.equal(title.query, "Data from: soil");
+    assert.equal(title.total, 1);
+    await search("publisher: Zenodo");
+    assert.deepEqual(queries, [
+        "Data from: soil",
+        "Data from\\: soil",
+        "publisher: Zenodo",
+    ]);
 });
 
 test("DataCite search supports resource_type filtering and formats dataset and software DOI lookups", async (t) => {
@@ -1292,6 +1577,60 @@ test("DataCite search supports resource_type filtering and formats dataset and s
         });
     }
     assert.equal(requests.length, 3);
+});
+
+test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).hostname, "api.datacite.org");
+        return Response.json({
+            data: {
+                attributes: {
+                    titles: [{ title: "Long abstract" }],
+                    descriptions: [
+                        {
+                            descriptionType: "Abstract",
+                            description: "a".repeat(7999) + "\u{1F600}",
+                        },
+                    ],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "datacite_doi", {
+        doi: "10.5281/zenodo.1",
+    });
+    const description = value(result).description;
+    assert.equal([...description].length, 8000);
+    assert.equal([...description].at(-1), "\u{1F600}");
+});
+
+test("DataCite keeps comparison text in descriptions", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).hostname, "api.datacite.org");
+        return Response.json({
+            data: {
+                attributes: {
+                    titles: [{ title: "Comparison" }],
+                    descriptions: [
+                        {
+                            descriptionType: "Abstract",
+                            description:
+                                "Effect p<0.05 vs control p>0.01 and more.",
+                        },
+                    ],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "datacite_doi", {
+        doi: "10.5281/zenodo.1",
+    });
+    assert.equal(
+        value(result).description,
+        "Effect p<0.05 vs control p>0.01 and more.",
+    );
 });
 
 test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch", async (t) => {
@@ -1447,4 +1786,143 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
     // strip finishes in milliseconds.
     assert.ok(crossMs < 2000, `crossref strip took ${crossMs} ms`);
     assert.ok(dataMs < 2000, `datacite strip took ${dataMs} ms`);
+});
+
+test("CrossRef does not mistake DOI registration for publication", async (t) => {
+    const items = [
+        {
+            DOI: "10.1000/unknown",
+            created: { "date-parts": [[2026, 12, 1]] },
+        },
+        {
+            DOI: "10.1000/issued",
+            issued: { "date-parts": [[1984]] },
+            created: { "date-parts": [[2026]] },
+        },
+        {
+            DOI: "10.1000/published",
+            published: { "date-parts": [[2020, 1, 2]] },
+            created: { "date-parts": [[2026]] },
+        },
+    ];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/works") {
+            return Response.json({ message: { items } });
+        }
+        return Response.json({ message: items[0] });
+    });
+    const c = await client(t);
+    const search = await call(c, "crossref_search", { query: "dates" });
+    assert.notEqual(search.isError, true, JSON.stringify(search));
+    assert.deepEqual(
+        value(search).works.map((work) => work.published),
+        [null, "1984", "2020-01-02"],
+    );
+    const detail = await call(c, "crossref_work", {
+        doi: "10.1000/unknown",
+    });
+    assert.notEqual(detail.isError, true, JSON.stringify(detail));
+    assert.equal(value(detail).work.published, null);
+});
+
+test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json([
+            {},
+            [
+                {
+                    countryiso3code: "",
+                    country: { id: "JP", value: "Japan" },
+                    date: "2021",
+                    value: 1,
+                },
+                {
+                    countryiso3code: "",
+                    country: { id: "US", value: "United States" },
+                    date: "2021",
+                    value: 2,
+                },
+                {
+                    countryiso3code: "BRA",
+                    country: { id: "BR", value: "Brazil" },
+                    date: "2021",
+                    value: 3,
+                },
+            ],
+        ]),
+    );
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["JP", "US", "BR"],
+        start_year: 2021,
+        end_year: 2021,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).countries, [
+        {
+            country: "Japan",
+            country_code: "JP",
+            observations: [{ year: "2021", value: 1 }],
+        },
+        {
+            country: "United States",
+            country_code: "US",
+            observations: [{ year: "2021", value: 2 }],
+        },
+        {
+            country: "Brazil",
+            country_code: "BRA",
+            observations: [{ year: "2021", value: 3 }],
+        },
+    ]);
+});
+
+test("abstract entity decoding preserves unknown names from Object.prototype", () => {
+    assert.equal(
+        abstractToText("<p>A &constructor; &amp; &unknown; B</p>"),
+        "A &constructor; & &unknown; B",
+    );
+    assert.equal(abstractToText("&#65; &#x42; &lt;"), "A B <");
+});
+
+test("get_article accepts legacy publisher DOIs with SICI punctuation", async (t) => {
+    const doi =
+        "10.1002/(sici)1522-2683(20000301)21:5<889::aid-elps889>3.0.co;2-u";
+    const request = mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "www.ebi.ac.uk");
+        assert.equal(url.searchParams.get("query"), `DOI:"${doi}"`);
+        return Response.json({
+            resultList: {
+                result: [{ id: "10768773", source: "MED", doi }],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_article", { id: doi });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(value(result).doi, doi);
+    assert.equal(value(result).id, "10768773");
+    const invalid = await call(c, "get_article", { id: '10.1002/a"b' });
+    assert.equal(invalid.isError, true);
+    assert.equal(request.mock.callCount(), 1);
+});
+
+test("RFC section truncation distinguishes exact boundaries from omitted lines", () => {
+    const section = "1.  Introduction\nText";
+    const next = "\n2.  Next\nOther";
+    for (const text of [section, section + next]) {
+        const result = extractSection(text, { section: "1", maxLines: 2 });
+        assert.equal(result.content, section);
+        assert.equal(result.truncated, false);
+    }
+    for (const extra of ["\nMore text", "\n1.1.  Subsection"]) {
+        const result = extractSection(section + extra + next, {
+            section: "1",
+            maxLines: 2,
+        });
+        assert.equal(result.content, section);
+        assert.equal(result.truncated, true);
+    }
 });

@@ -47,6 +47,14 @@ function round(value, digits) {
 }
 
 function angularDistance(from, to) {
+    // The two antimeridian spellings and all longitudes at a pole
+    // can denote the same point. Avoid a floating-point residual distance.
+    if (
+        from.latitude === to.latitude &&
+        (Math.abs(from.latitude) === 90 ||
+            Math.abs(to.longitude - from.longitude) === 360)
+    )
+        return 0;
     const deltaLat = radians(to.latitude - from.latitude);
     const deltaLon = radians(to.longitude - from.longitude);
     const a =

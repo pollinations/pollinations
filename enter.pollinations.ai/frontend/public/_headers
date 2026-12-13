@@ -1,3 +1,10 @@
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: frame-ancestors 'none'
+
 # Signed-in and sign-in flow pages: keep them out of search results.
 # robots.txt must not block these, or crawlers never see this header.
 /account

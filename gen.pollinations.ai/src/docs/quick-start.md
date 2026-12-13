@@ -16,8 +16,9 @@ https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768
 ```
 
 Free API Classic: no key, no sign-in, no payment. One image per 45 seconds per
-IP, capped at 768x768, served by the `sana` model. `gen.pollinations.ai/image/{prompt}`
-needs an API key.
+IP, scaled to fit within a 768x768 area while preserving the requested aspect
+ratio, served by the `sana` model. `gen.pollinations.ai/image/{prompt}` needs
+an API key.
 
 ### Audio (cURL)
 

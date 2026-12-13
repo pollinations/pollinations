@@ -121,7 +121,9 @@ What that route does:
 - One image per 45 seconds per IP. A refusal is HTTP `402` with
   `{"code":"FREE_LIMIT"}` and a `retry-after` header; wait, then retry the
   same URL.
-- Output is capped at 768x768, the model is `sana`, and `model=` is ignored.
+- Output is scaled to fit within a 768x768 area while preserving the requested
+  aspect ratio. The model is `sana`; a `model=` value outside the classic set
+  is refused with HTTP `403`, not silently ignored.
 - The `pollinations.ai` wordmark is burned in; `nologo=true` does not remove it.
 - A refusal body is JSON, not an image. `--fail` makes curl exit non-zero and
   write no file on a `402`, so a rate-limited response is never saved as
@@ -131,8 +133,9 @@ What that route does:
 A fresh image carries `x-auth-status: unauthenticated` and `x-cache: MISS`,
 so a real generation and a cached one are easy to tell apart.
 
-For every other endpoint, get a key first: `gen.pollinations.ai/image/{prompt}`
-returns `401` for any prompt that is not already cached.
+For every other generation, get a key first: `gen.pollinations.ai/image/{prompt}`
+returns `401` for any prompt that is not already cached. Read-only model
+catalogs (e.g. `/v1/models`, `/image/models`) still answer without a key.
 
 ## Text (OpenAI-compatible)
 

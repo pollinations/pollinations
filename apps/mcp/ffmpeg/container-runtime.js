@@ -58,6 +58,11 @@ export async function runFfmpeg(
     const outputPath = `${WORK_DIR}/output.${outputExtension}`;
     const process = await runtime.exec(
         [
+            // Enforce the single-file limit while writing. FFmpeg's -fs
+            // can exceed its target and return a truncated success.
+            "prlimit",
+            `--fsize=${FFMPEG_MAX_MEDIA_BYTES}`,
+            "--",
             "ffmpeg",
             "-hide_banner",
             "-loglevel",

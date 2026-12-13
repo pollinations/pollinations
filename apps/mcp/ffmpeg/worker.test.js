@@ -9,6 +9,7 @@ import {
     MCP_USAGE_HEADERS,
 } from "../../../shared/registry/mcp.ts";
 import { runFfmpeg, runFfprobe } from "./container-runtime.js";
+import { FFMPEG_MAX_MEDIA_BYTES, FFMPEG_MAX_RUN_MS } from "./ffmpeg.js";
 import { createWorker } from "./worker.js";
 
 const SOURCE = "https://media.pollinations.ai/source";
@@ -142,7 +143,7 @@ test("runs FFmpeg from the directory containing downloaded inputs", async () => 
                     stderr: new Blob([]).stream(),
                 };
             }
-            if (command[0] === "ffmpeg") {
+            if (command[0] === "prlimit") {
                 return {
                     exitCode: Promise.resolve(1),
                     stderr: new Blob(["test failure"]).stream(),
@@ -162,7 +163,12 @@ test("runs FFmpeg from the directory containing downloaded inputs", async () => 
         Date.now() + 1_000,
     );
 
-    assert.equal(execCalls[1].command[0], "ffmpeg");
+    assert.deepEqual(execCalls[1].command.slice(0, 4), [
+        "prlimit",
+        `--fsize=${FFMPEG_MAX_MEDIA_BYTES}`,
+        "--",
+        "ffmpeg",
+    ]);
     assert.equal(execCalls[1].options.cwd, "/work");
 });
 
@@ -400,6 +406,70 @@ test("caps FFmpeg at 128 sources before fetching or executing", async () => {
         await client.close();
     }
 });
+
+test("rejects inputs that leave no room for one full output before billing", async () => {
+    const { calls, env, worker } = createHarness({
+        fetchImpl: async () =>
+            new Response(new ReadableStream(), {
+                headers: { "Content-Length": String(FFMPEG_MAX_MEDIA_BYTES) },
+            }),
+    });
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "runFfmpeg",
+        arguments: {
+            sources: Array(38).fill(SOURCE),
+            args: ["-i", "input0"],
+            outputExtension: "mp4",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Combined sources/);
+    assert.equal(calls.destroy, 0);
+    assert.equal(
+        calls.responses.at(-1).headers.has(MCP_USAGE_HEADERS.cost),
+        false,
+    );
+    await client.close();
+});
+
+for (const stage of ["headers", "body"]) {
+    test(`aborts stalled source ${stage} and bills only active containers`, async (t) => {
+        const started = Promise.withResolvers();
+        const { calls, env, worker } = createHarness({
+            fetchImpl: async (_, { signal }) => {
+                started.resolve(signal);
+                if (stage === "headers") return new Promise(() => {});
+                return new Response(new ReadableStream(), {
+                    headers: { "Content-Length": "3" },
+                });
+            },
+        });
+        const client = await connect(worker, env, calls);
+        t.mock.timers.enable({ apis: ["setTimeout"] });
+        const pending = client.callTool(
+            {
+                name: "probeMedia",
+                arguments: { source: SOURCE },
+            },
+            { timeout: FFMPEG_MAX_RUN_MS * 2 },
+        );
+        const signal = await started.promise;
+        await new Promise((resolve) => setImmediate(resolve));
+        t.mock.timers.tick(FFMPEG_MAX_RUN_MS);
+        const result = await pending;
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /deadline exceeded/);
+        assert.equal(signal.aborted, true);
+        assert.equal(calls.destroy, stage === "body" ? 1 : 0);
+        const headers = calls.responses.at(-1).headers;
+        assert.equal(
+            headers.get(MCP_USAGE_HEADERS.status),
+            stage === "body" ? "504" : null,
+        );
+        await client.close();
+    });
+}
 
 test("revalidates public HTTPS redirects", async () => {
     const redirectedSource = "https://cdn.example.com/source.mp4";

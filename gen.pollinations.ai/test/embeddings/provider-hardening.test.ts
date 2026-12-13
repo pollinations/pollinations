@@ -54,10 +54,20 @@ describe("Embedding provider upstream hardening", () => {
             },
         );
 
-        await callOpenAIEmbed(mockEnv, "text-embedding-3-small", ["hi"], undefined, "openai");
+        await callOpenAIEmbed(
+            mockEnv,
+            "text-embedding-3-small",
+            ["hi"],
+            undefined,
+            "openai",
+        );
         await callCohereAzureEmbed(mockEnv, "embed-v-4-0", ["hi"]);
-        await callHostedEmbed(mockEnv, "deepinfra", "Qwen/Qwen3-Embedding-8B", ["hi"]);
-        await callCohereBedrockEmbed(mockEnv, "global.cohere.embed-v4:0", ["hi"]);
+        await callHostedEmbed(mockEnv, "deepinfra", "Qwen/Qwen3-Embedding-8B", [
+            "hi",
+        ]);
+        await callCohereBedrockEmbed(mockEnv, "global.cohere.embed-v4:0", [
+            "hi",
+        ]);
 
         expect(seenInits).toHaveLength(4);
         for (const init of seenInits) {
@@ -72,11 +82,22 @@ describe("Embedding provider upstream hardening", () => {
         );
 
         await expect(
-            callOpenAIEmbed(mockEnv, "text-embedding-3-small", ["hi"], undefined, "openai"),
+            callOpenAIEmbed(
+                mockEnv,
+                "text-embedding-3-small",
+                ["hi"],
+                undefined,
+                "openai",
+            ),
         ).rejects.toMatchObject({ status: 502 });
 
         await expect(
-            callHostedEmbed(mockEnv, "fireworks", "accounts/fireworks/models/qwen3-embedding-8b", ["hi"]),
+            callHostedEmbed(
+                mockEnv,
+                "fireworks",
+                "accounts/fireworks/models/qwen3-embedding-8b",
+                ["hi"],
+            ),
         ).rejects.toMatchObject({ status: 502 });
     });
 

@@ -1282,7 +1282,7 @@ test("wikipedia_most_read fetches featured feed with explicit date, language, an
     });
 });
 
-test("wikipedia_most_read falls back when today's feed has no mostread", async (t) => {
+async function assertMostReadFallback(t, status) {
     const today = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 86_400_000)
         .toISOString()
@@ -1294,7 +1294,7 @@ test("wikipedia_most_read falls back when today's feed has no mostread", async (
     const seenPaths = [];
     t.mock.method(globalThis, "fetch", async (input) => {
         seenPaths.push(new URL(input).pathname);
-        if (seenPaths.length === 1) return Response.json({});
+        if (seenPaths.length === 1) return Response.json({}, { status });
         return Response.json({
             mostread: {
                 date: "2026-12-05Z",
@@ -1337,6 +1337,42 @@ test("wikipedia_most_read falls back when today's feed has no mostread", async (
             },
         ],
     });
+}
+
+test("wikipedia_most_read falls back when today's feed has no mostread", (t) =>
+    assertMostReadFallback(t, 200),
+);
+test("wikipedia_most_read falls back when today's feed returns HTTP 404", (t) =>
+    assertMostReadFallback(t, 404),
+);
+
+test("wikipedia_most_read does not retry an explicit date or upstream server errors", async (t) => {
+    let status = 404;
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        calls.push(new URL(input).pathname);
+        return Response.json({}, { status });
+    });
+
+    const c = await client();
+    t.after(() => c.close());
+    const missingDate = await c.callTool({
+        name: "wikipedia_most_read",
+        arguments: { date: "2026-12-05" },
+    });
+    assert.equal(missingDate.isError, true);
+    assert.match(missingDate.content[0].text, /HTTP 404/);
+    assert.deepEqual(calls, ["/feed/v1/wikipedia/en/featured/2026/12/06"]);
+
+    status = 503;
+    calls.length = 0;
+    const providerFailure = await c.callTool({
+        name: "wikipedia_most_read",
+        arguments: {},
+    });
+    assert.equal(providerFailure.isError, true);
+    assert.match(providerFailure.content[0].text, /HTTP 503/);
+    assert.equal(calls.length, 1);
 });
 
 test("wikipedia_most_read accepts the simple Wikipedia edition", async (t) => {

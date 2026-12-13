@@ -1,4 +1,4 @@
-import os, sys, io, base64, logging, torch, time, threading, warnings, asyncio, aiohttp
+import os, sys, io, base64, hmac, logging, torch, time, threading, warnings, asyncio, aiohttp
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -166,8 +166,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="DreamShaper-8 LCM", lifespan=lifespan)
 
 
-def verify_backend_token(x_backend_token: str = Header(None, alias="x-backend-token")):
-    if x_backend_token != BACKEND_TOKEN:
+def verify_backend_token(
+    x_backend_token: str | None = Header(None, alias="x-backend-token"),
+) -> bool:
+    if not BACKEND_TOKEN or not x_backend_token or not hmac.compare_digest(x_backend_token, BACKEND_TOKEN):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

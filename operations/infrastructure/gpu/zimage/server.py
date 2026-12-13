@@ -1,3 +1,4 @@
+import hmac
 import os
 import sys
 import io
@@ -296,13 +297,13 @@ def is_safety_checker_enabled() -> bool:
 
 
 def verify_backend_token(
-    x_backend_token: str = Header(None, alias="x-backend-token"),
-):
+    x_backend_token: str | None = Header(None, alias="x-backend-token"),
+) -> bool:
     """Verify backend authentication token.
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if x_backend_token != BACKEND_TOKEN:
+    if not BACKEND_TOKEN or not x_backend_token or not hmac.compare_digest(x_backend_token, BACKEND_TOKEN):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

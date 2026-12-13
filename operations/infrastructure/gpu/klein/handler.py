@@ -9,6 +9,7 @@ Run:
 """
 
 import base64
+import hmac
 import logging
 import os
 import time
@@ -29,6 +30,8 @@ logger = logging.getLogger("klein")
 
 MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 MAX_PIXELS = 1536 * 1536
+MAX_REF_IMAGE_B64_LEN = 14 * 1024 * 1024  # ~10 MiB decoded
+MAX_REF_IMAGE_PIXELS = 4096 * 4096
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 if not BACKEND_TOKEN:
     logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
@@ -54,9 +57,9 @@ app = FastAPI()
 
 
 def verify_backend_token(
-    x_backend_token: str = Header(None, alias="x-backend-token"),
-):
-    if x_backend_token != BACKEND_TOKEN:
+    x_backend_token: str | None = Header(None, alias="x-backend-token"),
+) -> bool:
+    if not BACKEND_TOKEN or not x_backend_token or not hmac.compare_digest(x_backend_token, BACKEND_TOKEN):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -70,9 +73,13 @@ class ImageRequest(BaseModel):
     width: int = Field(default=1024, ge=256, le=4096)
     height: int = Field(default=1024, ge=256, le=4096)
     seed: int | None = None
-    guidance_scale: float = 4.0
-    num_inference_steps: int = 4
-    images: list[str] = Field(default=[], description="Base64-encoded reference images for editing")
+    guidance_scale: float = Field(default=4.0, ge=0.0, le=20.0)
+    num_inference_steps: int = Field(default=4, ge=1, le=8)
+    images: list[str] = Field(
+        default=[],
+        max_length=10,
+        description="Base64-encoded reference images for editing",
+    )
 
     @model_validator(mode="after")
     def validate_total_pixels(self):
@@ -100,12 +107,23 @@ async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
     if request.images:
         reference_images = []
         for img_b64 in request.images[:10]:
-            if img_b64.startswith("data:"):
-                img_b64 = img_b64.split(",", 1)[1]
             # Bad reference image input is a client error (400), not a 500.
             try:
+                if img_b64.startswith("data:"):
+                    if "," not in img_b64:
+                        raise ValueError("Malformed data URI")
+                    img_b64 = img_b64.split(",", 1)[1]
+                if len(img_b64) > MAX_REF_IMAGE_B64_LEN:
+                    raise ValueError(
+                        f"Reference image exceeds {MAX_REF_IMAGE_B64_LEN}-byte base64 limit"
+                    )
                 img_bytes = base64.b64decode(img_b64)
-                img = Image.open(BytesIO(img_bytes)).convert("RGB")
+                raw_img = Image.open(BytesIO(img_bytes))
+                if raw_img.width * raw_img.height > MAX_REF_IMAGE_PIXELS:
+                    raise ValueError(
+                        f"Reference image {raw_img.width}x{raw_img.height} exceeds {MAX_REF_IMAGE_PIXELS:,}-pixel limit"
+                    )
+                img = raw_img.convert("RGB")
                 # The pipeline's size/aspect checks are input errors too.
                 pipe.image_processor.check_image_input(img)
             except (

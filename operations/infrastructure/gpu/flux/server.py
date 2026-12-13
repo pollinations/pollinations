@@ -1,3 +1,4 @@
+import hmac
 import os
 import sys
 import time
@@ -5,7 +6,7 @@ import uuid
 from typing import List, Dict, Any
 from fastapi import FastAPI, HTTPException, Request, Header, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import torch
 from diffusers import FluxPipeline
 from nunchaku import NunchakuFluxTransformer2dModel
@@ -38,10 +39,12 @@ QUANT_MODEL_PATH = os.getenv("QUANT_MODEL_PATH", "mit-han-lab/svdq-int4-flux.1-s
 MAX_PIXELS = int(os.getenv("MAX_PIXELS", "810000"))
 
 class ImageRequest(BaseModel):
-    prompts: List[str] = ["a photo of an astronaut riding a horse on mars"]
+    prompts: List[str] = Field(
+        default=["a photo of an astronaut riding a horse on mars"], min_length=1
+    )
     width: int = 1024
     height: int = 1024
-    steps: int = 4
+    steps: int = Field(default=4, ge=1, le=8)
     seed: int | None = None
     safety_checker_adj: float = 0.5  # Controls sensitivity of NSFW detection
 
@@ -170,13 +173,13 @@ app = FastAPI(title="FLUX Image Generation API", lifespan=lifespan)
 
 # Auth verification
 def verify_backend_token(
-    x_backend_token: str = Header(None, alias="x-backend-token"),
-):
+    x_backend_token: str | None = Header(None, alias="x-backend-token"),
+) -> bool:
     """Verify backend authentication token.
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if x_backend_token != BACKEND_TOKEN:
+    if not BACKEND_TOKEN or not x_backend_token or not hmac.compare_digest(x_backend_token, BACKEND_TOKEN):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

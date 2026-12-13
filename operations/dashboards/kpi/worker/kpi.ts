@@ -83,7 +83,10 @@ async function fetchTinybird(
 
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            const res = await fetch(url, { headers, signal: AbortSignal.timeout(TINYBIRD_FETCH_TIMEOUT_MS) });
+            const res = await fetch(url, {
+                headers,
+                signal: AbortSignal.timeout(TINYBIRD_FETCH_TIMEOUT_MS),
+            });
             if (res.ok) {
                 const json = (await res.json()) as { data: unknown[] };
                 // Cache successful responses at the edge

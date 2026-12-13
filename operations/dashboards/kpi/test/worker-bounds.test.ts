@@ -32,7 +32,9 @@ describe("kpi worker bounds and fetch deadlines", () => {
         );
 
         const res = await kpiRoutes.fetch(
-            new Request("https://kpi.pollinations.ai/retention?weeks_back=-500"),
+            new Request(
+                "https://kpi.pollinations.ai/retention?weeks_back=-500",
+            ),
             {
                 TINYBIRD_INGEST_URL: "https://api.tinybird.co",
                 TINYBIRD_READ_TOKEN: "tb_tok",

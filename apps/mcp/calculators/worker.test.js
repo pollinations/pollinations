@@ -449,6 +449,26 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     }
 });
 
+test("loan payment preserves principal at subnormal interest rates", async (t) => {
+    const client = await clientFor(t);
+    for (const [principal, payment] of [
+        [0.12, 0.01],
+        [12.12, 1.01],
+        [120.12, 10.01],
+        [1000.12, 83.34],
+    ]) {
+        const result = await call(client, "loan_payment", {
+            principal,
+            annual_rate_percent: 5e-321,
+            years: 1,
+            payments_per_year: 12,
+        });
+        assert.equal(result.payment, payment);
+        assert.equal(result.total_paid, principal);
+        assert.equal(result.total_interest, 0);
+    }
+});
+
 test("contrast uses real ratios, with shorthand and sorted palette", async (t) => {
     const client = await clientFor(t);
     assert.equal(

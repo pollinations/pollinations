@@ -95,7 +95,7 @@ const PerUserRpmSchema = z
     .positive()
     .nullable()
     .describe(
-        `Optional per-account limit for this model in requests per minute. Use 0.5 for one request every two minutes. Free models share ${FREE_MODEL_RPM} requests per minute per account even when this value is higher or null.`,
+        `Optional per-account limit for this model in requests per minute. Free models share ${FREE_MODEL_RPM} requests per minute per account even when this value is higher or null.`,
     );
 const EndpointFieldsSchema = {
     name: z

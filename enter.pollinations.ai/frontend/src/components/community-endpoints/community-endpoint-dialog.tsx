@@ -969,7 +969,7 @@ export function CommunityEndpointDialog({
                             )}
                             <ModelFormRow
                                 label="Per-user RPM"
-                                help={`Optional limit per account for this model. Use 0.5 for one request every two minutes. All free models share ${FREE_MODEL_RPM} requests per minute per account, even if you enter a higher number or leave this blank.`}
+                                help={`All free models share ${FREE_MODEL_RPM} requests per minute per account. You can set a lower limit for this model.`}
                             >
                                 <Input
                                     name="community-per-user-rpm"

@@ -125,7 +125,7 @@ Embedding models use `--modality embedding`. For example, `--prompt-text-price 0
 Public models support these owner controls in the dashboard or Account API:
 
 - `paidOnly` restricts calls to the paid balance.
-- `perUserRpm` limits each Pollinations user; `null` removes the limit.
+- `perUserRpm` limits requests per minute per account for this model. Set it to `null` to remove the model-specific limit. The shared limit of 5 requests per minute across all free models still applies.
 - Text models can declare `advertised.contextLength` and the `tool_calling` or `reasoning` capabilities. `advertised.streaming: false` marks an endpoint without SSE; the dashboard sets it from the endpoint test.
 - The provider profile at `POST /account/my-models/provider` sets the public provider name and service URL shared by your models.
 - Owners can make a model private without deleting it. Its prices and fallbacks are saved for later publication.

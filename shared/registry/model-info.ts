@@ -6,6 +6,7 @@ import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     ASPECT_RATIOS,
     type BillingAdjustmentRule,
+    FREE_MODEL_RPM,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
     getVisibleAudioModels,
@@ -14,6 +15,7 @@ import {
     getVisibleModel3dModels,
     getVisibleRealtimeModels,
     getVisibleTextModels,
+    isFreeCatalogModel,
     MODEL_CATEGORIES,
     MODEL_INPUT_MODALITIES,
     MODEL_OUTPUT_MODALITIES,
@@ -336,7 +338,9 @@ export function modelInfoFromDefinition(
         community: options.community ?? false,
         agent: options.agent || undefined,
         verified: options.verified || undefined,
-        per_user_rpm: service.perUserRpm,
+        per_user_rpm: isFreeCatalogModel(service, options.agent)
+            ? Math.min(service.perUserRpm ?? FREE_MODEL_RPM, FREE_MODEL_RPM)
+            : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:
             service.costVariants && service.costVariantMetadata

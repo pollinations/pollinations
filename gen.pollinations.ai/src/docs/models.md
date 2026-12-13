@@ -34,6 +34,7 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
+| `free` | `true`/`1` for zero-price models that accept Quest balance and have no surcharges. Excludes agents. |
 | `limit` | At most this many models (1-500), in catalog order |
 
 They apply after the access, source and reliability rules above, so `limit`
@@ -127,9 +128,11 @@ For registration, publishing, pricing, fallbacks, and health monitoring, see [Pu
 
 ## Pollinations-imposed limits
 
-Pollinations sometimes exposes stricter limits than an upstream provider.
-Discovery responses carry the authoritative fields, so clients do not have to
-infer them from provider docs.
+All models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
+share **5 requests per minute per account** across all API keys. An account
+can start up to five free generations at once and regains one slot every
+12 seconds. A model can have a lower limit. Switching keys or models does
+not reset the shared limit. On `429`, wait for the delay in `Retry-After`.
 
 ## How to read limits from the API
 
@@ -139,7 +142,7 @@ On `GET /models`, `GET /image/models`, `GET /text/models`, and related lists:
 | --- | --- |
 | `max_duration` / `min_duration` / `allowed_durations` | Video length caps in seconds |
 | `resolutions` | Allowed output resolutions when Pollinations restricts them |
-| `per_user_rpm` | Per-user request rate limit (null/omit = no Pollinations RPM cap) |
+| `per_user_rpm` | Maximum requests per minute per account for this model, including the shared ceiling for free models |
 | `max_reference_images` | Max images accepted as references / vision inputs |
 
 Generation rejects values outside these ranges. Upstream may advertise wider

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { modelInfoFromDefinition } from "@shared/registry/model-info.ts";
 import {
@@ -81,23 +82,91 @@ describe("model rate limiting", () => {
         }
     });
 
-    it("publishes a catalog model's configured per-user RPM", () => {
-        const definition: ModelDefinition = {
-            aliases: [],
-            provider: "test",
-            perUserRpm: 0.5,
-            publisher: "Test",
-            category: "text",
-            cost: {},
-            priceMultiplier: 1,
-            paidOnly: false,
-            addedDate: 0,
-            title: "Test",
-        };
+    const free: ModelDefinition = {
+        aliases: [],
+        provider: "test",
+        publisher: "Test",
+        category: "text",
+        cost: {},
+        priceMultiplier: 1,
+        paidOnly: false,
+        addedDate: 0,
+        title: "Test",
+    };
 
-        expect(modelInfoFromDefinition("test", definition).per_user_rpm).toBe(
-            0.5,
-        );
+    it("publishes the shared ceiling or a lower publisher limit only for free models", () => {
+        expect(modelInfoFromDefinition("test", free).per_user_rpm).toBe(5);
+        expect(
+            modelInfoFromDefinition("test", { ...free, perUserRpm: 0.5 })
+                .per_user_rpm,
+        ).toBe(0.5);
+        const higher = { ...free, perUserRpm: 20 };
+        expect(modelInfoFromDefinition("test", higher).per_user_rpm).toBe(5);
+        expect(
+            modelInfoFromDefinition("test", higher, { agent: true })
+                .per_user_rpm,
+        ).toBe(20);
+        expect(
+            modelInfoFromDefinition("test", { ...higher, paidOnly: true })
+                .per_user_rpm,
+        ).toBe(20);
+    });
+
+    it("shares five free requests across models and keys, keeping other accounts and paid choices independent", async () => {
+        const user = crypto.randomUUID();
+        const models: Record<string, ModelDefinition> = {
+            first: { ...free, perUserRpm: 0.5 },
+            second: { ...free, perUserRpm: 20 },
+            third: free,
+            paid: { ...free, cost: { promptTextTokens: 1 } },
+            restricted: { ...free, paidOnly: true },
+        };
+        const app = new Hono<Env>();
+        app.get("/:user/:key/:models", async (c) => {
+            c.set("auth", {
+                requireUser: () => ({ id: c.req.param("user") }),
+                apiKey: { id: c.req.param("key") },
+            } as never);
+            const candidates = c.req
+                .param("models")
+                .split(",")
+                .map((id) => ({ id, definition: models[id] }));
+            const { result } = await withModelFallback(
+                candidates,
+                async ({ id }) => {
+                    if (id === "first")
+                        throw new Error("Network connection lost.");
+                    return id;
+                },
+                [],
+                (candidate) =>
+                    enforceModelRateLimit(c, candidate, candidates.length > 1),
+            );
+            return c.text(result);
+        });
+        app.onError((error, c) => {
+            if (!(error instanceof UpstreamError)) throw error;
+            return c.text(error.message, error.status);
+        });
+        const get = (path: string) => app.request(`/${user}/${path}`, {}, env);
+
+        // A retry uses one free slot. A stricter publisher refusal uses none.
+        expect(await (await get("key1/first,second")).text()).toBe("second");
+        expect((await get("key2/first")).status).toBe(429);
+        for (let i = 0; i < 4; i++)
+            expect((await get("key1/second")).status).toBe(200);
+        const blocked = await get("key2/third");
+        expect(blocked.status).toBe(429);
+        expect(blocked.headers.get("Retry-After")).toMatch(/^\d+$/);
+        expect(await blocked.text()).toContain("across all free models");
+        const paid = await get("key2/third,paid");
+        expect(await paid.text()).toBe("paid");
+        expect(paid.headers.get("Retry-After")).toBeNull();
+        expect((await get("key2/restricted")).status).toBe(200);
+        expect(
+            (await app.request(`/${crypto.randomUUID()}/key3/third`, {}, env))
+                .status,
+        ).toBe(200);
     });
 
     it("enforces whole and fractional limits independently per object", async () => {

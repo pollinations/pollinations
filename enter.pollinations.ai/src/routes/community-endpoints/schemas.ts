@@ -17,7 +17,10 @@ import {
 } from "@shared/community-endpoints.ts";
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
-import { MODEL_INPUT_MODALITIES } from "@shared/registry/registry.ts";
+import {
+    FREE_MODEL_RPM,
+    MODEL_INPUT_MODALITIES,
+} from "@shared/registry/registry.ts";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
@@ -92,7 +95,7 @@ const PerUserRpmSchema = z
     .positive()
     .nullable()
     .describe(
-        "Maximum requests per minute for each Pollinations user. Decimals are supported; 0.5 means one request every two minutes. Null means no Pollinations-side limit.",
+        `Optional per-account limit for this model in requests per minute. Use 0.5 for one request every two minutes. Free models share ${FREE_MODEL_RPM} requests per minute per account even when this value is higher or null.`,
     );
 const EndpointFieldsSchema = {
     name: z

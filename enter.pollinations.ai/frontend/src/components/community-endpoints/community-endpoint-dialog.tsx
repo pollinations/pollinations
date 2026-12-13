@@ -20,7 +20,10 @@ import {
 } from "@pollinations/ui";
 import { AuthInfoCard } from "@pollinations/ui/auth";
 import { MAX_FALLBACK_TARGETS } from "@shared/community-endpoints.ts";
-import type { ModelInputModality } from "@shared/registry/registry.ts";
+import {
+    FREE_MODEL_RPM,
+    type ModelInputModality,
+} from "@shared/registry/registry.ts";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
@@ -966,14 +969,14 @@ export function CommunityEndpointDialog({
                             )}
                             <ModelFormRow
                                 label="Per-user RPM"
-                                help="Optional. Maximum requests each Pollinations user can send per minute. Decimals are supported (0.5 = one request every 2 minutes). Leave blank for no Pollinations-side limit."
+                                help={`Optional limit per account for this model. Use 0.5 for one request every two minutes. All free models share ${FREE_MODEL_RPM} requests per minute per account, even if you enter a higher number or leave this blank.`}
                             >
                                 <Input
                                     name="community-per-user-rpm"
                                     aria-label="Per-user RPM value"
                                     type="number"
                                     step="any"
-                                    placeholder="No limit"
+                                    placeholder="Optional"
                                     disabled={isSubmitting}
                                     value={form.perUserRpm}
                                     onChange={(event) =>

@@ -1,5 +1,10 @@
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
+import {
+    FREE_MODEL_RPM,
+    isFreeCatalogModel,
+} from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { CommunityModelRateLimiter } from "../durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../env.ts";
@@ -12,19 +17,45 @@ export async function enforceModelRateLimit(
     inList = false,
 ): Promise<void> {
     const limit = candidate.definition?.perUserRpm;
-    if (limit == null) return;
+    if (limit != null) {
+        await checkLimit(c, candidate.id, limit, inList);
+    }
 
+    // A provider fallback serves the original request. A caller's list can
+    // enter the free pool later, but still uses only one slot per request.
+    if (c.var.freeModelAdmitted || (!inList && candidate.entry)) return;
+    const { definition, communityEndpoint } = candidate;
+    if (
+        definition &&
+        isFreeCatalogModel(
+            definition,
+            communityEndpoint && usesAgentRunToken(communityEndpoint),
+        )
+    ) {
+        await checkLimit(c, null, FREE_MODEL_RPM, inList);
+        c.set("freeModelAdmitted", true);
+    }
+}
+
+async function checkLimit(
+    c: Context<Env>,
+    model: string | null,
+    limit: number,
+    inList: boolean,
+) {
     const userId = c.var.auth.requireUser().id;
     const namespace = c.env.COMMUNITY_MODEL_RATE_LIMITER;
     const stub = namespace.get(
-        namespace.idFromName(`${candidate.id}:${userId}`),
+        namespace.idFromName(`${model ?? "free-models"}:${userId}`),
     ) as DurableObjectStub<CommunityModelRateLimiter>;
     const result = await stub.check(limit);
     if (result.allowed) return;
 
     recordRateLimitRefusal(c, "COMMUNITY_MODEL_RATE_LIMITER");
     const error = new UpstreamError(429, {
-        message: `Per-user limit of ${limit} RPM exceeded for model ${candidate.id}`,
+        message: model
+            ? `Per-user limit of ${limit} RPM exceeded for model ${model}`
+            : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
         // Kept for API compatibility and the existing model-health exclusion.
         errorCode: "community_model_rate_limit",
     });

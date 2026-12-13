@@ -714,6 +714,16 @@ export const isFreeModel = (definition: ModelDefinition): boolean =>
         Object.values(sheet).every((rate) => rate === 0),
     );
 
+export const FREE_MODEL_RPM = 5;
+
+// Agents can bill the caller for delegated work even when their own price is zero.
+export function isFreeCatalogModel(
+    definition: ModelDefinition,
+    agent = false,
+): boolean {
+    return !agent && definition.paidOnly === false && isFreeModel(definition);
+}
+
 /** Why the registry refuses this duration for the model, or undefined when it accepts it. */
 export function durationError(
     model: string,

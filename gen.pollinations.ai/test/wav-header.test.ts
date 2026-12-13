@@ -60,7 +60,6 @@ describe("fixWavHeader", () => {
     });
 });
 
-
 describe("fixWavHeader chunk boundaries", () => {
     it("skips an odd-sized padded chunk before the audio", () => {
         const source = new Uint8Array(makeWav(8, 0x7fffffff));

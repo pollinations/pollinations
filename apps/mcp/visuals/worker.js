@@ -115,7 +115,11 @@ async function drawChart({ spec, config }) {
     try {
         const compiled = vegaLite.compile(spec, { config }).spec;
         const view = new vega.View(vega.parse(compiled), { renderer: "none" });
-        document.getElementById("out").innerHTML = await view.toSVG();
+        // Keep caller-controlled SVG in image mode, outside the page's DOM.
+        const image = new Image();
+        image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await view.toSVG())}`;
+        await image.decode();
+        document.getElementById("out").append(image);
     } catch (error) {
         return String(error?.message ?? error);
     }

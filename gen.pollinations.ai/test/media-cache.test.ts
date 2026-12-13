@@ -14,7 +14,7 @@ import type { GenerationCacheVariables } from "@/middleware/generation-cache.ts"
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import { audioCache, imageCache } from "@/middleware/media-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
-import { generateCacheKey } from "@/utils/media-cache.ts";
+import { generateCacheKey, SAFETY_CACHE_VERSION } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 
 const testLog = {
@@ -500,4 +500,38 @@ describe("media cache", () => {
         expect(media.originHits).toBe(1);
         expect(bucket.putCount).toBe(2);
     });
+});
+
+test("generateCacheKey ignores caller-supplied reserved __* safety and version params", async () => {
+    const safeVictimKey = await generateCacheKey(
+        new URL("https://gen.pollinations.ai/image/test-prompt"),
+        "true",
+        [],
+        undefined,
+    );
+    const spoofedSafetyKey = await generateCacheKey(
+        new URL(
+            `https://gen.pollinations.ai/image/test-prompt?__safe_header=true&__safety=${SAFETY_CACHE_VERSION}`,
+        ),
+        null,
+        [],
+        undefined,
+    );
+    expect(spoofedSafetyKey).not.toBe(safeVictimKey);
+
+    const versionedKey = await generateCacheKey(
+        new URL("https://gen.pollinations.ai/image/test-prompt"),
+        null,
+        [],
+        "v2",
+    );
+    const spoofedVersionKey = await generateCacheKey(
+        new URL(
+            "https://gen.pollinations.ai/image/test-prompt?__model_cache=v2",
+        ),
+        null,
+        [],
+        undefined,
+    );
+    expect(spoofedVersionKey).not.toBe(versionedKey);
 });

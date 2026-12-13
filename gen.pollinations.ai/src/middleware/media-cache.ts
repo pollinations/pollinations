@@ -47,6 +47,13 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const variables = c.var as typeof c.var &
                 Partial<ModelVariables & AuthVariables>;
             const cacheUrl = new URL(c.var.generationRequestUrl ?? c.req.url);
+            // Strip any caller-supplied synthetic "__*" query params before
+            // attaching internal cache-partition parameters below.
+            for (const key of Array.from(cacheUrl.searchParams.keys())) {
+                if (key.toLowerCase().startsWith("__")) {
+                    cacheUrl.searchParams.delete(key);
+                }
+            }
             if (variables.model?.requested.includes(",")) {
                 c.set("generationCachePrivate", true);
                 cacheUrl.searchParams.set(

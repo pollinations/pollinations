@@ -4,7 +4,8 @@ import { parseHex } from "./contrast.js";
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const RGB = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i;
 const HSL =
-    /^hsl\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i;
+    /^hsl\(\s*([+-]?\d*\.?\d+)(deg|grad|rad|turn)?\s*,\s*(\+?\d*\.?\d+)%\s*,\s*(\+?\d*\.?\d+)%\s*\)$/i;
+const DEGREES = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
 
 function hslToRgb(hue, saturation, lightness) {
     const h = ((hue % 360) + 360) % 360;
@@ -72,7 +73,10 @@ function parseColor(value) {
     }
     const hsl = HSL.exec(input);
     if (hsl) {
-        const [h, s, l] = hsl.slice(1).map(Number);
+        const [, hue, unit = "deg", saturation, lightness] = hsl;
+        const h = Number(hue) * DEGREES[unit.toLowerCase()];
+        const s = Number(saturation);
+        const l = Number(lightness);
         if (s > 100 || l > 100) {
             throw new Error(
                 "HSL saturation and lightness must be between 0 and 100%",
@@ -86,7 +90,7 @@ function parseColor(value) {
 export const colorTools = [
     [
         "convert_color",
-        "Convert a CSS color between hex, RGB and HSL. Accepts #RGB, #RRGGBB, rgb(r,g,b) and hsl(h,s%,l%). Local arithmetic; no network.",
+        "Convert a CSS color between hex, RGB and HSL. Accepts #RGB, #RRGGBB, rgb(r,g,b) and hsl(h,s%,l%). In HSL, h accepts unitless degrees or deg, grad, rad and turn units. Local arithmetic; no network.",
         {
             color: z
                 .string()

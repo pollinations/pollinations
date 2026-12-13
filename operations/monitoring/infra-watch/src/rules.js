@@ -473,6 +473,15 @@ export function step(state, found, now) {
                 key.startsWith("stale:") ||
                 key.startsWith("gpu:");
             if (streak < (confirm ? CONFIRM_CHECKS : 1)) continue;
+            // Keep counting a failed pipe while the analytics alert covers
+            // it. If only the pipe stays down, alert on the next check.
+            if (
+                key === "holdsFeed" &&
+                found.analytics?.lockoutsPaused &&
+                (state.open?.analytics ||
+                    (state.streaks?.analytics ?? 0) + 1 >= CONFIRM_CHECKS)
+            )
+                continue;
             open[key] = {
                 kind: info.kind,
                 openedAt: now,
@@ -975,7 +984,12 @@ function openRows(incident) {
     if (kind === "ANALYTICS_DOWN")
         return [
             ["WHY", `unreachable ${CONFIRM_CHECKS}x, gen is up`],
-            ["", "model alerts paused"],
+            [
+                "",
+                info.lockoutsPaused
+                    ? "model alerts and lockout checks paused"
+                    : "model alerts paused",
+            ],
         ];
     if (kind === "WATCH_DOWN")
         return [

@@ -42,8 +42,10 @@ three accounts. Release the `infra_watch_request_limit` endpoint before
 the monitoring Worker. Both cards retain peak impact and a timeline of
 changes after recovery. Infra Watch rechecks unresolved holds even when
 refusals leave the 30-minute window. Three consecutive failed reads open
-a separate alert for the affected check. A failed read cannot clear an
-existing incident.
+an alert for the affected check. During a shared Tinybird outage, the
+analytics card covers lockout checks. If only the lockout endpoint stays
+down, its warning opens as soon as analytics recovers. A failed read
+cannot clear an existing incident.
 
 ### Rate-limit refusals
 

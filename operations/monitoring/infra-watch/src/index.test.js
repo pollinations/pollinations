@@ -85,6 +85,8 @@ async function fake(input, init = {}) {
         return new Response(null, { status: world.enter });
     }
     if (url.pathname === "/models/status") {
+        if (world.statusDown)
+            return new Response("unavailable", { status: 503 });
         const regular = url.searchParams.get("traffic") === "regular";
         return Response.json({ data: regular ? world.regular : world.rows });
     }
@@ -2295,3 +2297,35 @@ it("alerts on sustained loss of either feed and recovers them independently", as
     expect(edits(holdsFeed.messageId).at(-1).color).toBe(GREEN);
     expect(posts(INFRA)).toHaveLength(2);
 });
+
+it.each([true, false])(
+    "pings once during a shared Tinybird outage (lockout pipe recovers with analytics: %s)",
+    async (recovers) => {
+        const stub = watch();
+        world.statusDown = true;
+        world.refused = null;
+        await checks(stub, 4);
+        await settle(stub);
+        const { open } = await stored(stub, "state");
+        expect(open.analytics).toBeDefined();
+        expect(open.holdsFeed).toBeUndefined();
+        expect(posts(INFRA)).toHaveLength(1);
+        expect(posts(INFRA)[0].content).toBe(MAINTAINERS);
+        expect(posts(INFRA)[0].text).toContain("lockout checks");
+        world.statusDown = false;
+        if (recovers) world.refused = [];
+        await stub.check();
+        await settle(stub);
+        const current = (await stored(stub, "state")).open;
+        expect(current.analytics).toBeUndefined();
+        if (recovers) {
+            expect(current.holdsFeed).toBeUndefined();
+            expect(posts(INFRA)).toHaveLength(1);
+            return;
+        }
+        expect(current.holdsFeed).toBeDefined();
+        expect(posts(INFRA)).toHaveLength(2);
+        expect(posts(INFRA)[1].content).toBe(MAINTAINERS);
+        expect(posts(INFRA)[1].text).toContain("MONITOR BLIND: lockout checks");
+    },
+);

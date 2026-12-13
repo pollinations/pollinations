@@ -289,7 +289,7 @@ export class Watch extends DurableObject {
             gpuPools,
             signIn,
             memory,
-            lockouts,
+            { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
             isUp(PUBLIC),
             isUp(UPSTREAM),
@@ -355,11 +355,11 @@ export class Watch extends DurableObject {
                 source: "Cloudflare Workers analytics",
             };
         if (lockouts) Object.assign(found, lockedOut(lockouts));
-        else
-            found.holdsFeed = {
-                kind: "SOURCE_DOWN",
-                source: "Tinybird or wallet_hold lookup",
-            };
+        else {
+            found.holdsFeed = { kind: "SOURCE_DOWN", source: lockoutSource };
+            if (found.analytics && lockoutSource === "Tinybird")
+                found.analytics.lockoutsPaused = true;
+        }
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -788,12 +788,9 @@ export class Watch extends DurableObject {
     // plus accounts on the open card. A refusal ages out before a hold
     // expires. Check D1 before declaring a quiet account recovered.
     async lockouts(previous = []) {
+        const refused = await this.tinybird("infra_watch_request_limit");
+        if (!refused) return { rows: null, source: "Tinybird" };
         try {
-            const refused = await pipe(
-                "infra_watch_request_limit",
-                {},
-                { tinybirdToken: this.env.TINYBIRD_TOKEN, fetchImpl: fetch },
-            );
             const rows = [];
             for (const { user_id } of previous)
                 if (!refused.some((r) => r.user_id === user_id))
@@ -806,10 +803,10 @@ export class Watch extends DurableObject {
                         .bind(user_id)
                         .first()),
                 });
-            return rows;
+            return { rows };
         } catch (error) {
             console.error(`lockouts: ${error.message}`);
-            return null;
+            return { rows: null, source: "D1 wallet_hold lookup" };
         }
     }
 

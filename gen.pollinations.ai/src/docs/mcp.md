@@ -15,11 +15,12 @@ then choose a server:
 | Server | Endpoint | Use it for | Details |
 | --- | --- | --- | --- |
 | Pollinations | `https://gen.pollinations.ai/mcp/pollinations` | Discover and use models, generate text and media, create embeddings and 3D models, and inspect model status and account balance | [README](https://github.com/pollinations/pollinations/blob/main/packages/mcp/README.md) |
+| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines model discovery and image generation | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
 | Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
 | Connectors | `https://gen.pollinations.ai/mcp/composio` | Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/composio) |
-| Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
+| Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash or JavaScript in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
 | Machines | `https://gen.pollinations.ai/mcp/machines` | Start, pause, resume, and run commands and file operations in Linux sandboxes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/machines) |
 | Calculators | `https://gen.pollinations.ai/mcp/calculators` | Time, cron previews, Unicode, contrast checks, SVG QR codes, SHA text hashes, and ECB currency rates | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/calculators) |
 | Network | `https://gen.pollinations.ai/mcp/network` | Look up DNS records and RDAP registrations, inspect HTTP responses and redirects, and calculate IPv4/IPv6 subnets | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/network) |
@@ -27,6 +28,7 @@ then choose a server:
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, Lobsters, RSS/Atom feeds and feed discovery, archived snapshots, USGS earthquakes, US weather alerts, Wikipedia most-read articles and on-this-day events | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
 | Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
+| Visuals | `https://gen.pollinations.ai/mcp/visuals` | Render charts, diagrams and tables as PNG images | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/visuals) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
 skipped local times: include an explicit
@@ -180,7 +182,7 @@ song stems, and inspect model health, usage, earnings, quests, and API keys.
 | `createKey` | Create a secret or publishable app key; requires `account:keys` permission; the new key stays within the calling key's permissions, models, expiry and budget |
 | `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
 | `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
-| `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |
+| `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; the MCP request body is capped at 4 MiB; requires `account:machines` permission |
 | `deleteSite` | Take a static site offline and free its name; requires `account:machines` permission |
 
 Use `listModels` before choosing a model or voice. The registry is live, so
@@ -235,15 +237,21 @@ Sign-in links expire after 10 minutes; select Connect again for a fresh link.
 ### Computer MCP
 
 The Computer server gives each account a private filesystem under `/workspace`
-and a bash shell. Files persist between requests and agent runs; nothing runs
-while idle. There is one tool, `bash`, with `command`, optional `stdin` (for
-example file content for `cat > path`) and optional `cwd`, which defaults to `/workspace` and is created if
-missing. The shell cannot run Node or Python; curl, coreutils,
-`grep`, `sed`, `awk`, `jq`, `xan`, `html-to-markdown`, `file`, `tar`, and `git` are available. A `/workspace/README.md` is created on first use and
-describes a simple memory layout (`memory/facts.md` plus a dated
-`memory/log/`). Keep one folder per project. Nothing is shared between accounts. Files come in with `curl` or `git clone` and go out with `assets publish <path>`, which copies a file to
-[media.pollinations.ai](https://media.pollinations.ai) and prints an unlisted URL that
-expires after 30 days. Every call costs the same flat rate; see the catalog.
+and two tools. Files persist between requests and agent runs; nothing runs
+while idle. `bash` takes `command`, optional `stdin` (for example file content
+for `cat > path`) and optional `cwd`, which defaults to `/workspace` and is
+created if missing. `javascript` runs an ES module whose default-exported
+function is called in a fresh isolate, with `node:fs/promises` for the same
+files and public `fetch`; npm packages are not installed. The bash shell cannot
+run Node or Python; curl, coreutils, `grep`, `sed`, `awk`, `jq`, `xan`,
+`html-to-markdown`, `file`, `tar`, and `git` are available. A
+`/workspace/README.md` is created on first use and describes a simple memory
+layout (`memory/facts.md` plus a dated `memory/log/`). Keep one folder per
+project. Nothing is shared between accounts. Files come in with `curl` or
+`git clone` and go out with `assets publish <path>`, which copies a file to
+[media.pollinations.ai](https://media.pollinations.ai) and prints an unlisted
+URL that expires after 30 days. Every call costs the same flat rate; see the
+catalog.
 
 #### Collective memory
 
@@ -265,6 +273,23 @@ while paused, with no additional MCP fee.
 Command output and file reads are cut at 100,000 characters with a marker.
 Before a long command, extend the paid lease with `connect_sandbox`; a command's
 `timeoutMs` only controls how long it waits, not how long the sandbox stays up.
+
+### Code Mode MCP
+
+The Code Mode server runs one JavaScript async function in a sandbox. The
+function can call `pollinations.listModels` and `pollinations.generateImage`;
+each execution allows four tool calls, including failures. It needs a funded
+API key, and image calls bill the selected model normally. Endpoint
+`https://gen.pollinations.ai/mcp/pollinations-code`.
+
+### Visuals MCP
+
+The Visuals server renders `renderChart` (Vega-Lite), `renderDiagram` (Mermaid)
+and `renderTable` to PNG files hosted on
+[media.pollinations.ai](https://media.pollinations.ai). Data must be inline:
+the renderer has no network access. Browser time is billed per second; see the
+catalog for the current rate. Endpoint
+`https://gen.pollinations.ai/mcp/visuals`.
 
 ### Billing and permissions
 

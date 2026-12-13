@@ -144,6 +144,22 @@ export function decodeCommunityBase64(value: string): Uint8Array | null {
     }
 }
 
+// Error bodies are diagnostic only. Read a small bounded prefix so an
+// untrusted endpoint cannot force the Worker to buffer an arbitrary body.
+async function readErrorBody(response: Response): Promise<string | undefined> {
+    try {
+        return await readResponseText(
+            response,
+            4096,
+            () => new Error("error body exceeds 4 KiB"),
+        );
+    } catch {
+        return undefined;
+    } finally {
+        await response.body?.cancel().catch(() => undefined);
+    }
+}
+
 async function fetchCommunityImageBytes(
     value: string,
     endpointBaseUrl: string,
@@ -171,11 +187,7 @@ async function fetchCommunityImageBytes(
         throw new UpstreamError(502, {
             message: `Endpoint image URL responded ${response.status}`,
             upstreamStatus: response.status,
-            responseBody: await readResponseText(
-                response,
-                MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
-                () => new Error("Community endpoint response is too large"),
-            ).catch(() => undefined),
+            responseBody: await readErrorBody(response),
             requestUrl: new URL(url),
         });
     }
@@ -210,11 +222,7 @@ async function fetchCommunityVideoBytes(
         throw new UpstreamError(502, {
             message: `Endpoint video URL responded ${response.status}`,
             upstreamStatus: response.status,
-            responseBody: await readResponseText(
-                response,
-                MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
-                () => new Error("Community endpoint response is too large"),
-            ).catch(() => undefined),
+            responseBody: await readErrorBody(response),
             requestUrl: new URL(url),
         });
     }

@@ -90,6 +90,14 @@ its permissions are `0600`. The user can revoke the issued key on the
 options and the browser consent details, see
 [Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
 
+### Recover from a rejected saved key
+
+If a request with the saved key returns `401`, get a fresh key:
+
+1. Move `~/.config/pollinations/agent-key` aside (for example to `agent-key.old`).
+2. Unset `POLLINATIONS_API_KEY` in the current shell.
+3. Rerun the device-authorization block above.
+
 ## No one to approve: buy a prepaid key with x402
 
 An agent with USDC on Base can buy a key without a Pollinations account. Spend
@@ -137,6 +145,15 @@ curl https://gen.pollinations.ai/v1/chat/completions \
 curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o speech.mp3
 ```
+
+## Video
+
+```bash
+curl "https://gen.pollinations.ai/video/sunset%20timelapse?model=google/veo-3.1-fast&duration=4" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o sunset.mp4
+```
+
+Returns MP4. Use `duration` for length, `aspectRatio` for orientation, and `audio` where the model supports it. Cheapest model is `alibaba/wan-2.2-fast` (~$0.01/sec, fixed 5-second output). For image-to-video, pass a public image URL as `image[0]` (start frame); `image[1]` is the end frame on models that support it. Current video models: `https://gen.pollinations.ai/video/models`.
 
 ## Model IDs
 

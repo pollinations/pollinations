@@ -67,7 +67,9 @@ async function readBoundedBuffer(
     const contentLength = Number(res.headers.get("content-length"));
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
         await res.body?.cancel();
-        throw new Error(`envd response exceeded maximum size of ${maxBytes} bytes`);
+        throw new Error(
+            `envd response exceeded maximum size of ${maxBytes} bytes`,
+        );
     }
     if (!res.body) {
         const buf = Buffer.from(await res.arrayBuffer());

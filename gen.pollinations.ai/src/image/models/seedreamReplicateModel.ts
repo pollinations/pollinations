@@ -312,7 +312,14 @@ async function callSeedreamReplicateAPI(
     const imageResponse = await fetchUpstream(outputUrls[0], {
         errorLabel: `Failed to download ${variant.displayName} output image`,
     });
-    const imageBuffer = Buffer.from(await imageResponse.arrayBuffer());
+    const imageBuffer = Buffer.from(
+        await imageResponse.arrayBuffer().catch((error: unknown) => {
+            // The prediction succeeded, so Replicate billed the flat per-image charge; a failed body read still settles it.
+            throw Object.assign(error as object, {
+                billedUsage: { completionImageTokens: 1 },
+            });
+        }),
+    );
     logOps(
         `${variant.displayName} image downloaded:`,
         (imageBuffer.length / 1024).toFixed(1),

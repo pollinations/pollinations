@@ -136,7 +136,14 @@ export async function callSeedanceV2API(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: `Failed to download ${definition.title} output video`,
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
+    const buffer = Buffer.from(
+        await videoResponse.arrayBuffer().catch((error: unknown) => {
+            // The prediction succeeded, so Replicate billed its output seconds; a failed body read still settles them.
+            throw Object.assign(error as object, {
+                billedUsage: { completionVideoSeconds: actualDurationSeconds ?? duration },
+            });
+        }),
+    );
     logOps(
         `${definition.title} video downloaded:`,
         (buffer.length / 1024 / 1024).toFixed(2),

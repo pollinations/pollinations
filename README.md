@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
 | [🎬 Pollen Mixtape](https://github.com/rekty/pollen-mixtape) | Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model. | [@rekty](https://github.com/rekty) |
 | [🎮 Doodle Dungeon](https://polli-doodle-dungeon.surge.sh) | Draw a level on screen, or photograph one on paper, and play it. A pixel reader builds the level and a solver checks it can be won. Optional AI names it and paints a backdrop using your balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🖼️ epoch-lens](https://github.com/nicohoshi/epoch-lens) | An Agent Skills skill that locks one camera on a scene and chains image edits across eras (1920 to 2126), vector-verifies the framing, and builds an offline curtain-slider comparison page. | [@nicohoshi](https://github.com/nicohoshi) |
@@ -30,7 +31,6 @@
 | [📚 Say Again](https://say-again-mrbrolz.glazeddog2.chatgpt.site) | Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Field Journal](https://github.com/MrBRolz/pollinations-field-journal) | An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance. | [@MrBRolz](https://github.com/MrBRolz) |
 | [💬 Dotti — DANCA Media Concierge](https://dancamedia.danca.world/dotti) | Dotti is DANCA Media's live AI concierge and customer service chat, powered by the Pollinations API (gen.pollinations.ai, model 'openai') from a server-side endpoint. | [@blackadidanca](https://github.com/blackadidanca) |
-| [💼 ProofPulse](https://proof-pulse-ashy.vercel.app) | Verify prediction market evidence with SHA-256 dossiers for Delphi and Polymarket. Uses Pollinations Pay (quest or paid credits) for web search, PDF reading, fact checks, and TTS. | [@hhio618](https://github.com/hhio618) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

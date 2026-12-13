@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "Pollinations Towers",
+    "url": "https://1715404020.github.io/pollinations-towers",
+    "description": "A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next.",
+    "language": "en",
+    "category": "build",
+    "platform": "web",
+    "githubUsername": "1715404020",
+    "githubUserId": "62001828",
+    "repositoryUrl": "https://github.com/1715404020/pollinations-towers",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-10",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21728",
+    "approvedDate": "2026-12-13",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/980b72e3-17e9-45b2-81bc-c512d7e0b61f"
+  },
+  {
     "emoji": "🎬",
     "name": "Pollen Mixtape",
     "url": null,

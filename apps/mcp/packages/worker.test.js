@@ -778,6 +778,34 @@ test("Go lookup uses @latest without a version and escapes capitals in path and 
     ]);
 });
 
+test("Go lookup accepts a module hosted at a domain root", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        if (url.endsWith("/@latest"))
+            return Response.json({ Version: "v1.104.0" });
+        return new Response("module tailscale.com\n");
+    });
+
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "golang",
+        name: "tailscale.com",
+    });
+    assert.equal(data.version, "v1.104.0");
+    assert.equal(data.goMod, "module tailscale.com\n");
+    assert.equal(data.registryUrl, "https://pkg.go.dev/tailscale.com@v1.104.0");
+    const invalid = await client.callTool({
+        name: "package_lookup",
+        arguments: { ecosystem: "golang", name: "tailscale" },
+    });
+    assert.equal(invalid.isError, true);
+    assert.deepEqual(urls, [
+        "https://proxy.golang.org/tailscale.com/@latest",
+        "https://proxy.golang.org/tailscale.com/@v/v1.104.0.mod",
+    ]);
+});
+
 test("Homebrew formula lookup returns metadata, handles deprecated formulas, and rejects version or invalid names", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

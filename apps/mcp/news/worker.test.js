@@ -1388,7 +1388,8 @@ test("wikipedia_most_read rejects invalid date, language, and limit before fetch
     assert.equal(stub.mock.callCount(), 0);
 });
 
-test("github_trending quotes the language and sends no credentials", async (t) => {
+test("github_trending uses a rolling UTC cutoff, quotes the language and sends no credentials", async (t) => {
+    t.mock.method(Date, "now", () => Date.parse("2026-12-13T18:42:07.250Z"));
     let seen;
     t.mock.method(globalThis, "fetch", async (input, init) => {
         seen = { url: new URL(input), headers: new Headers(init.headers) };
@@ -1401,7 +1402,7 @@ test("github_trending quotes the language and sends no credentials", async (t) =
                     stargazers_count: 42,
                     forks_count: 3,
                     language: "Jupyter Notebook",
-                    created_at: "2026-12-01T00:00:00Z",
+                    created_at: "2026-12-10T18:42:08Z",
                 },
             ],
         });
@@ -1414,9 +1415,9 @@ test("github_trending quotes the language and sends no credentials", async (t) =
     });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(seen.url.pathname, "/search/repositories");
-    assert.match(
+    assert.equal(
         seen.url.searchParams.get("q"),
-        /^created:>\d{4}-\d{2}-\d{2} language:"Jupyter Notebook"$/,
+        'created:>=2026-12-10T18:42:08+00:00 language:"Jupyter Notebook"',
     );
     assert.equal(seen.url.searchParams.get("sort"), "forks");
     assert.equal(seen.headers.get("authorization"), null);

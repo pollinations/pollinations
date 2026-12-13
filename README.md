@@ -134,9 +134,7 @@ Keep your `sk_` key on your server or in your shell. A public `pk_` key identifi
 - [`gen.pollinations.ai/`](./gen.pollinations.ai/) — API routing, generation, and caching.
 - [`enter.pollinations.ai/`](./enter.pollinations.ai/) — Authentication, keys, balances, and checkout.
 - [`shared/`](./shared/) — Model registries and shared service utilities.
-- [`agents/`](./agents/) — Agent definitions and implementations.
-- [`bots/`](./bots/) — Discord and Telegram bots.
-- [`mcp/`](./mcp/) — Hosted MCP servers.
+- [`services/`](./services/) — [Agents](./services/agents/), [Discord and Telegram bots](./services/bots/) and [MCP servers](./services/mcp/).
 - [`operations/`](./operations/) — Dashboards, monitoring, and the [GPU fleet](./operations/infrastructure/gpu/GPU_INSTANCES.md).
 - [`media.pollinations.ai/`](./media.pollinations.ai/) — Media uploads and public galleries.
 - [`operations/news/`](./operations/news/) — News and social publishing.

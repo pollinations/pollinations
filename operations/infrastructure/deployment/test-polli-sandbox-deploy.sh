@@ -7,13 +7,13 @@ ROOT=$(mktemp -d)
 trap 'rm -rf "$ROOT"' EXIT
 HERE=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$HERE/polli-sandbox-deploy.sh"
-APP_SRC="$HERE/../../../bots/discord/polli"
+APP_SRC="$HERE/../../../services/bots/discord/polli"
 BIN="$ROOT/bin"
-mkdir -p "$ROOT/repo/bots/discord/polli/secrets" "$BIN"
-cp "$APP_SRC"/{bot.js,context.js,package.json,package-lock.json,run-bot.sh} "$ROOT/repo/bots/discord/polli/"
-touch "$ROOT/repo/bots/discord/polli/secrets/env.json"
+mkdir -p "$ROOT/repo/services/bots/discord/polli/secrets" "$BIN"
+cp "$APP_SRC"/{bot.js,context.js,package.json,package-lock.json,run-bot.sh} "$ROOT/repo/services/bots/discord/polli/"
+touch "$ROOT/repo/services/bots/discord/polli/secrets/env.json"
 git -C "$ROOT/repo" init -q
-git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t add bots
+git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t add services
 git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t commit -qm test
 SHA=$(git -C "$ROOT/repo" rev-parse HEAD)
 OLD=0123456789abcdef0123456789abcdef01234567

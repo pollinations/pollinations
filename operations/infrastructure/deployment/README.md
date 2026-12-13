@@ -40,8 +40,8 @@ public gateway. The probe sends no credentials and expects HTTP 401. If it
 fails, check the active Worker version before retrying. Gen has already deployed
 by that step. A failure alone does not establish a D1 outage.
 
-`deploy-applications.yml` finds `deploy.json` in application directories one
-or two levels below `bots/`, `mcp/` or `operations/`. It deploys from
+`deploy-applications.yml` finds `deploy.json` under `services/bots/`,
+`services/mcp/` and `operations/`. It deploys from
 `production`. Manual dispatch also runs from `production` and accepts an
 application name or path.
 

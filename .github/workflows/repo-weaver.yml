@@ -79,4 +79,4 @@ jobs:
           TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
           NUMBER: ${{ inputs.number }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
-        run: bash agents/weaver/run.sh
+        run: bash services/agents/weaver/run.sh

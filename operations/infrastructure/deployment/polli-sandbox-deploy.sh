@@ -12,7 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=${POLLI_REPO_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}
-APP="$REPO_ROOT/bots/discord/polli"
+APP="$REPO_ROOT/services/bots/discord/polli"
 SANDBOX=${POLLI_SANDBOX:-1f1a8747-b7e1-4e98-8285-51b1ab90a276}
 REMOTE_DIR=${POLLI_REMOTE_DIR:-/home/user/discord-bots/polli}
 SHA=${1:-}

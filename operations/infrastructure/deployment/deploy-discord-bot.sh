@@ -8,7 +8,7 @@ sha=$(git -C "$root" rev-parse HEAD)
 bot=${1:-}
 case "$bot" in
   polli)
-    git -C "$root" diff --quiet HEAD -- bots/discord/polli || { echo "Commit Polli changes first" >&2; exit 1; }
+    git -C "$root" diff --quiet HEAD -- services/bots/discord/polli || { echo "Commit Polli changes first" >&2; exit 1; }
     exec bash "$here/polli-sandbox-deploy.sh" "$sha" ;;
   catgpt) port=8090 ;;
   opposite-prompt) port=8091 ;;
@@ -21,7 +21,7 @@ host=1f1a8747-b7e1-4e98-8285-51b1ab90a276.polli
 dir="/home/user/discord-bots-prep.c9jeZgvx/$bot-bot"
 release=$(ssh "$host" "mktemp -d '$dir/release-$sha.XXXXXXXX'")
 [[ "${release##*.}" =~ ^[a-zA-Z0-9]{8}$ && "$release" == "$dir/release-$sha.${release##*.}" ]] || exit 1
-git -C "$root" archive "$sha:bots/discord" "$bot/bot.ts" "$bot/package.json" \
+git -C "$root" archive "$sha:services/bots/discord" "$bot/bot.ts" "$bot/package.json" \
   family/azure/interactions.ts polli/context.js | ssh "$host" "tar -xf - -C '$release'"
 
 ssh "$host" "bash -s -- '$release/$bot' '$port'" <<'REMOTE'

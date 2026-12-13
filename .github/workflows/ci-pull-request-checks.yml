@@ -25,7 +25,7 @@ jobs:
       - name: Check for Weaver and news changes
         id: changes
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- agents/weaver .github/workflows/repo-weaver.yml operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
+          if ! git diff --quiet HEAD^1 HEAD -- services/agents/weaver .github/workflows/repo-weaver.yml operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v6
@@ -38,7 +38,7 @@ jobs:
       - name: Test PR classification and gist enrichment
         if: steps.changes.outputs.changed == 'true'
         run: |
-          python3 -m unittest discover -s agents/weaver
+          python3 -m unittest discover -s services/agents/weaver
           python3 -m unittest operations/news/scripts/test_news.py
 
   gpu-tunnels:
@@ -432,8 +432,8 @@ jobs:
           if [ -z "$FILTER" ] || grep -q '^packages/mcp/' "$RUNNER_TEMP/changed.txt"; then
             echo "core=true" >> "$GITHUB_OUTPUT"
           fi
-          # mcp/pollinations is the hosted server built on packages/mcp.
-          APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=mcp $FILTER)
+          # services/mcp/pollinations is the hosted server built on packages/mcp.
+          APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=services/mcp $FILTER)
           APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(apps.map(({ path }) => path).join(" "))' "$APPS")
           echo "MCP applications: $APPS"
           echo "apps=$APPS" >> "$GITHUB_OUTPUT"

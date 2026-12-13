@@ -28,10 +28,10 @@ function readManifest(appPath, repoRoot = REPO_ROOT) {
     let name = path.basename(appPath);
     let deploymentId = appPath;
     // Keep manual selectors, deployment locks and release tracking stable.
-    if (path.dirname(appPath) === "mcp") {
+    if (path.dirname(appPath) === "services/mcp") {
         name = name === "pollinations" ? "mcp" : `${name}-mcp`;
         deploymentId = `apps/${name}`;
-    } else if (appPath === "bots/telegram/mama-barbara") {
+    } else if (appPath === "services/bots/telegram/mama-barbara") {
         deploymentId = "apps/mama-barbara";
     }
     return {
@@ -47,12 +47,16 @@ function readManifest(appPath, repoRoot = REPO_ROOT) {
 }
 
 function discover(scope, repoRoot = REPO_ROOT) {
-    const roots = ["bots", "mcp", "operations"];
+    const roots = ["services/bots", "services/mcp", "operations"];
     if (scope !== "all" && !roots.includes(scope)) {
-        throw new Error("scope must be bots, mcp, operations, or all");
+        throw new Error(
+            "scope must be services/bots, services/mcp, operations, or all",
+        );
     }
     return (scope === "all" ? roots : [scope])
-        .flatMap((dir) => appPaths(dir, dir === "mcp" ? 1 : 2, repoRoot))
+        .flatMap((dir) =>
+            appPaths(dir, dir === "services/mcp" ? 1 : 2, repoRoot),
+        )
         .map((appPath) => readManifest(appPath, repoRoot))
         .sort((a, b) => a.path.localeCompare(b.path));
 }

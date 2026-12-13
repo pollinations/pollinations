@@ -147,8 +147,7 @@ function AppSignIn() {
                 actions={
                     <Button
                         icon={<ArrowRightIcon />}
-                        aria-busy={continuation === "pending"}
-                        disabled={continuation === "pending"}
+                        loading={continuation === "pending"}
                         onClick={() => void confirmAccount()}
                     >
                         Continue

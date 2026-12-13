@@ -114,3 +114,10 @@ describe("quests human output", () => {
         expect(out).not.toContain("tier");
     });
 });
+
+describe("quests filters", () => {
+    it("--closed lists only quests completed by someone else", async () => {
+        const out = await run(["--closed"], QUESTS);
+        expect(out.map((q) => q.id)).toEqual(["q_closed"]);
+    });
+});

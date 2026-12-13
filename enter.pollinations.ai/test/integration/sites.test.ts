@@ -1,4 +1,5 @@
 import { env, SELF } from "cloudflare:test";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import {
     account as accountTable,
     user as userTable,
@@ -198,6 +199,38 @@ describe("/api/account/sites", () => {
         const sixth = await upload(accountToken, "site-six");
         expect(sixth.status).toBe(403);
         expect(await sixth.text()).toContain("at most 5 sites");
+    });
+
+    test("the configured account can add sites above the standard count limit", async () => {
+        fakeCloudflare(() => []);
+        const userId = "test-unlimited-sites-user";
+        const db = drizzle(env.DB);
+        await db.insert(userTable).values({
+            id: userId,
+            name: "Official Sites",
+            email: "sites@example.com",
+        });
+        await db.insert(siteTable).values(
+            Array.from({ length: 5 }, (_, index) => ({
+                name: `existing-${index}`,
+                userId,
+                createdAt: new Date(),
+            })),
+        );
+        const token = await signSessionToken({
+            secret: env.BETTER_AUTH_SECRET,
+            userId,
+        });
+
+        expect((await upload(token, "sixth-site")).status).toBe(200);
+        const inline = await sites(token, "PUT", "/seventh-site", {
+            files: [{ file: "index.html", data: "<h1>Hello</h1>" }],
+        });
+        expect(inline.status).toBe(200);
+        const list = await sites(token, "GET");
+        expect(await list.json()).toMatchObject({
+            limits: { sites: Number.MAX_SAFE_INTEGER },
+        });
     });
 
     test("keeps names owned by another account", async ({ accountToken }) => {

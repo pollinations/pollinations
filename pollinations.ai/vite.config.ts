@@ -5,6 +5,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { HERO_IMAGE_SIZES } from "./src/art-config";
+import { NOT_FOUND_META } from "./src/routeMeta";
 
 // Brand SVGs resolve from source rather than dist, matching enter's frontend
 // so the two sites can't drift on the wordmark.
@@ -34,11 +35,17 @@ export default defineConfig({
     },
     plugins: [
         {
-            name: "hero-preload-config",
+            name: "website-html",
             transformIndexHtml: {
                 order: "pre",
                 handler: (html) =>
-                    html.replace(/__HERO_IMAGE_SIZES__/g, HERO_IMAGE_SIZES),
+                    html
+                        .replaceAll("__HERO_IMAGE_SIZES__", HERO_IMAGE_SIZES)
+                        .replaceAll("__404_TITLE__", NOT_FOUND_META.title)
+                        .replaceAll(
+                            "__404_DESCRIPTION__",
+                            NOT_FOUND_META.description,
+                        ),
             },
         },
         // Must run before react() so the generated route tree exists.
@@ -48,6 +55,11 @@ export default defineConfig({
         // Tests run in Node, not the Worker runtime.
         ...(process.env.VITEST ? [] : [cloudflare()]),
     ],
+    environments: {
+        client: {
+            build: { rollupOptions: { input: ["index.html", "404.html"] } },
+        },
+    },
     resolve: {
         alias: [
             ...Object.entries(uiSources).map(([name, source]) => ({

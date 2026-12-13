@@ -546,12 +546,12 @@ const handleCheckoutSessionCompleted = async (
     }
 
     console.log(
-        `Stripe: Credited ${pack.amountUsd} pollen to user ${userId} (pack: $${pack.amountUsd}, paid: ${sessionAmountTotal} ${sessionCurrency}, presentment: ${presentment.presentmentAmount} ${presentment.presentmentCurrency}, session: ${session.id})`,
+        `Stripe: Credited $${pack.amountUsd} to user ${userId} (pack: $${pack.amountUsd}, paid: ${sessionAmountTotal} ${sessionCurrency}, presentment: ${presentment.presentmentAmount} ${presentment.presentmentCurrency}, session: ${session.id})`,
     );
 
     return {
         success: true,
-        message: `Credited ${pack.amountUsd} pollen to user ${userId}`,
+        message: `Credited $${pack.amountUsd} to user ${userId}`,
         pollenCredited: pack.amountUsd,
         presentmentCurrency: presentment.presentmentCurrency,
         presentmentAmount: presentment.presentmentAmount,
@@ -775,7 +775,7 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 const result = await creditAutoTopUpInvoice(c.env, invoice);
                 if (result.credited) {
                     console.log(
-                        `Stripe auto top-up invoice credited: ${invoice.id} (+${result.pollenCredited} pollen)`,
+                        `Stripe auto top-up invoice credited: ${invoice.id} (+$${result.pollenCredited})`,
                     );
                 }
                 // The credit outcome, so a paid invoice with no balance credit

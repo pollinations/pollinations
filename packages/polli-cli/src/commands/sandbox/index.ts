@@ -153,6 +153,7 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         `Sandbox ${id} ${runsUntil(seconds, Date.parse(endAt))}.`,
                     );
+                    if (getOutputMode() === "json") printResult({ id, endAt });
                 } catch (err) {
                     fail(`Failed to set the timeout of sandbox ${id}`, err);
                 }
@@ -171,6 +172,7 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         `Sandbox ${id} paused. Resume it with \`ssh ${id}.polli\` or \`polli sandbox timeout ${id} <seconds>\`.`,
                     );
+                    if (getOutputMode() === "json") printResult({ id });
                 } catch (err) {
                     fail(`Failed to pause sandbox ${id}`, err);
                 }
@@ -211,6 +213,7 @@ export const sandboxCommand = new Command("sandbox")
                         await killSandbox(id);
                         printSuccess(`Sandbox ${id} killed.`);
                     }
+                    if (getOutputMode() === "json") printResult({ ids });
                 } catch (err) {
                     fail("Failed to kill sandboxes", err);
                 }
@@ -227,6 +230,8 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         "ssh, scp and rsync now reach <sandbox-id>.polli",
                     );
+                    if (getOutputMode() === "json")
+                        printResult({ configured: true });
                 } catch (err) {
                     fail("Failed to set up ssh", err);
                 }

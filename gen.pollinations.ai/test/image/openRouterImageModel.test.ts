@@ -1367,6 +1367,30 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
         });
     });
 
+    // /models publishes this list and the gateway rejects the rest, so each
+    // published ratio must still reach OpenRouter.
+    it.each([...IMAGE_SERVICES["bytedance/seedream-4.5"].aspectRatios])(
+        "accepts the published aspect ratio %s",
+        async (aspectRatio) => {
+            syncImageEnv(
+                {
+                    OPENROUTER_API_KEY: "openrouter-test-key",
+                } as CloudflareBindings,
+                ["OPENROUTER_API_KEY"],
+            );
+            const requests: Record<string, unknown>[] = [];
+            mockSeedreamResponse(requests);
+
+            await callOpenRouterSeedreamProAPI("test prompt", {
+                ...baseParams,
+                model: "bytedance/seedream-4.5",
+                aspectRatio,
+            });
+
+            expect(requests).toHaveLength(1);
+        },
+    );
+
     it("inlines all reference images and matches their aspect ratio automatically", async () => {
         syncImageEnv(
             { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,

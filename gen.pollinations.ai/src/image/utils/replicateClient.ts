@@ -78,6 +78,11 @@ interface ReplicatePrediction<TOutput> {
     metrics?: {
         predict_time?: number;
         video_output_duration_seconds?: number;
+        resolution_target?: string;
+        billing?: {
+            resolution_target?: string;
+            video_output_duration_seconds?: number;
+        };
         image_input_megapixel_count?: number;
         image_output_megapixel_count?: number;
     };
@@ -96,6 +101,11 @@ interface RunResult<TOutput> {
     id: string;
     predictTimeSeconds: number;
     videoOutputDurationSeconds?: number;
+    videoResolutionTarget?: string;
+    videoBilling?: {
+        resolution_target?: string;
+        video_output_duration_seconds?: number;
+    };
     imageInputMegapixels?: number;
     imageOutputMegapixels?: number;
 }
@@ -186,6 +196,8 @@ export async function runReplicatePrediction<TInput, TOutput>(
         predictTimeSeconds: prediction.metrics?.predict_time ?? 0,
         videoOutputDurationSeconds:
             prediction.metrics?.video_output_duration_seconds,
+        videoBilling: prediction.metrics?.billing,
+        videoResolutionTarget: prediction.metrics?.resolution_target,
         imageInputMegapixels: prediction.metrics?.image_input_megapixel_count,
         imageOutputMegapixels: prediction.metrics?.image_output_megapixel_count,
     };
@@ -306,6 +318,7 @@ export function classifyReplicatePredictionError(message: string): number {
     if (/\bE005\b|flagged as sensitive/i.test(message)) return 400;
     if (/^Input validation error:/i.test(message)) return 400;
     if (/cannot identify image file/i.test(message)) return 400;
+    if (/no face found/i.test(message)) return 400;
     if (/\bE00[34]\b|unavailable due to high demand/i.test(message)) return 503;
     if (/\bdeadline\b|\btimed?\s*out\b|\btimeout\b/i.test(message)) return 504;
     return 500;

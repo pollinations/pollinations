@@ -8,11 +8,11 @@ import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
 import { test as workerTest } from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
-import { resetGenerationModelRegistryCache } from "../src/model-registry.ts";
 import {
     generateElevenLabsSpeech,
     generateElevenLabsSpeechWithTimestamps,
 } from "../src/routes/audio.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const log = {

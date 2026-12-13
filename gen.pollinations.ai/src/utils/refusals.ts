@@ -59,6 +59,7 @@ function keyBudgetLink(c: RefusalContext): string {
 
 type FundsOptions = {
     paidOnly?: boolean;
+    reservesFunds?: boolean;
     free?: boolean;
     realtimeMedian?: boolean;
 };
@@ -151,8 +152,7 @@ export async function requireFunds(
     const spendable = c.var.auth?.apiKey?.questPollenOnly
         ? { ...balance, packBalance: 0 }
         : balance;
-    if (canCoverEstimatedCharge(spendable, cost, options.paidOnly))
-        return balance;
+    if (canCoverEstimatedCharge(spendable, cost, options)) return balance;
     throw balanceRefusal(c, cost, balance, options);
 }
 
@@ -288,7 +288,10 @@ export function walletHoldRefused(
     const spendable = c.var.auth?.apiKey?.questPollenOnly
         ? { ...balance, packBalance: 0 }
         : balance;
-    const running = canCoverEstimatedCharge(spendable, needed, paidOnly);
+    const running = canCoverEstimatedCharge(spendable, needed, {
+        paidOnly,
+        reservesFunds: true,
+    });
     return balanceRefusal(c, needed, balance, { paidOnly }, running);
 }
 

@@ -15,7 +15,7 @@ const mediaScript = buildSync({
     bundle: true,
     write: false,
     format: "esm",
-    external: ["cloudflare:workers"],
+    external: ["cloudflare:workers", "node:*"],
     tsconfig: path.join(
         __dirname,
         "../../../media.pollinations.ai/tsconfig.json",
@@ -34,6 +34,7 @@ export default defineConfig({
                         modules: true,
                         script: mediaScript,
                         compatibilityDate: "2025-11-12",
+                        compatibilityFlags: ["nodejs_compat"],
                         r2Buckets: ["MEDIA_BUCKET"],
                         bindings: { MAX_FILE_SIZE: "104857600" },
                     },

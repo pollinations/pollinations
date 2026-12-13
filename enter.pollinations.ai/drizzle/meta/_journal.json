@@ -477,6 +477,13 @@
       "when": 1795965597023,
       "tag": "0088_better_auth_1_7",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "6",
+      "when": 1796966400000,
+      "tag": "0099_docs-oauth-client",
+      "breakpoints": true
     }
   ]
 }

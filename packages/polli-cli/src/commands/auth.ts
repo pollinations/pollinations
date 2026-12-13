@@ -85,6 +85,7 @@ async function pollForToken(
                     device_code: deviceCode,
                     grant_type: "urn:ietf:params:oauth:grant-type:device_code",
                 }),
+                redirect: "manual",
                 signal: controller.signal,
             });
             body = (await res.json()) as DeviceTokenResponse;
@@ -178,6 +179,58 @@ async function fetchProfileLabel(key: string): Promise<string | null> {
     return `Logged in as ${profileName(profile)}`;
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * Validate device-flow verification_uri_complete before printing or passing
+ * it to the OS URL launcher (`open`). Requires same-origin with `enterUrl`,
+ * HTTPS (or loopback HTTP when `enterUrl` itself is loopback HTTP), and no
+ * embedded credentials or ASCII control characters.
+ */
+export function validateVerificationUrl(
+    rawUrl: unknown,
+    enterUrl: string,
+): string {
+    if (
+        typeof rawUrl !== "string" ||
+        rawUrl.length === 0 ||
+        Array.from(rawUrl).some((ch) => {
+            const c = ch.charCodeAt(0);
+            return c <= 0x1f || c === 0x7f;
+        })
+    ) {
+        throw new Error("Invalid verification URL returned by server");
+    }
+    let parsed: URL;
+    let expected: URL;
+    try {
+        parsed = new URL(rawUrl);
+        expected = new URL(enterUrl);
+    } catch {
+        throw new Error("Malformed verification URL returned by server");
+    }
+    const isLoopbackHttp =
+        expected.protocol === "http:" &&
+        LOOPBACK_HOSTS.has(expected.hostname.toLowerCase());
+    if (
+        parsed.protocol !== "https:" &&
+        !(isLoopbackHttp && parsed.protocol === "http:")
+    ) {
+        throw new Error(
+            `Rejected verification URL with disallowed scheme: ${parsed.protocol}`,
+        );
+    }
+    if (parsed.username || parsed.password) {
+        throw new Error("Rejected verification URL with embedded credentials");
+    }
+    if (parsed.origin !== expected.origin) {
+        throw new Error(
+            `Rejected cross-origin verification URL: ${parsed.origin}`,
+        );
+    }
+    return parsed.toString();
+}
+
 /** Run the browser device flow, store the resulting key, and return it. */
 export async function loginWithDeviceFlow(
     opts: { browser?: boolean } = {},
@@ -191,6 +244,8 @@ export async function loginWithDeviceFlow(
             client_id: LOGIN_CLIENT_ID,
             scope: "generate profile usage keys machines",
         }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(15_000),
     }).catch((err) => {
         printError(
             `Failed to start device flow: ${err instanceof Error ? err.message : err}`,
@@ -212,7 +267,18 @@ export async function loginWithDeviceFlow(
     const deviceResp = (await res.json()) as DeviceCodeResponse;
     const deadline = Date.now() + deviceResp.expires_in * 1000;
 
-    const url = deviceResp.verification_uri_complete;
+    let url: string;
+    try {
+        url = validateVerificationUrl(
+            deviceResp.verification_uri_complete,
+            ENTER_URL,
+        );
+    } catch (err) {
+        printError(
+            `Failed to start device flow: ${err instanceof Error ? err.message : err}`,
+        );
+        throw new ExitSignal(1);
+    }
     process.stderr.write(
         `\nYour code: ${deviceResp.user_code}\n\nOpen this URL in your browser:\n  ${url}\n`,
     );

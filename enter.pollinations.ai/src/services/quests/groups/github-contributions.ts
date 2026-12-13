@@ -108,13 +108,13 @@ const HONEY_CENSUS: Survey = {
     ],
     minWrittenChars: 100,
 };
-// One reward per person, so only the first wish that is long enough pays.
+// One reward per person. The form requires an answer; any length pays.
 const FEATURE_WISH: Survey = {
     label: "FEATURE-WISH",
     writtenAnswers: [
         "What feature do you want most, and what would you build with it?",
     ],
-    minWrittenChars: 60,
+    minWrittenChars: 0,
 };
 // Buying only the smallest pack (2 credits) doesn't qualify for the Honey Census
 // or pay a referral.
@@ -194,7 +194,7 @@ const honeyCensusQuest: QuestDefinition = {
 const featureWishQuest: QuestDefinition = {
     id: "feature_wish",
     title: "The one feature you want most",
-    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). Write at least ${FEATURE_WISH.minWrittenChars} characters. One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $${ISSUE_REPORT_REWARD}.`,
+    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $${ISSUE_REPORT_REWARD}.`,
     category: "community",
     scope: "perUser",
     rewardAmount: 1,

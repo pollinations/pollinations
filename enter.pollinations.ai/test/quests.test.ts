@@ -3133,7 +3133,7 @@ test("Bee Census quest pays 3 credits once for the user's own labelled survey is
     ]);
 });
 
-test("Feature wish quest pays $1 once per person, however many wishes they open", async ({
+test("Feature wish quest pays $1 once per person for any answer, however many wishes they open", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -3164,29 +3164,23 @@ test("Feature wish quest pays $1 once per person, however many wishes they open"
                 .where(eq(schema.rewards.userId, user.id))
         ).filter((reward) => reward.idempotencyKey.includes("feature_wish"));
 
-    mocks.github.state.questIssues.push(wish(9401, "Video please"));
-    await checkQuestsForUser(env, user.id);
-    expect(await wishRewards()).toEqual([]);
-
-    mocks.github.state.questIssues.push(
-        wish(
-            9402,
-            "Image editing with masks, so my sticker app can redraw one part of a picture.",
-        ),
-        wish(
-            9403,
-            "A webhook when a long video finishes, so my bot does not have to poll.",
-        ),
-    );
-    await checkQuestsForUser(env, user.id);
-    await checkQuestsForUser(env, user.id);
-
-    expect(await wishRewards()).toEqual([
+    const paidOnce = [
         {
             idempotencyKey: `quest:feature_wish:github:${user.githubId}`,
             pollenAmount: 1,
         },
-    ]);
+    ];
+
+    mocks.github.state.questIssues.push(wish(9401, "Video please"));
+    await checkQuestsForUser(env, user.id);
+    expect(await wishRewards()).toEqual(paidOnce);
+
+    mocks.github.state.questIssues.push(
+        wish(9402, "A webhook when a long video finishes"),
+    );
+    await checkQuestsForUser(env, user.id);
+    await checkQuestsForUser(env, user.id);
+    expect(await wishRewards()).toEqual(paidOnce);
 });
 
 test("Honey Census quest pays 5 credits only once the survey author has bought more than 2 credits", async ({

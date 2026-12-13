@@ -8,7 +8,7 @@ body:
       value: |
         What is the one thing you want Pollinations to add? A model, an API option, a tool, anything.
 
-        After you submit, check [your quests](https://enter.pollinations.ai/quests) to claim $1 in quest credit. Write at least 60 characters. One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $2.
+        After you submit, check [your quests](https://enter.pollinations.ai/quests) to claim $1 in quest credit. One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $2.
 
   - type: textarea
     id: wish

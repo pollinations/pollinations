@@ -1,4 +1,5 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
+import { isUserBanned } from "@shared/auth/ban.ts";
 import {
     CODE_AGENT_BASE_URL_PLACEHOLDER,
     COMMUNITY_ENDPOINT_DESCRIPTION_MAX_LENGTH,
@@ -20,7 +21,7 @@ import {
     recordRateLimitRefusal,
 } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
-import { and, eq, inArray, lte } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -250,14 +251,33 @@ function codeAgentListingFields(repository: {
     };
 }
 
+async function findSyncableCodeAgent(db: Db, id: string) {
+    const [entry] = await db
+        .select({
+            endpoint: schema.communityEndpoint,
+            banned: schema.user.banned,
+            banExpires: schema.user.banExpires,
+        })
+        .from(schema.communityEndpoint)
+        .innerJoin(
+            schema.user,
+            eq(schema.communityEndpoint.ownerUserId, schema.user.id),
+        )
+        .where(
+            and(
+                eq(schema.communityEndpoint.id, id),
+                eq(schema.communityEndpoint.type, "code_agent"),
+                isNull(schema.communityEndpoint.hiddenAt),
+            ),
+        )
+        .limit(1);
+    if (!entry || isUserBanned(entry)) return null;
+    return entry.endpoint;
+}
+
 async function syncCodeAgent(c: Context<Env>, id: string) {
     const db = drizzle(c.env.DB, { schema });
-    const row = await db.query.communityEndpoint.findFirst({
-        where: and(
-            eq(schema.communityEndpoint.id, id),
-            eq(schema.communityEndpoint.type, "code_agent"),
-        ),
-    });
+    const row = await findSyncableCodeAgent(db, id);
     if (!row) throw new HTTPException(404, { message: "Agent not found" });
     const config = parseListingPayload("code_agent", row.payload);
     if (!config) {
@@ -279,6 +299,8 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 .where(
                     and(
                         eq(schema.communityEndpoint.id, id),
+                        eq(schema.communityEndpoint.type, "code_agent"),
+                        isNull(schema.communityEndpoint.hiddenAt),
                         lte(schema.communityEndpoint.updatedAt, cutoff),
                     ),
                 )
@@ -302,8 +324,13 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
         repository.repository,
         deployedCommitSha,
     );
+    // Re-check before deploying so an agent deleted, hidden, or banned during
+    // GitHub fetches is not uploaded back into the dispatch namespace.
+    if (!(await findSyncableCodeAgent(db, id))) {
+        throw new HTTPException(404, { message: "Agent not found" });
+    }
     await deployCodeAgent(c.env, id, source);
-    await db
+    const updated = await db
         .update(schema.communityEndpoint)
         .set({
             title: listing.title,
@@ -319,8 +346,15 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
             and(
                 eq(schema.communityEndpoint.id, id),
                 eq(schema.communityEndpoint.type, "code_agent"),
+                isNull(schema.communityEndpoint.hiddenAt),
             ),
         );
+    if (updated.meta.changes !== 1) {
+        // Compensate if the row was deleted or hidden while deployCodeAgent
+        // was in flight, preventing an orphaned Worker in CODE_AGENTS.
+        await deleteCodeAgent(c.env, id).catch(() => undefined);
+        throw new HTTPException(404, { message: "Agent not found" });
+    }
     return { updated: true, deployedCommitSha };
 }
 

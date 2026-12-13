@@ -7,7 +7,7 @@ import {
     verifyAgentRunToken,
 } from "./auth/agent-run-token.ts";
 import { extractApiKey } from "./auth/api-key.ts";
-import { bytesToHex, getRealClientIp } from "./client-ip.ts";
+import { bytesToHex, getRealClientIp, rateLimitAddress } from "./client-ip.ts";
 import { writeRateLimitRefusal } from "./rate-limit-metrics.ts";
 
 type RateLimitEnv = {
@@ -53,7 +53,7 @@ function edgeLimit(
     return createMiddleware<RateLimitEnv>(async (c, next) => {
         const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `${prefix}ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${rateLimitAddress(getRealClientIp(c))}`;
         if (apiKey) {
             const key = await rateLimitKey(apiKey, c.env.BETTER_AUTH_SECRET);
             await limit(c, binding, `${prefix}${key}`, period);

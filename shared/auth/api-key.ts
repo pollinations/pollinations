@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { rateLimitAddress } from "../client-ip.ts";
 import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
@@ -299,7 +300,8 @@ export async function authenticateApiKeyRequest(opts: {
     }
 
     // Internal calls between Workers carry no client address and are not counted.
-    const ip = opts.request.headers.get("cf-connecting-ip");
+    const rawIp = opts.request.headers.get("cf-connecting-ip");
+    const ip = rawIp ? rateLimitAddress(rawIp) : null;
     const guessingKey = new Request(
         new URL(
             `/__key-guessing/${encodeURIComponent(ip ?? "")}`,

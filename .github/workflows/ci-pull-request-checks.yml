@@ -118,17 +118,16 @@ jobs:
         id: changed-files
         run: |
           # Get only added/modified files (exclude deleted files)
-          # Also exclude paths that biome.jsonc ignores (node_modules, dist, etc.)
-          FILES=$(git diff --diff-filter=d --name-only HEAD^1 HEAD | grep -E '\.(js|ts|jsx|tsx|json|jsonc)$' | grep -v -E '(node_modules|dist|build|\.next|\.cache|out|package-lock\.json|secrets)/' | grep -v 'package-lock\.json$' || true)
+          # Write NUL-delimited paths to RUNNER_TEMP instead of GITHUB_OUTPUT
+          # to prevent delimiter injection and workflow expression interpolation.
+          OUT_FILE="${RUNNER_TEMP}/biome-changed-files.nul"
+          git diff -z --diff-filter=d --name-only HEAD^1 HEAD             | grep -z -E '\.(js|ts|jsx|tsx|json|jsonc)$'             | grep -z -v -E '(node_modules|dist|build|\.next|\.cache|out|package-lock\.json|secrets)/'             | grep -z -v 'package-lock\.json$'             > "$OUT_FILE" || true
           echo "Changed files:"
-          echo "$FILES"
-          echo "files<<EOF" >> $GITHUB_OUTPUT
-          echo "$FILES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-          if [ -n "$FILES" ]; then
-            echo "any_changed=true" >> $GITHUB_OUTPUT
+          tr '\0' '\n' < "$OUT_FILE"
+          if [ -s "$OUT_FILE" ]; then
+            echo "any_changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "any_changed=false" >> $GITHUB_OUTPUT
+            echo "any_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Verify SDK package lock
@@ -141,9 +140,10 @@ jobs:
       - name: Run Biome on changed files
         if: steps.changed-files.outputs.any_changed == 'true'
         run: |
+          OUT_FILE="${RUNNER_TEMP}/biome-changed-files.nul"
           echo "Running Biome on changed files:"
-          echo "${{ steps.changed-files.outputs.files }}"
-          echo "${{ steps.changed-files.outputs.files }}" | xargs npx biome check --write --no-errors-on-unmatched
+          tr '\0' '\n' < "$OUT_FILE"
+          xargs -0 -r npx biome check --write --no-errors-on-unmatched -- < "$OUT_FILE"
 
       - name: Check for formatting changes
         if: steps.changed-files.outputs.any_changed == 'true'
@@ -296,16 +296,14 @@ jobs:
         id: gen-files
         run: |
           # Include imported docs and old paths of deleted or renamed inputs.
-          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^(gen\.pollinations\.ai/|shared/|packages/ui/src/(styles/tokens\.css|brand/(lockup-horizontal-white|mark)\.svg)$|pollinations\.ai/public/legal/SUBPROCESSORS\.md$|packages/polli-cli/(README|SKILL|TASKS)\.md$|\.claude/skills/(bring-your-own-pollen|pollinations-api|pollinations-sdk|quest-contributor)/SKILL\.md$|(BRING_YOUR_OWN_MODEL|BRING_YOUR_OWN_POLLEN|BUILD_YOUR_OWN_AGENT|CODING_HARNESSES)\.md$|package(-lock)?\.json$|\.github/workflows/ci-pull-request-checks\.yml$)' || true)
+          OUT_FILE="${RUNNER_TEMP}/gen-changed-files.nul"
+          git diff -z --no-renames --name-only HEAD^1 HEAD             | grep -z -E '^(gen\.pollinations\.ai/|shared/|packages/ui/src/(styles/tokens\.css|brand/(lockup-horizontal-white|mark)\.svg)$|pollinations\.ai/public/legal/SUBPROCESSORS\.md$|packages/polli-cli/(README|SKILL|TASKS)\.md$|\.claude/skills/(bring-your-own-pollen|pollinations-api|pollinations-sdk|quest-contributor)/SKILL\.md$|(BRING_YOUR_OWN_MODEL|BRING_YOUR_OWN_POLLEN|BUILD_YOUR_OWN_AGENT|CODING_HARNESSES)\.md$|package(-lock)?\.json$|\.github/workflows/ci-pull-request-checks\.yml$)'             > "$OUT_FILE" || true
           echo "Changed files that affect gen.pollinations.ai:"
-          echo "$FILES"
-          echo "files<<EOF" >> $GITHUB_OUTPUT
-          echo "$FILES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-          if [ -n "$FILES" ]; then
-            echo "any_changed=true" >> $GITHUB_OUTPUT
+          tr '\0' '\n' < "$OUT_FILE"
+          if [ -s "$OUT_FILE" ]; then
+            echo "any_changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "any_changed=false" >> $GITHUB_OUTPUT
+            echo "any_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node.js

@@ -13,7 +13,7 @@ const MIN_SUCCESS = 0.9;
 // under 90% but not worth an alert.
 const MIN_FAILURES = 5;
 // A primary route below this, while callers stay above MIN_SUCCESS thanks
-// to a fallback, is "primary weak".
+// to a fallback, is "primary weak": counted for the daily digest, no card.
 const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
 
@@ -46,7 +46,10 @@ function modelRoutes(rows) {
             provider: row.provider,
             fallback: Boolean(row.fallback_used),
             ok: row.status_2xx,
-            attempts: row.total_requests - row.errors_4xx,
+            // A 503 retried on another backend is a spill, such as a full
+            // GPU queue handing the request to a fallback, not a failure.
+            attempts:
+                row.total_requests - row.errors_4xx - (row.retried_503s ?? 0),
         });
     }
     for (const list of Object.values(routes))
@@ -76,6 +79,32 @@ export function modelCondition(info) {
     )
         return { ...info, kind: "PRIMARY_WEAK" };
     return null;
+}
+
+// Primary-weak models get one post a day instead of a card each: their
+// fallback answered every caller. Counts the checks (one a minute) that found
+// each model weak, per UTC day; the first check of a new day posts the last.
+export function weakDigest(saved, models, now) {
+    const day = new Date(now).toISOString().slice(0, 10);
+    const counts = saved?.day === day ? { ...saved.counts } : {};
+    for (const model of models) counts[model] = (counts[model] ?? 0) + 1;
+    const last = saved && saved.day !== day ? Object.entries(saved.counts) : [];
+    const lines = last
+        .sort((a, b) => b[1] - a[1])
+        .map(([model, minutes]) => `• ${model} · ${minutes} min`);
+    return {
+        state: { day, counts },
+        post: lines.length
+            ? {
+                  text: [
+                      `**Primary weak · ${saved.day} UTC**`,
+                      "Minutes each model's primary failed often while its fallback answered every request:",
+                      ...lines,
+                  ].join("\n"),
+                  color: AMBER,
+              }
+            : null,
+    };
 }
 
 const totalRequests = (rows) =>
@@ -211,6 +240,22 @@ export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
 }
 
+// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
+// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
+// session; normally about 96% do, and 80% at the worst half hour of a week.
+// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
+// checks before opening.
+const SIGN_IN_MIN_RETURNS = 10;
+const SIGN_IN_MIN_SHARE = 0.6;
+export function signInFailing([{ returned, completed } = {}]) {
+    if (
+        !(returned >= SIGN_IN_MIN_RETURNS) ||
+        completed >= SIGN_IN_MIN_SHARE * returned
+    )
+        return {};
+    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
+}
+
 // Errors without a model label and D1 failures trigger while any minute of the
 // last 30 had at least this many; quiet minutes have 0 to 6. They come in
 // bursts of seconds, and per-model health never sees them: the first bad
@@ -341,6 +386,7 @@ const CONFIRMED = new Set([
     "enter",
     "analytics",
     "platform",
+    "signin",
 ]);
 const HOSTS = { gen: true, public: true, upstream: true, enter: true };
 // A model incident's model, from its key; null for any other incident.
@@ -351,11 +397,6 @@ export const modelOf = (key) =>
 // status data or the platform. It opens once confirmed, updates on every
 // check that still finds it, and closes once clean; a closed incident is
 // never touched again. Returns what happened to each, and the next state.
-// A model's statuses from mild to bad: a closed card's title names the worst
-// one its incident reached.
-const SEVERITY = ["PRIMARY_WEAK", "DEGRADED"];
-const worse = (a, b) => (SEVERITY.indexOf(b) > SEVERITY.indexOf(a) ? b : a);
-
 export function step(state, found, now) {
     // Enter and GPU registry checks are independent of gen and analytics.
     // With analytics down, hostname checks can still be judged too.
@@ -376,7 +417,6 @@ export function step(state, found, now) {
             if (streak < (confirm ? CONFIRM_CHECKS : 1)) continue;
             open[key] = {
                 kind: info.kind,
-                worst: info.kind,
                 openedAt: now,
                 start: info,
                 info,
@@ -400,7 +440,6 @@ export function step(state, found, now) {
         open[key] = {
             ...incident,
             kind,
-            worst: worse(incident.worst ?? incident.kind, kind),
             pending: moved ? null : pending,
             info,
         };
@@ -562,12 +601,12 @@ const LABEL = {
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
     DEGRADED: "DEGRADED",
-    PRIMARY_WEAK: "PRIMARY WEAK",
     WATCH_DOWN: "DOWN",
     SIGNUP_BURST: "QUEST BALANCE RESTRICTED",
     LEGACY_DOWN: "DEGRADED",
     COMMUNITY_DOWN: "DOWN",
     PAYMENTS_FAILING: "FAILING",
+    SIGN_IN_FAILING: "FAILING",
     JOB_STALE: "STALE",
     GPU_MISSING: "CAPACITY REDUCED",
     EARLY_ERRORS: "ERROR BURST",
@@ -583,6 +622,7 @@ const SUBJECT = {
     watch: "infra-watch",
     community: "community monitor",
     payments: "payments",
+    signin: "sign-in (GitHub, Google)",
 };
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
@@ -606,9 +646,11 @@ function titleOf(key, info) {
     return "requests without a model label";
 }
 
-// An open card's colour by severity: red down, orange degraded, amber weak
-// primary. A recovered model is always green.
+// An open card's colour by severity: red down, orange degraded. A recovered
+// model is always green.
 const RED = 0xe24b4a;
+// Amber: a model card whose failures reached no caller, and community cards.
+export const AMBER = 0xef9f27;
 export const COLOR = {
     GEN_DOWN: RED,
     PUBLIC_DOWN: RED,
@@ -619,13 +661,13 @@ export const COLOR = {
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
     DEGRADED: 0xd85a30,
-    PRIMARY_WEAK: 0xef9f27,
     WATCH_DOWN: RED,
     // A farm signing up stands out like an outage, without the ping.
     SIGNUP_BURST: RED,
     LEGACY_DOWN: 0xd85a30,
     COMMUNITY_DOWN: RED,
     PAYMENTS_FAILING: RED,
+    SIGN_IN_FAILING: RED,
     JOB_STALE: RED,
     GPU_MISSING: RED,
     EARLY_ERRORS: RED,
@@ -649,7 +691,7 @@ export const lineColor = (incident) =>
 const BADGE = {
     [RED]: "🔴",
     [COLOR.DEGRADED]: "🟠",
-    [COLOR.PRIMARY_WEAK]: "🟡",
+    [AMBER]: "🟡",
     [GREEN]: "🟢",
     [NEUTRAL]: "⚪",
 };
@@ -665,18 +707,21 @@ export const waiting = (record, now) =>
     record.pendingAt != null &&
     now - record.pendingAt < PENDING_MS;
 
-// Who an opening card pings: a weak primary never (the fallback keeps
-// callers whole), a model failing for a single caller neither, a Myceli-only
-// hostname neither (users are fine), a lone small error burst neither, a
-// stale job as STALE_JOBS says; every other alert does.
-export function pings(incident) {
+// Who an opening card pings: a model that failed a single account in the 15
+// minutes its detection looked at never (not just in its last 5-minute
+// sample), a Myceli-only hostname neither (users are fine), a lone small error
+// burst neither, a burst of mostly D1 errors neither while the D1 card, which
+// pinged for the same stall, is open; a stale job as STALE_JOBS says; every
+// other alert does.
+export function pings(incident, open = {}) {
     const { kind, info } = incident;
-    if (["PRIMARY_WEAK", "UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind))
-        return false;
+    if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;
     if (calm(incident)) return false;
+    if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
+        return false;
     if (kind === "JOB_STALE") return STALE_JOBS[info.job].ping;
     if (kind === "DEGRADED" && info.model)
-        return info.callers?.failing_callers !== 1;
+        return incident.affectedAccounts !== 1;
     return true;
 }
 
@@ -799,6 +844,15 @@ function openRows(incident) {
             ...(info.slow
                 ? [["LATENCY", "mean 250+ ms in consecutive minutes"]]
                 : []),
+        ];
+    if (kind === "SIGN_IN_FAILING")
+        return [
+            [
+                "SESSION",
+                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
+            ],
+            ["", "normally about 96% get one"],
+            ["", "back from GitHub/Google, no session"],
         ];
     if (kind === "ENTER_DOWN")
         return [
@@ -976,7 +1030,7 @@ function modelCard(model, incident) {
           ? RED
           : lastCountUnavailable
             ? NEUTRAL
-            : COLOR.PRIMARY_WEAK;
+            : AMBER;
     const label = closed ? "RECOVERED" : "OPEN";
     const title = `${label} · ${model}`;
     const panelRows = [];
@@ -1070,6 +1124,7 @@ function closedStatus(incident) {
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
+        SIGN_IN_FAILING: "sign-ins create sessions again",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

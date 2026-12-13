@@ -264,7 +264,7 @@ describe("vendorPlanes", () => {
         expect(row.status).toBe("missing cloud");
     });
 
-    it("does not require an external cloud bill for Pollen-priced providers", () => {
+    it("does not require an external cloud bill for usage-priced providers", () => {
         const data = emptyData({
             opPollen: [
                 opPollen({
@@ -543,7 +543,7 @@ describe("data quality status", () => {
             ],
         });
         const [explainedRow] = vendorPlanes(explained);
-        expect(explainedRow.meterCoverage).toBe("missing pollen");
+        expect(explainedRow.meterCoverage).toBe("missing credit usage");
         expect(explainedRow.status).toBe("explained");
         expect(explainedRow.reconciliationExplanation?.reason).toBe(
             "provider_attribution_transition",
@@ -559,7 +559,9 @@ describe("data quality status", () => {
             ],
         });
         const [historicalExceptionRow] = vendorPlanes(historicalException);
-        expect(historicalExceptionRow.meterCoverage).toBe("missing pollen");
+        expect(historicalExceptionRow.meterCoverage).toBe(
+            "missing credit usage",
+        );
         expect(historicalExceptionRow.status).toBe("explained");
         expect(historicalExceptionRow.reconciliationExplanation?.reason).toBe(
             "unverifiable_history",
@@ -662,7 +664,7 @@ describe("data quality status", () => {
         expect(row.status).toBe("missing cash");
     });
 
-    it("ignores sub-dollar pollen noise", () => {
+    it("ignores sub-dollar usage noise", () => {
         const data = emptyData({
             opPollen: [
                 opPollen({ month: "2026-06", vendor: "fal", cost_paid: 0.5 }),

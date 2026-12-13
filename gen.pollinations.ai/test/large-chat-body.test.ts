@@ -236,7 +236,7 @@ describe("large chat route", () => {
         bytes.write("OggS");
         const base64 = bytes.toString("base64");
         const body = JSON.stringify({
-            model: "thinkingmachines/inkling",
+            model: "thinkingmachines/inkling-small",
             messages: [
                 {
                     role: "user",

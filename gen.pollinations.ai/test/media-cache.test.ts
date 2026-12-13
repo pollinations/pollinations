@@ -140,6 +140,7 @@ describe("media cache", () => {
                             mode === "session"
                                 ? { id: c.req.header("x-test-caller") }
                                 : undefined,
+                        requireModelAccess: () => {},
                     } as AuthVariables["auth"]);
                     await next();
                 })
@@ -178,6 +179,50 @@ describe("media cache", () => {
             expect(originHits).toBe(2);
         },
     );
+
+    it("misses a caller list's cached answer once the key loses that model", async () => {
+        let originHits = 0;
+        let permitted = ["pruna", "flux"];
+        const app = new Hono<TestEnv>()
+            .use("*", async (c, next) => {
+                c.set("log", testLog);
+                c.set("requestId", "same-request");
+                // resolveModel drops the models the key may no longer use.
+                const [resolved, ...alternates] = permitted;
+                c.set("model", {
+                    requested: "pruna,flux",
+                    resolved,
+                    definition: {},
+                    fallbackEntries: alternates.map((id) => ({
+                        id,
+                        definition: {},
+                    })),
+                } as unknown as ModelVariables["model"]);
+                c.set("auth", {
+                    apiKey: { id: "key-1" },
+                    requireModelAccess: () => {},
+                } as AuthVariables["auth"]);
+                await next();
+            })
+            .get(
+                "/media/:prompt",
+                imageCache,
+                (c) =>
+                    new Response(`${c.var.model?.resolved}:${++originHits}`, {
+                        headers: { "Content-Type": "image/png" },
+                    }),
+            );
+        const env = createMediaCacheEnv();
+        const request = () =>
+            dispatch(app, "/media/list?model=pruna,flux", {}, env);
+
+        const first = await request();
+        expect(await consumeAndWait(first)).toBe("pruna:1");
+        permitted = ["flux"];
+        const second = await request();
+        expect(await consumeAndWait(second)).toBe("flux:2");
+        expect(second.response.headers.get("X-Cache")).toBe("MISS");
+    });
 
     it("uses an opaque full-request hash, including long prompt suffixes", async () => {
         const prefix = "x".repeat(2000);

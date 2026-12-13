@@ -114,6 +114,10 @@ async function fake(input, init = {}) {
             : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_errors.json"))
         return Response.json({ data: [] });
+    if (url.pathname.endsWith("/infra_watch_sign_in.json"))
+        return world.signIn
+            ? Response.json({ data: [world.signIn] })
+            : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_payments.json"))
         return world.payments
             ? Response.json({ data: world.payments })
@@ -195,6 +199,7 @@ beforeEach(async () => {
         legacy: [],
         legacyReads: 0,
         payments: [],
+        signIn: { returned: 40, completed: 38 },
         early: [],
         d1: [],
         enter: 200,
@@ -293,6 +298,39 @@ it("shows configured fallback routes even when they receive no eligible attempts
     expect(card.text).toContain(
         `Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
     );
+});
+
+it("counts a primary-weak model for the next day's digest instead of opening a card", async () => {
+    const stub = watch();
+    const route = (provider, ok, total, fallback_used) => ({
+        ...row(ok, total),
+        is_rollup: 0,
+        provider,
+        fallback_used,
+    });
+    world.rows = [
+        row(64, 64),
+        route("openrouter", 26, 102, false),
+        route("deepinfra", 38, 38, true),
+    ];
+    await checks(stub, 3);
+    expect(posted()).toHaveLength(0);
+    const weak = await stored(stub, "weak");
+    expect(weak.counts).toEqual({ "a/model": 3 });
+    // The first check of the next UTC day posts the day before.
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("weak", { ...weak, day: "2026-12-10" }),
+    );
+    // Discord refuses it first: the counts wait for the next check.
+    world.fails = () => true;
+    await stub.check();
+    expect((await stored(stub, "weak")).day).toBe("2026-12-10");
+    world.fails = () => false;
+    await stub.check();
+    const [digest] = posted();
+    expect(posted()).toHaveLength(1);
+    expect(digest.text).toContain("Primary weak · 2026-12-10 UTC");
+    expect(digest.text).toContain(`• a/model · 3 min`);
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
@@ -808,7 +846,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -856,7 +895,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -1209,6 +1249,32 @@ const tells =
         };
     };
 const HOURS = (n) => n * 60 * 60_000;
+
+it("opens a sign-in card after three failing checks with a ping, keeps it while Tinybird can't say, and closes it once sessions come back", async () => {
+    const stub = watch();
+    const signin = async () => (await stored(stub, "state")).open?.signin;
+    // Too few returns to judge, then failing for two checks only.
+    world.signIn = { returned: 9, completed: 0 };
+    await checks(stub, 3);
+    world.signIn = { returned: 40, completed: 12 };
+    await checks(stub, 2);
+    expect(await signin()).toBeUndefined();
+    await stub.check();
+    const card = await signin();
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.text).toContain("FAILING: sign-in (GitHub, Google)");
+    expect(post.text).toContain("12 of 40 returns 30m (30%)");
+    // The read fails: the card stays open.
+    world.signIn = null;
+    await stub.check();
+    expect(await signin()).toBeDefined();
+    world.signIn = { returned: 40, completed: 38 };
+    await stub.check();
+    await settle(stub);
+    expect(await signin()).toBeUndefined();
+    expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
 
 it("opens an Enter card after three failed key checks, never for a refused key, and closes it once Enter answers", async () => {
     const stub = watch();
@@ -1685,7 +1751,9 @@ it("sends a stream broken for three owners' working models at once to the mainta
 it("tells the day's listing changes once, moving the saved set only once they are delivered", async () => {
     const stub = watch();
     const model = (name, success_rate) =>
-        community(name, { health: { success_rate } });
+        community(name, {
+            health: { success_rate, listed: success_rate > 80 },
+        });
     world.probe = answers(() => false);
     world.catalog = [model("community/o/a", 40), model("community/o/b", 95)];
     world.shown = [model("community/o/b", 95)];

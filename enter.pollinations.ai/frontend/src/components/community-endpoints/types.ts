@@ -86,6 +86,8 @@ type CommunityEndpointBase = {
     // Private is owner-only and free at runtime; saved public pricing remains.
     visibility: CommunityEndpointVisibility;
     pending: PendingCommunityEndpointChange | null;
+    // A public model with no successful call is warned, then made private.
+    noSuccess: { since: string; unpublishAt: string } | null;
 };
 
 export type ProxyCommunityEndpoint = CommunityEndpointBase &

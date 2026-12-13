@@ -69,7 +69,8 @@ jobs:
           git push -f -u origin "$BRANCH"
           printf 'Built from %s and smoke-tested in both sandbox groups by [this run](%s).\n' \
             "$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/body.md"
-          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
           if [ -z "$PR" ]; then
             gh pr create --title "chore: new Azure sandbox image" --body-file "$RUNNER_TEMP/body.md" --base main --head "$BRANCH"
           else

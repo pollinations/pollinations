@@ -374,7 +374,7 @@ describe("gen worker routing", () => {
         );
     });
 
-    it("serves a minimal sitemap for the public pages", async () => {
+    it("lists the docs home and every docs section in the sitemap", async () => {
         const response = await fetchWorker("/sitemap.xml");
 
         expect(response.status).toBe(200);
@@ -392,7 +392,13 @@ describe("gen worker routing", () => {
         const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
             (match) => match[1],
         );
-        expect(locs).toEqual(["https://staging.gen.pollinations.ai/docs"]);
+        expect(locs[0]).toBe("https://staging.gen.pollinations.ai/docs");
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/pollinations-pay",
+        );
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/image",
+        );
     });
 
     it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {
@@ -412,6 +418,36 @@ describe("gen worker routing", () => {
         const llms = await fetchWorker("/llms.txt");
         expect(await llms.text()).toContain("/llms-full.txt");
     });
+
+    it.each([
+        ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
+        [
+            "https://staging.gen.pollinations.ai",
+            "https://staging.enter.pollinations.ai",
+        ],
+        [
+            "https://dev.gen.pollinations.ai",
+            "https://dev.enter.pollinations.ai",
+        ],
+    ])(
+        "keeps agent index account links on the same tier as %s",
+        async (origin, enterOrigin) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`${origin}/llms.txt`),
+                envWithEnter(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            expect(body).toContain(
+                `[Create a secret key](${enterOrigin}/keys)`,
+            );
+            expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
+            expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+        },
+    );
 
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");

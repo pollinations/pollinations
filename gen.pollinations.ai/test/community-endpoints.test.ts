@@ -6100,6 +6100,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6109,6 +6117,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -10421,13 +10430,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",

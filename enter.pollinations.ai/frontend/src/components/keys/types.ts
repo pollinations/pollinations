@@ -31,6 +31,8 @@ export interface ApiKeyManagerProps {
     onCreate: (formData: CreateApiKey) => Promise<CreateApiKeyResponse>;
     onUpdate: (id: string, updates: ApiKeyUpdateParams) => Promise<void>;
     onDelete: (id: string) => Promise<void>;
+    /** Gives a secret key a new value and returns it. */
+    onRotate: (id: string) => Promise<string>;
     /** Reload the keys; editing starts from the server's current values. */
     onRefresh?: () => Promise<ApiKey[] | null | undefined>;
 }

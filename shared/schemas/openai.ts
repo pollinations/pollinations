@@ -819,6 +819,7 @@ export const OpenAIModelSchema = z
         title: z.string(),
         description: z.string().optional(),
         input_modalities: z.array(z.string()).optional(),
+        output_formats: ModelInfoSchema.shape.output_formats,
         output_modalities: z.array(z.string()).optional(),
         required_safety: ModelInfoSchema.shape.required_safety.describe(
             "Safety checks the gateway always applies to text input for this model; callers cannot disable them.",
@@ -901,10 +902,12 @@ export const OpenAIModelSchema = z
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),
+        aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
+        sizes: ModelInfoSchema.shape.sizes,
         per_user_rpm: z.number().positive().nullable().optional(),
         max_reference_images:
             ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts. Omitted when the model declares none.",
+                "Most reference or input images one request accepts; 0 when it accepts none. Omitted when the model declares no limit.",
             ),
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(

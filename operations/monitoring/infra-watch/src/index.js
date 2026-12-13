@@ -8,7 +8,9 @@ import {
     filteredModels,
     incidents,
     listingChanges,
+    noSuccessWarnings,
     QUIET_MS,
+    reported,
     servedStreaks,
     WINDOW_MINUTES,
 } from "./community.js";
@@ -57,9 +59,11 @@ import {
     paymentsFailing,
     pings,
     renderCard,
+    signInFailing,
     snapshot,
     step,
     waiting,
+    weakDigest,
 } from "./rules.js";
 
 const PUBLIC = "https://gen.pollinations.ai";
@@ -257,19 +261,30 @@ export class Watch extends DurableObject {
         let data = { recent: [], last10: [], last60: [], official: new Set() };
         // gen's public catalog; null when it couldn't be read.
         let publicModels = null;
-        const [pub, up, enter, early, d1, freshness, payments, gpuPools] =
-            await Promise.all([
-                isUp(PUBLIC),
-                isUp(UPSTREAM),
-                enterHealth(this.env.COMMUNITY_PROBE_KEY),
-                // Requests that failed before any model was known, per
-                // minute over the last 30 minutes.
-                this.tinybird("infra_watch_early_errors"),
-                this.tinybird("infra_watch_d1"),
-                this.freshness(now),
-                this.tinybird("infra_watch_payments"),
-                this.gpuPools(),
-            ]);
+        const [
+            pub,
+            up,
+            enter,
+            early,
+            d1,
+            freshness,
+            payments,
+            gpuPools,
+            signIn,
+        ] = await Promise.all([
+            isUp(PUBLIC),
+            isUp(UPSTREAM),
+            enterHealth(this.env.COMMUNITY_PROBE_KEY),
+            // Requests that failed before any model was known, per
+            // minute over the last 30 minutes.
+            this.tinybird("infra_watch_early_errors"),
+            this.tinybird("infra_watch_d1"),
+            this.freshness(now),
+            this.tinybird("infra_watch_payments"),
+            this.gpuPools(),
+            // GitHub and Google sign-ins over the last 30 minutes.
+            this.tinybird("infra_watch_sign_in"),
+        ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
         const gen = pub ? PUBLIC : UPSTREAM;
@@ -301,8 +316,9 @@ export class Watch extends DurableObject {
                 console.error(`check failed: ${error.message}`);
                 found = conditions({ hosts, analyticsDown: true });
             }
-        // Enter, early errors, analytics feeds, payments and GPU pools have
-        // independent checks, so they are judged whatever gen does.
+        // Enter, early errors, analytics feeds, payments, GPU pools and
+        // sign-ins have independent checks, so they are judged whatever gen
+        // does.
         if (enter) found.enter = enter;
         const database = d1Health(d1);
         if (database) Object.assign(found, database);
@@ -310,6 +326,7 @@ export class Watch extends DurableObject {
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
+        if (signIn) Object.assign(found, signInFailing(signIn));
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -364,6 +381,7 @@ export class Watch extends DurableObject {
             freshness === null && "stale:",
             payments === null && "payments",
             gpuPools === null && "gpu:",
+            signIn === null && "signin",
         ].filter(Boolean);
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))
@@ -386,6 +404,19 @@ export class Watch extends DurableObject {
                 unposted,
                 sweeps,
             );
+        // Primary-weak models go to the daily digest, never a card.
+        const weakKeys = Object.keys(found).filter(
+            (key) => found[key].kind === "PRIMARY_WEAK",
+        );
+        const savedWeak = await this.ctx.storage.get("weak");
+        const weak = weakDigest(savedWeak, weakKeys.map(modelOf), now);
+        for (const key of weakKeys) delete found[key];
+        // A failed digest keeps its day's counts, so the next check retries it.
+        const sent =
+            !weak.post || (await this.writes(() => post(this.env, weak.post)));
+        if (!sent) console.error("primary-weak digest: post failed");
+        else if (weakKeys.length || weak.state.day !== savedWeak?.day)
+            await this.ctx.storage.put("weak", weak.state);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -497,7 +528,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigates(incident.kind) && reserve();
+                const closing = investigates(key, incident.kind) && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -521,8 +552,8 @@ export class Watch extends DurableObject {
             }
 
             if (action.type === "open") {
-                incident.pinged = pings(incident);
-                const checking = investigates(incident.kind) && reserve();
+                incident.pinged = pings(incident, next.state.open);
+                const checking = investigates(key, incident.kind) && reserve();
                 const card = renderCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
@@ -581,7 +612,10 @@ export class Watch extends DurableObject {
                 now - incident.notedAt >= NOTE_EVERY_MS &&
                 record.lines.length < MAX_LINES - 1;
             const due =
-                wanted && !pending && investigates(incident.kind) && reserve();
+                wanted &&
+                !pending &&
+                investigates(key, incident.kind) &&
+                reserve();
             if (due) {
                 Object.assign(incident, { noted: current, notedAt: now });
                 await this.ctx.storage.put(`lines:${id}`, {
@@ -812,8 +846,9 @@ export class Watch extends DurableObject {
         }
 
         const listings = await this.listingsToday(gen, catalog, now);
+        const proxies = await this.proxyListings();
         state.served = servedStreaks(
-            await this.reported(probes),
+            reported(probes, proxies),
             state.served,
             listed,
         );
@@ -826,6 +861,7 @@ export class Watch extends DurableObject {
             served: state.served,
             listings: listings?.changes ?? null,
             evals: await evalRuns(),
+            warnings: noSuccessWarnings(proxies),
             now,
         });
         state.pending = pending;
@@ -890,33 +926,23 @@ export class Watch extends DurableObject {
         await done();
     }
 
-    // This cycle's fresh text probes that their model answered itself with
-    // a model name, each beside the upstream model its proxy listing asks
-    // for, read from D1 as the old monitor read it. Which models are public
-    // is gen's call: probes only run on its public catalog, which also lists
-    // a queued publication once it takes effect, while the stored row still
-    // says private. A failed read is a skipped check.
-    async reported(probes) {
-        const own = probes.filter(
-            (p) => p.servedModel && p.modelUsed === p.model,
-        );
-        if (!own.length) return [];
+    // Every proxy listing, read once a cycle for both its upstream model
+    // and Enter's no-success warning. Which models are public is gen's call:
+    // probes only run on its public catalog, which also lists a queued
+    // publication once it takes effect, while the stored row still says
+    // private. A failed read is a skipped check: none.
+    async proxyListings() {
         try {
             const { results } = await this.env.DB.prepare(
-                `SELECT 'community/' || u.github_username || '/' || ce.name AS model, ce.upstream_model AS declared
+                `SELECT ce.id, 'community/' || u.github_username || '/' || ce.name AS model,
+                    ce.upstream_model AS declared, ce.visibility, ce.pending_visibility,
+                    ce.hidden_at, ce.hidden_reason, ce.hidden_by
                 FROM community_endpoint ce JOIN user u ON ce.owner_user_id = u.id
                 WHERE ce.type = 'proxy'`,
             ).all();
-            const declared = new Map(results.map((r) => [r.model, r.declared]));
-            return own
-                .filter((p) => declared.has(p.model))
-                .map((p) => ({
-                    model: p.model,
-                    declared: declared.get(p.model),
-                    served: p.servedModel,
-                }));
+            return results;
         } catch (error) {
-            console.error(`served models: ${error.message}`);
+            console.error(`proxy listings: ${error.message}`);
             return [];
         }
     }
@@ -953,7 +979,7 @@ export class Watch extends DurableObject {
         if (before?.day === day) return null;
         const shown = await getJson(`${gen}/models?community=true`);
         const list = Array.isArray(shown) ? shown : shown.data;
-        const filtered = filteredModels(catalog, list);
+        const filtered = filteredModels(catalog);
         if (!filtered) return null;
         return {
             changes: before && listingChanges(before.filtered, filtered, list),

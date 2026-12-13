@@ -50,7 +50,7 @@ export async function verifyAutoTopUpInvoicePayment(
         (line) => line.metadata?.line_type === POLLEN_PACK_LINE_TYPE,
     );
     if (packLines.length !== 1) {
-        return { ok: false, reason: "wrong pollen pack line count" };
+        return { ok: false, reason: "wrong credit pack line count" };
     }
     if (getInvoiceLineAmountCents(packLines[0]) !== expectedPackAmountCents) {
         return { ok: false, reason: "pack line amount mismatch" };

@@ -13,7 +13,6 @@ fi
 
 MANIFEST="$REPO_ROOT/$APP_PATH/deploy.json"
 APP_DIR="$REPO_ROOT/$APP_PATH"
-APP_NAME=$(basename "$APP_PATH")
 
 field() {
     MANIFEST="$MANIFEST" FIELD="$1" node -e '
@@ -50,7 +49,6 @@ TARGET=$(field target)
 INSTALL=$(field install)
 BUILD=$(field build)
 DEPLOY=$(field deploy)
-OUTPUT=$(field output)
 SUBDOMAIN=$(field subdomain)
 VERIFY_REDIRECT=$(field verify_redirect)
 
@@ -60,18 +58,6 @@ run_command "$INSTALL"
 run_command "$BUILD"
 
 case "$TARGET" in
-    pages)
-        OUTPUT=${OUTPUT:-dist}
-        SUBDOMAIN=${SUBDOMAIN:-$APP_NAME}
-        node "$SCRIPT_DIR/cloudflare-pages.cjs" "$APP_PATH" --phase=origin
-        npx wrangler pages deploy "$APP_DIR/$OUTPUT" \
-            --project-name="apps-$SUBDOMAIN" \
-            --branch=production \
-            --commit-dirty=true
-        verify_url "https://$SUBDOMAIN.myceli.ai"
-        node "$SCRIPT_DIR/cloudflare-pages.cjs" "$APP_PATH" --phase=cutover
-        verify_url "https://$SUBDOMAIN.pollinations.ai"
-        ;;
     worker)
         [[ -n "$DEPLOY" ]] || { echo "worker target requires deploy" >&2; exit 1; }
         run_command "$DEPLOY"

@@ -332,8 +332,19 @@ export class Pollinations {
     private async getJson<T>(
         url: string,
         signal?: AbortSignal,
-        read: (response: Response) => Promise<T> = (response) =>
-            response.json() as Promise<T>,
+        read: (response: Response) => Promise<T> = async (response) => {
+            const body = (await response.json()) as T;
+            // Every default-read caller expects an object or array; a null
+            // body is a malformed envelope, not a value of type T.
+            if (body === null) {
+                throw new PollinationsError(
+                    "Invalid response",
+                    "INVALID_RESPONSE",
+                    502,
+                );
+            }
+            return body;
+        },
     ): Promise<T> {
         return fetchWithTimeout(
             url,
@@ -544,7 +555,7 @@ export class Pollinations {
             },
         );
 
-        const item = json.data?.[0];
+        const item = json?.data?.[0];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -624,7 +635,7 @@ export class Pollinations {
             },
         );
 
-        const [item] = json.data || [];
+        const [item] = json?.data || [];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -831,12 +842,20 @@ export class Pollinations {
             signal,
             async (response) => {
                 if (response.status === 202) {
-                    const job = (await response.json()) as Record<
-                        string,
-                        unknown
-                    >;
+                    // An empty or non-JSON body is the same malformed
+                    // envelope as a null one: let the typed check below
+                    // reject it instead of leaking a SyntaxError.
+                    let job: Record<string, unknown> | null = null;
+                    try {
+                        job = (await response.json()) as Record<
+                            string,
+                            unknown
+                        >;
+                    } catch {
+                        job = null;
+                    }
                     if (
-                        typeof job.id !== "string" ||
+                        typeof job?.id !== "string" ||
                         !/^[0-9a-f]{64}$/.test(job.id) ||
                         (job.status !== "pending" &&
                             job.status !== "succeeded") ||
@@ -1113,6 +1132,13 @@ export class Pollinations {
                 }
 
                 const data = (await response.json()) as ChatResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid chat completion response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 const error = chatCompletionError(data);
                 if (error) throw error;
                 return data;
@@ -1731,7 +1757,9 @@ export class Pollinations {
         // has none, so a File keeps its own name.
         formData.append(
             "file",
-            blob,
+            options.contentType && blob.type !== options.contentType
+                ? blob.slice(0, blob.size, options.contentType)
+                : blob,
             options.name || (blob as Partial<File>).name || "upload",
         );
         if (options.tags?.length) {
@@ -1760,7 +1788,7 @@ export class Pollinations {
     }
 
     // ============================================================================
-    // BYOP (Bring Your Own Pollen)
+    // BYOP (Pollinations Pay)
     // ============================================================================
 
     /**
@@ -1851,6 +1879,17 @@ export class Pollinations {
         }
 
         const code = (await response.json()) as DeviceCodeResponse;
+        if (!Number.isFinite(code.expires_in) || code.expires_in <= 0) {
+            throw new PollinationsError(
+                "Device code response missing or invalid expires_in",
+                "DEVICE_FLOW_INVALID_RESPONSE",
+                502,
+            );
+        }
+        if (!Number.isFinite(code.interval) || code.interval <= 0) {
+            // RFC 8628 default polling interval is 5 seconds
+            code.interval = 5;
+        }
         const expiresAt = new Date(Date.now() + code.expires_in * 1000);
         let pollMs = Math.max(code.interval, 5) * 1000;
 
@@ -2138,7 +2177,14 @@ export class Pollinations {
             `${this.baseUrl}/account/keys`,
             options.signal,
         );
-        return body.data || [];
+        if (!Array.isArray(body?.data)) {
+            throw new PollinationsError(
+                "Invalid account key list response",
+                "INVALID_RESPONSE",
+                502,
+            );
+        }
+        return body.data;
     }
 
     /**
@@ -2270,6 +2316,9 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
+                // The delete response has a JSON body we ignore; release it so
+                // the connection can be reused instead of staying pinned.
+                await response.body?.cancel().catch(() => undefined);
             },
         );
     }
@@ -2301,6 +2350,9 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
+                // The revoke response has a JSON body we ignore; release it so
+                // the connection can be reused instead of staying pinned.
+                await response.body?.cancel().catch(() => undefined);
             },
         );
     }

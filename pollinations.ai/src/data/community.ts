@@ -83,7 +83,7 @@ const loadMonth = cachePublic(async (month: string) => {
  * Merged PRs over the six latest written months, people and bots alike.
  * Accounts merge by id, oldest month first, so the newest login and avatar win.
  */
-async function loadContributors(): Promise<Contributor[]> {
+export async function loadContributors(): Promise<Contributor[]> {
     const now = new Date();
     // From last month back; two spare months cover a month not written yet.
     const months = Array.from({ length: CONTRIBUTOR_MONTHS + 2 }, (_, i) =>
@@ -91,12 +91,22 @@ async function loadContributors(): Promise<Contributor[]> {
             .toISOString()
             .slice(0, 7),
     );
-    const found = (await Promise.all(months.map((month) => loadMonth(month))))
-        .filter((month) => month !== null)
-        .slice(0, CONTRIBUTOR_MONTHS)
-        .reverse();
+    const pending = months.map((month) =>
+        loadMonth(month).then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+        ),
+    );
+    const found = [];
+    for (const month of pending) {
+        const result = await month;
+        if ("error" in result) throw result.error;
+        if (result.value) found.push(result.value);
+        // Do not wait for or surface errors from unneeded spare months.
+        if (found.length === CONTRIBUTOR_MONTHS) break;
+    }
     const people = new Map<number, Contributor>();
-    for (const month of found) {
+    for (const month of found.reverse()) {
         for (const person of month.contributors) {
             const prs = (people.get(person.id)?.prs ?? 0) + person.prs;
             people.set(person.id, { ...person, prs });

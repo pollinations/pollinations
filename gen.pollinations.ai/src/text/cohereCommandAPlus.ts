@@ -32,24 +32,54 @@ function stripBoundaryControlTokens(
     }
 }
 
-function possibleTrailingControlLength(text: string): number {
-    for (let index = 0; index < text.length; index += 1) {
-        let remaining = text.slice(index);
-        while (remaining) {
-            const token = COHERE_CONTROL_TOKENS.find((value) =>
-                remaining.startsWith(value),
-            );
-            if (!token) break;
-            remaining = remaining.slice(token.length);
+function isControlTokenPrefixAt(text: string, start: number): boolean {
+    // Is text[start..] a strict prefix of some control token? "<" occurs
+    // only at index 0 inside every control token, so a strict-prefix tail
+    // of the text (if any) must start at the text's last "<".
+    const length = text.length - start;
+    for (const token of COHERE_CONTROL_TOKENS) {
+        if (length >= token.length) continue;
+        let matches = true;
+        for (let offset = 0; offset < length; offset += 1) {
+            if (
+                text.charCodeAt(start + offset) !== token.charCodeAt(offset)
+            ) {
+                matches = false;
+                break;
+            }
         }
-        if (
-            !remaining ||
-            COHERE_CONTROL_TOKENS.some((value) => value.startsWith(remaining))
-        ) {
-            return text.length - index;
+        if (matches) return true;
+    }
+    return false;
+}
+
+function possibleTrailingControlLength(text: string): number {
+    // The trailing "possibly control" region is a run of whole control
+    // tokens optionally followed by a partial control-token prefix. Compute
+    // it in a single right-to-left pass instead of re-stripping tokens from
+    // every suffix, which was O(length^2) on token-heavy completions:
+    // 1. The optional partial prefix can only start at the last "<" in
+    //    the text ("<" appears nowhere else inside a control token).
+    // 2. Whole control tokens are then chopped off the end of whatever
+    //    precedes it (at most one token can end at any given position).
+    let cut = text.length;
+    const lastLt = text.lastIndexOf("<");
+    if (lastLt >= 0 && isControlTokenPrefixAt(text, lastLt)) {
+        cut = lastLt;
+    }
+    let chopped = true;
+    while (chopped && cut > 0) {
+        chopped = false;
+        for (const token of COHERE_CONTROL_TOKENS) {
+            const start = cut - token.length;
+            if (start >= 0 && text.startsWith(token, start)) {
+                cut = start;
+                chopped = true;
+                break;
+            }
         }
     }
-    return 0;
+    return text.length - cut;
 }
 
 class CohereContentSanitizer {

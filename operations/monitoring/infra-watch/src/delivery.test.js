@@ -270,7 +270,11 @@ test("send and edit disable redirects and cancel non-OK response bodies", async 
         };
     };
     assert.equal(
-        await send("https://x.test/h", { content: "hi" }, { fetchImpl, sleep: noSleep }),
+        await send(
+            "https://x.test/h",
+            { content: "hi" },
+            { fetchImpl, sleep: noSleep },
+        ),
         false,
     );
     assert.equal(cancelled, 1);

@@ -251,6 +251,12 @@ type GenerateMusicOptions = {
 
 const MAX_REFERENCE_AUDIO_SIZE = 20 * 1024 * 1024;
 const REFERENCE_AUDIO_FETCH_TIMEOUT_MS = 30_000;
+/** Deadline for first-party speech synthesis fetches (the issue-125
+ * convention: a legal max-size streaming synthesis completes well inside
+ * 300 s, matching the community endpoints' upstream budget). */
+const SPEECH_SYNTHESIS_TIMEOUT_MS = 300_000;
+/** Deadline for one OpenRouter speech-usage metadata poll round. */
+const SPEECH_USAGE_POLL_TIMEOUT_MS = 30_000;
 
 const AUDIO_EXTENSION_BY_TYPE: Record<string, string> = {
     "audio/aac": "aac",
@@ -2160,6 +2166,7 @@ export async function generateLyria3Clip(opts: {
     const endpoint = `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/interactions`;
     const rawResponse = await fetch(endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
         headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json; charset=utf-8",
@@ -2454,6 +2461,7 @@ export async function generateQwenTts(opts: {
 
     const rawResponse = await fetch(config.endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
         headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
@@ -2525,6 +2533,7 @@ export async function generateOpenRouterFishSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(OPENROUTER_SPEECH_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -2959,6 +2968,7 @@ export async function readOpenRouterSpeechUsage(
     for (let attempt = 0; attempt < 30; attempt++) {
         const response = await fetch(endpoint, {
             headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(SPEECH_USAGE_POLL_TIMEOUT_MS),
         });
         if (response.status === 404) {
             await response.body?.cancel();
@@ -3023,6 +3033,7 @@ export async function generateOpenRouterGeminiSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(OPENROUTER_SPEECH_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -3089,6 +3100,7 @@ export async function generateXaiSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(XAI_TTS_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -3169,6 +3181,7 @@ export async function generateOpenAISpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 ...(direct
                     ? { Authorization: `Bearer ${apiKey}` }
@@ -3233,6 +3246,7 @@ export async function generateDeepInfraSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(DEEPINFRA_TTS_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",

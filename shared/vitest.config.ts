@@ -12,6 +12,10 @@ export default defineConfig({
         include: [
             "shared/providers.test.ts",
             "shared/agent-json.test.ts",
+            "shared/community-media.test.ts",
+            "shared/error.test.ts",
+            "shared/image-mime.test.ts",
+            "shared/response-bytes.test.ts",
             "shared/mcp-usage.test.ts",
             "shared/registry/model-info.test.ts",
             "shared/model-health.test.ts",

@@ -1665,6 +1665,57 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(state["held"]),
                              {"8": [], "9": [f"{legacy}:deploy (text)"]})
 
+    def test_a_squash_commit_github_did_not_link_is_held_through_its_named_pr(self):
+        cutover = {"merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"}
+        api = {
+            "commits": [{"sha": "start"}],
+            "compare/start...master": {"status": "ahead", "commits": [
+                {"sha": "linked", "commit": {"message": "chore: other (#1)"}},
+                {"sha": "squash", "commit": {
+                    "message": "fix: cap free Classic text prompts (#20599)\n\nProvider cost stays out."}},
+                {"sha": "reference", "commit": {"message": "fix a regression from (#999)"}},
+                {"sha": "issue", "commit": {"message": "docs: follow up on (#12345)"}},
+            ]},
+            # GitHub returns only open PRs for this commit on master, not the merged PR.
+            "commits/squash/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": None},
+                {"number": 80, "base": {"ref": "master"}, "merged_at": None},
+            ],
+            "commits/linked/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": "2025-01-01T00:00:00Z"},
+            ],
+            "commits/reference/pulls": [],
+            "commits/issue/pulls": [],
+            "pulls/1": {"number": 1, "base": {"ref": "master"},
+                        "merged_at": "2025-01-01T00:00:00Z", "merge_commit_sha": "linked"},
+            "pulls/20599": {"number": 20599, "base": {"ref": "master"},
+                            "merged_at": "2026-11-25T16:00:38Z", "merge_commit_sha": "squash"},
+            # The message names another PR, but its merge sha is not this commit.
+            "pulls/999": {"number": 999, "base": {"ref": "master"},
+                          "merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "elsewhere"},
+        }
+        def github(path, **params):
+            if path == "pulls/12345":  # the commit names an issue, not a PR
+                error = requests.HTTPError("404")
+                error.response = SimpleNamespace(status_code=404)
+                raise error
+            return api[path]
+
+        files = {"20599": ("", ["text.pollinations.ai/cloudflare-cache/src/index.js"]),
+                 "1": ("", [])}
+        state = {"held": {}}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.fetch_pr_files",
+                   side_effect=lambda repo, n, token: files[n]):
+            deploy_posts.discover(state, "master", "master", "master", "start", cutover,
+                                  deploy_posts.legacy_targets)
+        # #1 was merged before the cutover and #999's merge sha doesn't match its commit.
+        self.assertEqual(list(state["held"]), ["20599"])
+        self.assertEqual(state["held"]["20599"]["required"],
+                         [f"{deploy_posts.LEGACY}:deploy (text)"])
+
     def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
@@ -1747,6 +1798,60 @@ class GithubRetryTest(unittest.TestCase):
             with self.assertRaises(requests.HTTPError):
                 deploy_posts.github("compare/a...b")
         self.assertEqual(api.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_retries_a_dropped_connection_and_raises_the_last_one(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            with patch("deploy_posts.github_api_request",
+                       side_effect=[requests.ConnectionError("reset"),
+                                    self.Response(200, {"status": "ahead"})]) as api, \
+                 patch("deploy_posts.time.sleep") as sleep:
+                self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+            self.assertEqual(api.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+            with patch("deploy_posts.github_api_request",
+                       side_effect=requests.ConnectionError("reset")) as api, \
+                 patch("deploy_posts.time.sleep") as sleep:
+                with self.assertRaises(requests.ConnectionError):
+                    deploy_posts.github("compare/a...b")
+            self.assertEqual(api.call_count, deploy_posts.GITHUB_RETRY_ATTEMPTS)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
+
+    def test_retries_a_transient_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[self.Response(502),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("deploy_posts.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_retries_a_dropped_connection_on_the_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[requests.ConnectionError("reset"),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("deploy_posts.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_does_not_retry_a_conflicting_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   return_value=self.Response(409)) as write, \
+             patch("deploy_posts.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.save_state({"held": {}}, "stale")
+        self.assertEqual(write.call_count, 1)
         sleep.assert_not_called()
 
 

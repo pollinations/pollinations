@@ -1468,3 +1468,38 @@ test("earthquake_search excludes midnight of the day after end_date", async (t) 
         ["last-ms"],
     );
 });
+
+test("earthquake_event accepts longer historical catalogue identifiers", async (t) => {
+    const id = "iscgemsup16957820";
+    const feature = {
+        id: "iscgem16957820",
+        geometry: { coordinates: [160, 52, 35] },
+        properties: {
+            time: Date.parse("1904-06-25T14:45:39Z"),
+            mag: 7.5,
+            status: "reviewed",
+        },
+    };
+    const stub = t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "earthquake.usgs.gov");
+        assert.equal(url.searchParams.get("eventid"), id);
+        return Response.json(feature);
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_event",
+        arguments: { id },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).id, feature.id);
+    for (const invalid of ["us12345", "us123456&x=1", "us" + "a".repeat(31)]) {
+        const rejected = await c.callTool({
+            name: "earthquake_event",
+            arguments: { id: invalid },
+        });
+        assert.equal(rejected.isError, true);
+    }
+    assert.equal(stub.mock.callCount(), 1);
+});

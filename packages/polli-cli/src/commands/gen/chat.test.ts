@@ -116,6 +116,48 @@ describe("polli gen chat session lifecycle", () => {
         );
     });
 
+    it("emits one compact JSON object per turn in JSON mode", async () => {
+        prepare(async () =>
+            Response.json({
+                choices: [
+                    {
+                        message: { role: "assistant", content: "hi" },
+                        finish_reason: "stop",
+                    },
+                ],
+                model: "test-model",
+                usage: { total_tokens: 7 },
+            }),
+        );
+        setOutputMode("json");
+
+        const line = await startSession();
+        await line("hello");
+        await line("again");
+        await line("/exit");
+
+        const output = vi
+            .mocked(process.stdout.write)
+            .mock.calls.map(([chunk]) => String(chunk))
+            .join("");
+        const lines = output.trim().split("\n");
+        expect(lines).toHaveLength(2);
+        expect(lines.map((value) => JSON.parse(value))).toEqual([
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+        ]);
+    });
+
     it.each(["human", "json"] as const)(
         "does not retain a failed HTTP 200 completion in %s chat history",
         async (mode) => {
@@ -343,6 +385,33 @@ describe("polli gen chat session lifecycle", () => {
         expect(fetch).toHaveBeenCalledTimes(1);
         expect(h.state.promptsAfterClose).toBe(0);
         expect(process.exitCode).toBe(0);
+    });
+
+    it("only treats /save as a standalone slash command", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-command-"));
+        const path = join(dir, "chat.txt");
+        try {
+            const line = await startSession();
+            const prompt = `/save${path}`;
+            await line(prompt);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            const body = vi.mocked(globalThis.fetch).mock.calls[0][1]
+                ?.body as string;
+            expect(JSON.parse(body).messages).toEqual([
+                { role: "user", content: prompt },
+            ]);
+            expect(existsSync(path)).toBe(false);
+
+            await line(`/save ${path}`);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(readFileSync(path, "utf-8")).toBe(
+                `You: ${prompt}\n\nAI: hi`,
+            );
+            await line("/exit");
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it("saves the conversation, without /exit, when /exit meets --save", async () => {

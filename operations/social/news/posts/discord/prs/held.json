@@ -116,11 +116,6 @@
         "deploy-cloudflare-production.yml:Deploy apps/visuals-mcp"
       ]
     },
-    "22231": {
-      "merge_sha": "7e3ee05035a10c5a759c56734bbd3a35a4ec639a",
-      "merged_at": "2026-12-13T13:19:28Z",
-      "required": []
-    },
     "22233": {
       "merge_sha": "7bfb7fdd27929fd2265f2015d93b5ac92ac03e7f",
       "merged_at": "2026-12-13T13:27:21Z",

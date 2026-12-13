@@ -541,16 +541,24 @@ describe("gen fetch hardening", () => {
             if (call === 1) {
                 return new Response(
                     new ReadableStream({
-                        pull(c) { c.enqueue(new Uint8Array(64)); },
-                        cancel() { retryBodyCancelled = true; },
+                        pull(c) {
+                            c.enqueue(new Uint8Array(64));
+                        },
+                        cancel() {
+                            retryBodyCancelled = true;
+                        },
                     }),
                     { status: 429, headers: { "retry-after": "0" } },
                 );
             }
             return new Response(
                 new ReadableStream({
-                    pull(c) { c.enqueue(new Uint8Array(2048)); },
-                    cancel() { hugeBodyCancelled = true; },
+                    pull(c) {
+                        c.enqueue(new Uint8Array(2048));
+                    },
+                    cancel() {
+                        hugeBodyCancelled = true;
+                    },
                 }),
                 { status: 200 },
             );

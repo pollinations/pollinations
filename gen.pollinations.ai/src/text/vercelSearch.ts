@@ -1,4 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
+import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { createParser } from "eventsource-parser";
 import { requireChatCompletionUsage } from "./chat/usage.ts";
 import { genericOpenAIClient } from "./genericOpenAIClient.ts";
@@ -79,26 +81,71 @@ export async function callVercelSearch(
         config,
     );
     const searchUsage = requireUsage(search);
+    const step1BilledUsage = openaiUsageToUsage(
+        searchUsage as Parameters<typeof openaiUsageToUsage>[0],
+    );
     const searchContent = search.choices?.[0]?.message?.content;
     if (typeof searchContent !== "string" || !searchContent.trim())
         throw new UpstreamError(502, {
             message: "Vercel search returned no answer to format",
             requestUrl: search.upstreamRequestUrl,
+            billedUsage: step1BilledUsage,
         });
-    const result = await genericOpenAIClient(
-        [
-            ...messages,
-            {
-                role: "user",
-                content: `Format this search answer as JSON for the requested format. Preserve its facts and source URLs; do not invent facts or sources.\n${searchContent}`,
-            },
-        ],
-        { ...options, tools: undefined, tool_choice: undefined },
-        config,
-    );
+    let result: ChatCompletion;
+    try {
+        result = await genericOpenAIClient(
+            [
+                ...messages,
+                {
+                    role: "user",
+                    content: `Format this search answer as JSON for the requested format. Preserve its facts and source URLs; do not invent facts or sources.\n${searchContent}`,
+                },
+            ],
+            { ...options, tools: undefined, tool_choice: undefined },
+            config,
+        );
+    } catch (error) {
+        if (error instanceof UpstreamError) {
+            if (error.billedUsage) throw error;
+            throw new UpstreamError(error.status as ContentfulStatusCode, {
+                message: error.message,
+                requestUrl: error.requestUrl ?? search.upstreamRequestUrl,
+                upstreamStatus: error.upstreamStatus,
+                responseBody: error.responseBody,
+                billedUsage: step1BilledUsage,
+            });
+        }
+        const status =
+            typeof (error as { status?: unknown })?.status === "number" &&
+            (error as { status: number }).status >= 400 &&
+            (error as { status: number }).status < 600
+                ? ((error as { status: number }).status as ContentfulStatusCode)
+                : (502 as ContentfulStatusCode);
+        throw new UpstreamError(status, {
+            message:
+                error instanceof Error
+                    ? error.message
+                    : "Vercel search formatting step failed",
+            requestUrl: search.upstreamRequestUrl,
+            billedUsage: step1BilledUsage,
+        });
+    }
     const metadata = search.choices?.[0]?.message?.provider_metadata;
     if (!result.stream) {
-        result.usage = sumUsage(searchUsage, requireUsage(result));
+        let formatUsage: Record<string, unknown>;
+        try {
+            formatUsage = requireUsage(result);
+        } catch (error) {
+            if (error instanceof UpstreamError && !error.billedUsage) {
+                throw new UpstreamError(error.status as ContentfulStatusCode, {
+                    message: error.message,
+                    requestUrl: error.requestUrl ?? search.upstreamRequestUrl,
+                    billedUsage: step1BilledUsage,
+                });
+            }
+            throw error;
+        }
+        result.usage = sumUsage(searchUsage, formatUsage);
         if (result.choices?.[0]?.message)
             result.choices[0].message.provider_metadata = metadata;
         return result;

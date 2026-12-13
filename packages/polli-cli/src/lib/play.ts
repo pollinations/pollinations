@@ -42,24 +42,28 @@ const isInstalled = (cmd: string): boolean => {
     return spawnSync(probe, [cmd], { stdio: "ignore" }).status === 0;
 };
 
-const findPlayer = (): Player | null => {
-    const candidates = PLAYERS[platform()] ?? [];
-    return candidates.find((p) => isInstalled(p.cmd)) ?? null;
-};
+type Playback = "played" | "failed" | "interrupted";
 
-/**
- * Play an audio file using the best available platform player.
- * Returns true on success, false if no player is found or playback fails.
- */
-export const playAudio = async (filePath: string): Promise<boolean> => {
-    const player = findPlayer();
-    if (!player) return false;
-
-    return new Promise((resolve) => {
+const playWith = (player: Player, filePath: string): Promise<Playback> =>
+    new Promise((resolve) => {
         const child = spawn(player.cmd, player.args(filePath), {
             stdio: "ignore",
         });
-        child.on("error", () => resolve(false));
-        child.on("exit", (code) => resolve(code === 0));
+        child.once("error", () => resolve("failed"));
+        child.once("exit", (code, signal) =>
+            resolve(signal ? "interrupted" : code === 0 ? "played" : "failed"),
+        );
     });
+
+/**
+ * Play an audio file using the best available platform player. Try the next
+ * installed player if launch or playback fails.
+ */
+export const playAudio = async (filePath: string): Promise<boolean> => {
+    for (const player of PLAYERS[platform()] ?? []) {
+        if (!isInstalled(player.cmd)) continue;
+        const outcome = await playWith(player, filePath);
+        if (outcome !== "failed") return outcome === "played";
+    }
+    return false;
 };

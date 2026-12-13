@@ -110,6 +110,20 @@ export function hourlyLimit(limit, now = () => Date.now()) {
     };
 }
 
+// A slice boundary between a high and low surrogate would leave both halves
+// ill-formed; move the boundary before the pair instead.
+function safeEnd(text, end) {
+    if (end <= 0 || end >= text.length) return end;
+    const before = text.charCodeAt(end - 1);
+    const after = text.charCodeAt(end);
+    return before >= 0xd800 &&
+        before <= 0xdbff &&
+        after >= 0xdc00 &&
+        after <= 0xdfff
+        ? end - 1
+        : end;
+}
+
 // Splits a reply into Discord-sized messages, at paragraph or line breaks
 // where possible.
 export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
@@ -121,7 +135,7 @@ export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
             window.lastIndexOf("\n\n"),
             window.lastIndexOf("\n"),
         );
-        const end = cut > limit / 2 ? cut : limit;
+        const end = safeEnd(rest, cut > limit / 2 ? cut : limit);
         parts.push(rest.slice(0, end).trim());
         rest = rest.slice(end).trim();
     }
@@ -132,5 +146,6 @@ export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
 // A thread title from the question: its first line, at most 80 characters.
 export function threadName(text) {
     const line = text.split("\n")[0].trim() || "Question for Polli";
-    return line.length > 80 ? `${line.slice(0, 77)}...` : line;
+    if (line.length <= 80) return line;
+    return `${line.slice(0, safeEnd(line, 77))}...`;
 }

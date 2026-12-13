@@ -21,6 +21,7 @@ import {
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
+import { x402ImagePayment } from "../middleware/x402-image.ts";
 import {
     formatOpenAIImageResponse,
     handleImageGeneration,
@@ -755,6 +756,9 @@ export const proxyRoutes = new Hono<Env>()
     )
     .post("/register", handleRegisterServer)
     .get("/register", handleRegisterServer)
+    // A keyless request for one default-model image can pay over x402.
+    .use("/image/*", x402ImagePayment)
+    .use("/v1/images/generations", x402ImagePayment)
     // Auth required for all endpoints below (API key only - no session cookies)
     .use(auth())
     .use(balance)

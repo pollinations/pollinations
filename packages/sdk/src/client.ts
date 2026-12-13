@@ -987,12 +987,37 @@ export class Pollinations {
         return `${this.baseUrl}/v1/jobs/${id}`;
     }
 
-    /** Poll a submitted job until its status is succeeded or failed. */
+    /** Fetch the current state of a submitted job. */
     async job(
         id: string,
         options: RequestOptions = {},
     ): Promise<MediaJobStatus> {
-        return this.getJson<MediaJobStatus>(this.jobPath(id), options.signal);
+        return this.getJson<MediaJobStatus>(
+            this.jobPath(id),
+            options.signal,
+            async (response) => {
+                let job: Partial<MediaJobStatus> | null = null;
+                try {
+                    job = (await response.json()) as Partial<MediaJobStatus>;
+                } catch (error) {
+                    if (!(error instanceof SyntaxError)) throw error;
+                }
+                if (
+                    job?.id !== id ||
+                    (job.status !== "pending" &&
+                        job.status !== "succeeded" &&
+                        job.status !== "failed") ||
+                    !Number.isFinite(job.created_at)
+                ) {
+                    throw new PollinationsError(
+                        "Invalid media job status response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return job as MediaJobStatus;
+            },
+        );
     }
 
     /** Download the completed result; rejects with 409 while still pending. */

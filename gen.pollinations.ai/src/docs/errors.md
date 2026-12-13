@@ -31,7 +31,7 @@ budget codes below, `unsupported_parameter` on `400`,
 `community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`,
 `content_policy_violation` on `422`, and `empty_response` on `502`.
 
-A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. Zero-price models share 10 requests per minute and 2,000 requests per rolling 24 hours per account. This includes paid-only models and excludes agents. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying.
+A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. Zero-price models share 20 requests per minute and 2,000 requests per rolling 24 hours per account. This includes paid-only models and excludes agents. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying.
 
 ### Text input size and provider capacity
 

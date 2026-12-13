@@ -136,7 +136,7 @@ even at zero price. Free requests do not reserve or deduct credit.
 All zero-price models, including paid-only models, share two limits per account
 across all API keys. Agents are excluded because they can bill for delegated work.
 
-- **10 requests per minute**. An account can start up to 10 requests at once and regains one slot every 6 seconds.
+- **20 requests per minute**. An account can start up to 20 requests at once and regains one slot every 3 seconds.
 - **2,000 requests per rolling 24 hours**. Each admitted request counts for exactly 24 hours. There is no midnight reset.
 
 Individual models can have lower rates. Switching keys or models does not

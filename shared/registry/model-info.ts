@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
-import { FREE_MODEL_RPM } from "./free-model-limits.ts";
+import { freeModelRpm } from "./free-model-limits.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
@@ -339,7 +339,7 @@ export function modelInfoFromDefinition(
         agent: options.agent || undefined,
         verified: options.verified || undefined,
         per_user_rpm: sharesFreeModelLimits(service, options.agent)
-            ? Math.min(service.perUserRpm ?? FREE_MODEL_RPM, FREE_MODEL_RPM)
+            ? freeModelRpm(service.perUserRpm)
             : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:

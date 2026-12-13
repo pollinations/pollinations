@@ -659,7 +659,7 @@ test("free=true lists only models that cannot cost credits", async () => {
     expect(rest.find((model) => model.name === id("restricted"))).toMatchObject(
         {
             paid_only: true,
-            per_user_rpm: 10,
+            per_user_rpm: 20,
         },
     );
     expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({

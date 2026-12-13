@@ -95,34 +95,34 @@ describe("model rate limiting", () => {
     };
 
     it("publishes the shared ceiling or a lower publisher limit only for free models", () => {
-        expect(modelInfoFromDefinition("test", free).per_user_rpm).toBe(10);
+        expect(modelInfoFromDefinition("test", free).per_user_rpm).toBe(20);
         expect(
             modelInfoFromDefinition("test", { ...free, perUserRpm: 0.5 })
                 .per_user_rpm,
         ).toBe(0.5);
-        const higher = { ...free, perUserRpm: 20 };
-        expect(modelInfoFromDefinition("test", higher).per_user_rpm).toBe(10);
+        const higher = { ...free, perUserRpm: 30 };
+        expect(modelInfoFromDefinition("test", higher).per_user_rpm).toBe(20);
         expect(
             modelInfoFromDefinition("test", higher, { agent: true })
                 .per_user_rpm,
-        ).toBe(20);
+        ).toBe(30);
         expect(
             modelInfoFromDefinition("test", { ...higher, paidOnly: true })
                 .per_user_rpm,
-        ).toBe(10);
+        ).toBe(20);
         expect(
             modelInfoFromDefinition("test", {
                 ...higher,
                 cost: { promptTextTokens: 1 },
             }).per_user_rpm,
-        ).toBe(20);
+        ).toBe(30);
     });
 
-    it("shares ten free requests across models and keys, including paid-only models but excluding priced choices", async () => {
+    it("shares twenty free requests across models and keys, including paid-only models but excluding priced choices", async () => {
         const user = crypto.randomUUID();
         const models: Record<string, ModelDefinition> = {
             first: { ...free, perUserRpm: 0.5 },
-            second: { ...free, perUserRpm: 20 },
+            second: { ...free, perUserRpm: 30 },
             third: free,
             paid: { ...free, cost: { promptTextTokens: 1 } },
             restricted: { ...free, paidOnly: true },
@@ -160,12 +160,14 @@ describe("model rate limiting", () => {
         expect(await (await get("key1/first,second")).text()).toBe("second");
         expect((await get("key2/first")).status).toBe(429);
         expect((await get("key2/restricted")).status).toBe(200);
-        for (let i = 0; i < 8; i++)
+        for (let i = 2; i < 20; i++)
             expect((await get("key1/second")).status).toBe(200);
         const blocked = await get("key2/third");
         expect(blocked.status).toBe(429);
-        expect(blocked.headers.get("Retry-After")).toMatch(/^\d+$/);
-        expect(await blocked.text()).toContain("across all free models");
+        expect(blocked.headers.get("Retry-After")).toMatch(/^[1-3]$/);
+        expect(await blocked.text()).toContain(
+            "20 requests per minute across all free models",
+        );
         const paid = await get("key2/third,paid");
         expect(await paid.text()).toBe("paid");
         expect(paid.headers.get("Retry-After")).toBeNull();
@@ -187,8 +189,8 @@ describe("model rate limiting", () => {
         // One slot just expired. The next one expires in an hour.
         await runInDurableObject(stub, async (_, state) => {
             await state.storage.put("state", {
-                rpm: 10,
-                tokens: 10,
+                rpm: 20,
+                tokens: 20,
                 updatedAt: now,
                 admissions: [
                     now - day,
@@ -236,7 +238,7 @@ describe("model rate limiting", () => {
                 tokens: number;
             }>("state");
             expect(saved?.admissions).toHaveLength(2000);
-            expect(saved?.tokens).toBe(9);
+            expect(saved?.tokens).toBe(19);
             expect(await state.storage.getAlarm()).toBeGreaterThanOrEqual(
                 now + day,
             );

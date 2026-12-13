@@ -497,14 +497,16 @@ test.each([
             prices: [],
             free: true,
             paidOnly,
-            perUserRpm: 10,
+            perUserRpm: 20,
         };
         const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
         expect(markup).toContain(">Free<");
         expect(markup).not.toContain(`>${label}<`);
         expect(markup).toContain(`A positive ${balance} balance is required.`);
         expect(markup).toContain(">∞<");
-        expect(markup).toContain("2,000 in any 24 hours");
+        expect(markup).toContain(
+            "20 requests per minute and 2,000 in any 24 hours",
+        );
 
         const priced = renderToStaticMarkup(
             createElement(ModelRow, {

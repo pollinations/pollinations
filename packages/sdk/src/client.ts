@@ -409,6 +409,23 @@ export class Pollinations {
         return body;
     }
 
+    private buildMediaUrl(
+        kind: "image" | "video" | "audio" | "3d",
+        input: string,
+        params: Record<string, unknown>,
+    ): string {
+        if (typeof input !== "string" || !input) {
+            const label = kind === "audio" ? "Text" : "Prompt";
+            throw new PollinationsError(
+                `${label} is required and must be a string`,
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        const query = this.buildQueryParams(params);
+        return `${this.baseUrl}/${kind}/${encodeURIComponent(input)}${query ? `?${query}` : ""}`;
+    }
+
     // ============================================================================
     // Image Generation
     // ============================================================================
@@ -418,7 +435,7 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): string {
-        const params: Record<string, unknown> = {
+        return this.buildMediaUrl("image", prompt, {
             model: options.model,
             width: options.width,
             height: options.height,
@@ -433,12 +450,7 @@ export class Pollinations {
             frame_count: options.frameCount,
             frame_duration_ms: options.frameDurationMs,
             reasoning: options.reasoning,
-        };
-
-        const queryString = this.buildQueryParams(params);
-        const encodedPrompt = encodeURIComponent(prompt);
-
-        return `${this.baseUrl}/image/${encodedPrompt}${queryString ? `?${queryString}` : ""}`;
+        });
     }
 
     /**
@@ -480,14 +492,6 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<ImageResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
         const url = this.buildImageUrl(prompt, options);
         return fetchWithTimeout(
             url,
@@ -714,7 +718,7 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): string {
-        const params: Record<string, unknown> = {
+        return this.buildMediaUrl("video", prompt, {
             model: options.model,
             duration: options.duration,
             aspectRatio: options.aspectRatio,
@@ -726,12 +730,7 @@ export class Pollinations {
             reference_videos: options.referenceVideos,
             reference_audios: options.referenceAudios,
             safe: options.safe,
-        };
-
-        const queryString = this.buildQueryParams(params);
-        const encodedPrompt = encodeURIComponent(prompt);
-
-        return `${this.baseUrl}/video/${encodedPrompt}${queryString ? `?${queryString}` : ""}`;
+        });
     }
 
     /**
@@ -772,14 +771,6 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<VideoResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
         const url = this.buildVideoUrl(prompt, options);
         return fetchWithTimeout(
             url,
@@ -804,25 +795,24 @@ export class Pollinations {
         );
     }
 
-    async model3d(
+    private buildModel3dUrl(
         prompt: string,
-        options: Model3dGenerateOptions = {},
-    ): Promise<Model3dResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-        const query = this.buildQueryParams({
+        options: Model3dGenerateOptions,
+    ): string {
+        return this.buildMediaUrl("3d", prompt, {
             model: options.model,
             image: options.referenceImage,
             resolution: options.resolution,
             seed: options.seed,
             safe: options.safe,
         });
-        const url = `${this.baseUrl}/3d/${encodeURIComponent(prompt)}${query ? `?${query}` : ""}`;
+    }
+
+    async model3d(
+        prompt: string,
+        options: Model3dGenerateOptions = {},
+    ): Promise<Model3dResponse> {
+        const url = this.buildModel3dUrl(prompt, options);
         return fetchWithTimeout(
             url,
             { headers: this.getHeaders() },
@@ -903,12 +893,6 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!prompt)
-            throw new PollinationsError(
-                "Prompt is required",
-                "INVALID_INPUT",
-                400,
-            );
         return this.submitMedia(
             this.buildImageUrl(prompt, options),
             options.signal,
@@ -919,12 +903,6 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!prompt)
-            throw new PollinationsError(
-                "Prompt is required",
-                "INVALID_INPUT",
-                400,
-            );
         return this.submitMedia(
             this.buildVideoUrl(prompt, options),
             options.signal,
@@ -935,20 +913,8 @@ export class Pollinations {
         text: string,
         options: AudioGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!text)
-            throw new PollinationsError(
-                "Text is required",
-                "INVALID_INPUT",
-                400,
-            );
-        const query = this.buildQueryParams({
-            voice: options.voice,
-            model: options.model,
-            duration: options.duration,
-            seed: options.seed,
-        });
         return this.submitMedia(
-            `${this.baseUrl}/audio/${encodeURIComponent(text)}${query ? `?${query}` : ""}`,
+            this.buildAudioUrl(text, options),
             options.signal,
         );
     }
@@ -957,21 +923,8 @@ export class Pollinations {
         prompt: string,
         options: Model3dGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!prompt)
-            throw new PollinationsError(
-                "Prompt is required",
-                "INVALID_INPUT",
-                400,
-            );
-        const query = this.buildQueryParams({
-            model: options.model,
-            image: options.referenceImage,
-            resolution: options.resolution,
-            seed: options.seed,
-            safe: options.safe,
-        });
         return this.submitMedia(
-            `${this.baseUrl}/3d/${encodeURIComponent(prompt)}${query ? `?${query}` : ""}`,
+            this.buildModel3dUrl(prompt, options),
             options.signal,
         );
     }
@@ -1266,6 +1219,15 @@ export class Pollinations {
     // Audio Generation
     // ============================================================================
 
+    private buildAudioUrl(text: string, options: AudioGenerateOptions): string {
+        return this.buildMediaUrl("audio", text, {
+            voice: options.voice,
+            model: options.model,
+            duration: options.duration,
+            seed: options.seed,
+        });
+    }
+
     /**
      * Generate speech audio from text
      *
@@ -1282,25 +1244,7 @@ export class Pollinations {
         text: string,
         options: AudioGenerateOptions = {},
     ): Promise<AudioBinaryResponse> {
-        if (!text || typeof text !== "string") {
-            throw new PollinationsError(
-                "Text is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
-        const params: Record<string, unknown> = {
-            voice: options.voice,
-            model: options.model,
-            duration: options.duration,
-            seed: options.seed,
-        };
-
-        const queryString = this.buildQueryParams(params);
-        const encodedText = encodeURIComponent(text);
-        const url = `${this.baseUrl}/audio/${encodedText}${queryString ? `?${queryString}` : ""}`;
-
+        const url = this.buildAudioUrl(text, options);
         return fetchWithTimeout(
             url,
             { headers: this.getHeaders() },

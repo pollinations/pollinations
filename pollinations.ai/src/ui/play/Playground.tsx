@@ -22,6 +22,7 @@ import {
     Dialog,
     DownloadIcon,
     Dropdown,
+    ExpandIcon,
     FieldStack,
     FileUpload,
     type FileUploadProps,
@@ -1064,6 +1065,7 @@ function BusyPlaceholder({ category }: { category: "image" | "video" }) {
 
 function ResultPanel({ result }: { result: PlaygroundResult }) {
     const [expanded, setExpanded] = useState(false);
+    const inlineVideo = useRef<HTMLVideoElement>(null);
 
     if (result.type === "decision")
         return (
@@ -1132,10 +1134,12 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                 </Surface>
             ) : (
                 <div className="relative w-fit max-w-full overflow-hidden rounded-card bg-surface-opaque text-theme-text-strong max-md:mx-auto">
-                    <ResultDownloadButton
-                        result={result}
-                        className="absolute bottom-3 right-3 z-10"
-                    />
+                    {result.type === "image" && (
+                        <ResultDownloadButton
+                            result={result}
+                            className="absolute bottom-3 right-3 z-10"
+                        />
+                    )}
                     {result.type === "image" && (
                         <button
                             type="button"
@@ -1152,28 +1156,35 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     )}
 
                     {result.type === "video" && (
-                        // The inline preview drops its native controls so the
-                        // whole frame is one click target for the lightbox —
-                        // nesting controls inside a button would fight it.
-                        // It already autoplays muted; the lightbox has the
-                        // controls.
-                        <button
-                            type="button"
-                            aria-label="Enlarge video"
-                            className={zoomButtonClass}
-                            onClick={() => setExpanded(true)}
-                        >
+                        <>
+                            <div className="absolute top-3 right-3 z-10 flex gap-2">
+                                <ResultDownloadButton result={result} />
+                                <Button
+                                    type="button"
+                                    size="icon"
+                                    aria-label="Enlarge video"
+                                    title="Enlarge video"
+                                    onClick={() => {
+                                        inlineVideo.current?.pause();
+                                        setExpanded(true);
+                                    }}
+                                >
+                                    <ExpandIcon className="size-4" />
+                                </Button>
+                            </div>
                             <video
+                                ref={inlineVideo}
                                 src={result.url}
+                                controls
                                 autoPlay
                                 loop
                                 muted
                                 playsInline
-                                className="pointer-events-none block h-auto max-h-[min(70dvh,640px)] w-auto max-w-full"
+                                className="block h-auto max-h-[min(70dvh,640px)] w-auto max-w-full"
                             >
                                 <track kind="captions" />
                             </video>
-                        </button>
+                        </>
                     )}
                 </div>
             )}

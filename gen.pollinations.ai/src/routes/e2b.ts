@@ -222,9 +222,129 @@ async function readJson<T>(c: E2bContext): Promise<Partial<T>> {
     }
 }
 
+const MAX_502_SNIFF_BYTES = 4096;
+const MAX_UPSTREAM_ERROR_BYTES = 4096;
+const ENVD_LOGIN_TIMEOUT_MS = 15_000;
+
+/**
+ * Read at most `maxBytes` UTF-8 bytes from an uncloned `response` and cancel
+ * the stream, so an untrusted sandbox or upstream error body cannot OOM the Worker.
+ */
+export async function readResponsePrefix(
+    response: Response,
+    maxBytes: number,
+): Promise<string> {
+    const reader = response.body?.getReader();
+    if (!reader) return "";
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    try {
+        while (bytes < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) {
+                text += decoder.decode();
+                break;
+            }
+            const remaining = maxBytes - bytes;
+            const slice =
+                value.byteLength > remaining
+                    ? value.subarray(0, remaining)
+                    : value;
+            text += decoder.decode(slice, { stream: true });
+            bytes += slice.byteLength;
+            if (value.byteLength > remaining) {
+                text += decoder.decode();
+                break;
+            }
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
+    return text;
+}
+
+/**
+ * Inspect at most `maxBytes` of `response` without `response.clone()` teeing
+ * or buffering the full stream, returning the decoded prefix and a replayable
+ * Response that streams the buffered prefix followed by the remaining body.
+ */
+export async function peekResponsePrefix(
+    response: Response,
+    maxBytes: number,
+): Promise<{ prefix: string; response: Response }> {
+    const reader = response.body?.getReader();
+    if (!reader) return { prefix: "", response };
+    const chunks: Uint8Array[] = [];
+    const decoder = new TextDecoder();
+    let prefix = "";
+    let bytes = 0;
+    let finished = false;
+    while (bytes < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done) {
+            finished = true;
+            prefix += decoder.decode();
+            break;
+        }
+        chunks.push(value);
+        const remaining = maxBytes - bytes;
+        const slice =
+            value.byteLength > remaining
+                ? value.subarray(0, remaining)
+                : value;
+        prefix += decoder.decode(slice, { stream: true });
+        bytes += slice.byteLength;
+        if (value.byteLength >= remaining) {
+            prefix += decoder.decode();
+            break;
+        }
+    }
+    if (finished) reader.releaseLock();
+    let index = 0;
+    const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            if (index < chunks.length) {
+                controller.enqueue(chunks[index++]);
+                return;
+            }
+            if (finished) {
+                controller.close();
+                return;
+            }
+            const { done, value } = await reader.read();
+            if (done) {
+                finished = true;
+                reader.releaseLock();
+                controller.close();
+                return;
+            }
+            controller.enqueue(value);
+        },
+        async cancel(reason) {
+            if (!finished) {
+                finished = true;
+                await reader.cancel(reason).catch(() => {});
+                reader.releaseLock();
+            }
+        },
+    });
+    return {
+        prefix,
+        response: new Response(body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        }),
+    };
+}
+
 // A failed call of our own is never the caller's fault: their key was fine.
 async function upstreamError(response: Response) {
-    const detail = (await response.text()).slice(0, 300);
+    const detail = (
+        await readResponsePrefix(response, MAX_UPSTREAM_ERROR_BYTES)
+    ).slice(0, 300);
     return new HTTPException(502, {
         message: `E2B returned ${response.status}: ${detail}`,
     });
@@ -761,9 +881,12 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
             method: "POST",
             headers: { "x-access-token": sandbox.envdAccessToken ?? "" },
             body: form,
+            redirect: "manual",
+            signal: AbortSignal.timeout(ENVD_LOGIN_TIMEOUT_MS),
         },
     );
     if (!response.ok) throw await upstreamError(response);
+    await response.body?.cancel();
     if (!budgeted) return undefined;
     return `This sandbox's polli login has a budget of $0, because the key that created the sandbox has a budget. Give the login a budget at ${fixLink(c, "/edit-key", { id, ref: "sandbox_key_budget" })}.`;
 }
@@ -1672,15 +1795,16 @@ async function forwardPort(
     // inside the cached lease: paused idle or by its owner, or killed. A
     // request that can be sent again wakes it and tries again; any other, the
     // next one.
-    if (
-        woken !== cached ||
-        response.status !== 502 ||
-        !(await response.clone().text()).includes("sandbox was not found")
-    ) {
+    if (woken !== cached || response.status !== 502) {
         return response;
     }
+    const peeked = await peekResponsePrefix(response, MAX_502_SNIFF_BYTES);
+    if (!peeked.prefix.includes("sandbox was not found")) {
+        return peeked.response;
+    }
     wokenPorts.delete(key);
-    if (!replay) return response;
+    if (!replay) return peeked.response;
+    await peeked.response.body?.cancel();
     woken = await wake();
     return woken instanceof Response
         ? woken

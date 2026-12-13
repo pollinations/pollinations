@@ -272,6 +272,17 @@ export function chatToMessagesStream(
                             );
                         }
                     }
+                    // A provider may close right after the terminal event's
+                    // data line, without the blank-line separator the parser
+                    // needs to dispatch it. Flush the decoder and force the
+                    // buffered frame out (mirrors validatedSSEStream's
+                    // flush); the error path below still applies to streams
+                    // that genuinely end mid-generation.
+                    if (!ended) {
+                        const tail = decoder.decode();
+                        if (tail) parser.feed(tail);
+                        parser.feed("\n\n");
+                    }
                     if (!ended) fail("Provider stream ended before completion");
                 } catch (error) {
                     if (!ended) {

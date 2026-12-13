@@ -626,6 +626,8 @@ export const rewards = sqliteTable("rewards", {
   // "quest:{issue}" or "quest:{questId}:github:{githubId}". The GitHub id in
   // the key is what stops a replacement account re-earning the same reward.
   idempotencyKey: text("idempotency_key").notNull().unique(),
+  // Quest-specific HMAC of the other linked sign-in identity.
+  linkedIdentityKey: text("linked_identity_key"),
   userId: text("user_id")
     .references(() => user.id, { onDelete: "set null" }),
   // Catalog id of the quest that was earned; null for one-off rewards.
@@ -645,6 +647,7 @@ export const rewards = sqliteTable("rewards", {
   claimedAt: integer("claimed_at", { mode: "timestamp" }),
 }, (table) => [
   index("idx_rewards_user_id").on(table.userId),
+  index("idx_rewards_linked_identity_key").on(table.linkedIdentityKey).where(sql`${table.linkedIdentityKey} IS NOT NULL`),
   // The quest board copy reads claims in this order (migration 0095).
   index("idx_rewards_claimed_at").on(table.claimedAt, table.id),
 ]);

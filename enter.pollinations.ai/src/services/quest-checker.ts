@@ -1,7 +1,12 @@
+import { createHmac } from "node:crypto";
 import { getLogger } from "@logtape/logtape";
-import { claimReward, recordRewards } from "@shared/billing/rewards.ts";
+import {
+    claimReward,
+    recordRewards,
+    rewardKey,
+} from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { QUEST_GROUPS } from "./quests/index.ts";
 import {
@@ -56,25 +61,40 @@ export async function checkQuestsForUser(
     const sourceResults = await Promise.all(
         groups.map((group) => evaluateGroup(ctx, group, user)),
     );
-    // An account earns each per-user quest once, even when its reward
-    // identity changes (a Google user connecting GitHub).
-    const earned = new Set(
-        (
-            await db
-                .select({ questId: schema.rewards.questId })
-                .from(schema.rewards)
-                .where(eq(schema.rewards.userId, user.id))
-        ).map((reward) => reward.questId),
+    const candidates = sourceResults.flatMap((entry) => entry.proposals);
+    const identities = await questIdentities(
+        ctx,
+        user,
+        new Set(candidates.map(({ quest }) => quest.id)),
     );
-    const proposals = sourceResults
-        .flatMap((entry) => entry.proposals)
-        .filter(
-            (proposal) =>
-                proposal.idempotencyKey ||
-                proposal.quest.scope === "once" ||
-                !earned.has(proposal.quest.id),
+    const keys = [...identities.keys()];
+    const markers = keys.map((key) => linkedKey(env, key));
+    const { rewards } = schema;
+    const rows = await db
+        .select({ questId: rewards.questId })
+        .from(rewards)
+        .where(
+            or(
+                eq(rewards.userId, user.id),
+                keys.length ? inArray(rewards.idempotencyKey, keys) : undefined,
+                markers.length
+                    ? inArray(rewards.linkedIdentityKey, markers)
+                    : undefined,
+            ),
         );
-    const rewardInputs = proposals.map((proposal) => toReward(proposal, user));
+    const earned = new Set(rows.map((row) => row.questId));
+    const proposals = candidates.filter(
+        (proposal) =>
+            proposal.idempotencyKey ||
+            proposal.quest.scope === "once" ||
+            !earned.has(proposal.quest.id),
+    );
+    const rewardInputs = proposals.map((proposal) => {
+        const reward = toReward(proposal, user);
+        const other = identities.get(reward.idempotencyKey);
+        if (other) reward.linkedIdentityKey = linkedKey(env, other);
+        return reward;
+    });
     log.info(
         "QUEST_CHECK_PROPOSALS: userId={userId} count={count} proposals={proposals}",
         {
@@ -84,7 +104,6 @@ export async function checkQuestsForUser(
                 questId: r.questId,
                 amount: r.amount,
                 bucket: r.bucket,
-                idempotencyKey: r.idempotencyKey,
             })),
         },
     );
@@ -123,17 +142,99 @@ export async function checkQuestsForUser(
     return result;
 }
 
+// Each eligible provider key points to the other verified key, if any.
+// Only enumerate static, cross-provider quests. No provider calls on deletion.
+async function questIdentities(
+    ctx: QuestEvaluationContext,
+    user: QuestUser,
+    questIds: Set<string>,
+) {
+    const keys = new Map<string, string | undefined>();
+    if (!questIds.size) return keys;
+    const groups = QUEST_GROUPS.filter((group) =>
+        ["account-setup", "agent-usage", "app-growth", "model-usage"].includes(
+            group.id,
+        ),
+    );
+    const cards = await Promise.all(
+        groups.map((group) => group.listQuestCards(ctx)),
+    );
+    for (const { id, state, repeatable } of cards.flat()) {
+        if (
+            !questIds.has(id) ||
+            state !== "available" ||
+            repeatable ||
+            id === "app_listed"
+        )
+            continue;
+        const github = user.githubId != null ? rewardKey(id, user) : undefined;
+        const google = user.googleId
+            ? rewardKey(id, { googleId: user.googleId })
+            : undefined;
+        if (github) keys.set(github, google);
+        if (google) keys.set(google, github);
+    }
+    return keys;
+}
+
+function linkedKey(env: CloudflareBindings, key: string) {
+    return createHmac("sha256", env.BETTER_AUTH_SECRET)
+        .update("pollinations-quest:v1\0")
+        .update(key)
+        .digest("base64url");
+}
+
+// A provider may have been connected after earning, or before this protection
+// existed. Save only the missing marker while the link can still be verified.
+export async function protectLinkedRewards(
+    env: CloudflareBindings,
+    userId: string,
+) {
+    const db = drizzle(env.DB, { schema });
+    const user = await loadQuestUser(db, userId);
+    if (user?.githubId == null || !user.googleId) return;
+    const { rewards } = schema;
+    const rows = await db
+        .select({
+            id: rewards.id,
+            questId: rewards.questId,
+            key: rewards.idempotencyKey,
+        })
+        .from(rewards)
+        .where(
+            and(eq(rewards.userId, userId), isNull(rewards.linkedIdentityKey)),
+        );
+    const questIds = new Set(
+        rows.flatMap(({ questId }) => (questId ? [questId] : [])),
+    );
+    const identities = await questIdentities({ db, env }, user, questIds);
+    const updates = [];
+    for (const { id, key } of rows) {
+        const other = identities.get(key);
+        if (!other) continue;
+        updates.push(
+            db
+                .update(rewards)
+                .set({ linkedIdentityKey: linkedKey(env, other) })
+                .where(
+                    and(eq(rewards.id, id), isNull(rewards.linkedIdentityKey)),
+                ),
+        );
+    }
+    const [first, ...rest] = updates;
+    if (first) await db.batch([first, ...rest]);
+}
+
 async function loadQuestUser(
     db: ReturnType<typeof drizzle<typeof schema>>,
     userId: string,
-): Promise<(QuestUser & { email: string }) | null> {
+): Promise<QuestUser | null> {
     const rows = await db
         .select({
             id: schema.user.id,
             githubId: schema.user.githubId,
             githubUsername: schema.user.githubUsername,
             googleId: schema.account.accountId,
-            email: schema.user.email,
         })
         .from(schema.user)
         .leftJoin(

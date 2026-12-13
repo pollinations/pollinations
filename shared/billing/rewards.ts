@@ -9,8 +9,7 @@ export const MAX_REWARD_AMOUNT = 10_000;
 
 /**
  * Idempotency key for a reward one person can earn once. Keyed on the GitHub
- * id, else the Google account id. Both outlive the account row, so a
- * deleted-and-recreated account cannot earn it again.
+ * id, else the Google account id. Enter checks linked identities separately.
  */
 export function rewardKey(
     questId: string,
@@ -31,6 +30,8 @@ export interface RecordRewardInput {
      * "quest:{issue}" or rewardKey().
      */
     idempotencyKey: string;
+    /** Quest-specific HMAC for the other verified sign-in, if present. */
+    linkedIdentityKey?: string;
     userId: string;
     amount: number;
     /** Which balance bucket to credit on claim. */
@@ -89,6 +90,7 @@ export async function recordRewards(
         return {
             id: crypto.randomUUID(),
             idempotencyKey: input.idempotencyKey,
+            linkedIdentityKey: input.linkedIdentityKey,
             userId: input.userId,
             questId: input.questId ?? null,
             title: input.title,

@@ -328,9 +328,11 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                         files and cached copies may still work after that.
                     </p>
                     <p>
-                        We keep your GitHub or Google ID with reward records to
-                        prevent duplicate payouts. We may also keep billing,
-                        usage, and fraud prevention records. See our{" "}
+                        To prevent duplicate rewards, we keep the GitHub or
+                        Google ID used for each reward. If both are linked, we
+                        may also keep a quest-specific hash of the other ID. We
+                        may also keep billing, usage, and fraud prevention
+                        records. See our{" "}
                         <InlineLink href="https://pollinations.ai/privacy">
                             Privacy Policy
                         </InlineLink>{" "}

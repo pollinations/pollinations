@@ -36,6 +36,7 @@ import { admin, openAPI } from "better-auth/plugins";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
+import { protectLinkedRewards } from "./services/quest-checker.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
 import { removeUserSites } from "./services/sites.ts";
@@ -388,6 +389,14 @@ export function createAuth(
                 },
             },
             account: {
+                delete: {
+                    // Runs before unlinking Google and before Better Auth
+                    // removes the provider rows during user deletion.
+                    before: async (account) => {
+                        if (account.providerId === "google")
+                            await protectLinkedRewards(env, account.userId);
+                    },
+                },
                 create: {
                     // Also covers implicit links on sign-in, which skip
                     // the /link-social check above.

@@ -1343,6 +1343,81 @@ test("a Google user earns basic quests once, before and after connecting GitHub"
     expect(await firstKeyRewards()).toHaveLength(1);
 });
 
+test("a returning Google identity cannot earn the first-key reward again after linking GitHub", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [old] = await seedSetupAccounts("original", 1, "example.com");
+    await earnFirstKey(env, old);
+    expect(await tierBalanceOf(old)).toBe(0.25);
+    const [original] = await db.select().from(schema.rewards);
+    expect(original.linkedIdentityKey).toBeNull();
+    await db.delete(schema.user).where(eq(schema.user.id, old));
+
+    const [replacement] = await seedSetupAccounts(
+        "replacement",
+        1,
+        "example.org",
+    );
+    await db
+        .update(schema.account)
+        .set({ accountId: `google-${old}` })
+        .where(eq(schema.account.userId, replacement));
+    await db
+        .update(schema.user)
+        .set({ githubId: hashGithubId(replacement) })
+        .where(eq(schema.user.id, replacement));
+    expect((await earnFirstKey(env, replacement)).recorded).toBe(0);
+    expect(await tierBalanceOf(replacement)).toBe(0);
+
+    // Reusing the deleted account's email alone establishes no link.
+    const [other] = await seedSetupAccounts("other", 1, "example.com");
+    await db
+        .update(schema.user)
+        .set({ email: `${old}@example.com` })
+        .where(eq(schema.user.id, other));
+    await earnFirstKey(env, other);
+    expect(await tierBalanceOf(other)).toBe(0.25);
+});
+
+test("a pending Google reward blocks only that quest on a linked replacement", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [userId] = await seedSetupAccounts("pending", 1, "example.com");
+    await db
+        .update(schema.user)
+        .set({ githubId: hashGithubId(userId) })
+        .where(eq(schema.user.id, userId));
+    await db.insert(schema.rewards).values({
+        id: "previous-top-up",
+        idempotencyKey: rewardKey(TOP_UP_SINCE_LAUNCH_QUEST_ID, {
+            googleId: `google-${userId}`,
+        }),
+        questId: TOP_UP_SINCE_LAUNCH_QUEST_ID,
+        title: "Top up",
+        pollenAmount: 5,
+        balanceBucket: "tier",
+    });
+    await db.insert(schema.stripeCheckoutCredits).values({
+        sessionId: "replacement-checkout",
+        eventId: "replacement-event",
+        eventType: "checkout.session.completed",
+        userId,
+        pollenCredited: 10,
+        createdAt: AFTER_QUEST_REWARDS_LAUNCH_DATE,
+    });
+
+    await earnFirstKey(env, userId);
+    const current = await db
+        .select({
+            questId: schema.rewards.questId,
+            marker: schema.rewards.linkedIdentityKey,
+        })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.userId, userId));
+    expect(current).toEqual([
+        { questId: "first_api_key", marker: expect.any(String) },
+    ]);
+    expect(await tierBalanceOf(userId)).toBe(0.25);
+});
+
 test("nine-month Early Adopter quest is coming_soon and never records", async ({
     mocks,
     sessionToken: _sessionToken,
@@ -3344,6 +3419,7 @@ test("account quest history includes pending and claimed GitHub quest rewards", 
     expect(payload.rewards[0].claimedAt).toBeNull();
     expect(payload.rewards[0].pollenAmount).toBe(5);
     expect(payload.rewards[0]).not.toHaveProperty("idempotencyKey");
+    expect(payload.rewards[0]).not.toHaveProperty("linkedIdentityKey");
     expect(payload.rewards[0]).not.toHaveProperty("source");
     expect(payload.rewards[0]).not.toHaveProperty("sourceRef");
     expect(payload.rewards[0]).not.toHaveProperty("metadata");

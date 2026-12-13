@@ -2,52 +2,21 @@ name: Deploy / Polli
 
 # Polli runs in the discord-bots-azure Pollinations sandbox, next to
 # CatGPT and Opposite Prompt, independent of Polli's VM.
-on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/discord-bots/polli/**"
-      - "operations/infrastructure/deployment/polli-sandbox-deploy.sh"
-      - ".github/workflows/deploy-polli.yml"
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  issues: write
-
-concurrency:
-  group: deploy-polli
-  cancel-in-progress: false
-
+on: workflow_dispatch
+permissions: {}
 jobs:
-  deploy:
+  verify:
+    if: github.ref == 'refs/heads/codex/discord-bot-deploy'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
 
-      - name: Setup SOPS
-        uses: nhedger/setup-sops@v3
-
-      # The key may reach the sandbox and pays its always-on runtime.
       - name: Connect polli to the sandbox
         env:
-          POLLI_BETA_SANDBOX_KEY: ${{ secrets.POLLI_BETA_SANDBOX_KEY }}
+          DISCORD_BOTS_SANDBOX_KEY: ${{ secrets.DISCORD_BOTS_SANDBOX_KEY }}
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund @pollinations/cli@0.1.93
-          printf '%s' "$POLLI_BETA_SANDBOX_KEY" | polli auth login --with-token
-          polli sandbox ssh-config
-
-      - name: Deploy Polli
-        env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-        run: bash operations/infrastructure/deployment/polli-sandbox-deploy.sh "$GITHUB_SHA"
-
-      - name: Report failure as an issue
-        if: failure()
-        uses: ./.github/actions/failure-issue
-        with:
-          token: ${{ github.token }}
+          printf '%s' "$DISCORD_BOTS_SANDBOX_KEY" | polli auth login --with-token
+          polli sandbox list | grep -qF 1f1a8747-b7e1-4e98-8285-51b1ab90a276

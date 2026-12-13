@@ -641,14 +641,7 @@ test("still accepts ordinary filter arguments and inputN references", async () =
         name: "runFfmpeg",
         arguments: {
             sources: [SOURCE],
-            args: [
-                "-i",
-                "input0",
-                "-vf",
-                "scale=1280:720",
-                "-c:v",
-                "libx264",
-            ],
+            args: ["-i", "input0", "-vf", "scale=1280:720", "-c:v", "libx264"],
             outputExtension: "mp4",
         },
     });

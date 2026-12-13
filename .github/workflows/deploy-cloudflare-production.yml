@@ -600,4 +600,5 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
           SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
-        run: operations/infrastructure/deployment/deploy.sh "${{ matrix.app.path }}"
+          APP_PATH: ${{ matrix.app.path }}
+        run: operations/infrastructure/deployment/deploy.sh "$APP_PATH"

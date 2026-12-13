@@ -65,4 +65,24 @@ describe("agentBody", () => {
             visibility: "public",
         });
     });
+
+    it("tolerates a leading UTF-8 BOM in the config file", () => {
+        const directory = mkdtempSync(join(tmpdir(), "polli-agent-bom-"));
+        const config = join(directory, "agent.json");
+        writeFileSync(
+            config,
+            "\uFEFF" +
+                JSON.stringify({
+                    systemPrompt: "Answer briefly.",
+                    baseModel: "openai-fast",
+                    mcpServers: [],
+                }),
+        );
+
+        expect(agentBody(config, {})).toEqual({
+            systemPrompt: "Answer briefly.",
+            baseModel: "openai-fast",
+            mcpServers: [],
+        });
+    });
 });

@@ -371,10 +371,11 @@ export function ConnectedApps() {
                         aria-hidden="true"
                     />
                     <span>
-                        Connect your apps so Pollinations agents can read Gmail,
+                        Connect your apps so your MCP client can read Gmail,
                         read and commit to GitHub, update Sheets, and post to
-                        Slack. Enable “Connectors” in your agent, then try
-                        “Summarize my unread Gmail.” Connections powered by{" "}
+                        Slack. Try “Summarize my unread Gmail.” Hosted agents
+                        ask you to connect separately for each agent.
+                        Connections powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">
                             Composio
                         </InlineLink>

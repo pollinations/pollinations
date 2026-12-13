@@ -358,10 +358,18 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     ).rejects.toThrow("Invalid agent run token claims");
 
     // The parent request id is what groups a run's generations, so a token
-    // that cannot be attributed is rejected rather than billed untagged.
+    // that cannot be attributed is rejected rather than billed untagged. The
+    // listing id keys the agent's own MCP state, so it is required too.
+    const managedAgentId = "agent-listing-id";
     for (const payload of [
-        { version: 1 },
-        { version: 1, parentRequestId: "" },
+        { version: 1, managedAgentId },
+        { version: 1, managedAgentId, parentRequestId: "" },
+        { version: 1, parentRequestId: "parent-request-id" },
+        {
+            version: 1,
+            parentRequestId: "parent-request-id",
+            managedAgentId: "",
+        },
     ]) {
         const untagged = await new SignJWT(payload)
             .setProtectedHeader({ alg: "HS256", typ: "JWT" })

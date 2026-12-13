@@ -2197,6 +2197,27 @@ test("distance_between returns kilometres, bearing and the midpoint", async (t) 
     );
 });
 
+test("distance_between wraps a rounded north bearing back to zero", async (t) => {
+    const c = await clientFor(t);
+    const points = {
+        from_latitude: 0,
+        from_longitude: 0,
+        to_latitude: 1,
+    };
+    for (const [longitude, bearing] of [
+        [-0.0005, 0],
+        [0.0005, 0],
+        [-0.002, 359.9],
+    ]) {
+        const data = await call(c, "distance_between", {
+            ...points,
+            to_longitude: longitude,
+        });
+        assert.equal(data.initial_bearing_degrees, bearing);
+        assert.equal(data.compass, "N");
+    }
+});
+
 test("distance_between follows the shortest path across the antimeridian", async (t) => {
     const c = await clientFor(t);
     const data = await call(c, "distance_between", {

@@ -10,6 +10,7 @@ import {
 import {
     createErrorResponseSchema,
     ensureUpstreamOk,
+    errorCategory,
     getErrorCodesForStatus,
     handleError,
     UpstreamError,
@@ -861,6 +862,28 @@ describe("error observability", () => {
             expect(payload.message).toBe("D1_ERROR");
             expect(JSON.stringify(payload)).not.toContain("params:");
         }
+    });
+
+    it.each([
+        ["D1 DB is overloaded. Requests queued for too long.", "overloaded"],
+        [
+            "D1 DB is overloaded. Too many resources consumed within a 10 second window",
+            "resource_limit",
+        ],
+        ["D1 DB reset because its code was updated.", "reset"],
+        ["D1 DB exceeded its CPU time limit and was reset.", "reset"],
+        ["Network connection lost.", "network"],
+        ["no such column: secret_prompt", undefined],
+    ])("labels the D1 failure %j without its query text", (message, kind) => {
+        const d1 = new Error(`D1_ERROR: ${message}`);
+        // Drizzle puts the SQL and bound params in the wrapping message.
+        const drizzle = new Error(
+            "Failed query: select * from t where p = ?\nparams: secret",
+            { cause: d1 },
+        );
+        const label = kind ? `D1_ERROR: ${kind}` : "D1_ERROR";
+        expect(errorCategory(d1)).toBe(label);
+        expect(errorCategory(drizzle)).toBe(label);
     });
 
     it("asks clients to retry later when D1 is overloaded", async () => {

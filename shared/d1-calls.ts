@@ -200,11 +200,28 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
     };
 }
 
+// D1's documented failure messages, reduced to fixed labels that carry no
+// query text: https://developers.cloudflare.com/d1/observability/debug-d1/
+// "Too many resources consumed" also says "overloaded", so it comes first.
+const D1_ERROR_KINDS: [string, RegExp][] = [
+    ["reset", /reset/i],
+    ["resource_limit", /too many resources/i],
+    ["overloaded", /overloaded|queued/i],
+    ["network", /connection lost|replica disconnected|transient issue/i],
+];
+
+/** The kind of D1 failure in `error` or its causes, if D1 names one. */
+export function d1ErrorKind(error: unknown): string | undefined {
+    return D1_ERROR_KINDS.find(([, pattern]) =>
+        d1ErrorMatches(error, pattern),
+    )?.[0];
+}
+
 function errorCode(error: unknown): string {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
-    if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
-    return "D1_FAILED";
+    const kind = d1ErrorKind(error);
+    // Infra Watch counts resource limits with the other overloads.
+    if (kind === "resource_limit") return "D1_OVERLOADED";
+    return kind ? `D1_${kind.toUpperCase()}` : "D1_FAILED";
 }
 
 /** D1 refused the query as overloaded; callers may wrap it. */

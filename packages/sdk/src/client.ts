@@ -559,7 +559,7 @@ export class Pollinations {
             },
         );
 
-        const item = json.data?.[0];
+        const item = json?.data?.[0];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -639,7 +639,7 @@ export class Pollinations {
             },
         );
 
-        const [item] = json.data || [];
+        const [item] = json?.data || [];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -1136,6 +1136,13 @@ export class Pollinations {
                 }
 
                 const data = (await response.json()) as ChatResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid chat completion response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 const error = chatCompletionError(data);
                 if (error) throw error;
                 return data;
@@ -1754,7 +1761,9 @@ export class Pollinations {
         // has none, so a File keeps its own name.
         formData.append(
             "file",
-            blob,
+            options.contentType && blob.type !== options.contentType
+                ? blob.slice(0, blob.size, options.contentType)
+                : blob,
             options.name || (blob as Partial<File>).name || "upload",
         );
         if (options.tags?.length) {
@@ -1911,8 +1920,7 @@ export class Pollinations {
                     },
                 );
                 if (options.signal?.aborted) throw cancelled();
-                const requestTime = expiresAt.getTime() - Date.now();
-                if (!(requestTime > 0)) throw expired();
+                if (Date.now() >= expiresAt.getTime()) throw expired();
 
                 const { tokenRes, body } = await fetchWithTimeout(
                     `${AUTH_BASE_URL}/api/oauth/token`,
@@ -1928,7 +1936,7 @@ export class Pollinations {
                             client_id: clientId,
                         }).toString(),
                     },
-                    requestTime,
+                    DEFAULT_TIMEOUT,
                     options.signal,
                     async (tokenRes) => ({
                         tokenRes,
@@ -1942,11 +1950,11 @@ export class Pollinations {
                     throw error;
                 });
                 if (options.signal?.aborted) throw cancelled();
-                if (Date.now() >= expiresAt.getTime()) throw expired();
-
+                // Expiry stops new polls, not successful in-flight responses.
                 if (tokenRes.ok && body.access_token) {
                     return body.access_token;
                 }
+                if (Date.now() >= expiresAt.getTime()) throw expired();
                 if (body.error === "authorization_pending") {
                     continue;
                 }

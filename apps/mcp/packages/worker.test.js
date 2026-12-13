@@ -88,11 +88,31 @@ test("nuget_package reports both the newest and the newest stable version", asyn
     assert.equal(data.isPrerelease, true);
     assert.equal(data.latestStableVersion, "1.0.23");
     assert.equal(data.versionCount, 25);
+    assert.deepEqual(data.tags, ["example"]);
     assert.equal(data.recentVersions.length, 20);
     assert.equal(data.recentVersions[0].version, "2.0.0-beta.1");
     assert.equal(data.recentVersions[1].version, "1.0.23");
     assert.equal(data.requestedVersion, null);
     assert.equal(urls.length, 1);
+});
+
+test("nuget_package preserves space-delimited Search API tags", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            data: [
+                {
+                    id: "Example.Package",
+                    version: "1.0.0",
+                    versions: [{ version: "1.0.0" }],
+                    tags: "  json   serialization .NET  ",
+                },
+            ],
+        }),
+    );
+    const data = await call(await clientFor(t), "nuget_package", {
+        id: "example.package",
+    });
+    assert.deepEqual(data.tags, ["json", "serialization", ".NET"]);
 });
 
 test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {

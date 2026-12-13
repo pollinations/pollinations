@@ -18,7 +18,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an explicit output-token limit exhausted without an answer (`output_token_limit_exceeded`) |
 | `401` | `UNAUTHORIZED` | Missing or invalid API key |
 | `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
-| `403` | `FORBIDDEN` | API key lacks required permission |
+| `403` | `FORBIDDEN` | API key lacks required permission, or an x402 prepaid key used something other than generation |
 | `404` | `NOT_FOUND` | Unknown path or resource, such as a file or sandbox (an unknown model returns `400`) |
 | `413` | `PAYLOAD_TOO_LARGE` | Request body or inline media exceeds the size limit |
 | `422` | `UNPROCESSABLE_ENTITY` | Content policy violation |
@@ -41,7 +41,7 @@ Requests refused before generation incur no charge. Read `error.message` for the
 
 | `error.code` | What to do |
 |---|---|
-| `KEY_BUDGET_EXHAUSTED` | Increase the key budget. If another request holds a reservation, retry when it finishes. |
+| `KEY_BUDGET_EXHAUSTED` | Increase the key budget, or buy a new x402 prepaid key. If another request holds a reservation, retry when it finishes. |
 | `INSUFFICIENT_BALANCE` | Either the Quest balance or the paid balance must cover the estimate on its own. Paid-only models require paid balance. |
 | `QUEST_POLLEN_ONLY` | Allow this key to use paid balance, or earn Quest balance if the model accepts it. |
 | `QUEST_POLLEN_RESTRICTED` | Unlock the Quest balance with a first purchase, or contact `hello@pollinations.ai`. |

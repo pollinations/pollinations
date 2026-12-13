@@ -88,9 +88,7 @@ export function buildServer() {
         );
     }
 
-    server.onerror = (error) => {
-        console.error(`Server error: ${error.message}`);
-    };
+    server.onerror = () => console.error("MCP server failed");
 
     return server;
 }

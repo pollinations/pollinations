@@ -620,7 +620,7 @@ describe("generation request deduplication", () => {
     });
 
     it.each(["rpc", "completed-cache", "initial-cache", "rpc-and-cache"])(
-        "preserves the underlying %s failure in Tinybird without restarting generation",
+        "classifies the %s failure in Tinybird without restarting generation",
         async (failure) => {
             const rpcError = Object.assign(new Error("RPC connection reset"), {
                 durableObjectReset: true,
@@ -684,17 +684,15 @@ describe("generation request deduplication", () => {
             expect(new URL(requests[0].url).searchParams.get("name")).toBe(
                 "error_event",
             );
-            const event = (await requests[0].json()) as { stack: string };
-            expect(event.stack).toContain(
-                failure.startsWith("rpc")
-                    ? rpcError.message
-                    : cacheError.message,
-            );
-            if (failure.startsWith("rpc")) {
-                expect(event.stack).toContain(
-                    "durableObjectReset=true overloaded=false retryable=true",
-                );
-            }
+            const event = await requests[0].json();
+            expect(event).toMatchObject({
+                message: failure.startsWith("rpc")
+                    ? "Generation coordination is unavailable"
+                    : "Generation cache is temporarily unavailable",
+            });
+            expect(event).not.toHaveProperty("stack");
+            expect(JSON.stringify(event)).not.toContain(rpcError.message);
+            expect(JSON.stringify(event)).not.toContain(cacheError.message);
             expect(startAndWait).toHaveBeenCalledTimes(
                 failure === "initial-cache" ? 0 : 1,
             );

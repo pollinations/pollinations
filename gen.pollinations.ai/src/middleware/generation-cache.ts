@@ -25,17 +25,17 @@ export function callerListCacheScope(
     auth: AuthVariables["auth"] | undefined,
     model: ModelVariables["model"] | undefined,
 ): string | undefined {
-    // All fallbacks may have been filtered out for this key.
-    if (
-        !model?.requested?.includes(",") &&
-        !model?.communityEndpoint?.fallbacks?.length
-    )
-        return undefined;
+    if (!model) return undefined;
+    const callerList = model.requested?.includes(",");
+    if (!callerList && !model.filteredFallbacks) return undefined;
     const permitted = [
         model.resolved,
         ...(model.fallbackEntries ?? []).map(({ id }) => id),
     ];
-    return `${callerCacheScope(auth)}:models:${permitted.join(",")}`;
+    // Explicit lists depend on caller budget. A filtered publisher chain
+    // can still share results across keys with the same permitted models.
+    const scope = callerList ? callerCacheScope(auth) : "publisher";
+    return `${scope}:models:${permitted.join(",")}`;
 }
 
 export type GenerationCacheStorage = "media" | "text";

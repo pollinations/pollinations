@@ -196,9 +196,8 @@ describe("media cache", () => {
                     const [resolved, ...alternates] = permitted;
                     c.set("model", {
                         requested,
-                        communityEndpoint: callerList
-                            ? undefined
-                            : { fallbacks: ["flux"] },
+                        filteredFallbacks:
+                            !callerList && alternates.length === 0,
                         resolved,
                         definition: {},
                         fallbackEntries: alternates.map((id) => ({
@@ -207,7 +206,7 @@ describe("media cache", () => {
                         })),
                     } as unknown as ModelVariables["model"]);
                     c.set("auth", {
-                        apiKey: { id: "key-1" },
+                        apiKey: { id: c.req.header("x-test-caller") },
                         requireModelAccess: () => {},
                     } as AuthVariables["auth"]);
                     await next();
@@ -224,8 +223,13 @@ describe("media cache", () => {
                         ),
                 );
             const env = createMediaCacheEnv();
-            const request = () =>
-                dispatch(app, `/media/list?model=${requested}`, {}, env);
+            const request = (key = "key-1") =>
+                dispatch(
+                    app,
+                    `/media/list?model=${requested}`,
+                    { headers: { "x-test-caller": key } },
+                    env,
+                );
 
             const first = await request();
             expect(await consumeAndWait(first)).toBe(`${permitted[0]}:1`);
@@ -233,6 +237,11 @@ describe("media cache", () => {
             const second = await request();
             expect(await consumeAndWait(second)).toBe(`${permitted[0]}:2`);
             expect(second.response.headers.get("X-Cache")).toBe("MISS");
+            if (!callerList) {
+                const shared = await request("key-2");
+                expect(await consumeAndWait(shared)).toBe(`${permitted[0]}:2`);
+                expect(shared.response.headers.get("X-Cache")).toBe("HIT");
+            }
         },
     );
 

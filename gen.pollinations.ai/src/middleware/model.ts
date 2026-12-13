@@ -48,6 +48,8 @@ export type ModelVariables = {
         cacheScope?: string;
         /** Entry that serves the request when this model's upstream fails. */
         fallbackEntries?: GenerationModelEntry[];
+        /** The key excluded at least one linked publisher fallback. */
+        filteredFallbacks?: boolean;
     };
     formData?: FormData;
 };
@@ -232,6 +234,10 @@ export async function resolveModelDefinition(
             communityEndpoint: entry.communityEndpoint,
         }),
         ...(agent && { cacheScope: `agent:${agent.id}` }),
+        ...(!callerList &&
+            fallbackEntries.length < configured.length && {
+                filteredFallbacks: true,
+            }),
         ...(fallbackEntries.length > 0 && { fallbackEntries }),
     };
 }

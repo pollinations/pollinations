@@ -98,9 +98,11 @@ async function azureToken(env: CloudflareBindings, scope = MANAGEMENT_SCOPE) {
                 client_secret: env.AZURE_SANDBOX_CLIENT_SECRET ?? "",
                 scope,
             }),
+            signal: AbortSignal.timeout(15_000),
         },
     );
     if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`Azure login returned ${response.status}`);
     }
     const { access_token, expires_in } = await response.json<{
@@ -125,7 +127,11 @@ async function aca(
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${await azureToken(env)}`);
     headers.set("content-type", "application/json");
-    const response = await fetch(url, { ...init, headers });
+    const timeoutSignal = AbortSignal.timeout(30_000);
+    const signal = init.signal
+        ? AbortSignal.any([init.signal, timeoutSignal])
+        : timeoutSignal;
+    const response = await fetch(url, { ...init, headers, signal });
     if (
         !response.ok &&
         response.status !== 404 &&
@@ -270,8 +276,14 @@ async function waitFor(
 async function waitForEnvd(env: CloudflareBindings, id: string) {
     const url = `https://${sandboxHost(id, ENVD_PORT, azureDomain(env))}/health`;
     for (let tries = 0; tries < 60; tries++) {
-        const response = await fetch(url).catch(() => null);
-        if (response?.ok) return;
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(5_000),
+        }).catch(() => null);
+        if (response) {
+            const ok = response.ok;
+            await response.body?.cancel();
+            if (ok) return;
+        }
         await new Promise((resolve) => setTimeout(resolve, 500));
     }
     throw new HTTPException(502, {

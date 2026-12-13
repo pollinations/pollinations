@@ -222,7 +222,6 @@ async function lookup(
     cacheKey: string,
 ): Promise<Response | null> {
     const log = c.get("log").getChild(adapter.label);
-    log.debug("Cache key: {key}", { key: cacheKey });
     const cached = await adapter.get(c, cacheKey);
     if (cached) {
         log.info("Cache HIT");
@@ -277,7 +276,7 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response: {error}", { error });
+            log.error("Error retrieving cached response");
             if (coordinate) {
                 throw new HTTPException(503, {
                     message: "Generation cache is temporarily unavailable",
@@ -298,8 +297,8 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
         const cacheWrite = capture(c, adapter, cacheKey);
         if (cacheWrite) {
             c.executionCtx.waitUntil(
-                cacheWrite.catch((error) => {
-                    log.error("Error caching response: {error}", { error });
+                cacheWrite.catch(() => {
+                    log.error("Error caching response");
                 }),
             );
         }
@@ -321,7 +320,7 @@ export function createGenerationExecutionCache(
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response: {error}", { error });
+            log.error("Error retrieving cached response");
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
                 cause: error,

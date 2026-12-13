@@ -601,9 +601,8 @@ export const track = (eventType: EventType) =>
                     responseTracking.errorTracking &&
                     responseTracking.responseStatus >= 500
                 ) {
-                    const code = streamErrorCode(
-                        responseTracking.errorTracking.errorResponseCode,
-                    );
+                    const code =
+                        responseTracking.errorTracking.errorResponseCode;
                     await sendErrorEventToTinybird(
                         {
                             timestamp: endTime.toISOString(),
@@ -1193,19 +1192,7 @@ function zeroUsageNote(
     };
 }
 
-// Providers can put arbitrary text in an error code.
-function streamErrorCode(code: string | undefined) {
-    switch (code) {
-        case "usage_missing":
-        case "usage_invalid":
-        case "upstream_stream_error":
-            return code;
-        default:
-            return "upstream_finish_reason_error";
-    }
-}
-
-function streamErrorClass(code: string): string {
+function streamErrorClass(code: string | undefined): string {
     if (code === "usage_missing" || code === "usage_invalid") {
         return "UpstreamUsageError";
     }

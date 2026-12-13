@@ -702,6 +702,15 @@ describe("Pollinations server-owned defaults", () => {
             new Blob(["WebM sample audio"], { type: "audio/webm;codecs=opus" }),
         );
 
+        await client.transcribe(
+            new Blob(["M4A sample audio"], {
+                type: "audio/mp4;codecs=mp4a.40.2",
+            }),
+        );
+        await client.transcribe(
+            new Blob(["X-MP4 sample audio"], { type: "audio/x-mp4" }),
+        );
+
         const files = fetchMock.mock.calls.map(
             ([, request]) =>
                 ((request as RequestInit).body as FormData).get("file") as File,
@@ -711,15 +720,20 @@ describe("Pollinations server-owned defaults", () => {
             "audio.mp3",
             "audio.wav",
             "audio.webm",
+            "audio.m4a",
+            "audio.m4a",
         ]);
         expect(files.map((file) => file.type)).toEqual([
             "audio/wav",
             "audio/mpeg",
             "audio/wav",
             "audio/webm;codecs=opus",
+            "audio/mp4;codecs=mp4a.40.2",
+            "audio/x-mp4",
         ]);
         expect(await files[2].text()).toBe("RIFF sample audio");
         expect(await files[3].text()).toBe("WebM sample audio");
+        expect(await files[4].text()).toBe("M4A sample audio");
     });
 });
 

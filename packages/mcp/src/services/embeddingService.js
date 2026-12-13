@@ -9,14 +9,31 @@ import {
 import { validateEmbeddingModel } from "../utils/models.js";
 
 const contentPartSchema = z.union([
-    z.object({ type: z.literal("text"), text: z.string() }),
+    z.object({ type: z.literal("text"), text: z.string().min(1) }),
     z.object({
         type: z.literal("image_url"),
         image_url: z.object({ url: z.string() }),
     }),
     z.object({
         type: z.literal("input_audio"),
-        input_audio: z.object({ data: z.string(), format: z.string() }),
+        input_audio: z.object({
+            data: z.string(),
+            format: z.enum([
+                "mp3",
+                "mpeg",
+                "wav",
+                "x-wav",
+                "aiff",
+                "aac",
+                "ogg",
+                "oga",
+                "flac",
+                "mp4",
+                "m4a",
+                "webm",
+                "opus",
+            ]),
+        }),
     }),
     z.object({
         type: z.literal("video_url"),
@@ -59,16 +76,17 @@ export const embeddingTools = [
         {
             input: z
                 .union([
-                    z.string(),
-                    z.array(z.string()).max(32),
+                    z.string().min(1),
+                    z.array(z.string().min(1)).min(1).max(32),
                     contentPartSchema,
-                    z.array(contentPartSchema),
+                    z.array(contentPartSchema).min(1),
                 ])
                 .describe(
                     "Text, up to 32 strings, or text/image/audio/video content parts",
                 ),
             model: z
                 .string()
+                .min(1)
                 .optional()
                 .describe(
                     "Embedding model. Use listModels with type=embedding",

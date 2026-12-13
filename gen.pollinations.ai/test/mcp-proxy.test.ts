@@ -149,6 +149,7 @@ test("lists the MCP servers exposed through Gen", async () => {
         data: [
             {
                 id: "pollinations",
+                agents: true,
                 alpha: true,
                 name: "Pollinations",
                 description:
@@ -162,6 +163,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "ask-jev",
+                agents: true,
                 alpha: true,
                 name: "Ask Jev",
                 description:
@@ -175,6 +177,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "ffmpeg",
+                agents: true,
                 alpha: true,
                 name: "FFmpeg",
                 description:
@@ -196,6 +199,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "exa",
+                agents: true,
                 alpha: true,
                 name: "Exa Search",
                 description:
@@ -227,6 +231,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "composio",
+                agents: false,
                 alpha: true,
                 name: "Connectors",
                 description:
@@ -249,6 +254,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "computer",
+                agents: true,
                 alpha: true,
                 name: "Computer",
                 description:
@@ -271,6 +277,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "machines",
+                agents: true,
                 alpha: true,
                 name: "Machines",
                 description:
@@ -284,6 +291,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "calculators",
+                agents: true,
                 alpha: true,
                 name: "Calculators",
                 description:
@@ -296,6 +304,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "network",
+                agents: true,
                 alpha: true,
                 name: "Network",
                 description:
@@ -308,6 +317,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "packages",
+                agents: true,
                 alpha: true,
                 name: "Packages",
                 description:
@@ -320,6 +330,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "news",
+                agents: true,
                 alpha: true,
                 name: "News & Feeds",
                 description:
@@ -332,6 +343,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "research",
+                agents: true,
                 alpha: true,
                 name: "Research",
                 description:
@@ -345,6 +357,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "pollinations-code",
+                agents: false,
                 alpha: true,
                 name: "Pollinations Code",
                 description:
@@ -358,6 +371,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "repo",
+                agents: true,
                 alpha: true,
                 name: "Pollinations Repo",
                 description:
@@ -389,6 +403,7 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
             {
                 id: "visuals",
+                agents: true,
                 alpha: true,
                 name: "Visuals",
                 description:

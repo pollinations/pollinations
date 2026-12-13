@@ -106,8 +106,12 @@ are left untouched.
 
 ### Use with hosted agents
 
-Add MCP servers to an agent in
-[My listings](https://enter.pollinations.ai/my-models).
+The public [`GET /mcp`](https://gen.pollinations.ai/mcp) catalog lists all
+hosted servers. Only servers with `agents: true` can be selected for a prompt agent.
+
+Choose servers for each prompt agent in [My listings](https://enter.pollinations.ai/my-models).
+Through the API, read `mcpServers` with `GET /account/agents/{id}` and update it
+with `PATCH /account/agents/{id}`. Set it to `[]` to disable all servers for that agent.
 
 ### Connect a client
 

@@ -80,6 +80,28 @@ export const AGENT_FIELD_DESCRIPTIONS = {
         'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
 };
 
+export const PublicPriceInfoSchema = z.object({
+    name: z.string(),
+    label: z.string(),
+    kind: z.string(),
+    price: z.string(),
+    currency: z.literal("pollen"),
+    quantity: z.number().positive(),
+    unit: z.string(),
+    suffix: z.string().optional(),
+    option: z
+        .object({
+            group: z.string(),
+            value: z.string(),
+            label: z.string(),
+            default: z.boolean().optional(),
+            groupLabel: z.string().optional(),
+            valueLabel: z.string().optional(),
+            unit: z.string().optional(),
+        })
+        .optional(),
+});
+
 export const ModelInfoSchema = z.object({
     name: z.string(),
     aliases: z.array(z.string()),
@@ -141,31 +163,7 @@ export const ModelInfoSchema = z.object({
             }),
         )
         .optional(),
-    pricing_adjustments: z
-        .array(
-            z.object({
-                name: z.string(),
-                label: z.string(),
-                kind: z.string(),
-                price: z.string(),
-                currency: z.literal("pollen"),
-                quantity: z.number().positive(),
-                unit: z.string(),
-                suffix: z.string().optional(),
-                option: z
-                    .object({
-                        group: z.string(),
-                        value: z.string(),
-                        label: z.string(),
-                        default: z.boolean().optional(),
-                        groupLabel: z.string().optional(),
-                        valueLabel: z.string().optional(),
-                        unit: z.string().optional(),
-                    })
-                    .optional(),
-            }),
-        )
-        .optional(),
+    pricing_adjustments: z.array(PublicPriceInfoSchema).optional(),
     resolutions: z.array(z.string()).optional(),
     aspect_ratios: z
         .array(z.enum(ASPECT_RATIOS))

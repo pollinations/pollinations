@@ -13,6 +13,11 @@ Discover available models with pricing, capabilities, and metadata. No authentic
 | `GET /embeddings/models` | Embedding models with supported modalities |
 | `GET /3d/models` | 3D Generation models with supported modalities |
 
+Use `GET /models?agent=true` to find agents. For prompt agents, `mcp_servers`
+lists the configured MCP server IDs. An empty array means none are enabled.
+The field is absent when Gen cannot see an agent's tools. In `GET /mcp`,
+`agents: true` marks servers eligible for prompt agents.
+
 ### Filters
 
 All model list endpoints above accept the same optional `source` filter:

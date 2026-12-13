@@ -27,7 +27,7 @@ An agent combines catalog fields with its runtime configuration:
 | `visibility` | No | `private` by default, or `public` with publisher access. |
 | `systemPrompt` | Yes | Instructions for the agent, from 1 to 8,000 characters. |
 | `baseModel` | Yes | A text model ID from [`GET /v1/models`](https://gen.pollinations.ai/v1/models). |
-| `mcpServers` | No | Server `id` values from the live [`GET /mcp`](https://gen.pollinations.ai/mcp) catalog, except `composio`: agents can't use Connectors. Read each server's description and pricing before enabling it. |
+| `mcpServers` | No | Server IDs from [`GET /mcp`](https://gen.pollinations.ai/mcp) where `agents` is `true`. Read each server's description and pricing before enabling it. |
 
 Example `agent.json`:
 
@@ -39,15 +39,16 @@ Example `agent.json`:
 }
 ```
 
-List the servers without an API key:
+List eligible server IDs without an API key using `jq`.
 
 ```bash
-curl https://gen.pollinations.ai/mcp
+curl -fsS https://gen.pollinations.ai/mcp | jq -r '.data[] | select(.agents) | .id'
 ```
 
-Use each `data` entry's `id`, such as `machines` for Linux sandboxes, not its display `name` or `url`.
-
-Send only the fields to change; omitted fields keep their current values. You can also change the name, title, description, or visibility.
+Read your prompt agent's current `mcpServers` with `GET /account/agents/{id}`.
+Send the updated list with `PATCH /account/agents/{id}`. An empty list disables
+all MCP servers for that agent. Omitted fields keep their current values.
+You can also change the name, title, description, or visibility.
 
 ### Tips
 

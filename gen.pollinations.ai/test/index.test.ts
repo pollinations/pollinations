@@ -446,6 +446,8 @@ describe("gen worker routing", () => {
             );
             expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
             expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+            expect(body).toContain(`(${origin}/models?agent=true)`);
+            expect(body).toContain(`(${origin}/mcp)`);
         },
     );
 

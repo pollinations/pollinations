@@ -66,6 +66,6 @@ Copy this folder and edit `agent.json`:
    agent's box stays separate from Barnaby's.
 3. **New brain** — swap `baseModel` for any text model from
    [`GET /v1/models`](https://gen.pollinations.ai/v1/models) that supports tools.
-4. **Extra tools** — add ids to `mcpServers` from [`GET /mcp`](https://gen.pollinations.ai/mcp).
+4. **Extra tools** — add server IDs to `mcpServers` from [`GET /mcp`](https://gen.pollinations.ai/mcp) where `agents` is `true`.
 
 That's the whole agent. 🐦‍⬛

@@ -18,6 +18,7 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    AGENT_MCP_SERVER_IDS,
     COMPOSIO_ROUTER_TOOLS,
     COMPOSIO_TOOL_CALL_COST,
     EXA_CONTENTS_PRICE_PER_PAGE,
@@ -30,6 +31,7 @@ import {
     MCP_USER_ID_HEADER,
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
+import { PublicPriceInfoSchema } from "@shared/registry/model-info.ts";
 import {
     priceToEventParams,
     type TinybirdEvent,
@@ -39,6 +41,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { describeRoute, resolver } from "hono-openapi";
+import { z } from "zod";
 import type { Env } from "@/env.ts";
 import { auth } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
@@ -281,22 +285,61 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
+const McpCatalogSchema = z.object({
+    data: z.array(
+        z.object({
+            id: z.string(),
+            name: z.string(),
+            description: z.string(),
+            alpha: z.boolean().optional(),
+            agents: z
+                .boolean()
+                .describe(
+                    "True if this server can be selected in a prompt agent's mcpServers list.",
+                ),
+            url: z.url(),
+            pricing: z.object({
+                description: z.string().optional(),
+                rates: z.array(PublicPriceInfoSchema),
+            }),
+        }),
+    ),
+});
+
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
-    .get("/mcp", (c) =>
-        c.json({
-            data: MCP_SERVERS.map((server) => ({
-                id: server.id,
-                name: server.name,
-                description: server.description,
-                alpha: server.alpha,
-                url: `${getPublicOrigin(c)}/mcp/${server.id}`,
-                pricing: getMcpPricingInfo(server),
-            })),
+    .get(
+        "/mcp",
+        describeRoute({
+            tags: ["MCP Servers"],
+            security: [],
+            summary: "List Hosted MCP Servers",
+            responses: {
+                200: {
+                    description: "MCP servers with endpoint URLs and pricing",
+                    content: {
+                        "application/json": {
+                            schema: resolver(McpCatalogSchema),
+                        },
+                    },
+                },
+            },
         }),
+        (c) =>
+            c.json({
+                data: MCP_SERVERS.map((server) => ({
+                    id: server.id,
+                    name: server.name,
+                    description: server.description,
+                    alpha: server.alpha,
+                    agents: AGENT_MCP_SERVER_IDS.includes(server.id),
+                    url: `${getPublicOrigin(c)}/mcp/${server.id}`,
+                    pricing: getMcpPricingInfo(server),
+                })),
+            }),
     )
     .use("/mcp/:serverId", auth())
     .post("/mcp/:serverId", async (c, next) => {

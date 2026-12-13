@@ -709,10 +709,11 @@ describe("docs routes", () => {
         expect(amountList.get.tags).toEqual(["x402 Prepaid Keys"]);
         expect(amountList.get.security).toEqual([]);
 
-        // Model discovery is readable without a key, so every listing route
+        // Model and MCP discovery are public, so every listing route
         // must say so instead of inheriting the spec-level bearer requirement.
         for (const path of [
             "/models",
+            "/mcp",
             "/v1/models",
             "/v1/models/{model}",
             "/text/models",

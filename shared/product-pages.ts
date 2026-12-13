@@ -20,6 +20,7 @@ export const enterPages = [
     "/sandboxes",
     "/quests",
     "/activity",
+    "/media",
     "/account",
 ] as const;
 

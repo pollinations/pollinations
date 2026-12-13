@@ -17,7 +17,7 @@ const FINISHED_WEEK_CACHE_TTL = 7 * 86400;
 // traffic classification in generation_events_classified, keeps serving old
 // results for up to FINISHED_WEEK_CACHE_TTL because a Worker redeploy does not
 // clear the cache — bump this in the same commit as the change.
-const TINYBIRD_CACHE_VERSION = "8";
+const TINYBIRD_CACHE_VERSION = "9";
 
 async function fetchTinybird(
     env: Env["Bindings"],

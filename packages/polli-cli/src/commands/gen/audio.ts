@@ -116,6 +116,7 @@ export function createAudioCommand() {
 
             // Before the paid request, so a bad --output folder costs nothing.
             prepareOutputPath(output);
+            if (opts.timestamps) prepareOutputPath(`${output}.json`);
             if (isHuman) printInfo("Generating audio...");
 
             try {

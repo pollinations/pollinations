@@ -4,7 +4,10 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
+import { hashIp } from "@shared/client-ip.ts";
+import { requestId } from "@shared/middleware/request-id.ts";
 import { rateLimit } from "@shared/rate-limit.ts";
+import { recordDenial } from "@shared/rate-limit-metrics.ts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
@@ -68,6 +71,86 @@ describe("edge rate limit", () => {
         } finally {
             prepare.mockRestore();
         }
+    });
+
+    it.each([401, 429])(
+        "records a final %i without request content or double-counting the limiter",
+        async (status) => {
+            const writeDataPoint = vi.fn();
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    "https://gen.pollinations.ai/mcp/private-marker?x=private-marker",
+                    {
+                        method: "POST",
+                        headers: {
+                            "CF-Connecting-IP": "::ffff:203.0.113.7",
+                            "X-Request-ID": "private-marker",
+                            "Content-Type": "application/json",
+                            Authorization: "Bearer pk_private-marker",
+                        },
+                        body: JSON.stringify({ prompt: "private-marker" }),
+                    },
+                ),
+                {
+                    ...env,
+                    EDGE_RATE_LIMITER: limiter(status === 429 ? 0 : 10),
+                    REFUSAL_METRICS: { writeDataPoint },
+                    REFUSAL_SERVICE: "gen",
+                },
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(status);
+            const id = response.headers.get("X-Request-ID");
+            expect(id).toBeTruthy();
+            expect(writeDataPoint).toHaveBeenLastCalledWith({
+                doubles: [0, status, 1],
+                indexes: [`gen:response:${status}`],
+                blobs: [
+                    "gen",
+                    "/mcp/:serverId",
+                    `response:${status}`,
+                    expect.any(String),
+                    id,
+                    await hashIp("203.0.113.7", env.BETTER_AUTH_SECRET),
+                ],
+            });
+            expect(writeDataPoint).toHaveBeenCalledTimes(
+                status === 429 ? 2 : 1,
+            );
+            expect(JSON.stringify(writeDataPoint.mock.calls)).not.toMatch(
+                /private-marker|203\.0\.113/,
+            );
+            if (status === 429)
+                expect(response.headers.get("Retry-After")).toBe("10");
+        },
+    );
+
+    it("skips allowed traffic and preserves a 403 when telemetry fails", async () => {
+        const writeDataPoint = vi.fn(() => {
+            throw new Error("unavailable");
+        });
+        const bindings = {
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "gen",
+            BETTER_AUTH_SECRET: "test-only",
+        };
+        const routes = new Hono()
+            .use(requestId())
+            .use(recordDenial)
+            .get("/allowed", (c) => c.text("ok"))
+            .get("/forbidden", (c) => c.text("denied", 403));
+        expect((await routes.request("/allowed", {}, bindings)).status).toBe(
+            200,
+        );
+        expect(writeDataPoint).not.toHaveBeenCalled();
+        expect((await routes.request("/forbidden", {}, bindings)).status).toBe(
+            403,
+        );
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ doubles: [0, 403, 1] }),
+        );
     });
 
     it("records the matched endpoint and colo without caller data, even before auth", async () => {

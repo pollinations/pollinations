@@ -121,4 +121,46 @@ describe("gen embeddings", () => {
         ).rejects.toThrow("exit 1");
         expect(fetch).not.toHaveBeenCalled();
     });
+    it("sends a batch of 32 texts in one request", async () => {
+        const { requests } = prepare(false);
+        const inputs = Array.from({ length: 32 }, (_, i) => `input ${i}`);
+        await createEmbeddingsCommand().parseAsync(inputs, { from: "user" });
+        expect(requests).toHaveLength(1);
+        expect(requests[0].input).toEqual(inputs);
+    });
+
+    it("rejects batches beyond 32 texts before requesting embeddings", async () => {
+        const { requests } = prepare(false);
+        const error = vi
+            .spyOn(process.stderr, "write")
+            .mockImplementation(() => true);
+        const inputs = Array.from({ length: 33 }, (_, i) => `input ${i}`);
+        await expect(
+            createEmbeddingsCommand().parseAsync(inputs, { from: "user" }),
+        ).rejects.toThrow("exit 1");
+        expect(requests).toHaveLength(0);
+        expect(error.mock.calls.flat().join("")).toContain("32 texts");
+    });
+    it("rejects more than 32 nonblank lines from stdin", async () => {
+        const { requests } = prepare(false);
+        const { Readable } = await import("node:stream");
+        const originalStdin = process.stdin;
+        const inputs = Array.from({ length: 33 }, (_, i) => `input ${i}`);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        Object.defineProperty(process, "stdin", {
+            configurable: true,
+            value: Readable.from([Buffer.from(inputs.join("\n"))]),
+        });
+        try {
+            await expect(
+                createEmbeddingsCommand().parseAsync([], { from: "user" }),
+            ).rejects.toThrow("exit 1");
+            expect(requests).toHaveLength(0);
+        } finally {
+            Object.defineProperty(process, "stdin", {
+                configurable: true,
+                value: originalStdin,
+            });
+        }
+    });
 });

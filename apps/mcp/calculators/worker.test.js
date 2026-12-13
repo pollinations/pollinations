@@ -2748,6 +2748,28 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
     );
 });
 
+test("next_rrule_runs does not move a weekly occurrence from a skipped date", async (t) => {
+    const client = await clientFor(t);
+    const args = {
+        rrule: "FREQ=WEEKLY;BYDAY=FR;COUNT=3",
+        dtstart: "2011-12-23T09:00:00",
+        timezone: "Pacific/Apia",
+        count: 3,
+    };
+    const all = await call(client, "next_rrule_runs", args);
+    const after = await call(client, "next_rrule_runs", {
+        ...args,
+        after: "2012-01-01T00:00:00Z",
+    });
+    const times = (result) => result.runs.map((run) => run.utc);
+    assert.deepEqual(times(all), [
+        "2011-12-23T19:00:00Z",
+        "2012-01-05T19:00:00Z",
+        "2012-01-12T19:00:00Z",
+    ]);
+    assert.deepEqual(times(after), times(all).slice(1));
+});
+
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {
     const client = await clientFor(t);
     // Cell edges belong to the upper cell: (0,0) encodes as s0000000, not 7zzzzzz.

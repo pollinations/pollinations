@@ -593,6 +593,16 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                       .toZonedDateTime(timezone, {
                           disambiguation: "compatible",
                       });
+            // A whole skipped local date has no occurrence, even if the
+            // following day is not itself a candidate of this rule.
+            if (
+                !zdt.toPlainDate().equals(candidateDate) &&
+                !candidateDate
+                    .toZonedDateTime(timezone)
+                    .toPlainDate()
+                    .equals(candidateDate)
+            )
+                continue;
             const inst = zdt.toInstant();
 
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;

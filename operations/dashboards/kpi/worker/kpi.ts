@@ -5,6 +5,40 @@ import type { Env } from "./env.ts";
 const DATA_START_TIMESTAMP_SEC = Date.UTC(2025, 9, 1) / 1000;
 
 const MAX_WEEKS_BACK = 20;
+const TINYBIRD_FETCH_TIMEOUT_MS = 15_000;
+const GITHUB_FETCH_TIMEOUT_MS = 10_000;
+const MAX_ERROR_BODY_BYTES = 4096;
+
+async function readBoundedErrorText(res: Response): Promise<string> {
+    if (!res.body) return "";
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const remaining = MAX_ERROR_BODY_BYTES - total;
+            if (value.byteLength >= remaining) {
+                chunks.push(value.subarray(0, remaining));
+                total += remaining;
+                await reader.cancel();
+                break;
+            }
+            chunks.push(value);
+            total += value.byteLength;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(merged);
+}
 
 // Helper to fetch from Tinybird with caching, retry, and error logging
 // Uses Cloudflare Cache API to avoid hammering Tinybird on concurrent page loads
@@ -49,7 +83,7 @@ async function fetchTinybird(
 
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            const res = await fetch(url, { headers });
+            const res = await fetch(url, { headers, signal: AbortSignal.timeout(TINYBIRD_FETCH_TIMEOUT_MS) });
             if (res.ok) {
                 const json = (await res.json()) as { data: unknown[] };
                 // Cache successful responses at the edge
@@ -61,7 +95,7 @@ async function fetchTinybird(
                 await cache.put(cacheKey, cacheResponse);
                 return { data: json.data };
             }
-            const body = await res.text();
+            const body = await readBoundedErrorText(res);
             const errorDetail = `pipe=${pipe} params=${JSON.stringify(params)} status=${res.status} body=${body.slice(0, 500)}`;
             console.error(
                 `[Tinybird] FAILED attempt ${attempt + 1}/2: ${errorDetail}`,
@@ -207,13 +241,14 @@ kpiRoutes.get("/activations", async (c) => {
 });
 
 // Helper: parse weeks_back from query, capped at MAX_WEEKS_BACK
-function parseWeeksBack(
+export function parseWeeksBack(
     c: { req: { query: (k: string) => string | undefined } },
     fallback = 12,
 ): number {
     const raw = c.req.query("weeks_back");
     const parsed = raw ? parseInt(raw, 10) : fallback;
-    return Math.min(Number.isNaN(parsed) ? fallback : parsed, MAX_WEEKS_BACK);
+    const bounded = Number.isNaN(parsed) ? fallback : parsed;
+    return Math.max(0, Math.min(bounded, MAX_WEEKS_BACK));
 }
 
 // Tinybird: WAU — fetched week-by-week to avoid 10s timeout
@@ -383,6 +418,7 @@ async function fetchPublicGithub(url: string): Promise<Response> {
     if (cached) return cached;
     const response = await fetch(url, {
         headers: { "User-Agent": "KPI-Dashboard" },
+        signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
     });
     if (response.ok) {
         const stored = new Response(response.clone().body, {

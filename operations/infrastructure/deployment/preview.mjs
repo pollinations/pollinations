@@ -1,5 +1,5 @@
-// Copied beside the Vite entry point. Expose only public reads and the
-// isolated Enter login, with no arbitrary client IDs or callbacks.
+// Copied beside the Vite entry point. Keep generation, billing, provider
+// linking, and account deletion closed while testing the account dashboard.
 import worker from "./index.js";
 
 export * from "./index.js";
@@ -20,7 +20,7 @@ const routes = {
     ],
 };
 
-async function previewLogin(request, env, ctx) {
+async function dashboard(request, env, ctx) {
     const url = new URL(request.url);
     if (url.origin !== env.BETTER_AUTH_URL) return;
     const { pathname, search } = url;
@@ -31,10 +31,25 @@ async function previewLogin(request, env, ctx) {
         "Referrer-Policy": "same-origin",
     };
     if (request.method === "GET") {
+        if (
+            pathname.startsWith("/assets/") ||
+            /^\/(?:favicon[\w.-]*|apple-touch-icon[\w.-]*|manifest\.webmanifest)$/.test(
+                pathname,
+            )
+        ) {
+            return env.DASHBOARD.fetch(request);
+        }
+        if (
+            pathname === "/api/auth/get-session" &&
+            request.headers.get("Sec-Fetch-Site") === "same-origin"
+        ) {
+            return worker.fetch(request, env, ctx);
+        }
         if (pathname === "/api/auth/callback/google") {
             return worker.fetch(request, env, ctx);
         }
-        if (pathname !== "/" && pathname !== "/error") return;
+        const pageRequest = pathname === "/account" || pathname === "/keys";
+        if (!pageRequest && pathname !== "/" && pathname !== "/error") return;
         const session = await worker.fetch(
             new Request(new URL("/api/auth/get-session", url), request),
             env,
@@ -48,16 +63,29 @@ async function previewLogin(request, env, ctx) {
         const user = (await session.json())?.user;
         const signedIn =
             user?.email?.toLowerCase() === env.STAGING_ALLOWED_EMAILS;
+        if (signedIn) {
+            if (!pageRequest)
+                return Response.redirect(new URL("/account", url), 302);
+            const asset = await env.DASHBOARD.fetch(request);
+            const response = new Response(asset.body, asset);
+            for (const [name, value] of Object.entries(headers))
+                response.headers.set(name, value);
+            response.headers.set(
+                "Content-Security-Policy",
+                `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+            );
+            return response;
+        }
         const error = pathname === "/error" || url.searchParams.has("error");
         const page = `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pollinations · Staging</title>
 <style>body{font:18px system-ui;max-width:28rem;margin:14vh auto;padding:1.5rem;color:#1b271c;background:#f8faf5}button{background:#1b271c;color:white;border:0;border-radius:2rem;padding:.8rem 1.4rem;font:inherit;cursor:pointer}</style>
 <main><small>Pollinations · Isolated staging</small>
-<h1>${signedIn ? "Signed in" : "Test sign-in"}</h1>
-<p>${error ? "Sign-in failed. Use an invited Google account." : signedIn ? "Your staging session is active." : "Only invited Google accounts can sign in."}</p>
-<form method="post" action="/api/auth/${signedIn ? "sign-out" : "sign-in/social"}">
-<button>${signedIn ? "Sign out" : "Continue with Google"}</button></form></main></html>`;
+<h1>Test sign-in</h1>
+<p>${error ? "Sign-in failed. Use an invited Google account." : "Only invited Google accounts can sign in."}</p>
+<form method="post" action="/api/auth/sign-in/social">
+<button>Continue with Google</button></form></main></html>`;
         return new Response(page, {
             headers: {
                 ...headers,
@@ -67,28 +95,28 @@ async function previewLogin(request, env, ctx) {
             },
         });
     }
-    const login = pathname === "/api/auth/sign-in/social";
-    if (
-        request.method !== "POST" ||
-        search ||
-        (!login && pathname !== "/api/auth/sign-out")
-    )
-        return;
+    if (request.method !== "POST" || search) return;
     if (request.headers.get("Origin") !== url.origin)
         return new Response(null, { status: 403, headers });
+    if (
+        pathname === "/api/session-token" ||
+        pathname === "/api/auth/sign-out"
+    ) {
+        return worker.fetch(request, env, ctx);
+    }
+    if (pathname !== "/api/auth/sign-in/social") return;
     // Both destinations and the provider are fixed, regardless of form data.
     const post = new Request(request, {
         method: "POST",
-        body: JSON.stringify(
-            login
-                ? { provider: "google", callbackURL: `${env.BETTER_AUTH_URL}/` }
-                : {},
-        ),
+        body: JSON.stringify({
+            provider: "google",
+            callbackURL: `${env.BETTER_AUTH_URL}/account`,
+        }),
     });
     post.headers.set("Content-Type", "application/json");
     const response = await worker.fetch(post, env, ctx);
     if (!response.ok) return response;
-    const location = login ? response.headers.get("Location") : "/";
+    const location = response.headers.get("Location");
     if (!location)
         return new Response("Sign-in unavailable", { status: 503, headers });
     const redirect = new Response(null, {
@@ -98,6 +126,38 @@ async function previewLogin(request, env, ctx) {
     redirect.headers.set("Location", location);
     redirect.headers.set("Cache-Control", "private, no-store");
     return redirect;
+}
+
+// Gen forwards these calls through the ENTER binding, adding /api to the path.
+// Both layers keep their usual authentication, permissions and rate limits.
+function accountRoute(request, env, pathname) {
+    const path =
+        env.PREVIEW_SERVICE === "gen"
+            ? pathname
+            : pathname.replace(/^\/api\//, "/");
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== env.BETTER_AUTH_URL) return false;
+    const method =
+        request.method === "OPTIONS"
+            ? request.headers.get("Access-Control-Request-Method")
+            : request.method;
+    if (method === "GET")
+        return [
+            "/account/profile",
+            "/account/balance",
+            "/account/apps",
+            "/account/keys",
+            "/account/key",
+        ].includes(path);
+    if (method === "POST")
+        return (
+            path === "/account/keys" ||
+            /^\/account\/keys\/[\w-]+\/rotate$/.test(path)
+        );
+    return (
+        (method === "DELETE" || method === "PATCH") &&
+        /^\/account\/keys\/[\w-]+$/.test(path)
+    );
 }
 
 export default {
@@ -112,8 +172,15 @@ export default {
             env.GOOGLE_CLIENT_SECRET &&
             !request.headers.has("Authorization")
         ) {
-            const response = await previewLogin(request, env, ctx);
+            const response = await dashboard(request, env, ctx);
             if (response) return response;
+        }
+        if (
+            !search &&
+            !request.headers.has("Cookie") &&
+            accountRoute(request, env, pathname)
+        ) {
+            return worker.fetch(request, env, ctx);
         }
         if (
             request.method !== "GET" ||

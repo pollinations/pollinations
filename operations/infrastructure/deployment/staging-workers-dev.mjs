@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { parseLogLevel } from "@logtape/logtape";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
 
 // Separate from deploy:staging until the custom domains move. Never deploy
@@ -75,10 +76,17 @@ function deployApi(name) {
         compatibility_date,
         compatibility_flags,
         ratelimits,
+        ...(name === "enter" && {
+            assets: {
+                directory: "../client",
+                binding: "DASHBOARD",
+                run_worker_first: true,
+            },
+        }),
         vars: {
             ENVIRONMENT: "staging",
             STAGING_ALLOWED_EMAILS: "elliot@pollinations.ai",
-            LOG_LEVEL: "warn",
+            LOG_LEVEL: parseLogLevel("warning"),
             LOG_FORMAT: "json",
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
             GEN_BASE_URL: STAGING_WORKERS.gen,

@@ -32,6 +32,7 @@ import {
     OutOfPollenBanner,
 } from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
+import { isolatedStaging } from "../config.ts";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -158,9 +159,13 @@ function DashboardLayout() {
     return (
         <DashboardShell
             navItems={
-                data.user || data.sessionUnavailable
-                    ? DASHBOARD_NAV_ITEMS
-                    : SIGNED_OUT_NAV_ITEMS
+                isolatedStaging
+                    ? DASHBOARD_NAV_ITEMS.filter(
+                          (item) => item.id === "keys" || item.id === "account",
+                      )
+                    : data.user || data.sessionUnavailable
+                      ? DASHBOARD_NAV_ITEMS
+                      : SIGNED_OUT_NAV_ITEMS
             }
             accountName={user?.name || data.githubUsername}
             githubAvatarUrl={data.user?.image || ""}
@@ -206,22 +211,44 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {data.user && (
-                <Suspense fallback={null}>
-                    <Await promise={data.balance}>
-                        {(balance) =>
-                            // One banner: out of credit, it also carries the
-                            // request limit. The Credits page already shows
-                            // the balance, so there only the limit.
-                            balance &&
-                            (!onPollenPage && isOutOfCredit(balance) ? (
-                                <OutOfPollenBanner {...balance} />
-                            ) : (
-                                <RequestLimitBanner {...balance} />
-                            ))
-                        }
-                    </Await>
-                </Suspense>
+            {isolatedStaging ? (
+                <div className="mb-4 rounded-lg bg-theme-bg-subtle px-4 py-3 text-sm">
+                    <strong>Isolated staging</strong> · Generation and billing
+                    disabled
+                    <Suspense fallback={null}>
+                        <Await promise={data.balance}>
+                            {(balance) =>
+                                balance && (
+                                    <span>
+                                        {" "}
+                                        ·{" "}
+                                        {balance.tierBalance +
+                                            balance.packBalance}{" "}
+                                        test Pollen
+                                    </span>
+                                )
+                            }
+                        </Await>
+                    </Suspense>
+                </div>
+            ) : (
+                data.user && (
+                    <Suspense fallback={null}>
+                        <Await promise={data.balance}>
+                            {(balance) =>
+                                // One banner: out of credit, it also carries the
+                                // request limit. The Credits page already shows
+                                // the balance, so there only the limit.
+                                balance &&
+                                (!onPollenPage && isOutOfCredit(balance) ? (
+                                    <OutOfPollenBanner {...balance} />
+                                ) : (
+                                    <RequestLimitBanner {...balance} />
+                                ))
+                            }
+                        </Await>
+                    </Suspense>
+                )
             )}
             {outagePageTitle ? (
                 <Section title={outagePageTitle}>

@@ -35,6 +35,32 @@ if (process.argv.includes("--login")) {
             `${enter}/api/auth/callback/google`,
     );
     assert.ok(start.headers.has("set-cookie"));
+    for (const path of ["/account", "/keys"]) {
+        const signedOut = await check(enter + path);
+        assert.match(await signedOut.text(), /Continue with Google/);
+        assert.match(signedOut.headers.get("cache-control") ?? "", /no-store/);
+    }
+    await check(`${enter}/api/session-token`, 403, {
+        method: "POST",
+        headers: { Origin: gen },
+    });
+    await check(`${gen}/account/keys`, 401);
+    const preflight = await check(`${gen}/account/keys`, 204, {
+        method: "OPTIONS",
+        headers: {
+            Origin: enter,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    });
+    assert.match(
+        preflight.headers.get("access-control-allow-headers") ?? "",
+        /authorization/i,
+    );
+    await check(`${gen}/account/keys`, 403, {
+        method: "POST",
+        headers: { Origin: "https://example.org" },
+    });
 }
 const site = await check("https://website.myceli-staging.workers.dev/");
 assert.match(await site.text(), /Staging preview/);

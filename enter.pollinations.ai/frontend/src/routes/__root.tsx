@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Analytics } from "../components/analytics.tsx";
+import { isolatedStaging } from "../config.ts";
 import { metaTags, NOT_FOUND_META, pageMeta } from "../page-meta.ts";
 
 type RouterContext = {};
@@ -42,7 +43,7 @@ function RootLayout() {
     return (
         <>
             <HeadContent />
-            <Analytics />
+            {!isolatedStaging && <Analytics />}
             <Outlet />
         </>
     );

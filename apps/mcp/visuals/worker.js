@@ -126,6 +126,15 @@ async function drawDiagram({ source, palette }) {
         mermaid.initialize({
             startOnLoad: false,
             securityLevel: "strict",
+            secure: [
+                "secure",
+                "securityLevel",
+                "startOnLoad",
+                "maxTextSize",
+                "htmlLabels",
+                "maxEdges",
+                "themeCSS",
+            ],
             theme: "dark",
             themeVariables: { background: palette.bg },
         });
@@ -191,7 +200,20 @@ async function drawAndCapture(page, draw, input) {
     // An element screenshot is not clipped to the viewport, so a wide facet
     // grid or a long table is measured before it is captured.
     const element = await page.$("#out");
-    const { width, height } = await element.boundingBox();
+    const box = element ? await element.boundingBox() : null;
+    if (
+        !box ||
+        !Number.isFinite(box.width) ||
+        !Number.isFinite(box.height) ||
+        box.width <= 0 ||
+        box.height <= 0
+    ) {
+        throw new ToolFailure(
+            422,
+            "The visual rendered with no visible area. Check that the input produces visible content.",
+        );
+    }
+    const { width, height } = box;
     if (
         width > MAX_IMAGE_SIDE ||
         height > MAX_IMAGE_SIDE ||

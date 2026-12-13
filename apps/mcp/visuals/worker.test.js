@@ -18,6 +18,7 @@ const PNG = new Uint8Array([137, 80, 78, 71]);
 function createHarness({
     evaluateError,
     evaluateHang,
+    evaluateDelayMs = 0,
     disconnect,
     box = { width: 600, height: 400 },
     launchError,
@@ -53,6 +54,11 @@ function createHarness({
             calls.scripts.push(content);
         },
         async evaluate() {
+            if (evaluateDelayMs > 0) {
+                await new Promise((resolve) =>
+                    setTimeout(resolve, evaluateDelayMs),
+                );
+            }
             if (disconnect) throw new Error("Protocol error: Target closed");
             if (evaluateHang) return new Promise(() => {});
             return evaluateError;
@@ -61,7 +67,14 @@ function createHarness({
             assert.equal(selector, "#out");
             return {
                 boundingBox: async () => box,
-                screenshot: async () => PNG,
+                screenshot: async () => {
+                    if (!box || box.width <= 0 || box.height <= 0) {
+                        throw new Error(
+                            "Node has either 0 width or 0 height",
+                        );
+                    }
+                    return PNG;
+                },
             };
         },
     };
@@ -310,6 +323,45 @@ test("a drawing that exceeds the render deadline is cut off at the deadline and 
     assert.equal(usage.status, "422");
     assert.ok(usage.seconds > 0, "the open browser time is billed");
     assert.ok(usage.cost > 0, "the timeout is billed, not free");
+    assert.equal(harness.calls.uploads.length, 0);
+    assert.equal(harness.calls.closed, 1);
+});
+
+test("a visual with a null bounding box is refused as 422 and bills its browser time", async () => {
+    const harness = createHarness({ box: null, evaluateDelayMs: 15 });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderDiagram",
+        arguments: { source: "graph TD; A-->B" },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /no visible area/);
+    const usage = charge(harness.calls);
+    assert.equal(usage.status, "422");
+    assert.ok(usage.seconds > 0, "the open browser time is billed");
+    assert.ok(usage.cost > 0, "a hidden/empty render is billed, not free");
+    assert.equal(harness.calls.uploads.length, 0);
+    assert.equal(harness.calls.closed, 1);
+});
+
+test("a visual with zero-area dimensions is refused as 422 and bills its browser time", async () => {
+    const harness = createHarness({
+        box: { width: 0, height: 0 },
+        evaluateDelayMs: 15,
+    });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /no visible area/);
+    const usage = charge(harness.calls);
+    assert.equal(usage.status, "422");
+    assert.ok(usage.seconds > 0, "the open browser time is billed");
+    assert.ok(usage.cost > 0, "a zero-area render is billed, not free");
     assert.equal(harness.calls.uploads.length, 0);
     assert.equal(harness.calls.closed, 1);
 });

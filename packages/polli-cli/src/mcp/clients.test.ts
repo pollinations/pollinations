@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import spawn from "cross-spawn";
 import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import spawn from "cross-spawn";
 import { commandExists } from "../harnesses/fs.js";
 import { hermesHome } from "../harnesses/hermes.js";
 import { BASE_URL } from "../lib/config.js";
@@ -487,12 +487,13 @@ describe("real Claude CLI", () => {
 describe("claude-code, gemini, and amp install without keys in argv", () => {
     const recordSpawns = async (run: () => Promise<void>) => {
         const spawnCalls: Array<{ command: string; args: string[] }> = [];
-        const spawnSync = vi.spyOn(spawn, "sync").mockImplementation(
-            ((command: string, args: readonly string[]) => {
-                spawnCalls.push({ command, args: [...args] });
-                return { status: 0, stdout: "", stderr: "" };
-            }) as unknown as typeof spawn.sync,
-        );
+        const spawnSync = vi.spyOn(spawn, "sync").mockImplementation(((
+            command: string,
+            args: readonly string[],
+        ) => {
+            spawnCalls.push({ command, args: [...args] });
+            return { status: 0, stdout: "", stderr: "" };
+        }) as unknown as typeof spawn.sync);
         try {
             await run();
         } finally {
@@ -533,7 +534,10 @@ describe("claude-code, gemini, and amp install without keys in argv", () => {
         // Gemini CLI 0.73.0 `gemini mcp add --transport http` shape.
         expect(
             JSON.parse(
-                readFileSync(join(ctx.home, ".gemini", "settings.json"), "utf8"),
+                readFileSync(
+                    join(ctx.home, ".gemini", "settings.json"),
+                    "utf8",
+                ),
             ),
         ).toEqual({
             mcpServers: {
@@ -632,7 +636,10 @@ describe("claude-code, gemini, and amp install without keys in argv", () => {
         });
         expect(
             JSON.parse(
-                readFileSync(join(ctx.home, ".gemini", "settings.json"), "utf8"),
+                readFileSync(
+                    join(ctx.home, ".gemini", "settings.json"),
+                    "utf8",
+                ),
             ),
         ).toEqual({
             mcpServers: { foreign: { url: "https://example.org/x" } },

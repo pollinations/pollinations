@@ -1,9 +1,29 @@
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
 
 const PART_SIZE = 8 * 1024 * 1024;
 const INITIAL_BUFFER_SIZE = 64 * 1024;
+const MULTIPART_WIRE_OVERHEAD_BYTES = 1024 * 1024;
+
+function createWireByteLimiter(maxWireBytes: number, maxSize: number) {
+    let wireBytes = 0;
+    return new Transform({
+        transform(chunk: Buffer | Uint8Array, _encoding, callback) {
+            wireBytes += chunk.byteLength;
+            if (wireBytes > maxWireBytes) {
+                callback(
+                    multipartUploadError(
+                        413,
+                        `File too large. Max size: ${maxSize / 1024 / 1024}MB`,
+                    ),
+                );
+                return;
+            }
+            callback(null, chunk);
+        },
+    });
+}
 
 type UploadBody =
     | { bytes: Uint8Array; temporaryKey?: never }
@@ -135,6 +155,11 @@ export async function stageMultipartUpload(
     let fileResult: StagedMultipartUpload | undefined;
     let fileError: unknown;
     let fileTask: Promise<void> | undefined;
+    const abortController = new AbortController();
+    const limiter = createWireByteLimiter(
+        maxSize + MULTIPART_WIRE_OVERHEAD_BYTES,
+        maxSize,
+    );
 
     parser.on("field", (name, value, info) => {
         if (info.nameTruncated || info.valueTruncated) {
@@ -148,6 +173,15 @@ export async function stageMultipartUpload(
     });
     parser.on("file", (name, file, info) => {
         if (name !== "file") {
+            file.on("error", () => {});
+            file.once("limit", () => {
+                const err = multipartUploadError(
+                    413,
+                    `File too large. Max size: ${maxSize / 1024 / 1024}MB`,
+                );
+                fileError ??= err;
+                abortController.abort(err);
+            });
             file.resume();
             return;
         }
@@ -188,7 +222,9 @@ export async function stageMultipartUpload(
                     typeof Readable.fromWeb
                 >[0],
             ),
+            limiter,
             parser,
+            { signal: abortController.signal },
         );
         await fileTask;
         if (fileError) throw fileError;

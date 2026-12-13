@@ -31,7 +31,7 @@ jobs:
           node-version: "24"
 
       - name: Setup SOPS
-        uses: nhedger/setup-sops@v3
+        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
 
       # Machines access only. The key pays for the shared sandbox runtime.
       - name: Connect polli to the sandbox

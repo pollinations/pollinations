@@ -160,6 +160,7 @@ song stems, and inspect model health, usage, earnings, quests, and API keys.
 | `listModels` | Search and list live models, aliases, capabilities, voices, endpoints, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` |
 | `getModelStatus` | Inspect recent requests, errors, and latency for a model |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing |
+| `listSkills` | List published Agent Skills, artifact URLs, and SHA-256 digests |
 | `generateText` | Generate text, use search-capable models, process multimodal input, or call a listed agent |
 | `generateImage` | Generate or edit images |
 | `generateVideo` | Generate video |

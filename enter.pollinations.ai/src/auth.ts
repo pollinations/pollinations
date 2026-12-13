@@ -45,15 +45,14 @@ import {
     visitorCountry,
 } from "./utils/product-analytics.ts";
 
-// Drizzle query errors carry their bound params, e.g. the session token of a
-// failed session lookup. Log the SQL and the D1 cause instead.
-function withoutQueryParams(value: unknown): unknown {
-    if (value instanceof DrizzleQueryError)
-        return `Failed query: ${value.query} (cause: ${value.cause})`;
-    if (value instanceof Error && value.cause)
-        return `${value} (cause: ${withoutQueryParams(value.cause)})`;
-    if (typeof value === "string") return value.split("\nparams: ")[0];
-    return value;
+function isDatabaseError(value: unknown): boolean {
+    if (value instanceof DrizzleQueryError) return true;
+    if (value instanceof Error && value.cause instanceof DrizzleQueryError)
+        return true;
+    const message = value instanceof Error ? value.message : value;
+    return (
+        typeof message === "string" && /D1_ERROR|Failed query:/.test(message)
+    );
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
@@ -195,21 +194,14 @@ export function createAuth(
             errorURL: "/error",
         },
         logger: {
-            log: (level, message, ...args) => {
-                const parts = [message, ...args].map(withoutQueryParams);
-                console[level]("[Better Auth]:", ...parts);
-                // Better Auth answers its own errors, so `handleError` never
-                // sees them: the caller gets each one as text.
-                if (level === "error")
-                    onError?.(
-                        parts
-                            .filter(
-                                (part) =>
-                                    typeof part === "string" ||
-                                    part instanceof Error,
-                            )
-                            .join(" "),
-                    );
+            log: (level, ...args) => {
+                // Preserve the database alert without forwarding OAuth URLs,
+                // SQL parameters or arbitrary error objects to either sink.
+                const message = args.some(isDatabaseError)
+                    ? "D1_ERROR"
+                    : `Better Auth ${level}`;
+                console[level](message);
+                if (level === "error") onError?.(message);
             },
         },
         hooks: {
@@ -350,10 +342,9 @@ export function createAuth(
                 // than leaving the account half-deleted.
                 delete: {
                     before: async (user) => {
-                        await removeUserSites(env, user.id).catch((error) =>
+                        await removeUserSites(env, user.id).catch(() =>
                             console.error(
                                 `Failed to remove sites of user ${user.id}`,
-                                error,
                             ),
                         );
                     },
@@ -659,11 +650,10 @@ export function onAfterSessionCreate(
                             })
                             .where(eq(userTable.id, session.userId));
                     }
-                } catch (e) {
+                } catch {
                     console.error(
                         "[github-profile-sync] failed for session",
                         session.userId,
-                        e,
                     );
                 }
             })(),

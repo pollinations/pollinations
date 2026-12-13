@@ -44,12 +44,20 @@ each second, then samples one in 100 on average for that limiter. Field
 Limiters named `shadow:…` never refused anything: they record what a limiter
 in measurement mode would have refused. Use `blob3 LIKE 'shadow:%'` to read them.
 
+Enter and Gen also sample final HTTP 401, 403 and 429 responses under
+`blob3 LIKE 'response:%'`. These rows have the Analytics Engine timestamp,
+registered route (`blob2`), server request ID (`blob5`), salted IP hash when
+available (`blob6`) and status (`double2`). Use `SUM(_sample_interval * double3)`
+for estimated response counts. They contribute zero to limiter totals. A
+response status alone does not identify which layer denied the request.
+
 ```sql
 SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
        SUM(_sample_interval * double1) AS refusals
 FROM rate_limit_refusals
 WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
   AND blob3 NOT LIKE 'shadow:%'
+  AND blob3 NOT LIKE 'response:%'
 GROUP BY blob1, blob2, blob3, blob4
 ORDER BY refusals DESC
 LIMIT 50

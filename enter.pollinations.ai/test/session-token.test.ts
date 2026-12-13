@@ -8,6 +8,7 @@ import { format } from "node:util";
 import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { expect, vi } from "vitest";
+import { createAuth } from "../src/auth.ts";
 import worker from "../src/index.ts";
 import { mintAccountToken, test } from "./fixtures.ts";
 
@@ -51,6 +52,36 @@ test("the account API refuses the session cookie", async ({ sessionToken }) => {
         headers: { Cookie: `better-auth.session_token=${sessionToken}` },
     });
     expect(response.status).toBe(401);
+});
+
+test("records an Enter denial without a cookie or a synthetic IP when the address is absent", async () => {
+    const writeDataPoint = vi.fn();
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(`${BASE}/api/account/profile?x=private-marker`, {
+            headers: { Cookie: "better-auth.session_token=private-marker" },
+        }),
+        {
+            ...env,
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        },
+        ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(response.status).toBe(401);
+    expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+        doubles: [0, 401, 1],
+        indexes: ["enter:response:401"],
+        blobs: [
+            "enter",
+            "/api/account/profile",
+            "response:401",
+            expect.any(String),
+            response.headers.get("X-Request-ID"),
+            "",
+        ],
+    });
 });
 
 test("only the session cookie can mint a session token", async ({ apiKey }) => {
@@ -115,7 +146,18 @@ test("session tokens are refused in the query string, expired, forged or for a b
     expect((await profile(bearer(token))).status).toBe(403);
 });
 
-test("a failed session lookup reports the D1 cause, never the session token", async ({
+test("Better Auth drops free-form messages and diagnostic arguments from both sinks", async () => {
+    const report = vi.fn();
+    const { logger } = await createAuth(env, undefined, report).$context;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    logger.error("callback?code=private-code", new Error("private-cause"), {
+        headers: { authorization: "private-token" },
+    });
+    expect(errors.mock.calls).toEqual([["Better Auth error"]]);
+    expect(report.mock.calls).toEqual([["Better Auth error"]]);
+});
+
+test("a failed session lookup reports the database category without query details", async ({
     sessionToken,
     mocks,
 }) => {
@@ -141,7 +183,8 @@ test("a failed session lookup reports the D1 cause, never the session token", as
     }
     const token = decodeURIComponent(sessionToken).split(".")[0];
     const logged = errors.mock.calls.map((args) => format(...args)).join("\n");
-    expect(logged).toContain("no such table: session");
+    expect(logged).toContain("D1_ERROR");
+    expect(logged).not.toContain("no such table: session");
     expect(logged).not.toContain(token);
     // Better Auth answers this 500 itself, so it must reach error_event on
     // its own: the database alert reads it there.
@@ -151,12 +194,11 @@ test("a failed session lookup reports the D1 cause, never the session token", as
             route_path: "/api/auth/*",
             method: "GET",
             status: 500,
-            // Auth requests carry OAuth codes and client secrets.
-            request_inputs: "{}",
         },
     ]);
-    expect(events[0].message).toContain("no such table: session");
+    expect(events[0].message).toContain("D1_ERROR");
     expect(JSON.stringify(events)).not.toContain(token);
+    expect(events[0]).not.toHaveProperty("request_inputs");
 });
 
 test("an existing session without staging access cannot mint a token", async ({

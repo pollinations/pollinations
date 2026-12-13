@@ -53,7 +53,6 @@ import {
     LoadError,
     SectionContent,
 } from "../layout/dashboard-loading.tsx";
-import { QUEST_STATUS_UPDATED_EVENT } from "./quest-nav-status.ts";
 import { QuestStandings } from "./quest-standings.tsx";
 import { RedeemCode } from "./redeem-code.tsx";
 
@@ -1206,7 +1205,6 @@ function QuestOverviewContent({
                         loading: false,
                         error: null,
                     }));
-                    window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
                     return;
                 }
                 // Not ok (throttled or failed) — just stop the indicator.
@@ -1255,7 +1253,6 @@ function QuestOverviewContent({
                         (id) => !rewardIds.includes(id),
                     ),
                 }));
-                window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
             }
         } catch (error) {
             setState((current) => ({
@@ -1285,7 +1282,6 @@ function QuestOverviewContent({
             return;
         }
         setState((current) => ({ ...current, ...questData, error: null }));
-        window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
     }
 
     // A reward's questId IS the catalog id it earned (one reward == one quest),

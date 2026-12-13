@@ -6,7 +6,6 @@ import {
     BrandMark,
     Button,
     ChevronIcon,
-    Chip,
     ColorModeToggle,
     CopyButton,
     CopyStateIcon,
@@ -31,15 +30,8 @@ import type {
     RefObject,
 } from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { accountClient, apiClient } from "../../api.ts";
 import { genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
-import { formatUsd } from "../pollen/format-usd.ts";
-import {
-    QUEST_STATUS_UPDATED_EVENT,
-    questClaimableAmount,
-    questNavLabel,
-} from "../quests/quest-nav-status.ts";
 import {
     DASHBOARD_NAV_ITEMS,
     type DashboardNavGroup,
@@ -61,7 +53,7 @@ type DashboardNavItem = {
 
 // Two parts: the platform at the top (News & FAQ, models, agents, MCP,
 // sandboxes, Docs), and everything about you as one block at the bottom:
-// Credits and Quests with their balances, what you build (My listings, Keys),
+// Credits and Quests, what you build (My listings, Keys),
 // Activity, then your name, the way to Settings. A thin line opens each part. Signed out, the bottom holds the sign-in
 // buttons.
 const NAV_LINE_CLASS = "border-theme-text-strong/10";
@@ -74,7 +66,6 @@ type DashboardShellProps = PropsWithChildren<{
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     signInBanner?: ReactNode;
-    showQuestStatus?: boolean;
 }>;
 
 type FooterLink = {
@@ -96,7 +87,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     accountCard,
     rowStatus,
     signInBanner,
-    showQuestStatus = false,
     children,
 }) => {
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -113,7 +103,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         activePage === "pollen" || activePage === "account"
             ? location.hash
             : "";
-    const questStatus = useQuestNavStatus(showQuestStatus);
 
     useDashboardShellBodyClass();
     useScrollLock(isDrawerOpen);
@@ -179,7 +168,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
-            questStatus={questStatus}
             onNavigate={closeDrawer}
         />
     );
@@ -250,59 +238,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     );
 };
 
-type QuestNavStatus = { label: string | null; claimable: number };
-
-function useQuestNavStatus(enabled: boolean): QuestNavStatus | null {
-    const [status, setStatus] = useState<QuestNavStatus | null>(null);
-
-    useEffect(() => {
-        if (!enabled) {
-            setStatus(null);
-            return;
-        }
-
-        let cancelled = false;
-        let requestId = 0;
-        const refresh = async () => {
-            const currentRequest = ++requestId;
-            try {
-                const [catalogResponse, rewardsResponse] = await Promise.all([
-                    apiClient.quests.catalog.$get(),
-                    accountClient.quests.rewards.$get(),
-                ]);
-                if (!catalogResponse.ok || !rewardsResponse.ok) {
-                    throw new Error("Quest status unavailable");
-                }
-                const [catalog, rewards] = await Promise.all([
-                    catalogResponse.json(),
-                    rewardsResponse.json(),
-                ]);
-                if (!cancelled && currentRequest === requestId) {
-                    setStatus({
-                        label: questNavLabel(catalog.quests, rewards.rewards),
-                        claimable: questClaimableAmount(rewards.rewards),
-                    });
-                }
-            } catch {
-                if (!cancelled && currentRequest === requestId) setStatus(null);
-            }
-        };
-        const handleUpdate = () => void refresh();
-
-        void refresh();
-        window.addEventListener(QUEST_STATUS_UPDATED_EVENT, handleUpdate);
-        return () => {
-            cancelled = true;
-            window.removeEventListener(
-                QUEST_STATUS_UPDATED_EVENT,
-                handleUpdate,
-            );
-        };
-    }, [enabled]);
-
-    return status;
-}
-
 function useDashboardShellBodyClass(): void {
     useEffect(() => {
         document.documentElement.classList.add("polli-ui-shell");
@@ -322,7 +257,6 @@ type DashboardRailProps = {
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     accountArea?: ReactNode;
-    questStatus: QuestNavStatus | null;
     onNavigate: () => void;
 };
 
@@ -334,7 +268,6 @@ const DashboardRail: FC<DashboardRailProps> = ({
     accountCard,
     rowStatus,
     accountArea,
-    questStatus,
     onNavigate,
 }) => {
     const rows = (group: DashboardNavGroup) =>
@@ -345,7 +278,6 @@ const DashboardRail: FC<DashboardRailProps> = ({
                     key={item.id}
                     item={item}
                     active={activePage === item.id}
-                    questStatus={questStatus}
                     rowStatus={rowStatus}
                     onNavigate={onNavigate}
                 />
@@ -442,17 +374,12 @@ const MobileMenuButton: FC<{
     </button>
 );
 
-/** "49 claimable" → "49"; nothing for other quest statuses. */
-const claimableCount = (status: string | null | undefined) =>
-    status?.match(/^(\d+) claimable/)?.[1] ?? null;
-
 const NavRow: FC<{
     item: DashboardNavItem;
     active: boolean;
-    questStatus: QuestNavStatus | null;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     onNavigate: () => void;
-}> = ({ item, active, questStatus, rowStatus, onNavigate }) => (
+}> = ({ item, active, rowStatus, onNavigate }) => (
     <NavItem
         as={Link}
         to={item.to}
@@ -467,39 +394,9 @@ const NavRow: FC<{
         onClick={onNavigate}
     >
         {item.label}
-        {/* Quests waiting to be claimed: their count in the "New!" badge
-            green, right by the label, on the card colour so it reads on the
-            selected row too. */}
-        {item.id === "quests" && claimableCount(questStatus?.label) && (
-            <Chip
-                intent="news"
-                size="sm"
-                title={questStatus?.label ?? undefined}
-                className="!bg-surface-opaque"
-            >
-                {claimableCount(questStatus?.label)}
-                <span className="sr-only"> claimable</span>
-            </Chip>
-        )}
-        {/* What those rewards add up to, paid and Quest together: the same
-            chip as My listings' earnings. */}
-        {item.id === "quests" && (questStatus?.claimable ?? 0) > 0 && (
-            <Chip
-                intent="neutral"
-                size="sm"
-                title="Ready to claim"
-                className={cn(
-                    "ml-auto bg-transparent tabular-nums text-theme-text-soft",
-                    active && "text-current!",
-                )}
-            >
-                +{formatUsd(questStatus?.claimable ?? 0)}
-                <span className="sr-only"> ready to claim</span>
-            </Chip>
-        )}
-        {/* A row's balance keeps its paid/Quest colours on the desk; on the
-            honey of the current row everything in it takes the row's dark
-            text, still told apart by its icon. */}
+        {/* A row's marker, such as "New!": no counts or amounts here, the
+            pages show those. On the honey of the current row it takes the
+            row's dark text. */}
         {rowStatus?.[item.id] && (
             <span
                 className={cn(

@@ -5,9 +5,11 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
+import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
+import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
@@ -820,6 +822,49 @@ test("refuses agent run tokens on Connectors", async () => {
     expect(response.status).toBe(403);
 });
 
+test("prepaid keys and their agents cannot open any MCP server", async () => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const prepaid = await createTestApiKey({
+        createdVia: "x402",
+        user: { packBalance: 2 },
+        pollenBudget: 2,
+    });
+    const run = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: prepaid.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent",
+    });
+    for (const key of [prepaid.key, run]) {
+        for (const server of ["pollinations", "exa", "computer", "machines"]) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/mcp/${server}`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        jsonrpc: "2.0",
+                        id: 1,
+                        method: "tools/list",
+                    }),
+                }),
+                env,
+                ctx,
+            );
+            expect(response.status, server).toBe(403);
+            expect(await response.text(), server).toContain(
+                PREPAID_KEY_REFUSAL,
+            );
+            await waitOnExecutionContext(ctx);
+        }
+    }
+});
+
 test("gives each agent its own Computer on the account, kept across runs", async () => {
     const parent = await createTestApiKey({
         user: { packBalance: 1 },
@@ -989,6 +1034,54 @@ test("records a Repo search's real cost while a funded wallet pays nothing", asy
             isBilledUsage: false,
         }),
     ]);
+});
+
+test("reports the MCP server and status without receipt text on failed calls", async () => {
+    const tinybird = createMockTinybird();
+    const mocks = createFetchMock({ tinybird });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const { key } = await createTestApiKey();
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/mcp/repo", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name: "read_file", arguments: {} },
+            }),
+        }),
+        {
+            ...env,
+            REPO_MCP: {
+                connect: env.REPO_MCP.connect,
+                fetch: async () =>
+                    withMcpUsageHeaders(new Response("{}"), {
+                        status: 503,
+                        tool: "private-marker",
+                        error: "private-marker",
+                        cost: 0,
+                        adjustmentId: "repo.read_file.v1",
+                        adjustmentUnits: 1,
+                    }),
+            },
+        },
+        ctx,
+    );
+    expect(response.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    expect(tinybird.state.events[0]).toMatchObject({
+        errorMessage: "MCP repo failed (503 SERVICE_UNAVAILABLE)",
+        errorSource: "repo",
+        isBilledUsage: false,
+    });
+    expect(JSON.stringify(tinybird.state.events)).not.toContain(
+        "private-marker",
+    );
 });
 
 test("bills a two-action Connectors call at today's price and records its estimated cost", async () => {
@@ -1275,5 +1368,61 @@ test.each([
             tierBalance: status === 200 ? 0 : balance,
             packBalance: 0,
         });
+    },
+);
+
+test.for([
+    ["read_file", "repo.read_file"],
+    ["web_search_exa", "repo"],
+    ["constructor", "repo"],
+    ["private-marker", "repo"],
+])(
+    "only attributes a failed Repo receipt to its own registered tools (%s)",
+    async ([tool, source]) => {
+        const tinybird = createMockTinybird();
+        const mocks = createFetchMock({ tinybird });
+        await mocks.enable("tinybird");
+        onTestFinished(teardownFetchMock);
+        const { key } = await createTestApiKey();
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/mcp/repo", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    ...MCP_REQUEST,
+                    params: { name: "read_file", arguments: {} },
+                }),
+            }),
+            {
+                ...env,
+                REPO_MCP: {
+                    connect: env.REPO_MCP.connect,
+                    fetch: async () =>
+                        withMcpUsageHeaders(new Response("{}"), {
+                            status: 503,
+                            tool,
+                            error: "private-marker",
+                            cost: 0,
+                            adjustmentId: "repo.read_file.v1",
+                            adjustmentUnits: 1,
+                        }),
+                },
+            },
+            ctx,
+        );
+        expect(response.status).toBe(200);
+        await waitOnExecutionContext(ctx);
+        expect(tinybird.state.events[0]).toMatchObject({
+            errorSource: source,
+            errorMessage: "MCP repo failed (503 SERVICE_UNAVAILABLE)",
+            isBilledUsage: false,
+        });
+        expect(JSON.stringify(tinybird.state.events)).not.toContain(
+            "private-marker",
+        );
     },
 );

@@ -365,6 +365,21 @@ for (const [label, message] of [
     });
 }
 
+test("keeps rejected tool names out of the receipt and console", async (t) => {
+    const { worker, env } = createHarness();
+    const log = t.mock.method(console, "info", () => {});
+    const response = await worker.fetch(
+        routerRequest(toolCall("private-marker")),
+        env,
+    );
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get(MCP_USAGE_HEADERS.tool), "unknown");
+    assert.doesNotMatch(
+        JSON.stringify(log.mock.calls.map((call) => call.arguments)),
+        /private-marker/,
+    );
+});
+
 test("forwards each message as sent", async () => {
     const { worker, env, calls } = createHarness();
     // A client's response to a server request has no method; a large ID

@@ -3044,6 +3044,88 @@ test("per-PR quest bounties backfill only unpaid merges and preserve manual cred
     ]);
 });
 
+test("account deletion and recreation does not allow re-earning PR grants, first-PR legacy credits, or issue rewards", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const db = drizzle(env.DB, { schema });
+    const user = await getOnlyUser();
+    const login = user.githubUsername!;
+    await mocks.enable("github", "tinybird");
+
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 19900,
+        title: "Non-per-PR bounty issue",
+        goal: "Ship it.",
+        reward: 50,
+    });
+
+    // Simulate rewards orphaned (userId = null via ON DELETE SET NULL) after account deletion.
+    const oldEarnedAt = new Date("2026-11-26T17:00:00Z");
+    await db.insert(schema.rewards).values([
+        {
+            id: "orphaned-pr-grant",
+            idempotencyKey: rewardKey("grant:manual-pr-recreate", user),
+            userId: null,
+            questId: "grant:manual-pr-recreate",
+            title: "Manual PR grant",
+            url: "https://github.com/pollinations/pollinations/pull/19801#issuecomment-7",
+            pollenAmount: 25,
+            balanceBucket: "tier",
+            earnedAt: oldEarnedAt,
+            claimedAt: oldEarnedAt,
+        },
+        {
+            id: "orphaned-legacy-first-pr",
+            idempotencyKey: rewardKey("merged_pr", user),
+            userId: null,
+            questId: "merged_pr",
+            title: "First merged PR",
+            pollenAmount: 5,
+            balanceBucket: "tier",
+            earnedAt: oldEarnedAt,
+            claimedAt: oldEarnedAt,
+        },
+        {
+            id: "orphaned-issue-bounty",
+            idempotencyKey: rewardKey("github:issue:19900", user),
+            userId: null,
+            questId: "github:issue:19900",
+            title: "Non-per-PR bounty issue",
+            pollenAmount: 50,
+            balanceBucket: "tier",
+            earnedAt: oldEarnedAt,
+            claimedAt: oldEarnedAt,
+        },
+    ]);
+
+    mocks.github.state.mergedPullRequests.push(
+        // First post-cutoff PR (already covered by orphaned legacy merged_pr)
+        {
+            number: 19800,
+            authorLogin: login,
+            mergedAt: "2026-11-15T12:00:00Z",
+            closingIssues: [],
+        },
+        // PR already paid via orphaned grant:* URL
+        {
+            number: 19801,
+            authorLogin: login,
+            mergedAt: "2026-11-20T12:00:00Z",
+            closingIssues: [],
+        },
+        // PR closing non-rewardPerPr issue already paid via orphaned github:issue:19900
+        {
+            number: 19802,
+            authorLogin: login,
+            mergedAt: "2026-11-21T12:00:00Z",
+            closingIssues: [19900],
+        },
+    );
+
+    expect(await checkPrRewards(user.id)).toEqual([]);
+});
+
 test("Bee Census quest pays 3 credits once for the user's own labelled survey issue with enough written answers", async ({
     mocks,
     sessionToken: _sessionToken,

@@ -911,8 +911,15 @@ export function pollenBoughtSql(userId: string | SQL): SQL {
              WHERE user_id = ${userId}))`;
 }
 
-// Old issue rewards keep their GitHub-scoped key after an account is deleted.
-function earnedPrRewards(db: QuestDb, userId: string, legacyKeys: string[]) {
+// Old PR, issue, and grant rewards keep their GitHub-scoped idempotency key
+// (ending in :github:<githubId>) after an account is deleted (user_id = NULL).
+function earnedPrRewards(
+    db: QuestDb,
+    userId: string,
+    githubId: number,
+    legacyKeys: string[],
+) {
+    const githubSuffixPattern = `%:github:${githubId}`;
     return db.all<{
         quest_id: string | null;
         earned_at: number;
@@ -921,6 +928,7 @@ function earnedPrRewards(db: QuestDb, userId: string, legacyKeys: string[]) {
         SELECT quest_id, earned_at, url FROM rewards
         WHERE user_id = ${userId}
            OR idempotency_key IN (SELECT value FROM json_each(${JSON.stringify(legacyKeys)}))
+           OR (user_id IS NULL AND idempotency_key LIKE ${githubSuffixPattern} AND url IS NOT NULL)
         ORDER BY earned_at
     `);
 }
@@ -1018,15 +1026,15 @@ export async function evaluateUser(
         })),
         ...historicalCandidates,
     ];
-    const legacyIds = new Set<string>();
-    for (const { closes } of candidates) {
-        if (!closes.some((number) => quests.get(number)?.rewardPerPr)) continue;
-        legacyIds.add(mergedPrQuest.id);
+    const legacyIds = new Set<string>([mergedPrQuest.id]);
+    for (const { pr, closes } of candidates) {
+        legacyIds.add(`github:merged_pr:${pr.number}`);
         for (const number of closes) legacyIds.add(`github:issue:${number}`);
     }
     const rewardRows = await earnedPrRewards(
         ctx.db,
         user.id,
+        githubId,
         [...legacyIds].map((id) => rewardKey(id, { githubId })),
     );
     const earned = new Map(

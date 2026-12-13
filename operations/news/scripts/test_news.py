@@ -14,6 +14,7 @@ from unittest.mock import call, patch
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
+import common
 import deliver
 import deploy_posts
 import posts
@@ -1764,51 +1765,16 @@ class DeploymentReadinessTest(unittest.TestCase):
 
 
 class DeliverGithubRetryTest(unittest.TestCase):
-    class Response:
-        def __init__(self, status, headers=None):
-            self.status_code = status
-            self.headers = headers or {}
-
-    def test_retries_transient_github_errors_and_honors_retry_after(self):
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
-                                     "GITHUB_TOKEN": "test"}):
-            for first, delay in ((self.Response(502), 1),
-                                 (self.Response(429, headers={"retry-after": "7"}), 7)):
-                with patch("deliver.requests.request",
-                           side_effect=[first, self.Response(200)]) as request, \
-                     patch("deliver.time.sleep") as sleep:
-                    self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
-                self.assertEqual(request.call_count, 2)
-                sleep.assert_called_once_with(delay)
-
-    def test_does_not_retry_a_client_error(self):
+    def test_delivery_record_requests_retry_a_transient_error(self):
+        responses = [SimpleNamespace(status_code=502, headers={}),
+                     SimpleNamespace(status_code=200, headers={})]
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
                                      "GITHUB_TOKEN": "test"}), \
-             patch("deliver.requests.request",
-                   return_value=self.Response(409)) as request, \
-             patch("deliver.time.sleep") as sleep:
-            self.assertEqual(deliver.github("PUT", "held.json", json={}).status_code, 409)
-        self.assertEqual(request.call_count, 1)
-        sleep.assert_not_called()
-
-    def test_retries_a_dropped_connection_and_raises_the_last_one(self):
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
-                                     "GITHUB_TOKEN": "test"}):
-            with patch("deliver.requests.request",
-                       side_effect=[requests.ConnectionError("reset"),
-                                    self.Response(200)]) as request, \
-                 patch("deliver.time.sleep") as sleep:
-                self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
-            self.assertEqual(request.call_count, 2)
-            sleep.assert_called_once_with(1)
-
-            with patch("deliver.requests.request",
-                       side_effect=requests.ConnectionError("reset")) as request, \
-                 patch("deliver.time.sleep") as sleep:
-                with self.assertRaises(requests.ConnectionError):
-                    deliver.github("PUT", "held.json", json={})
-            self.assertEqual(request.call_count, deliver.GITHUB_RETRY_ATTEMPTS)
-            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
+             patch("deliver.requests.request", side_effect=responses) as request, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(1)
 
 
 class GithubRetryTest(unittest.TestCase):
@@ -1832,7 +1798,7 @@ class GithubRetryTest(unittest.TestCase):
                                  (self.Response(429, headers={"retry-after": "7"}), 7)):
                 with patch("deploy_posts.github_api_request",
                            side_effect=[first, self.Response(200, {"status": "ahead"})]) as api, \
-                     patch("deploy_posts.time.sleep") as sleep:
+                     patch("common.time.sleep") as sleep:
                     self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
                 self.assertEqual(api.call_count, 2)
                 sleep.assert_called_once_with(delay)
@@ -1842,7 +1808,7 @@ class GithubRetryTest(unittest.TestCase):
                                      "GITHUB_TOKEN": "test"}), \
              patch("deploy_posts.github_api_request",
                    return_value=self.Response(404)) as api, \
-             patch("deploy_posts.time.sleep") as sleep:
+             patch("common.time.sleep") as sleep:
             with self.assertRaises(requests.HTTPError):
                 deploy_posts.github("compare/a...b")
         self.assertEqual(api.call_count, 1)
@@ -1854,17 +1820,17 @@ class GithubRetryTest(unittest.TestCase):
             with patch("deploy_posts.github_api_request",
                        side_effect=[requests.ConnectionError("reset"),
                                     self.Response(200, {"status": "ahead"})]) as api, \
-                 patch("deploy_posts.time.sleep") as sleep:
+                 patch("common.time.sleep") as sleep:
                 self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
             self.assertEqual(api.call_count, 2)
             sleep.assert_called_once_with(1)
 
             with patch("deploy_posts.github_api_request",
                        side_effect=requests.ConnectionError("reset")) as api, \
-                 patch("deploy_posts.time.sleep") as sleep:
+                 patch("common.time.sleep") as sleep:
                 with self.assertRaises(requests.ConnectionError):
                     deploy_posts.github("compare/a...b")
-            self.assertEqual(api.call_count, deploy_posts.GITHUB_RETRY_ATTEMPTS)
+            self.assertEqual(api.call_count, common.GITHUB_RETRY_ATTEMPTS)
             self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
 
     def test_retries_a_transient_held_state_write(self):
@@ -1873,7 +1839,7 @@ class GithubRetryTest(unittest.TestCase):
              patch("deploy_posts.write_news",
                    side_effect=[self.Response(502),
                                 self.Response(200, {"content": {"sha": "new"}})]) as write, \
-             patch("deploy_posts.time.sleep") as sleep:
+             patch("common.time.sleep") as sleep:
             self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
         self.assertEqual(write.call_count, 2)
         sleep.assert_called_once_with(1)
@@ -1885,7 +1851,7 @@ class GithubRetryTest(unittest.TestCase):
              patch("deploy_posts.write_news",
                    side_effect=[requests.ConnectionError("reset"),
                                 self.Response(200, {"content": {"sha": "new"}})]) as write, \
-             patch("deploy_posts.time.sleep") as sleep:
+             patch("common.time.sleep") as sleep:
             self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
         self.assertEqual(write.call_count, 2)
         sleep.assert_called_once_with(1)
@@ -1896,7 +1862,7 @@ class GithubRetryTest(unittest.TestCase):
                                      "GITHUB_TOKEN": "test"}), \
              patch("deploy_posts.write_news",
                    return_value=self.Response(409)) as write, \
-             patch("deploy_posts.time.sleep") as sleep:
+             patch("common.time.sleep") as sleep:
             with self.assertRaises(requests.HTTPError):
                 deploy_posts.save_state({"held": {}}, "stale")
         self.assertEqual(write.call_count, 1)

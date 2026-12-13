@@ -3,6 +3,11 @@ import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.
 import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
+import {
+    MAX_UPSTREAM_BODY_BYTES,
+    MAX_UPSTREAM_ERROR_BYTES,
+    readBoundedText,
+} from "./boundedTextRead.js";
 import { classifyTextApiError, textProviderRejection } from "./errors.ts";
 import { prepareMessages } from "./textGenerationUtils.js";
 import { DIRECT_PROVIDER_TIMEOUT_MS } from "./timeLimits.js";
@@ -517,7 +522,11 @@ export async function genericOpenAIClient(
         if (!response.ok) {
             let errorText: string;
             try {
-                errorText = await response.text();
+                errorText = await readBoundedText(
+                    response,
+                    MAX_UPSTREAM_ERROR_BYTES,
+                    { truncate: true },
+                );
             } catch (thrown: unknown) {
                 throw withUpstreamContext(thrown, requestUrl);
             }
@@ -583,7 +592,10 @@ export async function genericOpenAIClient(
         let data: ChatCompletion;
         let responseBody: string | undefined;
         try {
-            responseBody = await response.text();
+            responseBody = await readBoundedText(
+                response,
+                MAX_UPSTREAM_BODY_BYTES,
+            );
             data = JSON.parse(responseBody) as ChatCompletion;
         } catch (thrown: unknown) {
             const error = withUpstreamContext(thrown, requestUrl);

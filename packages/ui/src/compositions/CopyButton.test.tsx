@@ -37,11 +37,14 @@ it("starts an async clipboard write during the click, before the value resolves"
     }
     vi.stubGlobal("ClipboardItem", TestClipboardItem);
     const assertGesture = () => {
-        if (!gesture) throw new DOMException("Gesture ended", "NotAllowedError");
+        if (!gesture)
+            throw new DOMException("Gesture ended", "NotAllowedError");
     };
     const write = vi.fn(async ([item]: TestClipboardItem[]) => {
         assertGesture();
-        expect(await (await item.data["text/plain"]).text()).toBe("Fetched docs");
+        expect(await (await item.data["text/plain"]).text()).toBe(
+            "Fetched docs",
+        );
     });
     const writeText = vi.fn(async () => assertGesture());
     vi.stubGlobal("navigator", { clipboard: { write, writeText } });

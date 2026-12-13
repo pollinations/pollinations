@@ -110,7 +110,9 @@ export function CopyButton({
                 );
                 await Promise.all([
                     blob,
-                    clipboard.write([new ClipboardItem({ "text/plain": blob })]),
+                    clipboard.write([
+                        new ClipboardItem({ "text/plain": blob }),
+                    ]),
                 ]);
             } else {
                 await clipboard.writeText(await text);

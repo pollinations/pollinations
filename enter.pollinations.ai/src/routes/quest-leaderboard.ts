@@ -2,6 +2,7 @@ import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { rewards as rewardsTable } from "@shared/db/better-auth.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { and, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
@@ -32,6 +33,7 @@ const REWARD_COPY_PAGE_ROWS = 5_000;
 const REWARD_COPY_MAX_PAGES = 10;
 const REWARD_COPY_PAGE_PAUSE_MS = 5_000;
 const REWARD_COPY_TIMEOUT_MS = 30_000;
+const REWARD_COPY_MAX_RESPONSE_BYTES = 64 * 1024;
 
 const log = getLogger(["enter", "quest-boards"]);
 
@@ -178,14 +180,31 @@ export async function copyRewardsToTinybird(
                     }),
                 )
                 .join("\n"),
+            redirect: "error",
             signal: AbortSignal.timeout(REWARD_COPY_TIMEOUT_MS),
         });
-        const result = response.ok
-            ? await response.json<{
-                  successful_rows?: number;
-                  quarantined_rows?: number;
-              }>()
-            : null;
+        let result: {
+            successful_rows?: number;
+            quarantined_rows?: number;
+        } | null = null;
+        try {
+            if (response.ok) {
+                const text = await readResponseText(
+                    response,
+                    REWARD_COPY_MAX_RESPONSE_BYTES,
+                    () =>
+                        new Error(
+                            "Tinybird reward ingest response exceeded 64 KiB",
+                        ),
+                );
+                result = JSON.parse(text) as {
+                    successful_rows?: number;
+                    quarantined_rows?: number;
+                };
+            }
+        } finally {
+            await response.body?.cancel().catch(() => {});
+        }
         if (
             result?.successful_rows !== rows.length ||
             result.quarantined_rows !== 0

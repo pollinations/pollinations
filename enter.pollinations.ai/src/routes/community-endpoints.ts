@@ -24,7 +24,7 @@ import {
     resolveModelName,
 } from "@shared/registry/registry.ts";
 import { decryptSecret, encryptSecret } from "@shared/secret-encryption.ts";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -542,6 +542,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
             requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-fallback-candidates", user.id);
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -584,14 +585,39 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             };
             const candidates = await db
                 .select({
-                    endpoint: schema.communityEndpoint,
+                    endpoint: {
+                        ownerUserId: schema.communityEndpoint.ownerUserId,
+                        name: schema.communityEndpoint.name,
+                        type: schema.communityEndpoint.type,
+                        visibility: schema.communityEndpoint.visibility,
+                        pendingVisibility:
+                            schema.communityEndpoint.pendingVisibility,
+                        pendingAt: schema.communityEndpoint.pendingAt,
+                        payload: schema.communityEndpoint.payload,
+                        pendingPayload: schema.communityEndpoint.pendingPayload,
+                    },
                     ownerGithubUsername: schema.user.githubUsername,
                 })
                 .from(schema.communityEndpoint)
                 .innerJoin(
                     schema.user,
                     eq(schema.communityEndpoint.ownerUserId, schema.user.id),
-                );
+                )
+                .where(
+                    and(
+                        eq(schema.communityEndpoint.type, "proxy"),
+                        isNotNull(schema.user.githubUsername),
+                        or(
+                            eq(schema.communityEndpoint.ownerUserId, user.id),
+                            eq(schema.communityEndpoint.visibility, "public"),
+                            eq(
+                                schema.communityEndpoint.pendingVisibility,
+                                "public",
+                            ),
+                        ),
+                    ),
+                )
+                .limit(500);
             const data = [
                 ...candidates.flatMap(
                     ({ endpoint: row, ownerGithubUsername: owner }) => {

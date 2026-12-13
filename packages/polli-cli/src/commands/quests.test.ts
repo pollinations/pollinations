@@ -18,13 +18,10 @@ function run(args: string[], quests: unknown[]) {
         output.push(String(value));
         return true;
     });
-    vi.stubGlobal(
-        "fetch",
-        async () =>
-            new Response(JSON.stringify({ quests }), {
-                status: 200,
-                headers: { "content-type": "application/json" },
-            }),
+    vi.stubGlobal("fetch", async (url: string) =>
+        Response.json(
+            url.endsWith("/quests/rewards") ? { rewards: [] } : { quests },
+        ),
     );
     return questsCommand
         .parseAsync(args, { from: "user" })
@@ -104,7 +101,13 @@ describe("quests human output", () => {
             },
         });
         const quests = [claimable("a"), claimable("b"), claimable("c")];
-        vi.stubGlobal("fetch", async () => Response.json({ quests }));
+        vi.stubGlobal("fetch", async (url: string) =>
+            Response.json(
+                url.endsWith("/quests/rewards")
+                    ? { rewards: quests.map((quest) => quest.reward) }
+                    : { quests },
+            ),
+        );
 
         await questsCommand.parseAsync([], { from: "user" });
 
@@ -120,4 +123,32 @@ describe("quests filters", () => {
         const out = await run(["--closed"], QUESTS);
         expect(out.map((q) => q.id)).toEqual(["q_closed"]);
     });
+});
+
+it("counts older and repeated unclaimed rewards even when the newest was claimed", async () => {
+    setKeyOverride("sk_test");
+    const printed: string[] = [];
+    const capture = (value: unknown) => {
+        printed.push(String(value));
+        return true;
+    };
+    vi.spyOn(process.stdout, "write").mockImplementation(capture);
+    vi.spyOn(process.stderr, "write").mockImplementation(capture);
+    const latest = QUESTS[1].reward;
+    const quests = [QUESTS[1]];
+    const rewards = [
+        latest,
+        { ...latest, id: "old1", pollenAmount: 5, claimedAt: null },
+        { ...latest, id: "old2", pollenAmount: 5, claimedAt: null },
+    ];
+    vi.stubGlobal("fetch", async (url: string) =>
+        Response.json(
+            url.endsWith("/quests/rewards") ? { rewards } : { quests },
+        ),
+    );
+    await questsCommand.parseAsync(["--claimable"], { from: "user" });
+
+    const out = printed.join("");
+    expect(out).toContain("2 reward(s) ready to claim (🌱 $10)");
+    expect(out).toMatch(/claimable\s+setup\s+🌱 \$5\s+claimed/);
 });

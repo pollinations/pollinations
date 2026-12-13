@@ -7,6 +7,7 @@ import { POLLI_CLIENT } from "../../lib/client.js";
 import { BASE_URL } from "../../lib/config.js";
 import { numberOption } from "../../lib/number-option.js";
 import { getOutputMode, printError, printResult } from "../../lib/output.js";
+import { prepareOutputPath } from "../../lib/output-file.js";
 import { streamSSE, throwIfFailed } from "../../lib/stream.js";
 
 interface Message {
@@ -48,6 +49,11 @@ export function createChatCommand() {
                       );
             const key = requireKey();
             const isJson = getOutputMode() !== "human";
+
+            // Before the session starts: every turn is billed, so a --save path
+            // that cannot hold a file has to be rejected now rather than when
+            // the transcript is written after the conversation is over.
+            if (opts.save !== undefined) prepareOutputPath(opts.save);
 
             const messages: Message[] = [];
             if (opts.system) {

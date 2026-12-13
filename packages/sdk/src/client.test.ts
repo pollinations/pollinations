@@ -463,6 +463,23 @@ describe("Pollinations media upload", () => {
         expect(result.tags).toEqual(["cats", "gallery"]);
     });
 
+    it("honors explicit upload content type for blobs and files", async () => {
+        fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
+        for (const data of [
+            new Blob(["fixture"]),
+            new File(["fixture"], "sample.png", {
+                type: "application/octet-stream",
+            }),
+        ]) {
+            await newClient().upload(data, { contentType: "image/png" });
+            const form = fetchMock.mock.calls.at(-1)?.[1].body as FormData;
+            const part = form.get("file") as File;
+            expect(part.type).toBe("image/png");
+            expect(part.name).toBe(data instanceof File ? data.name : "upload");
+            expect(await part.text()).toBe("fixture");
+        }
+    });
+
     it("keeps an uploaded file's name", async () => {
         fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
 
@@ -1859,6 +1876,28 @@ describe("Pollinations.imageEdit — response resolution (characterization)", ()
             status: 500,
         });
     });
+
+    it("throws NO_IMAGE / status 500 for imageGenerate when the response body is null", async () => {
+        const client = newClient();
+
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(client.imageGenerate("a cat")).rejects.toMatchObject({
+            code: "NO_IMAGE",
+            status: 500,
+        });
+    });
+
+    it("throws NO_IMAGE / status 500 for imageEdit when the response body is null", async () => {
+        const client = newClient();
+
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(client.imageEdit("make it blue")).rejects.toMatchObject({
+            code: "NO_IMAGE",
+            status: 500,
+        });
+    });
 });
 
 describe("Pollinations model discovery", () => {
@@ -2641,4 +2680,18 @@ describe("buffered chat completion errors", () => {
             client.chat([{ role: "user", content: "Write a report" }]),
         ).rejects.toMatchObject({ code: "STREAM_ERROR", status: 502 });
     });
+
+    it.each([null, [], "text", 42])(
+        "rejects a non-object chat completion body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+            const client = newClient();
+            await expect(
+                client.chat([{ role: "user", content: "Write a report" }]),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
 });

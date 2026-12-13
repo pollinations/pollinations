@@ -1,10 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLLI_CLIENT } from "../../lib/client.js";
 import { setKeyOverride } from "../../lib/config.js";
-import { setOutputMode } from "../../lib/output.js";
+import { ExitSignal, setOutputMode } from "../../lib/output.js";
 import { createChatCommand } from "./chat.js";
 
 const STREAM_OK =
@@ -363,6 +369,24 @@ describe("polli gen chat session lifecycle", () => {
 });
 
 describe("polli gen chat transcript errors", () => {
+    it("rejects an unusable --save path before the first billed turn", async () => {
+        const fetch = vi.fn();
+        prepare(fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-early-"));
+        try {
+            await expect(startSession(["--save", dir])).rejects.toThrow(
+                ExitSignal,
+            );
+
+            expect(fetch).not.toHaveBeenCalled();
+            expect(process.stderr.write).toHaveBeenCalledWith(
+                expect.stringContaining("it is a directory, not a file"),
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("allows retry after a failed /save and reports failed autosave on close", async () => {
         prepare(
             async () =>
@@ -388,16 +412,27 @@ describe("polli gen chat transcript errors", () => {
             expect(readFileSync(path, "utf-8")).toBe("You: hello\n\nAI: hi");
             await line("/exit");
             expect(process.exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 
-            const autosave = await startSession(["--save", dir]);
-            await autosave("hello");
-            vi.mocked(process.stderr.write).mockClear();
-            h.fakeRl.close();
+    it("rejects a --save path whose parent is a file before any turn", async () => {
+        const fetch = vi.fn();
+        prepare(fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-parent-"));
+        try {
+            const blocker = join(dir, "chat.txt");
+            writeFileSync(blocker, "");
+
+            await expect(
+                startSession(["--save", join(blocker, "transcript.txt")]),
+            ).rejects.toThrow(ExitSignal);
+
+            expect(fetch).not.toHaveBeenCalled();
             expect(process.stderr.write).toHaveBeenCalledWith(
-                expect.stringContaining("EISDIR"),
+                expect.stringContaining("Cannot prepare output path"),
             );
-            expect(process.exitCode).toBe(1);
-            expect(h.state.promptsAfterClose).toBe(0);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

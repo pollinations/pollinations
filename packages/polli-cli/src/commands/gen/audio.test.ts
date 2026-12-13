@@ -88,6 +88,48 @@ describe("gen audio output", () => {
         }
     });
 
+    it.each(["audio/wav", "audio/mpeg"])(
+        "saves %s when a directory occupies the default WAV filename",
+        async (contentType) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+            try {
+                process.chdir(folder);
+                mkdirSync("speech.wav");
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                const output: string[] = [];
+                vi.spyOn(process.stdout, "write").mockImplementation(
+                    (value) => {
+                        output.push(String(value));
+                        return true;
+                    },
+                );
+                const bytes = new Uint8Array([1, 2, 3]);
+                const fetchMock = vi.fn(
+                    async () =>
+                        new Response(bytes, {
+                            headers: { "Content-Type": contentType },
+                        }),
+                );
+                vi.stubGlobal("fetch", fetchMock);
+
+                await createAudioCommand().parseAsync(["hi"], { from: "user" });
+
+                const { path } = JSON.parse(output.join(""));
+                if (contentType === "audio/wav") {
+                    expect(path).toMatch(/^speech-.+\.wav$/);
+                } else {
+                    expect(path).toBe("speech.mp3");
+                }
+                expect(readFileSync(path)).toEqual(Buffer.from(bytes));
+                expect(fetchMock).toHaveBeenCalledTimes(1);
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
+
     it.each(["mp3", "opus", "aac", "flac", "wav"])(
         "uses the requested %s format for the default filename",
         async (format) => {

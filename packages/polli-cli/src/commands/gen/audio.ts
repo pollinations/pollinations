@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import {
@@ -116,7 +117,20 @@ export function createAudioCommand() {
 
             // Before the paid request, so a bad --output folder costs nothing.
             prepareOutputPath(output);
-            if (opts.timestamps) prepareOutputPath(`${output}.json`);
+            let wavOutput = "speech.wav";
+            if (opts.timestamps) {
+                prepareOutputPath(`${output}.json`);
+            } else if (opts.output === undefined && output !== wavOutput) {
+                // Some models return WAV regardless of the requested format.
+                // A folder named speech.wav must not block a valid MP3 render.
+                if (
+                    statSync(wavOutput, {
+                        throwIfNoEntry: false,
+                    })?.isDirectory()
+                )
+                    wavOutput = `speech-${randomUUID()}.wav`;
+                prepareOutputPath(wavOutput);
+            }
             if (isHuman) printInfo("Generating audio...");
 
             try {
@@ -137,7 +151,7 @@ export function createAudioCommand() {
                         .trim()
                         .toLowerCase();
                     if (!opts.output && contentType === "audio/wav") {
-                        output = "speech.wav";
+                        output = wavOutput;
                     }
                     buffer = Buffer.from(await res.arrayBuffer());
                 }

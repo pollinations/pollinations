@@ -722,6 +722,53 @@ test("Packagist expands the minified list, ranks non-semver and patch tags and m
     assert.equal(pinned.suggest, undefined);
 });
 
+test("Packagist reads exact dev versions from the dev feed", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        return Response.json({
+            minified: "composer/2.0",
+            packages: {
+                "monolog/monolog": url.endsWith("~dev.json")
+                    ? [
+                          {
+                              name: "monolog/monolog",
+                              version: "dev-main",
+                              version_normalized: "dev-main",
+                              require: { php: ">=8.2" },
+                          },
+                          {
+                              version: "2.x-dev",
+                              version_normalized:
+                                  "2.9999999.9999999.9999999-dev",
+                          },
+                      ]
+                    : [
+                          {
+                              name: "monolog/monolog",
+                              version: "3.1.0",
+                              version_normalized: "3.1.0.0",
+                          },
+                      ],
+            },
+        });
+    });
+    const client = await clientFor(t);
+    for (const version of ["dev-main", "2.x-dev"]) {
+        const result = await call(client, "package_lookup", {
+            ecosystem: "packagist",
+            name: "monolog/monolog",
+            version,
+        });
+        assert.equal(result.version, version);
+        assert.deepEqual(result.dependencies, { php: ">=8.2" });
+    }
+    assert.deepEqual(
+        urls,
+        Array(2).fill("https://packagist.org/p2/monolog/monolog~dev.json"),
+    );
+});
+
 test("Go lookup uses @latest without a version and escapes capitals in path and version", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

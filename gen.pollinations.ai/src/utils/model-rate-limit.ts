@@ -1,5 +1,6 @@
 import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
+import { PUBLIC_URLS } from "@shared/public-urls.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     FREE_MODEL_DAILY_LIMIT,
@@ -60,7 +61,7 @@ async function checkLimit(
         message: model
             ? `Per-user limit of ${limit} RPM exceeded for model ${model}`
             : result.daily
-              ? `This account has reached the shared limit of ${FREE_MODEL_DAILY_LIMIT.toLocaleString("en-US")} requests in the past 24 hours across all free models and API keys.`
+              ? `This account has reached the shared limit of ${FREE_MODEL_DAILY_LIMIT.toLocaleString("en-US")} requests in the past 24 hours across all free models and API keys. To continue, choose a priced model your balance covers at ${PUBLIC_URLS.enter.production}/models`
               : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
         // Kept for API compatibility and the existing model-health exclusion.
         errorCode: "community_model_rate_limit",

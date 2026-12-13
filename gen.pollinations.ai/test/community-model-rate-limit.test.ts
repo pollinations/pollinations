@@ -165,9 +165,11 @@ describe("model rate limiting", () => {
         const blocked = await get("key2/third");
         expect(blocked.status).toBe(429);
         expect(blocked.headers.get("Retry-After")).toMatch(/^[1-3]$/);
-        expect(await blocked.text()).toContain(
+        const burstMessage = await blocked.text();
+        expect(burstMessage).toContain(
             "20 requests per minute across all free models",
         );
+        expect(burstMessage).not.toContain("priced model");
         const paid = await get("key2/third,paid");
         expect(await paid.text()).toBe("paid");
         expect(paid.headers.get("Retry-After")).toBeNull();
@@ -226,9 +228,10 @@ describe("model rate limiting", () => {
         await evictDurableObject(stub);
         const denied = await app.request("/key2/restricted", {}, env);
         expect(denied.status).toBe(429);
-        expect(await denied.text()).toContain(
-            "2,000 requests in the past 24 hours",
-        );
+        const dailyMessage = await denied.text();
+        expect(dailyMessage).toContain("2,000 requests in the past 24 hours");
+        expect(dailyMessage).toContain("choose a priced model");
+        expect(dailyMessage).toContain("https://enter.pollinations.ai/models");
         const delay = Number(denied.headers.get("Retry-After"));
         expect(delay).toBeGreaterThan(3590);
         expect(delay).toBeLessThanOrEqual(3600);

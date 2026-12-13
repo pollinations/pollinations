@@ -80,9 +80,21 @@ export const mostReadTools = [
                 attempt++
             ) {
                 const [year, month, day] = feedDate.split("-");
-                data = await getJson(
-                    `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
-                );
+                try {
+                    data = await getJson(
+                        `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
+                    );
+                } catch (error) {
+                    // A missing daily feed is another reason to look back,
+                    // but only for callers who did not choose a date.
+                    if (
+                        date !== undefined ||
+                        error?.status !== 404 ||
+                        attempt === MAX_FEED_LOOKBACK_DAYS
+                    )
+                        throw error;
+                    data = undefined;
+                }
                 if (
                     Array.isArray(data?.mostread?.articles) ||
                     date !== undefined

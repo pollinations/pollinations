@@ -18,6 +18,7 @@ import {
     nextMidnight,
     quotaFull,
     refundQuota,
+    takeClassicMinute,
     takeQuota,
 } from "./daily-quota.js";
 // index.js imports this module too; the function is only called per request
@@ -34,11 +35,12 @@ const FREE_INTERVAL_MS = 45_000;
 // Free replies per IP and UTC day. Replies past the 100th were ~31% of the
 // gpt-oss cost, from ~300 IPs a day, almost all scripts (Tinybird, Nov 2026)
 const FREE_PER_DAY = 100;
+const CLASSIC_PER_MINUTE = 300;
 const MAX_BODY_BYTES = 20 * 1024 * 1024; // body-parser's "20mb"
 // Prompts over ~4k tokens were 13% of requests but 60% of the cost, and 8.8%
 // of replies stopped at the old 800-token cap (Tinybird, Nov 2026)
 const MAX_TOKENS = 1500;
-// Characters of the caller's messages and tools, about 4,000 tokens
+// Characters of the normalized messages and generation options
 const MAX_PROMPT_CHARS = 16_000;
 // Node's default --max-http-header-size on the VM. Node 22 counts the request
 // target and each header name and value (no method, separators or line ends)
@@ -631,24 +633,29 @@ async function generation(
         responseFormat === "json_schema";
     // Normalized once, before the slot: the cap measures exactly the messages
     // gen gets, and a refused prompt costs neither gen nor a wait
-    let messages;
+    let genBody;
     try {
-        messages = genMessages(params.messages);
+        genBody = JSON.stringify(
+            clean({
+                ...params.options,
+                messages: genMessages(params.messages),
+                // Classic uses its dedicated Azure deployment.
+                model: "openai/gpt-6-luna:classic",
+                stream: params.stream,
+                max_tokens: MAX_TOKENS,
+                reasoning_effort: "none",
+            }),
+        );
     } catch (error) {
         logFailure(route, { error: "exception", type: error.name });
         return sendGenAnswer(genAnswer(400, REFUSED.badMessages), UNPAID);
     }
-    // The default system prompt is ours, so it does not count
-    const promptChars =
-        JSON.stringify(
-            messages.filter((message) => message.content !== SYSTEM_PROMPT),
-        ).length + JSON.stringify(params.options.tools ?? "").length;
-    if (promptChars > MAX_PROMPT_CHARS) {
+    if (genBody.length > MAX_PROMPT_CHARS) {
         return sendGenAnswer(promptTooLong(MAX_PROMPT_CHARS, json), UNPAID);
     }
     const job = {
         ...params,
-        messages,
+        genBody,
         json,
         format,
         route,
@@ -825,6 +832,9 @@ async function generate(env, job, cacheControl, ended) {
                 cacheControl,
             );
         }
+        if (!(await takeClassicMinute(env.DAILY_QUOTA, CLASSIC_PER_MINUTE))) {
+            return await sendGenAnswer(failure(503), UNPAID);
+        }
         const response = await env.GEN.fetch(GEN_URL, {
             method: "POST",
             headers: {
@@ -832,21 +842,7 @@ async function generate(env, job, cacheControl, ended) {
                 Authorization: `Bearer ${env.GEN_API_KEY}`,
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify(
-                clean({
-                    // Hidden, capped Azure deployment for this API only; when
-                    // it is full, gen's 429 becomes the busy notice
-                    model: "openai/gpt-6-luna:classic",
-                    messages: job.messages,
-                    ...job.options,
-                    stream: job.stream,
-                    max_tokens: MAX_TOKENS,
-                    // Changed: the VM omitted effort and callers could raise
-                    // it. Always none: reasoning tokens were a third of
-                    // Classic's output cost.
-                    reasoning_effort: "none",
-                }),
-            ),
+            body: job.genBody,
         });
 
         if (!response.ok) {

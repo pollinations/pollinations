@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const DAY_MS = 24 * 60 * 60_000;
+const MINUTE_MS = 60_000;
 
 /**
  * Free replies an IP got on one UTC day: one SQLite-backed object per IP and
@@ -8,11 +9,12 @@ const DAY_MS = 24 * 60 * 60_000;
  */
 export class DailyQuota extends DurableObject {
     /** Counts one free reply; false once `limit` were counted */
-    async take(limit) {
+    async take(limit, retentionMs = DAY_MS) {
         const used = (await this.ctx.storage.get("used")) ?? 0;
         if (used >= limit) return false;
         await this.ctx.storage.put("used", used + 1);
-        if (used === 0) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+        if (used === 0)
+            await this.ctx.storage.setAlarm(Date.now() + retentionMs);
         return true;
     }
 
@@ -60,3 +62,9 @@ export const refundQuota = (namespace, ip, at) =>
 /** Whether `ip` had `limit` free replies on the UTC day of `at` */
 export const quotaFull = (namespace, ip, limit, at) =>
     quotaOf(namespace, ip, at).full(limit);
+
+/** Counts all fresh Classic generations in one shared UTC-minute window. */
+export const takeClassicMinute = (namespace, limit, at = Date.now()) =>
+    namespace
+        .getByName(`classic-minute:${Math.floor(at / MINUTE_MS)}`)
+        .take(limit, MINUTE_MS);

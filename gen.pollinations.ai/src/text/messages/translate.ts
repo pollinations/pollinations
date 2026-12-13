@@ -320,11 +320,15 @@ function omitOldestImages(
 
 /**
  * Translate a Messages request into the Chat Completions request it runs as.
- * `maxImages` is the model's declared image limit.
+ * `maxImages` is the model's declared image limit. `supportedParameters`,
+ * when given, is the model's declared chat parameters: a parameter it omits
+ * (stop sequences on Azure GPT models, say) is dropped rather than forwarded
+ * for the provider to reject.
  */
 export function messagesToChatRequest(
     request: CreateMessageRequest,
     maxImages = Number.POSITIVE_INFINITY,
+    supportedParameters?: readonly string[],
 ): CreateChatCompletionRequest {
     const system =
         request.system === undefined
@@ -351,9 +355,10 @@ export function messagesToChatRequest(
         // and quota checks), but OpenAI Responses models reject fewer than 16.
         max_tokens: Math.max(request.max_tokens, 16),
         stream: request.stream ?? false,
-        ...(request.stop_sequences?.length && {
-            stop: request.stop_sequences,
-        }),
+        ...(request.stop_sequences?.length &&
+            (!supportedParameters || supportedParameters.includes("stop")) && {
+                stop: request.stop_sequences,
+            }),
         ...(request.temperature !== undefined && {
             temperature: request.temperature,
         }),

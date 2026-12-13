@@ -121,6 +121,30 @@ describe("Messages request translation", () => {
         });
     });
 
+    it("omits stop sequences the model's parameters do not list", () => {
+        const chat = messagesToChatRequest(
+            request({
+                messages: [{ role: "user", content: "hi" }],
+                stop_sequences: ["END"],
+            }),
+            undefined,
+            ["temperature", "top_p"],
+        );
+        expect(chat.stop).toBeUndefined();
+    });
+
+    it("keeps stop sequences when the model's parameters list stop", () => {
+        const chat = messagesToChatRequest(
+            request({
+                messages: [{ role: "user", content: "hi" }],
+                stop_sequences: ["END"],
+            }),
+            undefined,
+            ["temperature", "stop"],
+        );
+        expect(chat.stop).toEqual(["END"]);
+    });
+
     it("turns tool use into tool calls and tool results into tool messages", () => {
         const chat = messagesToChatRequest(
             request({

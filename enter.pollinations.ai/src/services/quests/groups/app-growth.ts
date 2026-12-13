@@ -69,7 +69,7 @@ const tenAppUsersQuest: QuestDefinition = {
     state: "completed",
 };
 
-export const paidAppUsageQuest = {
+const paidAppUsageQuest = {
     // Keep the existing ID so a threshold change cannot award this twice.
     id: "app_pollen_10",
     title: "Paid usage is flowing through your app",

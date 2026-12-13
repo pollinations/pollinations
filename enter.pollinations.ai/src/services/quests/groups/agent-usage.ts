@@ -55,7 +55,7 @@ const createUsedCommunityModelQuest: QuestDefinition = {
     balanceBucket: "tier",
 };
 
-export const QUESTS = [
+const QUESTS = [
     useAgentQuest,
     createUsedAgentQuest,
     useCommunityModelQuest,

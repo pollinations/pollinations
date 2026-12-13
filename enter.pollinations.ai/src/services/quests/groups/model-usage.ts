@@ -64,7 +64,7 @@ const useVideoModelQuest: QuestDefinition = {
     balanceBucket: "tier",
 };
 
-export const QUESTS = [
+const QUESTS = [
     useTextModelQuest,
     useImageModelQuest,
     useAudioModelQuest,

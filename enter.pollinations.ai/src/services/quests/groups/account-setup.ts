@@ -153,7 +153,7 @@ export const TOP_UP_QUEST_IDS = [
     firstAutoTopUpQuest.id,
 ];
 
-export const QUESTS = [
+const QUESTS = [
     firstApiKeyQuest,
     byopLoginQuest,
     connectPolliCliQuest,

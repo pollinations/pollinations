@@ -13,7 +13,7 @@ import {
     getPollinationsDiscordMember,
 } from "../../src/services/discord.ts";
 import { checkQuestsForUser } from "../../src/services/quest-checker.ts";
-import { createApiKeyViaApi, mintAccountToken, test } from "../fixtures.ts";
+import { test } from "../fixtures.ts";
 
 async function seedDiscordAccount(accountId: string): Promise<string> {
     const db = drizzle(env.DB);
@@ -255,47 +255,6 @@ test("connects one GitHub account to a Google account", async ({ mocks }) => {
         ["link_completed", "github", user?.id],
     ]);
 });
-
-for (const returning of ["github", "google"] as const) {
-    test(`deleting a linked account prevents another first-key credit via ${returning} alone`, async ({
-        mocks,
-    }) => {
-        await mocks.enable("google", "github", "tinybird");
-        mocks.google.state.user.email = "different@example.com";
-        const db = drizzle(env.DB);
-        const cookie = sessionCookieFrom(await signIn("google"));
-        const token = await mintAccountToken(cookie.split("=")[1]);
-        // Cover linking both before and after the reward was issued.
-        if (returning === "github")
-            await createApiKeyViaApi(token, { name: "original" });
-        const linked = await finishOAuth(
-            await startGitHubLink(cookie),
-            "github",
-            cookie,
-        );
-        expect(linked.headers.get("Location")).toBe("/account");
-        if (returning === "google")
-            await createApiKeyViaApi(token, { name: "original" });
-        const [original] = await db.select().from(userTable);
-        expect(original.tierBalance).toBe(0.25);
-        expect((await postWithSession(cookie, "/delete-user", {})).status).toBe(
-            200,
-        );
-        const [retained] = await db.select().from(rewardsTable);
-        expect(retained.userId).toBeNull();
-        expect(retained.linkedIdentityKey).toMatch(/^[\w-]{43}$/);
-
-        const replacement = sessionCookieFrom(await signIn(returning));
-        await createApiKeyViaApi(
-            await mintAccountToken(replacement.split("=")[1]),
-            { name: "replacement" },
-        );
-        const [current] = await db.select().from(userTable);
-        expect(current.id).not.toBe(original.id);
-        expect(current.tierBalance ?? 0).toBe(0);
-        expect(await db.select().from(rewardsTable)).toHaveLength(1);
-    });
-}
 
 test("GitHub opens the Google account with the same verified email", async ({
     mocks,

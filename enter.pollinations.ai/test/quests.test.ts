@@ -10,7 +10,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
 import issueRewardMigration from "../drizzle/0058_rekey_issue_rewards.sql?raw";
-import { checkQuestsForUser } from "../src/services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../src/services/quest-checker.ts";
 import * as agentUsage from "../src/services/quests/groups/agent-usage.ts";
 import * as discordCommunity from "../src/services/quests/groups/discord-community.ts";
 import * as referrals from "../src/services/quests/groups/referrals.ts";
@@ -1348,8 +1351,6 @@ test("a returning Google identity cannot earn the first-key reward again after l
     const [old] = await seedSetupAccounts("original", 1, "example.com");
     await earnFirstKey(env, old);
     expect(await tierBalanceOf(old)).toBe(0.25);
-    const [original] = await db.select().from(schema.rewards);
-    expect(original.linkedIdentityKey).toBeNull();
     await db.delete(schema.user).where(eq(schema.user.id, old));
 
     const [replacement] = await seedSetupAccounts(
@@ -1367,6 +1368,9 @@ test("a returning Google identity cannot earn the first-key reward again after l
         .where(eq(schema.user.id, replacement));
     expect((await earnFirstKey(env, replacement)).recorded).toBe(0);
     expect(await tierBalanceOf(replacement)).toBe(0);
+    expect(await previousQuestClaims({ db, env }, replacement)).toEqual({
+        first_api_key: "claimed",
+    });
 
     // Reusing the deleted account's email alone establishes no link.
     const [other] = await seedSetupAccounts("other", 1, "example.com");
@@ -1376,6 +1380,7 @@ test("a returning Google identity cannot earn the first-key reward again after l
         .where(eq(schema.user.id, other));
     await earnFirstKey(env, other);
     expect(await tierBalanceOf(other)).toBe(0.25);
+    expect(await previousQuestClaims({ db, env }, other)).toEqual({});
 });
 
 test("a pending Google reward blocks only that quest on a linked replacement", async () => {
@@ -1406,15 +1411,13 @@ test("a pending Google reward blocks only that quest on a linked replacement", a
 
     await earnFirstKey(env, userId);
     const current = await db
-        .select({
-            questId: schema.rewards.questId,
-            marker: schema.rewards.linkedIdentityKey,
-        })
+        .select({ questId: schema.rewards.questId })
         .from(schema.rewards)
         .where(eq(schema.rewards.userId, userId));
-    expect(current).toEqual([
-        { questId: "first_api_key", marker: expect.any(String) },
-    ]);
+    expect(current).toEqual([{ questId: "first_api_key" }]);
+    expect(await previousQuestClaims({ db, env }, userId)).toEqual({
+        [TOP_UP_SINCE_LAUNCH_QUEST_ID]: "unclaimed",
+    });
     expect(await tierBalanceOf(userId)).toBe(0.25);
 });
 
@@ -3419,7 +3422,6 @@ test("account quest history includes pending and claimed GitHub quest rewards", 
     expect(payload.rewards[0].claimedAt).toBeNull();
     expect(payload.rewards[0].pollenAmount).toBe(5);
     expect(payload.rewards[0]).not.toHaveProperty("idempotencyKey");
-    expect(payload.rewards[0]).not.toHaveProperty("linkedIdentityKey");
     expect(payload.rewards[0]).not.toHaveProperty("source");
     expect(payload.rewards[0]).not.toHaveProperty("sourceRef");
     expect(payload.rewards[0]).not.toHaveProperty("metadata");
@@ -3467,6 +3469,7 @@ test("account quest history accepts account usage permission", async ({
     );
 
     expect(response.status).toBe(200);
+    expect(await response.clone().json()).not.toHaveProperty("previousClaims");
     await expect(response.json()).resolves.toMatchObject({
         rewards: [{ questId: "first_api_key" }],
     });

@@ -82,6 +82,15 @@ export const nugetTools = [
                     `NuGet lists ${versions.length} versions of ${entry.id} and none is ${version}.`,
                 );
 
+            // The Search API permits either an array or the space-delimited
+            // package tags string. Keep the tool response an array in both cases.
+            const tags =
+                typeof entry.tags === "string"
+                    ? entry.tags.trim().split(/\s+/).filter(Boolean)
+                    : Array.isArray(entry.tags)
+                      ? entry.tags
+                      : [];
+
             return {
                 id: entry.id,
                 requestedVersion: version
@@ -100,7 +109,7 @@ export const nugetTools = [
                 authors: entry.authors ?? [],
                 projectUrl: entry.projectUrl ?? null,
                 licenseUrl: entry.licenseUrl ?? null,
-                tags: Array.isArray(entry.tags) ? entry.tags : [],
+                tags,
                 verified: entry.verified ?? null,
                 totalDownloads: entry.totalDownloads ?? null,
                 versionCount: versions.length,

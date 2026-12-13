@@ -39,11 +39,14 @@ import {
     APP_CATEGORIES,
     APP_PLATFORMS,
     APP_SORTS,
+    type AppFilterKey,
     type AppPlatform,
     type AppSearch,
     type AppSort,
     CATEGORY_LABELS,
+    findAppPlatform,
     PLATFORM_LABELS,
+    parseAppFilter,
     validateAppSearch,
 } from "./-app-search";
 
@@ -115,7 +118,6 @@ function FilterAxis<T extends string>({
     );
 }
 
-type AppFilterKey = "platform" | "pollinations-pay";
 type AppFilterDraft = {
     key: AppFilterKey;
     value: string;
@@ -172,14 +174,6 @@ function AppSearchInput({
                   .map((key) => `${prefix}${key}:`);
           })();
 
-    const findPlatform = (value: string) =>
-        APP_PLATFORMS.find(
-            (platform) =>
-                platform === value.trim().toLowerCase() ||
-                PLATFORM_LABELS[platform].toLowerCase() ===
-                    value.trim().toLowerCase(),
-        );
-
     const resetDraft = () => {
         setDraft(undefined);
         setPendingRemoval(undefined);
@@ -188,7 +182,7 @@ function AppSearchInput({
 
     const commitFilter = (nextDraft: AppFilterDraft, value: string) => {
         if (nextDraft.key === "platform") {
-            const selected = findPlatform(value);
+            const selected = findAppPlatform(value);
             if (!selected) return false;
             const next = platforms.filter(
                 (platform) => platform !== nextDraft.editingPlatform,
@@ -212,23 +206,15 @@ function AppSearchInput({
             return;
         }
 
-        const tokenStart = next.lastIndexOf(" ") + 1;
-        const token = next.slice(tokenStart);
-        const separator = token.indexOf(":");
-        const key = token.slice(0, separator).toLowerCase() as AppFilterKey;
-        if (
-            separator < 0 ||
-            (key !== "platform" && key !== "pollinations-pay")
-        ) {
+        const filter = parseAppFilter(next);
+        if (!filter) {
             onQueryChange(next);
             return;
         }
 
-        onQueryChange(next.slice(0, tokenStart).trim());
-        const nextDraft = {
-            key,
-            value: token.slice(separator + 1),
-        } satisfies AppFilterDraft;
+        const { query: remaining, key, value } = filter;
+        onQueryChange(remaining);
+        const nextDraft = { key, value } satisfies AppFilterDraft;
         if (!commitFilter(nextDraft, nextDraft.value)) {
             setDraft(nextDraft);
             setOpen(true);

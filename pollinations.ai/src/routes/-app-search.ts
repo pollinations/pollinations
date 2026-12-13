@@ -14,6 +14,7 @@ import {
     APP_CATEGORIES,
     APP_PLATFORMS,
     type AppCategory,
+    PLATFORM_LABELS,
 } from "../../../shared/app-catalog.ts";
 
 export {
@@ -24,6 +25,29 @@ export {
     CATEGORY_LABELS,
     PLATFORM_LABELS,
 } from "../../../shared/app-catalog.ts";
+
+export type AppFilterKey = "platform" | "pollinations-pay";
+
+export function findAppPlatform(value: string) {
+    const normalized = value.trim().toLowerCase();
+    return APP_PLATFORMS.find(
+        (platform) =>
+            platform === normalized ||
+            PLATFORM_LABELS[platform].toLowerCase() === normalized,
+    );
+}
+
+export function parseAppFilter(input: string) {
+    const match = /^(.*\s)?(platform|pollinations-pay):(.*)$/i.exec(input);
+    if (!match) return;
+    const [, prefix = "", rawKey, suffix] = match;
+    const key = rawKey.toLowerCase() as AppFilterKey;
+    const value = suffix.trim();
+    // Treat prose as a query unless its multi-word suffix is a known label.
+    if (/\s/.test(value) && !(key === "platform" && findAppPlatform(value)))
+        return;
+    return { key, query: prefix.trim(), value };
+}
 
 export const APP_SORTS = ["fresh", "buzz"] as const;
 export type AppSort = (typeof APP_SORTS)[number];

@@ -263,7 +263,7 @@ test("JSON cut off at the token limit is an error, not a stored answer", async (
     expect(text.text).toBe('{"a": [1, 2');
 });
 
-test("the prompt cap counts the messages gen gets, without the default system prompt", async () => {
+test("the prompt cap ignores fields that are dropped before generation", async () => {
     const { bodies, testEnv } = recordingGen();
     // Fields genMessages drops do not count
     const response = await call("/openai", {
@@ -322,6 +322,49 @@ test("a prompt over 16,000 characters is refused before gen and the IP's slot", 
     // The refusals took no slot: the same IP still generates right away
     const short = await call("/gen:echo", { ip, testEnv });
     expect(short.response.status).toBe(200);
+    expect(bodies).toHaveLength(1);
+});
+
+test("the prompt cap applies to the combined messages and generation options", async () => {
+    const { bodies, testEnv } = recordingGen();
+    const result = await call("/openai", {
+        testEnv,
+        method: "POST",
+        headers: JSON_BODY,
+        body: JSON.stringify({
+            messages: [{ role: "user", content: "x".repeat(14_000) }],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: "answer",
+                    schema: {
+                        type: "string",
+                        description: "x".repeat(2_000),
+                    },
+                },
+            },
+        }),
+    });
+    expect(result.response.status).toBe(413);
+    expect(bodies).toHaveLength(0);
+});
+
+test("fresh requests from different IPs share one generation limit", async () => {
+    const minute = Math.floor(Date.now() / 60_000);
+    for (const window of [minute, minute + 1]) {
+        await runInDurableObject(
+            env.DAILY_QUOTA.getByName(`classic-minute:${window}`),
+            (_quota, state) => state.storage.put("used", 299),
+        );
+    }
+
+    const { bodies, testEnv } = recordingGen();
+    const first = await call("/last-classic-slot", { ip: nextIp(), testEnv });
+    const second = await call("/over-classic-limit", { ip: nextIp(), testEnv });
+
+    expect(first.response.status).toBe(200);
+    expect(second.response.status).toBe(503);
+    expect(second.response.headers.get("retry-after")).toBe("10");
     expect(bodies).toHaveLength(1);
 });
 

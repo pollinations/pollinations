@@ -116,6 +116,7 @@ import {
     uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
+import { RunAnnouncement } from "./RunAnnouncement";
 import {
     fastModelsByTime,
     formatRunCost,
@@ -3005,6 +3006,11 @@ export function Playground({
                         </Text>
                     </div>
 
+                    <RunAnnouncement
+                        busyLabel={isGenerating ? busyLabel : null}
+                        error={error}
+                        hasResult={!!result}
+                    />
                     {/* Holds the result's place while an image or video is
                         on its way, so the API card below moves once, not
                         twice. Audio keeps just the button's cue. */}

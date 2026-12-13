@@ -1826,6 +1826,14 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("abstract entity decoding preserves unknown names from Object.prototype", () => {
+    assert.equal(
+        abstractToText("<p>A &constructor; &amp; &unknown; B</p>"),
+        "A &constructor; & &unknown; B",
+    );
+    assert.equal(abstractToText("&#65; &#x42; &lt;"), "A B <");
+});
+
 test("RFC section truncation distinguishes exact boundaries from omitted lines", () => {
     const section = "1.  Introduction\nText";
     const next = "\n2.  Next\nOther";

@@ -4,7 +4,6 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import worker from "./worker.js";
 
@@ -32,6 +31,7 @@ const EXPECTED_TOOLS = [
     "listModels",
     "listQuests",
     "listSites",
+    "listSkills",
     "revokeKey",
     "separateStems",
     "transcribeAudio",
@@ -59,43 +59,6 @@ async function connectClient(options = {}, token = TOKEN) {
     await client.connect(transport);
     return client;
 }
-
-test("MCP-only clients can discover and verify a published skill", async (t) => {
-    const markdown =
-        "---\nname: polli\ndescription: Use Polli.\n---\n# Polli\n";
-    const originalFetch = globalThis.fetch;
-    t.after(() => {
-        globalThis.fetch = originalFetch;
-    });
-    globalThis.fetch = async (input, init) => {
-        const request = new Request(input, init);
-        assert.equal(request.headers.has("authorization"), false);
-        switch (new URL(request.url).pathname) {
-            case "/.well-known/agent-skills/index.json":
-                return Response.json({ skills: [{ name: "polli" }] });
-            case "/.well-known/agent-skills/polli/SKILL.md":
-                return new Response(markdown);
-            default:
-                return new Response(null, { status: 404 });
-        }
-    };
-
-    const client = await connectClient({
-        capabilities: { extensions: { "io.modelcontextprotocol/skills": {} } },
-    });
-    t.after(() => client.close());
-    const skills = new SkillsClient(client);
-    assert.equal(skills.supported, true);
-    const { skills: entries } = await skills.list();
-    assert.deepEqual(
-        entries.map(({ uri }) => uri),
-        ["skill://polli/SKILL.md"],
-    );
-    const { skill } = await skills.get(entries[0].uri);
-    const file = await skills.read(skill);
-    assert.equal(file.verified, true);
-    assert.equal(file.text, markdown);
-});
 
 test("serves health and requires bearer auth", async () => {
     const health = await worker.fetch(
@@ -207,6 +170,33 @@ test("serves current and 2025 Streamable HTTP without sessions", async () => {
         EXPECTED_TOOLS,
     );
     await legacy.close();
+});
+
+test("listSkills returns the public index without forwarding the key", async (t) => {
+    const index = {
+        skills: [
+            {
+                name: "polli",
+                description: "Use the Polli CLI",
+                url: "https://gen.pollinations.ai/docs/polli/SKILL.md",
+                sha256: "a".repeat(64),
+            },
+        ],
+    };
+    const fetchMock = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(
+            String(url),
+            "https://gen.pollinations.ai/.well-known/agent-skills/index.json",
+        );
+        assert.equal(new Headers(init?.headers).has("authorization"), false);
+        return Response.json(index);
+    });
+    const client = await connectClient();
+    t.after(() => client.close());
+    const result = await client.callTool({ name: "listSkills", arguments: {} });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text), index);
+    assert.equal(fetchMock.mock.callCount(), 1);
 });
 
 test("rejects JSON-RPC batches", async () => {

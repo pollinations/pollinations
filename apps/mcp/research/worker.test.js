@@ -1804,6 +1804,11 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
             published: { "date-parts": [[2020, 1, 2]] },
             created: { "date-parts": [[2026]] },
         },
+        {
+            DOI: "10.1000/null-issued",
+            issued: { "date-parts": [[null]] },
+            created: { "date-parts": [[2026]] },
+        },
     ];
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);
@@ -1817,7 +1822,7 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.notEqual(search.isError, true, JSON.stringify(search));
     assert.deepEqual(
         value(search).works.map((work) => work.published),
-        [null, "1984", "2020-01-02"],
+        [null, "1984", "2020-01-02", null],
     );
     const detail = await call(c, "crossref_work", {
         doi: "10.1000/unknown",

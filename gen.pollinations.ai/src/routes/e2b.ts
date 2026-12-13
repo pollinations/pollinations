@@ -58,6 +58,8 @@ import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    type AccountFundsHold,
+    releaseAccountFundsHold,
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
@@ -532,12 +534,8 @@ async function startWithCapacity(
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
-function releaseHold(c: E2bContext, hold: WalletHold) {
-    return releaseWalletHold(
-        drizzle(c.env.DB),
-        c.var.auth.requireUser().id,
-        hold.id,
-    );
+function releaseHold(c: E2bContext, hold: AccountFundsHold) {
+    return releaseAccountFundsHold(c, hold);
 }
 
 // What `seconds` of this sandbox costs us at its provider's rates, and what
@@ -558,7 +556,7 @@ async function charge(
     c: E2bContext,
     { cost, price, provider }: Lease,
     startTime: Date,
-    hold: WalletHold | undefined,
+    hold: AccountFundsHold | undefined,
 ) {
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -572,13 +570,13 @@ async function charge(
             userId: c.var.auth.requireUser().id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // requireAccountFunds checked the key budget; nothing was reserved.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: hold?.apiKeyReservedAmount ?? 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });
+        if (hold) hold.apiKeyReservedAmount = 0;
     } catch (error) {
         c.var.log.error("Sandbox lease charge failed: {error}", {
             error: error instanceof Error ? error.message : String(error),
@@ -978,7 +976,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
 
             // The template sets the size, so the price is known only now.
             let bill: Lease;
-            let hold: WalletHold | undefined;
+            let hold: AccountFundsHold | undefined;
             try {
                 const sandbox = await getSandbox(c.env, created.sandboxID);
                 if (!sandbox) {

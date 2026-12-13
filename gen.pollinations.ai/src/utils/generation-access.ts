@@ -146,21 +146,63 @@ export async function checkBalance(
  * only from a receipt. Money is set aside either way, and the hold is
  * returned for the charge to settle.
  */
+export type AccountFundsHold = WalletHold & { apiKeyReservedAmount: number };
+
 export async function requireAccountFunds(
     c: Context<Env>,
     price: number | undefined,
-): Promise<WalletHold | undefined> {
+): Promise<AccountFundsHold | undefined> {
     const userId = c.var.auth.requireUser().id;
+    const priced = withByopMarkup(
+        price ?? 0,
+        Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+    );
     const balances = await requireFunds(
         c,
-        withByopMarkup(
-            price ?? 0,
-            Boolean(c.var.auth.apiKey?.byopMarkupApplies),
-        ),
+        priced,
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
         { paidOnly: requiresPaidBalance(false, true) },
     );
-    return reserveFunds(c, false, price, balances);
+    const hold = await reserveFunds(c, false, price, balances);
+    if (!hold) return undefined;
+
+    const apiKey = c.var.auth.apiKey;
+    if (!apiKey || typeof apiKey.pollenBalance !== "number") {
+        return { ...hold, apiKeyReservedAmount: 0 };
+    }
+    const reserveAmount = roundPollenLedgerAmount(
+        typeof price === "number"
+            ? hold.amount
+            : Math.min(hold.amount, Math.max(apiKey.pollenBalance, priced)),
+    );
+    if (reserveAmount <= 0) {
+        return { ...hold, apiKeyReservedAmount: 0 };
+    }
+    const db = drizzle(c.env.DB);
+    const reservation = await atomicReserveApiKeyBalance(
+        db,
+        apiKey.id,
+        reserveAmount,
+    );
+    if (!reservation.ok) {
+        await releaseWalletHold(db, userId, hold.id);
+        throw keyReservationFailed(c, reserveAmount);
+    }
+    return { ...hold, apiKeyReservedAmount: reservation.reserved };
+}
+
+export async function releaseAccountFundsHold(
+    c: Context<Env>,
+    hold: AccountFundsHold,
+): Promise<void> {
+    const db = drizzle(c.env.DB);
+    await releaseWalletHold(db, c.var.auth.requireUser().id, hold.id);
+    const apiKeyId = c.var.auth.apiKey?.id;
+    const reserved = hold.apiKeyReservedAmount;
+    if (apiKeyId && reserved > 0) {
+        hold.apiKeyReservedAmount = 0;
+        await atomicAdjustApiKeyBalance(db, apiKeyId, -reserved);
+    }
 }
 
 export async function reserveApiKeyBudget(

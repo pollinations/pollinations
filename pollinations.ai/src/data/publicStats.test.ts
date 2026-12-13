@@ -4,12 +4,56 @@ import {
     byopRequests24h,
     compareAppUsage,
     type DirectoryApp,
+    fetchAppDirectory,
     isBuzz,
     selectWeeklyApps,
     type WeeklyAppUsage,
 } from "./publicStats";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("loading the public app directory", () => {
+    it("fetches past the endpoint page size and deduplicates across pages", async () => {
+        const firstPage = Array.from({ length: 1_000 }, (_, index) => ({
+            name: `App ${index}`,
+            web_url: `https://app-${index}.example`,
+            github_repository_url: "",
+        }));
+        const extra = { ...firstPage[0], name: "Windows Walker" };
+        const rows = [...firstPage, firstPage[999], extra];
+        const fetch = vi.fn(async (url: string) => {
+            const params = new URL(url).searchParams;
+            const offset = Number(params.get("offset") ?? "0");
+            const limit = Number(params.get("limit") ?? "1000");
+            return {
+                ok: true,
+                json: async () => ({ data: rows.slice(offset, offset + limit) }),
+            };
+        });
+        vi.stubGlobal("fetch", fetch);
+
+        const catalog = await fetchAppDirectory();
+        expect(catalog).toHaveLength(1_001);
+        expect(catalog.at(-1)).toEqual(extra);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("terminates if an older endpoint ignores the requested offset", async () => {
+        const data = Array.from({ length: 1_000 }, (_, index) => ({
+            name: `App ${index}`,
+            web_url: `https://app-${index}.example`,
+            github_repository_url: "",
+        }));
+        const fetch = vi.fn(async () => ({
+            ok: true,
+            json: async () => ({ data }),
+        }));
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(fetchAppDirectory()).resolves.toEqual(data);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+});
 
 describe("app identity", () => {
     it("keeps same-name apps at different URLs distinct", () => {

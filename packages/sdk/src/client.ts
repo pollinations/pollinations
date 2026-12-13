@@ -2069,7 +2069,12 @@ export class Pollinations {
     async accountUsage(
         options: UsageOptions & { format: "csv" },
     ): Promise<string>;
-    async accountUsage(options?: UsageOptions): Promise<UsageResponse>;
+    async accountUsage(
+        options?: UsageOptions & { format?: "json" },
+    ): Promise<UsageResponse>;
+    async accountUsage(
+        options: UsageOptions | undefined,
+    ): Promise<UsageResponse | string>;
     async accountUsage(
         options: UsageOptions = {},
     ): Promise<UsageResponse | string> {
@@ -2104,8 +2109,11 @@ export class Pollinations {
         options: DailyUsageOptions & { format: "csv" },
     ): Promise<string>;
     async accountUsageDaily(
-        options?: DailyUsageOptions,
+        options?: DailyUsageOptions & { format?: "json" },
     ): Promise<DailyUsageResponse>;
+    async accountUsageDaily(
+        options: DailyUsageOptions | undefined,
+    ): Promise<DailyUsageResponse | string>;
     async accountUsageDaily(
         options: DailyUsageOptions = {},
     ): Promise<DailyUsageResponse | string> {

@@ -509,11 +509,16 @@ export async function getBalance(): Promise<AccountBalance> {
 export async function getUsage(
     options: UsageOptions & { format: "csv" },
 ): Promise<string>;
-export async function getUsage(options?: UsageOptions): Promise<UsageResponse>;
+export async function getUsage(
+    options?: UsageOptions & { format?: "json" },
+): Promise<UsageResponse>;
+export async function getUsage(
+    options: UsageOptions | undefined,
+): Promise<UsageResponse | string>;
 export async function getUsage(
     options?: UsageOptions,
 ): Promise<UsageResponse | string> {
-    return getClient().accountUsage(options as UsageOptions);
+    return getClient().accountUsage(options);
 }
 
 /**
@@ -532,12 +537,15 @@ export async function getDailyUsage(
     options: DailyUsageOptions & { format: "csv" },
 ): Promise<string>;
 export async function getDailyUsage(
-    options?: DailyUsageOptions,
+    options?: DailyUsageOptions & { format?: "json" },
 ): Promise<DailyUsageResponse>;
+export async function getDailyUsage(
+    options: DailyUsageOptions | undefined,
+): Promise<DailyUsageResponse | string>;
 export async function getDailyUsage(
     options?: DailyUsageOptions,
 ): Promise<DailyUsageResponse | string> {
-    return getClient().accountUsageDaily(options as DailyUsageOptions);
+    return getClient().accountUsageDaily(options);
 }
 
 /**

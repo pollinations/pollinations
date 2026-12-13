@@ -76,8 +76,17 @@ const statements = new WeakMap<
 
 // Shared by every request the isolate serves.
 const buffered = new Map<string, D1Calls>();
+export const MAX_CACHED_QUERY_IDS = 1024;
 const queryIds = new Map<string, string>();
 const sentQueryIds = new Set<string>();
+
+/** Read-only cache size stats for tests and diagnostics. */
+export function getQueryIdCacheStats(): {
+    queryIds: number;
+    sentQueryIds: number;
+} {
+    return { queryIds: queryIds.size, sentQueryIds: sentQueryIds.size };
+}
 let newQueries: { query_id: string; service: string; sql: string }[] = [];
 // While a flush is on its way. A time, not a flag, so a timer that died with
 // its request cannot stop later ones.
@@ -244,16 +253,18 @@ export function asD1Retry<T>(call: () => Promise<T>): Promise<T> {
 // (to d1_query) instead of with every call. Placeholder lists of any length
 // count as one query.
 function queryId(service: string, sql: string): string {
-    let id = queryIds.get(sql);
-    if (id) return id;
     const shape = sql.replace(/\?(?:\s*,\s*\?)+/g, "?, ...").slice(0, 2000);
+    let id = queryIds.get(shape);
+    if (id) return id;
     let hash = 0x811c9dc5;
     for (let i = 0; i < shape.length; i++) {
         hash = Math.imul(hash ^ shape.charCodeAt(i), 0x01000193);
     }
     id = (hash >>> 0).toString(16).padStart(8, "0");
-    queryIds.set(sql, id);
-    if (!sentQueryIds.has(id)) {
+    if (queryIds.size < MAX_CACHED_QUERY_IDS) {
+        queryIds.set(shape, id);
+    }
+    if (!sentQueryIds.has(id) && sentQueryIds.size < MAX_CACHED_QUERY_IDS) {
         sentQueryIds.add(id);
         newQueries.push({ query_id: id, service, sql: shape });
     }

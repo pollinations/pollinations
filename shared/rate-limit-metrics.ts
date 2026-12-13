@@ -1,14 +1,10 @@
-import { createMiddleware } from "hono/factory";
-import { matchedRoutes } from "hono/route";
-import { hashIp, stripIPv4MappedPrefix } from "./client-ip.ts";
-
 // Preserve quiet traffic and reduce Analytics Engine writes during bursts.
 const EXACT_PER_SECOND = 8;
 const BURST_WEIGHT = 100;
 let second = -1;
 const refusalsByLimiter = new Map<string, number>();
 
-function sampleWeight(limiter: string) {
+export function sampleWeight(limiter: string) {
     const now = Math.floor(Date.now() / 1000);
     if (now !== second) {
         second = now;
@@ -49,49 +45,3 @@ export function writeRateLimitRefusal(
         // Metrics are best effort. Preserve the refusal if the binding fails.
     }
 }
-
-// A limiter can refuse an attempt that ultimately succeeds. Count the final
-// response separately, with zero weight in existing limiter totals.
-export const recordDenial = createMiddleware<{
-    Bindings: {
-        REFUSAL_METRICS?: AnalyticsEngineDataset;
-        REFUSAL_SERVICE?: string;
-        BETTER_AUTH_SECRET: string;
-    };
-    Variables: { requestId: string };
-}>(async (c, next) => {
-    await next();
-    const status = c.res.status;
-    if (status !== 401 && status !== 403 && status !== 429) return;
-    const { REFUSAL_METRICS, REFUSAL_SERVICE, BETTER_AUTH_SECRET } = c.env;
-    if (!REFUSAL_METRICS || !REFUSAL_SERVICE) return;
-    const label = `response:${status}`;
-    const weight = sampleWeight(label);
-    if (!weight) return;
-    try {
-        const ip = c.req.header("cf-connecting-ip");
-        const ipHash =
-            ip && BETTER_AUTH_SECRET
-                ? await hashIp(stripIPv4MappedPrefix(ip), BETTER_AUTH_SECRET)
-                : undefined;
-        // Gen's proxy catch-all can follow the actual endpoint.
-        const route = matchedRoutes(c).findLast(
-            ({ path }) => path !== "/*" && path !== "*",
-        );
-        const colo = c.req.raw.cf?.colo;
-        REFUSAL_METRICS.writeDataPoint({
-            indexes: [`${REFUSAL_SERVICE}:${label}`],
-            blobs: [
-                REFUSAL_SERVICE,
-                route?.path ?? "/*",
-                label,
-                typeof colo === "string" ? colo : "unknown",
-                c.var.requestId,
-                ipHash ?? "",
-            ],
-            doubles: [0, status, weight],
-        });
-    } catch {
-        // A telemetry failure must never replace a denial.
-    }
-});

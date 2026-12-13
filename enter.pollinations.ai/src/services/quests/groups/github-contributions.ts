@@ -108,6 +108,14 @@ const HONEY_CENSUS: Survey = {
     ],
     minWrittenChars: 100,
 };
+// One reward per person, so only the first wish that is long enough pays.
+const FEATURE_WISH: Survey = {
+    label: "FEATURE-WISH",
+    writtenAnswers: [
+        "What feature do you want most, and what would you build with it?",
+    ],
+    minWrittenChars: 60,
+};
 // Buying only the smallest pack (2 credits) doesn't qualify for the Honey Census
 // or pay a referral.
 export const MIN_POLLEN_BOUGHT = 2;
@@ -181,6 +189,17 @@ const honeyCensusQuest: QuestDefinition = {
     // card is off the board; answers already given still pay. To reopen,
     // restore .github/ISSUE_TEMPLATE/honey-census.yml and delete this line.
     state: "completed",
+};
+
+const featureWishQuest: QuestDefinition = {
+    id: "feature_wish",
+    title: "The one feature you want most",
+    description: `Tell us the one feature you want most in a short [issue form](https://github.com/${REPO}/issues/new?template=feature-wish.yml). Write at least ${FEATURE_WISH.minWrittenChars} characters. One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $${ISSUE_REPORT_REWARD}.`,
+    category: "community",
+    scope: "perUser",
+    rewardAmount: 1,
+    balanceBucket: "tier",
+    url: `https://github.com/${REPO}/issues/new?template=feature-wish.yml`,
 };
 
 // A quest-shaped projection of one community quest issue, computed from GitHub.
@@ -682,6 +701,7 @@ export async function listQuestCards(
         questToCard(securityReportQuest),
         questToCard(beeCensusQuest),
         questToCard(honeyCensusQuest),
+        questToCard(featureWishQuest),
         // A quest shows on the board once it has a reward label.
         ...issues
             .filter((issue) => issue.rewardAmount > 0)
@@ -949,6 +969,7 @@ export async function evaluateUser(
         advisories,
         beeCensus,
         honeyCensus,
+        featureWish,
     ] = await Promise.all([
         cachedQuestIssues(ctx.env),
         mergedPrsSinceStart(token, user),
@@ -968,6 +989,7 @@ export async function evaluateUser(
                 bought > MIN_POLLEN_BOUGHT &&
                 answeredSurvey(token, user, HONEY_CENSUS),
         ),
+        answeredSurvey(token, user, FEATURE_WISH),
     ]);
 
     // A PR's own label wins, then the highest quest bounty, then the default.
@@ -1102,6 +1124,9 @@ export async function evaluateUser(
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus
                 ? [{ quest: honeyCensusQuest, userId: user.id }]
+                : []),
+            ...(featureWish
+                ? [{ quest: featureWishQuest, userId: user.id }]
                 : []),
         ],
     };

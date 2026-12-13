@@ -1,0 +1,19 @@
+name: 💡 The one feature you want most
+description: Tell us the one feature you want most and earn $1 in quest credit. One reward per person.
+title: "[Feature Wish] "
+labels: ["FEATURE-WISH"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        What is the one thing you want Pollinations to add? A model, an API option, a tool, anything.
+
+        After you submit, check [your quests](https://enter.pollinations.ai/quests) to claim $1 in quest credit. Write at least 60 characters. One reward per person: your first wish counts. If someone already asked for the same thing, your wish still pays. If a merged PR builds it, you also earn $2.
+
+  - type: textarea
+    id: wish
+    attributes:
+      label: What feature do you want most, and what would you build with it?
+      description: A few sentences.
+    validations:
+      required: true

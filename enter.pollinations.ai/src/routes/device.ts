@@ -14,7 +14,7 @@ import {
     limit,
     recordRateLimitRefusal,
 } from "@shared/rate-limit.ts";
-import { eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -102,6 +102,21 @@ async function requirePendingDevice(
     return device;
 }
 
+async function isActiveDeviceClient(
+    env: Env["Bindings"],
+    clientId: string,
+): Promise<boolean> {
+    if (!clientId.startsWith("pk_")) return false;
+    const key = await findUsableApiKey(env, clientId);
+    const owner =
+        key?.prefix === "pk"
+            ? await drizzle(env.DB, { schema }).query.user.findFirst({
+                  where: eq(schema.user.id, key.referenceId),
+              })
+            : undefined;
+    return Boolean(owner && !isUserBanned(owner));
+}
+
 /**
  * Reject client ids that cannot be approved. Issuing a code for an unknown or
  * revoked app key only fails later on the consent page with an opaque error,
@@ -123,14 +138,7 @@ async function isKnownDeviceClient(
     if (cached) return (await cached.text()) === "known";
 
     // Better Auth's verifyApiKey would add two writes and a sweep per call.
-    const key = await findUsableApiKey(c.env, clientId);
-    const owner =
-        key?.prefix === "pk"
-            ? await drizzle(c.env.DB, { schema }).query.user.findFirst({
-                  where: eq(schema.user.id, key.referenceId),
-              })
-            : undefined;
-    const known = Boolean(owner && !isUserBanned(owner));
+    const known = await isActiveDeviceClient(c.env, clientId);
     c.executionCtx.waitUntil(
         cache.put(
             cacheKey,
@@ -399,38 +407,63 @@ export const deviceRoutes = new Hono<Env>()
             const db = drizzle(c.env.DB, { schema });
             const device = await requirePendingDevice(db, body.userCode);
 
-            // KV store and D1 update are independent — run concurrently
-            await Promise.all([
-                c.env.KV.put(
-                    `device-key:${device.deviceCode}`,
-                    JSON.stringify({
-                        key: body.apiKey,
-                        keyId: body.apiKeyId,
-                        expiresIn: body.expiresIn ?? null,
-                        // Granted scope — may be narrower than what the row
-                        // stored at issuance ("" = narrowed to zero)
-                        scope: body.scope ?? null,
-                    }),
-                    // Kept until the device code expires, so a CLI that
-                    // polls late still gets the key. KV's minimum is 60s.
-                    {
-                        expirationTtl: Math.max(
-                            KV_MIN_TTL,
-                            Math.ceil(
-                                (device.expiresAt.getTime() - Date.now()) /
-                                    1000,
-                            ),
+            // Re-validate the client app live (uncached) so keys revoked or
+            // owners banned after /code issuance cannot still be approved.
+            if (
+                device.clientId &&
+                !(await isActiveDeviceClient(c.env, device.clientId))
+            ) {
+                throw new HTTPException(400, {
+                    message: "Unknown or revoked client_id",
+                });
+            }
+
+            // Atomically claim the pending row before writing the API key to KV
+            // so concurrent approve/deny requests cannot overwrite a terminal
+            // state or park an orphaned key in KV.
+            const updateResult = await db
+                .update(schema.deviceCode)
+                .set({
+                    status: "approved" satisfies DeviceStatus,
+                    userId: user.id,
+                })
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(
+                            schema.deviceCode.status,
+                            "pending" satisfies DeviceStatus,
                         ),
-                    },
-                ),
-                db
-                    .update(schema.deviceCode)
-                    .set({
-                        status: "approved" satisfies DeviceStatus,
-                        userId: user.id,
-                    })
-                    .where(eq(schema.deviceCode.id, device.id)),
-            ]);
+                        gt(schema.deviceCode.expiresAt, new Date()),
+                    ),
+                );
+            if (updateResult.meta.changes !== 1) {
+                throw new HTTPException(400, {
+                    message: "Invalid or already-used device code",
+                });
+            }
+
+            await c.env.KV.put(
+                `device-key:${device.deviceCode}`,
+                JSON.stringify({
+                    key: body.apiKey,
+                    keyId: body.apiKeyId,
+                    expiresIn: body.expiresIn ?? null,
+                    // Granted scope — may be narrower than what the row
+                    // stored at issuance ("" = narrowed to zero)
+                    scope: body.scope ?? null,
+                }),
+                // Kept until the device code expires, so a CLI that
+                // polls late still gets the key. KV's minimum is 60s.
+                {
+                    expirationTtl: Math.max(
+                        KV_MIN_TTL,
+                        Math.ceil(
+                            (device.expiresAt.getTime() - Date.now()) / 1000,
+                        ),
+                    ),
+                },
+            );
             captureFromRequest(c, "device_approved", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
@@ -455,10 +488,24 @@ export const deviceRoutes = new Hono<Env>()
             const db = drizzle(c.env.DB, { schema });
             const device = await requirePendingDevice(db, body.userCode);
 
-            await db
+            const updateResult = await db
                 .update(schema.deviceCode)
                 .set({ status: "denied" satisfies DeviceStatus })
-                .where(eq(schema.deviceCode.id, device.id));
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(
+                            schema.deviceCode.status,
+                            "pending" satisfies DeviceStatus,
+                        ),
+                        gt(schema.deviceCode.expiresAt, new Date()),
+                    ),
+                );
+            if (updateResult.meta.changes !== 1) {
+                throw new HTTPException(400, {
+                    message: "Invalid or already-used device code",
+                });
+            }
             captureFromRequest(c, "device_denied", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",

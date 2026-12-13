@@ -92,6 +92,20 @@ export function createComputerMcpServer(
     return server;
 }
 
+const workspaceTmpState = new WeakMap<
+    WorkspaceClient,
+    { active: number; cleanup: Promise<void> }
+>();
+
+function getTmpState(workspace: WorkspaceClient) {
+    let state = workspaceTmpState.get(workspace);
+    if (!state) {
+        state = { active: 0, cleanup: Promise.resolve() };
+        workspaceTmpState.set(workspace, state);
+    }
+    return state;
+}
+
 // Runs one call on the workspace: bash by default, or the named backend.
 async function run(
     workspace: WorkspaceClient,
@@ -100,6 +114,13 @@ async function run(
     signal: AbortSignal,
     onExec: () => void,
 ): Promise<CallToolResult> {
+    const tmpState = getTmpState(workspace);
+    while (tmpState.active === 0) {
+        const pendingCleanup = tmpState.cleanup;
+        await pendingCleanup;
+        if (tmpState.cleanup === pendingCleanup) break;
+    }
+    tmpState.active += 1;
     try {
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
@@ -123,10 +144,6 @@ async function run(
             };
         } finally {
             signal.removeEventListener("abort", onAbort);
-            // /tmp does not persist: it is emptied after every call.
-            await workspace.fs
-                .rm(TMP_DIR, { recursive: true })
-                .catch(() => undefined);
         }
     } catch (error) {
         return {
@@ -139,6 +156,16 @@ async function run(
                 },
             ],
         };
+    } finally {
+        tmpState.active -= 1;
+        // /tmp does not persist: empty it once all concurrent calls settle.
+        if (tmpState.active === 0) {
+            const cleanup = workspace.fs
+                .rm(TMP_DIR, { recursive: true })
+                .catch(() => undefined);
+            tmpState.cleanup = cleanup;
+            await cleanup;
+        }
     }
 }
 

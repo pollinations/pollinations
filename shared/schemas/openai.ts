@@ -539,6 +539,11 @@ export const ResponseUsageSchema = z
             .object({
                 cached_tokens: z.number().int().nonnegative().nullish(),
                 cache_write_tokens: z.number().int().nonnegative().nullish(),
+                cache_creation_input_tokens: z
+                    .number()
+                    .int()
+                    .nonnegative()
+                    .nullish(),
                 audio_tokens: z.number().int().nonnegative().nullish(),
                 image_tokens: z.number().int().nonnegative().nullish(),
                 video_tokens: z.number().int().nonnegative().nullish(),

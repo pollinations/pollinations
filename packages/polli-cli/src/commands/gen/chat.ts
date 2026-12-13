@@ -236,7 +236,7 @@ export function createChatCommand() {
                     return;
                 }
 
-                if (input.startsWith("/save")) {
+                if (/^\/save(?:\s|$)/.test(input)) {
                     const path = input.slice(5).trim() || "chat.txt";
                     saveTranscript(path);
                     if (!closed) rl.prompt();

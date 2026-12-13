@@ -146,6 +146,10 @@ type RealtimeBillingContext = {
     deductionAttempted: boolean;
     walletHold?: WalletHold & { renewedAt: number };
     funding: boolean;
+    /** Set when a Gemini Live client leaves; a turn still open then costs the hold. */
+    clientClosed?: boolean;
+    /** Turns still open when the Gemini Live client left. */
+    openResponses: number;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
@@ -877,7 +881,10 @@ async function settleRealtimeSession(
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
-    if (!hasPositiveUsage(usage)) {
+    // A Gemini Live turn whose usage never arrived after the client left
+    // costs the hold instead of releasing it.
+    const unreported = tracking.clientClosed && tracking.openResponses > 0;
+    if (!hasPositiveUsage(usage) && !unreported) {
         if (!tracking.deductionAttempted) {
             try {
                 await handleBalanceDeduction({
@@ -898,7 +905,21 @@ async function settleRealtimeSession(
         return;
     }
 
-    const { cost, price, adjustments } = sessionBilling(tracking, usage);
+    const billing = sessionBilling(tracking, usage);
+    const { cost, adjustments } = billing;
+    // An unreported turn costs the whole hold, which covers the reported
+    // usage plus the reserve set aside for usage not yet reported. Reported
+    // usage above the hold is still charged in full. The hold already
+    // includes any BYOP markup, so that charge adds none.
+    const price = unreported
+        ? {
+              ...billing.price,
+              totalPrice: Math.max(
+                  billing.price.totalPrice,
+                  tracking.walletHold?.amount ?? 0,
+              ),
+          }
+        : billing.price;
     if (price.totalPrice <= 0) {
         if (!tracking.deductionAttempted) {
             try {
@@ -936,7 +957,7 @@ async function settleRealtimeSession(
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
-            byopClientKeyId: tracking.byopClientKeyId,
+            byopClientKeyId: unreported ? null : tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
             ),
@@ -1746,6 +1767,7 @@ async function createRealtimeBillingContext(
         settled: false,
         deductionAttempted: false,
         funding: false,
+        openResponses: 0,
     };
 }
 
@@ -1851,6 +1873,17 @@ export async function handleRealtimeWebSocket(
                 },
                 usage: (usage) => addSessionUsage(c, tracking, usage),
                 settle: () => scheduleRealtimeSettlement(c, tracking),
+                // The client left with a turn in flight: a settlement without
+                // that turn's usage charges the hold instead of releasing it.
+                abandon: () => {
+                    tracking.clientClosed = true;
+                    tracking.openResponses = 1;
+                },
+                // The in-flight turn resolved after the client left, so its
+                // usage (if any) reaches the settlement the normal way.
+                resume: () => {
+                    tracking.openResponses = 0;
+                },
                 stop: (end) => {
                     tracking.stop = () => end(UNFUNDED_MESSAGE);
                 },

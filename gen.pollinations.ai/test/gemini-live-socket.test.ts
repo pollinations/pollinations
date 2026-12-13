@@ -19,7 +19,7 @@ const usageMetadata = {
     candidatesTokensDetails: [{ modality: "AUDIO", tokenCount: 10 }],
 };
 
-test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
+test.each(["fallback", "missing-usage", "disconnect", "abandon", "spoken"])(
     "Gemini Live setup, routing and billing (%s)",
     async (scenario) => {
         const { key } = await createTestApiKey({
@@ -31,6 +31,7 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
             "test-token",
         );
         let sendTerminal: () => void;
+        let closeProvider: () => void;
         const attempts: string[][] = [];
         const telemetry: Record<string, unknown>[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -87,7 +88,10 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
                                     }),
                                 }),
                             );
-                        if (scenario !== "disconnect") sendTerminal();
+                        closeProvider = () =>
+                            server.close(1000, "Vertex ended the session");
+                        if (scenario !== "disconnect" && scenario !== "abandon")
+                            sendTerminal();
                     }
                 });
                 server.accept();
@@ -125,6 +129,15 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
             ) {
                 client.close();
                 setTimeout(sendTerminal, 25);
+            }
+            if (
+                scenario === "abandon" &&
+                event.type === "response.output_audio.delta"
+            ) {
+                // The client leaves mid-turn and Vertex closes without ever
+                // reporting the turn's terminal usage.
+                client.close();
+                setTimeout(closeProvider, 25);
             }
         });
         client.accept();
@@ -166,17 +179,29 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
                 ).toHaveLength(1);
             }
             expect(received.includes("response.done")).toBe(
-                scenario !== "disconnect",
+                scenario !== "disconnect" && scenario !== "abandon",
             );
             await vi.waitFor(() => expect(telemetry).toHaveLength(1));
-            expect(telemetry[0]).toMatchObject({
-                modelUsed: fallback ? `${model}:google:us` : model,
-                resolvedModelRequested: model,
-                fallbackUsed: fallback,
-                tokenCountPromptText: 20,
-                tokenCountCompletionAudio: 10,
-                totalPrice: 0.000135,
-            });
+            if (scenario === "abandon") {
+                // The client left with the turn in flight and no usage ever
+                // arrived, so the settlement charges the session's whole
+                // hold (UNSIZED_HOLD = 0.25) instead of releasing it.
+                expect(telemetry[0]).toMatchObject({
+                    modelUsed: model,
+                    resolvedModelRequested: model,
+                    fallbackUsed: false,
+                    totalPrice: 0.25,
+                });
+            } else {
+                expect(telemetry[0]).toMatchObject({
+                    modelUsed: fallback ? `${model}:google:us` : model,
+                    resolvedModelRequested: model,
+                    fallbackUsed: fallback,
+                    tokenCountPromptText: 20,
+                    tokenCountCompletionAudio: 10,
+                    totalPrice: 0.000135,
+                });
+            }
         } else {
             expect(attempts).toHaveLength(1);
             expect(attempts[0]).toContain("Say hello");

@@ -44,6 +44,10 @@ export function proxyGeminiLive(
         select: (candidate: FallbackCandidate) => void;
         usage: (usage: Usage) => void;
         settle: () => void;
+        /** The client left with a turn in flight; a settle without it costs the hold. */
+        abandon: () => void;
+        /** The in-flight turn resolved after the client left. */
+        resume: () => void;
         /** Receives the way to end the session when its funds run out. */
         stop: (end: (message: string) => void) => void;
     },
@@ -244,7 +248,12 @@ export function proxyGeminiLive(
                         events.google(frame);
                         if (!events.pendingTurn()) {
                             clearTimeout(turnTimer);
-                            if (disconnected) finish();
+                            if (disconnected) {
+                                // The in-flight turn resolved; settle bills
+                                // what it reported, not the hold.
+                                billing.resume();
+                                finish();
+                            }
                         }
                     }
                 } catch {
@@ -270,7 +279,20 @@ export function proxyGeminiLive(
         disconnected = true;
         if (selected && "disconnect" in events) events.disconnect();
         if (selected && events.pendingTurn()) {
-            // Give Google a bounded opportunity to send usage for an in-flight turn.
+            // The client left with a turn in flight. Mark the session so a
+            // settlement without the turn's usage charges the hold instead
+            // of releasing it, then give Google a bounded opportunity to
+            // report that usage.
+            billing.abandon();
+            if (!("disconnect" in events)) {
+                // Live turns have no commit to prompt a receipt; ask Vertex
+                // to end the turn so its usage can arrive during the drain.
+                try {
+                    events.client({ type: "response.cancel" });
+                } catch {
+                    // A turn already cancelling needs no second request.
+                }
+            }
             c.executionCtx.waitUntil(
                 new Promise<void>((resolve) => {
                     lifetime.signal.addEventListener("abort", () => resolve(), {

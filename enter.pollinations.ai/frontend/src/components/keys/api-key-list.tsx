@@ -22,7 +22,7 @@ import {
 import { formatDistanceToNowStrict } from "date-fns";
 import type { FC } from "react";
 import { useState } from "react";
-import { isolatedStaging } from "../../config.ts";
+import { config } from "../../config.ts";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
@@ -367,7 +367,7 @@ export const ApiKeyList: FC<
                 title="Keys"
                 id="api-keys"
                 action={
-                    !isolatedStaging && (
+                    !config.isolatedStaging && (
                         <CopyDocs section={secret ? "api" : "byop"} />
                     )
                 }
@@ -446,7 +446,7 @@ export const ApiKeyList: FC<
                         </>
                     )}
                     {/* The CLI defaults to production. */}
-                    {!isolatedStaging && (
+                    {!config.isolatedStaging && (
                         <div className="flex items-start gap-1.5">
                             <CodeIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                             <div className="flex min-w-0 flex-1 flex-col gap-1.5">

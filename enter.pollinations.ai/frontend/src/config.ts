@@ -9,7 +9,7 @@ const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL
     : undefined;
 
 const developmentBaseUrl = window.location.origin;
-export const isolatedStaging = developmentBaseUrl === STAGING_WORKERS.enter;
+const isolatedStaging = developmentBaseUrl === STAGING_WORKERS.enter;
 
 const environmentConfig = {
     development: {
@@ -37,8 +37,12 @@ const environmentConfig = {
     },
 } as const;
 
-export const config =
-    environmentConfig[import.meta.env.MODE as keyof typeof environmentConfig];
+export const config = {
+    ...environmentConfig[
+        import.meta.env.MODE as keyof typeof environmentConfig
+    ],
+    isolatedStaging,
+};
 
 export function genDocsUrl(path = ""): string {
     return `${config.genBaseUrl}/docs${path}`;

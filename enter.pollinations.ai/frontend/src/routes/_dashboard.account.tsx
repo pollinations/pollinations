@@ -28,7 +28,7 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
-import { isolatedStaging } from "../config.ts";
+import { config } from "../config.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -74,7 +74,7 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
-            window.location.href = isolatedStaging ? "/" : "/news";
+            window.location.href = config.isolatedStaging ? "/" : "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
             setSignOutError("Couldn’t sign out. Please try again.");
@@ -129,7 +129,7 @@ function AccountPage() {
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}
         </>
     );
-    if (isolatedStaging) return identity;
+    if (config.isolatedStaging) return identity;
 
     return (
         <>

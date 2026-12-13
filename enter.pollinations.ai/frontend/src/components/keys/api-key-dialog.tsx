@@ -1,7 +1,7 @@
 import { Button, Dialog } from "@pollinations/ui";
 import type { FC } from "react";
 import { useEffect, useState } from "react";
-import { config, isolatedStaging } from "../../config.ts";
+import { config } from "../../config.ts";
 import { generateFunName } from "../../lib/fun-name.ts";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { KeyDialogContent } from "./key-dialog-content.tsx";
@@ -178,7 +178,7 @@ export const ApiKeyDialog: FC<ApiKeyDialogProps> = ({
                 onEarningsEnabledChange={setEarningsEnabled}
                 createdKey={createdKey?.key}
                 footnote={
-                    isolatedStaging &&
+                    config.isolatedStaging &&
                     createdKey &&
                     !simplified && <TestStagingKey created={createdKey} />
                 }

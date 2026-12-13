@@ -32,7 +32,7 @@ import {
     OutOfPollenBanner,
 } from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
-import { isolatedStaging } from "../config.ts";
+import { config } from "../config.ts";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -159,7 +159,7 @@ function DashboardLayout() {
     return (
         <DashboardShell
             navItems={
-                isolatedStaging
+                config.isolatedStaging
                     ? DASHBOARD_NAV_ITEMS.filter(
                           (item) => item.id === "keys" || item.id === "account",
                       )
@@ -211,7 +211,7 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {isolatedStaging ? (
+            {config.isolatedStaging ? (
                 <div className="mb-4 rounded-lg bg-theme-bg-subtle px-4 py-3 text-sm">
                     <strong>Isolated staging</strong> · Generation and billing
                     disabled

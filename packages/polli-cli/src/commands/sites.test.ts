@@ -15,6 +15,7 @@ import { setOutputMode } from "../lib/output.js";
 import {
     assetType,
     collectSiteFiles,
+    siteRoot,
     sitesCommand,
     verifySiteFiles,
 } from "./sites.js";
@@ -78,6 +79,29 @@ describe("collectSiteFiles", () => {
         expect(warnings).toHaveLength(2);
         expect(warnings.join("")).toContain("logo.svg");
         expect(warnings.join("")).toContain("assets");
+    });
+});
+
+describe("siteRoot", () => {
+    it("rejects a missing folder with a clear message", () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-site-"));
+        const missing = join(dir, "missing");
+        rmSync(dir, { recursive: true, force: true });
+
+        expect(() => siteRoot(missing)).toThrow("Not a directory");
+    });
+
+    it("rejects a file and accepts the folder", () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-site-"));
+        try {
+            const file = join(dir, "index.html");
+            writeFileSync(file, "<h1>hi</h1>");
+
+            expect(() => siteRoot(file)).toThrow("Not a directory");
+            expect(siteRoot(dir)).toBe(dir);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
 

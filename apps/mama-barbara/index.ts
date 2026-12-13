@@ -2,7 +2,6 @@
 // user and does the work: a request returns at once, and setup and sign-in
 // keep running in the object for up to 15 minutes.
 import { DurableObject } from "cloudflare:workers";
-import { webhookAuthorized } from "./webhook-guard.ts";
 import {
     checkSignIns,
     load,
@@ -10,6 +9,7 @@ import {
     type Update,
     webhookSecret,
 } from "./mama.ts";
+import { webhookAuthorized } from "./webhook-guard.ts";
 
 type Env = { MAMA: DurableObjectNamespace<Mama> };
 

@@ -2,10 +2,6 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import { findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import {
-    isPrepaidKey,
-    PREPAID_KEY_REFUSAL,
-} from "@shared/auth/api-key-metadata.ts";
 import { expiryDaysToExpiresIn } from "@shared/auth/authorize-config.ts";
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
@@ -632,11 +628,6 @@ export async function exchangeDeviceCode(
  */
 export async function handleUserinfo(c: AuthedContext) {
     const user = c.var.auth.requireUser();
-    if (isPrepaidKey(c.var.auth.apiKey)) {
-        throw new HTTPException(403, {
-            message: PREPAID_KEY_REFUSAL,
-        });
-    }
     const includeProfilePII = hasAccountPermission(
         c.var.auth.apiKey,
         "profile",

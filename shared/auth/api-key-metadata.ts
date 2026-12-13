@@ -6,7 +6,7 @@ export function isPrepaidKey(
     return apiKey?.metadata?.createdVia === "x402";
 }
 
-/** Prepaid keys have no login behind them, so they only generate. */
+/** Prepaid keys share one holding account, so they get none of its workspace. */
 export const PREPAID_KEY_REFUSAL =
     "Prepaid keys can only generate. Sign in at https://enter.pollinations.ai and create a key there for account, media and workspace features.";
 

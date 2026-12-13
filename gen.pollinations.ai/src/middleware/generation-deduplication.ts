@@ -22,6 +22,8 @@ export type GenerationErrorSnapshot = {
     httpStatus: number;
     headers: [string, string][];
     body: Uint8Array;
+    /** A balance refusal's chat wording; the body holds the API wording, with the key's amounts. */
+    chatMessage?: string;
 };
 
 export type GenerationCacheIdentity = {
@@ -70,8 +72,6 @@ export type GenerationOutcome =
 export type AsyncJobRecord = {
     /** All accounts that actually submitted this identical request. */
     ownerIds: string[];
-    /** Prepaid submissions have no individual account owner. */
-    prepaidKeyIds?: string[];
     cache: GenerationCacheIdentity;
     status: "pending" | "succeeded" | "failed";
     createdAt: number;
@@ -190,9 +190,11 @@ function paymentRefusal(
         typeof body.fixUrl !== "string"
     )
         return undefined;
+    const apiMessage = body.message;
     return new PaymentRequiredError(
         body.code as PaymentRequiredError["errorCode"],
-        body.message,
+        (_link, isApiResponse) =>
+            isApiResponse ? apiMessage : (error.chatMessage ?? apiMessage),
         body.fixUrl,
     );
 }

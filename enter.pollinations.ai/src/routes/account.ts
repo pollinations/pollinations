@@ -9,8 +9,6 @@ import {
     API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
     generateApiKey,
-    isPrepaidKey,
-    PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
@@ -18,7 +16,7 @@ import {
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import { isPrepaidKey, parseMetadata } from "@shared/auth/api-key-metadata.ts";
 import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
@@ -1226,14 +1224,6 @@ const usageResponseSchema = z.object({
     count: z.number().describe("Number of records returned"),
 });
 
-// Prepaid keys only generate. Other account routes include ones such as
-// /profile which ordinary keys can read without a permission grant.
-const prepaidAccountReads = new Set([
-    "/api/account/balance",
-    "/api/account/key",
-    "/api/account/key/usage",
-]);
-
 /**
  * Account routes - profile, balance and usage endpoints, served publicly as
  * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
@@ -1294,19 +1284,6 @@ export const accountRoutes = new Hono<Env>()
         await next();
         c.header("Cache-Control", "private, no-store, max-age=0");
         c.header("Pragma", "no-cache");
-    })
-    .use("*", async (c, next) => {
-        if (isPrepaidKey(c.var.auth.apiKey)) {
-            if (
-                (c.req.method !== "GET" && c.req.method !== "HEAD") ||
-                !prepaidAccountReads.has(c.req.path)
-            ) {
-                throw new HTTPException(403, {
-                    message: PREPAID_KEY_REFUSAL,
-                });
-            }
-        }
-        await next();
     })
     .route("/agents", agentsRoutes)
     .route("/sites", sitesRoutes)

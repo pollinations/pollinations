@@ -1,10 +1,9 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
+import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import {
-    type AuthUser,
-    extractApiKey,
     isPrepaidKey,
     PREPAID_KEY_REFUSAL,
-} from "@shared/auth/api-key.ts";
+} from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
@@ -317,10 +316,7 @@ export const mcpRoutes = new Hono<Env>()
         }
         if (
             isPrepaidKey(c.var.auth.apiKey) &&
-            (server.userScoped ||
-                server.id === "machines" ||
-                (server.billing === "usage_receipt" &&
-                    server.priceMultiplier > 0))
+            (server.userScoped || server.id === "machines")
         ) {
             throw new HTTPException(403, {
                 message: PREPAID_KEY_REFUSAL,

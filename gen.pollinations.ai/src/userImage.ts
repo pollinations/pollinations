@@ -129,7 +129,11 @@ function resolveMimeType(
  * Decodes a `data:` image inlined in a JSON request. The bytes are already in
  * hand, so only the size cap and the media type apply.
  */
-function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
+function decodeDataUri(
+    imageUrl: string,
+    maxBytes: number,
+    prefixBytes?: number,
+): Uint8Array {
     const comma = imageUrl.indexOf(",");
     const header = comma < 0 ? "" : imageUrl.slice(0, comma);
     if (comma < 0 || !/;base64$/i.test(header)) {
@@ -141,7 +145,11 @@ function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
 
     let binary: string;
     try {
-        binary = atob(imageUrl.slice(comma + 1));
+        const data = imageUrl.slice(comma + 1);
+        // Four base64 characters hold three bytes.
+        binary = atob(
+            prefixBytes ? data.slice(0, Math.ceil(prefixBytes / 3) * 4) : data,
+        );
     } catch {
         throw new UserImageError(
             "Invalid media data URI: the base64 payload could not be decoded.",
@@ -185,6 +193,7 @@ export async function fetchUserImage(
         const bytes = decodeDataUri(
             imageUrl,
             Math.min(MAX_IMAGE_SIZE, maxBytes),
+            prefixBytes,
         );
         const mimeType = resolveMimeType(
             bytes,

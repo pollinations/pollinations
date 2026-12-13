@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { resolveEditDimensionsForImage } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
-function pngDataUri(width: number, height: number): string {
-    const bytes = new Uint8Array(33);
+function pngDataUri(width: number, height: number, size = 33): string {
+    const bytes = new Uint8Array(size);
     bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
     bytes.set([0, 0, 0, 13, 73, 72, 68, 82], 8);
     const view = new DataView(bytes.buffer);
@@ -71,6 +71,14 @@ describe("image edit dimensions", () => {
             expect(resolved.dimensionsExplicit).toBe(false);
         },
     );
+
+    it("reads the size of an inline image from its first bytes", async () => {
+        // Over the 20 MiB image limit, so decoding it whole would fail.
+        const resolved = await resolveEditDimensionsForImage(
+            makeParams({ image: [pngDataUri(800, 1200, 21 * 1024 * 1024)] }),
+        );
+        expect(resolved).toMatchObject({ width: 688, height: 1024 });
+    });
 
     it("leaves an explicit size unchanged", async () => {
         const params = makeParams({

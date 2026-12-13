@@ -4236,6 +4236,27 @@ describe("media.pollinations.ai", () => {
             expect(pulled).toBe(bytes.length);
         });
 
+        it("keeps a storage failure a server error", async () => {
+            const form = new FormData();
+            form.append("image", pngFile("a.png", variant(41)));
+            const request = new Request("https://example.test", {
+                method: "POST",
+                body: form,
+            });
+            const outage = new Error("R2 unavailable");
+            await expect(
+                readMultipart(
+                    request.body,
+                    request.headers.get("content-type") ?? "",
+                    { fieldSize: 1024, fields: 1, files: 1 },
+                    async (_field, file) => {
+                        file.resume();
+                        throw outage;
+                    },
+                ),
+            ).rejects.toBe(outage);
+        });
+
         it("settles a cut-off file queued behind a slow one", async () => {
             const form = new FormData();
             form.append("image", pngFile("done.png", variant(31)));

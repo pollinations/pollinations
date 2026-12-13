@@ -175,6 +175,8 @@ export async function readMultipart<File>(
         await body.cancel().catch(() => {});
         throw multipartUploadError(400, "Invalid multipart body");
     }
+    const invalidBody = () =>
+        multipartUploadError(400, "Invalid multipart body");
     const parts: (MultipartPart<File> | undefined)[] = [];
     // One file at a time: busboy waits while a file is stored, so at most
     // one staging buffer is in memory.
@@ -195,7 +197,11 @@ export async function readMultipart<File>(
     parser.on("file", (field, file, info) => {
         const index = parts.push(undefined) - 1;
         // A queued file can break before its turn, e.g. a cut-off form.
-        file.on("error", fail);
+        let broken = false;
+        file.on("error", () => {
+            broken = true;
+            fail(invalidBody());
+        });
         files = files.then(async () => {
             // Files after a failure are drained, never stored.
             if (failure) {
@@ -208,7 +214,8 @@ export async function readMultipart<File>(
                     parts[index] = { kind: "file", file: result };
             } catch (error) {
                 file.resume();
-                fail(error);
+                // Storage failures stay server errors; a broken file is the body's fault.
+                fail(broken ? invalidBody() : error);
             }
         });
     });
@@ -238,10 +245,11 @@ export async function readMultipart<File>(
                     part?.kind === "file" && discard(part.file).catch(() => {}),
             ),
         );
-        // A refused part explains the failure better than the parser's error.
-        const cause = failure ?? error;
-        if (cause instanceof Error && "status" in cause) throw cause;
-        throw multipartUploadError(400, "Invalid multipart body");
+        // A refused part or a failed store explains the failure better than
+        // the parser's error.
+        if (failure) throw failure;
+        if (error instanceof Error && "status" in error) throw error;
+        throw invalidBody();
     }
 }
 

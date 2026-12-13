@@ -25,6 +25,7 @@ import {
 } from "../../../../shared/registry/mcp.ts";
 import { createMediaAssets, type MediaService } from "./assets.ts";
 import { COLLECTIVE_REPO_URL, collectiveCredentials } from "./collective.ts";
+import { fetchEgress } from "./egress.ts";
 import { createJustGitClient } from "./git.ts";
 import { createComputerMcpServer, HOME, JAVASCRIPT_BACKEND } from "./server.ts";
 import { shellBytesFix } from "./shell.ts";
@@ -86,14 +87,7 @@ export { WorkspaceServiceProxy };
 // User-Agent by default, and APIs such as api.github.com reject that.
 export class Egress extends WorkerEntrypoint {
     override fetch(request: Request): Promise<Response> {
-        const outbound = new Request(request);
-        if (!outbound.headers.has("user-agent")) {
-            outbound.headers.set(
-                "user-agent",
-                "pollinations-computer (+https://pollinations.ai)",
-            );
-        }
-        return fetch(outbound);
+        return fetchEgress(request);
     }
 }
 

@@ -1,3 +1,4 @@
+import { findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import { getRedirectUris } from "@shared/auth/api-key-metadata.ts";
 import {
@@ -139,6 +140,13 @@ export const oauthRoutes = new Hono<Env>()
                             "redirect_uri is not registered for this client_id",
                     });
                 }
+            }
+
+            const key = await findUsableApiKey(c.env, body.apiKey);
+            if (!key || key.referenceId !== user.id || key.prefix !== "sk") {
+                throw new HTTPException(400, {
+                    message: "Invalid authorization key",
+                });
             }
 
             const code = generateCode(CODE_LENGTH);

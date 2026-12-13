@@ -1,10 +1,5 @@
 import { join } from "node:path";
-import {
-    commandExists,
-    readTextIfExists,
-    removeIfExists,
-    writeTextAtomic,
-} from "./fs.js";
+import { commandExists, readTextIfExists, writeTextAtomic } from "./fs.js";
 import { resolveHarnessKey } from "./keys.js";
 import { applyWithSnapshot, restoreOrStrip } from "./snapshot.js";
 import type { HarnessAdapter, HarnessContext, HarnessResult } from "./types.js";
@@ -36,12 +31,9 @@ export const configureCrumb = (ctx: HarnessContext, apiKey: string) => {
 };
 
 export const disableCrumb = (ctx: HarnessContext): HarnessResult => {
-    const outcome = restoreOrStrip(ctx, ID, files(ctx), () => {
-        if (readTextIfExists(keyPath(ctx)) === null) return false;
-        removeIfExists(keyPath(ctx));
-        return true;
-    });
-    return { ...result(ctx), configured: false, outcome };
+    // A standalone key has no Polli-specific entries to strip after edits.
+    const outcome = restoreOrStrip(ctx, ID, files(ctx), () => false);
+    return { ...result(ctx), outcome };
 };
 
 export const crumb: HarnessAdapter = {

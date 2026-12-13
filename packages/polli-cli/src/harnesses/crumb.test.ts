@@ -59,6 +59,22 @@ describe("crumb harness", () => {
         expect(readFileSync(keyFile(), "utf-8")).toBe("sk_own_key\n");
     });
 
+    it("leaves an unmanaged key alone on off", () => {
+        mkdirSync(join(home, ".crumb"), { recursive: true });
+        writeFileSync(keyFile(), "sk_own_key\n", { mode: 0o600 });
+
+        expect(disableCrumb(ctx).outcome).toBe("unchanged");
+        expect(readFileSync(keyFile(), "utf-8")).toBe("sk_own_key\n");
+    });
+
+    it("preserves a replacement key on off", () => {
+        configureCrumb(ctx, "sk_test_key");
+        writeFileSync(keyFile(), "sk_replacement\n");
+
+        expect(disableCrumb(ctx).outcome).toBe("unchanged");
+        expect(readFileSync(keyFile(), "utf-8")).toBe("sk_replacement\n");
+    });
+
     it("reports unconfigured when there is no key file", () => {
         expect(crumb.status(ctx)).toMatchObject({
             harness: "crumb",

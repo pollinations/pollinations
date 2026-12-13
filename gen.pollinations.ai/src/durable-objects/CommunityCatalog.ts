@@ -7,13 +7,16 @@ import {
     waitForCatalogRead,
 } from "../community-models.ts";
 
-const RECOVERY_INTERVAL_MS = 30_000;
+// A reader rebuild that blocks the minute cron still expires 10 s after the
+// next cron starts: 90 s TTL - 60 s cron - 20 s interval.
+const RECOVERY_INTERVAL_MS = 20_000;
 const SNAPSHOT_TTL_MS = 90_000;
+const CHUNK_BYTES = 16 * 1024;
 
 /** Owns cold and scheduled catalog rebuilds across Gen isolates. */
 export class CommunityCatalog extends DurableObject<CloudflareBindings> {
     private retryAt = 0;
-    private snapshot?: { body: Blob; expiresAt: number };
+    private snapshot?: { body: Uint8Array; expiresAt: number };
     private pending?: Promise<void>;
 
     constructor(ctx: DurableObjectState, env: CloudflareBindings) {
@@ -25,15 +28,16 @@ export class CommunityCatalog extends DurableObject<CloudflareBindings> {
 
     async read(deadline: number): Promise<Response | null> {
         if (deadline <= Date.now()) return null;
-        const refresh = this.refresh();
+        // The cron owns refreshes. A reader refresh while the snapshot is
+        // fresh would push the interval past the next cron.
         if (!this.snapshot || this.snapshot.expiresAt <= Date.now()) {
-            await waitForCatalogRead(refresh, deadline);
+            await waitForCatalogRead(this.refresh(), deadline);
         }
         // Stream the bytes over RPC, including when a fresh result exceeds
         // KV's value-size limit. Each reader gets an independent body.
         return this.snapshot &&
             Math.min(this.snapshot.expiresAt, deadline) > Date.now()
-            ? new Response(this.snapshot.body)
+            ? new Response(streamBytes(this.snapshot.body))
             : null;
     }
 
@@ -68,23 +72,17 @@ export class CommunityCatalog extends DurableObject<CloudflareBindings> {
         const expiresAt = start + SNAPSHOT_TTL_MS;
         if (expiresAt <= Date.now()) return;
         const snapshot: CommunityModelSnapshot = { entries, expiresAt };
-        const body = new Blob([JSON.stringify(snapshot)], {
-            type: "application/json",
-        });
+        const body = new TextEncoder().encode(JSON.stringify(snapshot));
         this.snapshot = { body, expiresAt };
         try {
             // KV requires at least 60 seconds of storage. Readers enforce
             // expiresAt from scan start even if KV retains the bytes longer.
-            await this.env.KV.put(
-                COMMUNITY_CATALOG_CACHE_KEY,
-                await body.arrayBuffer(),
-                {
-                    expirationTtl: SNAPSHOT_TTL_MS / 1000,
-                },
-            );
+            await this.env.KV.put(COMMUNITY_CATALOG_CACHE_KEY, body, {
+                expirationTtl: SNAPSHOT_TTL_MS / 1000,
+            });
         } catch (error) {
             console.error("Community model catalog cache write failed", {
-                bytes: body.size,
+                bytes: body.byteLength,
                 error,
             });
             return;
@@ -102,4 +100,17 @@ export class CommunityCatalog extends DurableObject<CloudflareBindings> {
             ),
         );
     }
+}
+
+// Readers pull small copies of the shared bytes, so many concurrent readers
+// do not each hold a full copy of the catalog in the object's memory.
+function streamBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
+    let offset = 0;
+    return new ReadableStream({
+        pull(controller) {
+            controller.enqueue(bytes.slice(offset, offset + CHUNK_BYTES));
+            offset += CHUNK_BYTES;
+            if (offset >= bytes.byteLength) controller.close();
+        },
+    });
 }

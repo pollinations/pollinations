@@ -96,7 +96,7 @@ async function useCatalogBindings(bindings: CloudflareBindings = env) {
     });
 }
 
-async function insertCatalogAgent() {
+async function insertCatalogAgent(description?: string) {
     const id = crypto.randomUUID();
     const owner = await createTestUser({ githubUsername: "catalog-owner" });
     await drizzle(env.DB)
@@ -106,6 +106,7 @@ async function insertCatalogAgent() {
             ownerUserId: owner,
             name: "test-agent",
             title: "Test agent",
+            description,
             visibility: "public",
             type: "prompt_agent",
             baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
@@ -790,7 +791,29 @@ describe("getGenerationModelRegistry", () => {
         expect(prepare).toHaveBeenCalledTimes(1);
     });
 
-    it("admits a new D1 scan at 30 seconds and never inside the interval", async () => {
+    it("streams every reader the complete catalog when another reader cancels", async () => {
+        // Larger than one 16 KiB chunk.
+        await insertCatalogAgent("x".repeat(40_000));
+        await useCatalogBindings();
+        await communityCatalog(env).refresh();
+        const deadline = Date.now() + 2_000;
+        const responses = await Promise.all(
+            Array.from({ length: 5 }, () =>
+                communityCatalog(env).read(deadline),
+            ),
+        );
+        await responses[0]?.body?.cancel();
+        const bodies = await Promise.all(
+            responses.slice(1).map((response) => response?.text()),
+        );
+        expect(bodies[0]?.length).toBeGreaterThan(40_000);
+        expect(new Set(bodies).size).toBe(1);
+        expect(JSON.parse(bodies[0] ?? "")).toEqual(
+            await env.KV.get(COMMUNITY_CATALOG_CACHE_KEY, "json"),
+        );
+    });
+
+    it("serves a fresh snapshot without spending the next cron's interval", async () => {
         await useCatalogBindings();
         const prepare = vi.spyOn(env.DB, "prepare");
         await runInDurableObject(communityCatalog(env), async (catalog) => {
@@ -798,10 +821,59 @@ describe("getGenerationModelRegistry", () => {
             const clock = vi.spyOn(Date, "now").mockReturnValue(start);
             try {
                 await catalog.refresh();
-                clock.mockReturnValue(start + 29_999);
+                // A stray reader 30 s after the cron, as at 17:02:36 on 13 Dec.
+                clock.mockReturnValue(start + 30_500);
+                const response = await catalog.read(start + 32_500);
+                expect(
+                    (await response?.json<CommunityModelSnapshot>())?.expiresAt,
+                ).toBe(start + 90_000);
+                expect(prepare).toHaveBeenCalledTimes(1);
+                clock.mockReturnValue(start + 60_000);
+                await catalog.refresh();
+                expect(prepare).toHaveBeenCalledTimes(2);
+            } finally {
+                clock.mockRestore();
+            }
+        });
+    });
+
+    it("lets the next cron scan after an evicted reader rebuilds 30 seconds after the cron", async () => {
+        await useCatalogBindings();
+        const prepare = vi.spyOn(env.DB, "prepare");
+        await runInDurableObject(communityCatalog(env), async (catalog) => {
+            const start = Date.now();
+            const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+            try {
+                await catalog.refresh();
+                // Eviction drops the snapshot and keeps the stored interval.
+                Object.assign(catalog, { snapshot: undefined });
+                clock.mockReturnValue(start + 30_500);
+                const response = await catalog.read(start + 32_500);
+                expect(
+                    (await response?.json<CommunityModelSnapshot>())?.expiresAt,
+                ).toBe(start + 120_500);
+                expect(prepare).toHaveBeenCalledTimes(2);
+                clock.mockReturnValue(start + 60_000);
+                await catalog.refresh();
+                expect(prepare).toHaveBeenCalledTimes(3);
+            } finally {
+                clock.mockRestore();
+            }
+        });
+    });
+
+    it("admits a new D1 scan at 20 seconds and never inside the interval", async () => {
+        await useCatalogBindings();
+        const prepare = vi.spyOn(env.DB, "prepare");
+        await runInDurableObject(communityCatalog(env), async (catalog) => {
+            const start = Date.now();
+            const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+            try {
+                await catalog.refresh();
+                clock.mockReturnValue(start + 19_999);
                 await catalog.refresh();
                 expect(prepare).toHaveBeenCalledTimes(1);
-                clock.mockReturnValue(start + 30_000);
+                clock.mockReturnValue(start + 20_000);
                 await catalog.refresh();
                 expect(prepare).toHaveBeenCalledTimes(2);
             } finally {

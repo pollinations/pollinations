@@ -14,11 +14,23 @@ export function detectVideoMimeType(bytes: Uint8Array): VideoMimeType | null {
         return null;
     }
 
-    const boxSize =
+    let boxHeaderSize = 8;
+    let boxSize =
         bytes[0] * 0x1000000 + bytes[1] * 0x10000 + bytes[2] * 0x100 + bytes[3];
+    if (boxSize === 1) {
+        boxHeaderSize = 16;
+        if (bytes.length < boxHeaderSize + 8) return null;
+        const extendedSize = new DataView(
+            bytes.buffer,
+            bytes.byteOffset + 8,
+            8,
+        ).getBigUint64(0);
+        if (extendedSize > BigInt(bytes.length)) return null;
+        boxSize = Number(extendedSize);
+    }
     // An ftyp box contains its header, major brand, and minor version. A
     // truncated or oversized first box is not a valid MP4 payload.
-    if (boxSize < 16 || boxSize > bytes.length) return null;
+    if (boxSize < boxHeaderSize + 8 || boxSize > bytes.length) return null;
 
     // A brand header alone is not media. Walk the remaining ISO-BMFF boxes
     // and require a complete media-bearing `moov` or `mdat` box. This catches
@@ -27,7 +39,7 @@ export function detectVideoMimeType(bytes: Uint8Array): VideoMimeType | null {
     let hasMediaBox = false;
     while (offset < bytes.length) {
         if (offset + 8 > bytes.length) return null;
-        const size =
+        let size =
             bytes[offset] * 0x1000000 +
             bytes[offset + 1] * 0x10000 +
             bytes[offset + 2] * 0x100 +
@@ -47,9 +59,21 @@ export function detectVideoMimeType(bytes: Uint8Array): VideoMimeType | null {
             }
             break;
         }
-        if (size < 8 || offset + size > bytes.length) return null;
+        let headerSize = 8;
+        if (size === 1) {
+            headerSize = 16;
+            if (offset + headerSize > bytes.length) return null;
+            const extendedSize = new DataView(
+                bytes.buffer,
+                bytes.byteOffset + offset + 8,
+                8,
+            ).getBigUint64(0);
+            if (extendedSize > BigInt(bytes.length - offset)) return null;
+            size = Number(extendedSize);
+        }
+        if (size < headerSize || offset + size > bytes.length) return null;
         if (
-            size > 8 &&
+            size > headerSize &&
             (type === "moov" || type === "mdat" || type === "moof")
         ) {
             hasMediaBox = true;

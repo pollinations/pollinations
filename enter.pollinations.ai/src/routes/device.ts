@@ -419,6 +419,19 @@ export const deviceRoutes = new Hono<Env>()
                 throw new HTTPException(400, { message: "Invalid device key" });
             }
 
+            // The device stores the public app key. The approved key stores
+            // the app's internal ID, verified at key creation.
+            if (device.clientId) {
+                const app = await findUsableApiKey(c.env, device.clientId);
+                if (app?.prefix !== "pk" || app.id !== key.byopClientKeyId) {
+                    throw new HTTPException(400, {
+                        message: "Invalid device app",
+                    });
+                }
+            } else if (key.byopClientKeyId) {
+                throw new HTTPException(400, { message: "Invalid device app" });
+            }
+
             const requested = new Set(parseScopeList(device.scope));
             const account = parseMetadata(key.permissions).account ?? [];
             if (
@@ -430,17 +443,6 @@ export const deviceRoutes = new Hono<Env>()
                 });
             }
             const granted = getGrantedOAuthScope(requested, account);
-            if (
-                body.scope !== undefined &&
-                new Set(parseScopeList(body.scope)).symmetricDifference(
-                    new Set(parseScopeList(granted)),
-                ).size
-            ) {
-                throw new HTTPException(400, {
-                    message: "Device scope does not match key",
-                });
-            }
-
             // KV store and D1 update are independent — run concurrently
             await Promise.all([
                 c.env.KV.put(

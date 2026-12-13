@@ -1,4 +1,5 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -20,7 +21,7 @@ async function insertDeviceCode(
         userCode: Math.random().toString(36).slice(2, 10).toUpperCase(),
         status: "pending",
         expiresAt: new Date(Date.now() + 600_000),
-        clientId: "test-client",
+        clientId: null,
         scope: "generate",
         ...overrides,
     };
@@ -32,10 +33,11 @@ function createDeviceKey(
     accountToken: string,
     userCode: string,
     accountPermissions: string[] = [],
+    requestedClientId?: string,
 ) {
     const options = {
         name: "device-test",
-        consent: { deviceUserCode: userCode },
+        consent: { deviceUserCode: userCode, requestedClientId },
         accountPermissions,
     };
     return createApiKeyViaApi(accountToken, options);
@@ -581,7 +583,7 @@ describe("Device Authorization Flow", () => {
             expect.objectContaining({
                 event: "device_denied",
                 flow_id: device.id,
-                client_id: "test-client",
+                client_id: "",
                 user_id: expect.any(String),
             }),
         ]);
@@ -761,10 +763,11 @@ describe("Device Authorization Flow", () => {
     test("full flow: approve device code, poll for key", async ({
         sessionToken,
         accountToken,
+        pubApiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
-        const device = await insertDeviceCode();
+        const device = await insertDeviceCode({ clientId: pubApiKey });
 
         // Get the user ID from session
         const sessionRes = await SELF.fetch(`${BASE}/api/auth/get-session`, {
@@ -778,6 +781,8 @@ describe("Device Authorization Flow", () => {
         const { key, id: keyId } = await createDeviceKey(
             accountToken,
             device.userCode,
+            [],
+            pubApiKey,
         );
 
         // Approve the device code
@@ -847,13 +852,13 @@ describe("Device Authorization Flow", () => {
             expect.objectContaining({
                 event: "device_approved",
                 flow_id: device.id,
-                client_id: "test-client",
+                client_id: pubApiKey,
                 user_id: session.user.id,
             }),
             expect.objectContaining({
                 event: "device_token_issued",
                 flow_id: device.id,
-                client_id: "test-client",
+                client_id: pubApiKey,
                 user_id: session.user.id,
             }),
         ]);
@@ -951,7 +956,7 @@ describe("Device Authorization Flow", () => {
         expect(zeroed.scope).toBe("");
     }, 30000);
 
-    test("approval checks the actual key and declared grant before handing it to the device", async ({
+    test("approval checks ownership and derives the grant from the actual key", async ({
         sessionToken,
         accountToken,
     }) => {
@@ -959,6 +964,19 @@ describe("Device Authorization Flow", () => {
             scope: "usage",
             clientId: null,
         });
+        const userId = "other-device-owner";
+        await drizzle(env.DB).insert(schema.user).values({
+            id: userId,
+            name: "Other",
+            email: "other@example.test",
+        });
+        const otherToken = await signSessionToken({
+            secret: env.BETTER_AUTH_SECRET,
+            userId,
+        });
+        const otherOwner = await createDeviceKey(otherToken, device.userCode, [
+            "usage",
+        ]);
         const broader = await createDeviceKey(accountToken, device.userCode, [
             "usage",
             "keys",
@@ -981,19 +999,50 @@ describe("Device Authorization Flow", () => {
                     scope,
                 }),
             });
+        expect((await approve(otherOwner, "usage")).status).toBe(400);
         expect((await approve(broader, "usage")).status).toBe(400);
         expect((await approve(broader)).status).toBe(400);
         expect((await approve(other, "usage")).status).toBe(400);
         expect((await approve({ ...valid, id: other.id })).status).toBe(400);
-        expect((await approve(valid, "usage keys")).status).toBe(400);
         expect(await env.KV.get(`device-key:${device.deviceCode}`)).toBeNull();
-        expect((await approve(valid)).status).toBe(200);
+        expect((await approve(valid, "usage keys")).status).toBe(200);
         const stored = await env.KV.get<{ scope: string }>(
             `device-key:${device.deviceCode}`,
             "json",
         );
         expect(stored?.scope).toBe("usage");
     }, 30000);
+
+    test("an app device code requires a key attributed to that app", async ({
+        sessionToken,
+        accountToken,
+        pubApiKey,
+    }) => {
+        const device = await insertDeviceCode({ clientId: pubApiKey });
+        const unbound = await createDeviceKey(accountToken, device.userCode);
+        const approve = ({ key, id }: typeof unbound) =>
+            SELF.fetch(`${BASE}/api/device/approve`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                body: JSON.stringify({
+                    userCode: device.userCode,
+                    apiKey: key,
+                    apiKeyId: id,
+                }),
+            });
+        expect((await approve(unbound)).status).toBe(400);
+        expect(await env.KV.get(`device-key:${device.deviceCode}`)).toBeNull();
+        const bound = await createDeviceKey(
+            accountToken,
+            device.userCode,
+            [],
+            pubApiKey,
+        );
+        expect((await approve(bound)).status).toBe(200);
+    });
 
     test("approve echoes a valid expiresIn as the token's expires_in", async ({
         sessionToken,

@@ -1,10 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import { runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { withBilledUsage } from "../utils/billedError.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -50,6 +52,7 @@ export async function callLtxFastVideo(
     let videoUrl: string | undefined;
     let seconds: number | undefined;
     let providerBilling: { units: number; unitCost: number } | undefined;
+    let billedUsage: Usage | undefined;
     if (params.model === FAL) {
         const apiKey = getImageEnv("FAL_KEY");
         if (!apiKey)
@@ -75,7 +78,6 @@ export async function callLtxFastVideo(
             apiKey,
         );
         const units = falBillableUnits(response);
-        const result = (await response.json()) as { video?: { url?: string } };
         const definition = IMAGE_SERVICES[FAL];
         const rate =
             definition.costVariants?.[resolution]?.completionVideoSeconds ??
@@ -83,7 +85,21 @@ export async function callLtxFastVideo(
         if (!rate) throw new Error("Missing LTX Fast Fal rate");
         seconds = (units * unitCost) / rate;
         providerBilling = { units, unitCost };
-        videoUrl = result.video?.url;
+        if (Number.isFinite(seconds) && seconds > 0) {
+            billedUsage = { completionVideoSeconds: seconds };
+        }
+        try {
+            const result = (await response.json()) as {
+                video?: { url?: string };
+            };
+            videoUrl = result.video?.url;
+        } catch (error) {
+            throw withBilledUsage(
+                error,
+                billedUsage,
+                "Failed to parse LTX Fast Fal response",
+            );
+        }
     } else {
         try {
             const prediction = await runReplicatePrediction<
@@ -102,6 +118,9 @@ export async function callLtxFastVideo(
                 ? prediction.output[0]
                 : prediction.output;
             seconds = prediction.videoOutputDurationSeconds;
+            if (seconds && Number.isFinite(seconds) && seconds > 0) {
+                billedUsage = { completionVideoSeconds: seconds };
+            }
         } catch (error) {
             throw toReplicateUpstreamError(error, "LTX Fast generation failed");
         }
@@ -109,19 +128,28 @@ export async function callLtxFastVideo(
     if (!videoUrl || !seconds || !Number.isFinite(seconds) || seconds < 0) {
         throw UpstreamError.fromProvider(502, {
             message: "LTX Fast returned no video or billable duration",
+            ...(billedUsage ? { billedUsage } : {}),
         });
     }
-    const video = await fetchUpstream(videoUrl, {
-        errorLabel: "Failed to download LTX Fast video",
-    });
-    return {
-        buffer: Buffer.from(await video.arrayBuffer()),
-        mimeType: "video/mp4",
-        durationSeconds: seconds,
-        trackingData: {
-            actualModel: params.model,
-            usage: { completionVideoSeconds: seconds },
-            providerBilling,
-        },
-    };
+    try {
+        const video = await fetchUpstream(videoUrl, {
+            errorLabel: "Failed to download LTX Fast video",
+        });
+        return {
+            buffer: Buffer.from(await video.arrayBuffer()),
+            mimeType: "video/mp4",
+            durationSeconds: seconds,
+            trackingData: {
+                actualModel: params.model,
+                usage: { completionVideoSeconds: seconds },
+                providerBilling,
+            },
+        };
+    } catch (error) {
+        throw withBilledUsage(
+            error,
+            billedUsage,
+            "Failed to download LTX Fast video",
+        );
+    }
 }

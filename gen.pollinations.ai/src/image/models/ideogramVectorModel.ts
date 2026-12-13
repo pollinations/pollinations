@@ -3,6 +3,7 @@ import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { withBilledUsage } from "../utils/billedError.ts";
 import { falBillableUnits } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -112,25 +113,36 @@ export async function callIdeogramVectorAPI(
             errorLabel: "Ideogram SVG generation failed",
         },
     );
-    const { images } = (await response.json()) as {
-        images?: { url?: string; content_type?: string }[];
-    };
-    const image = images?.[0];
-    if (!image?.url || image.content_type !== SVG) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Ideogram returned no SVG",
-        });
-    }
     const completionImageTokens = falBillableUnits(response);
-    const output = await fetchUpstream(image.url, {
-        errorLabel: "Failed to download Ideogram SVG",
-    });
-    return {
-        buffer: Buffer.from(await output.arrayBuffer()),
-        mimeType: SVG,
-        trackingData: {
-            actualModel: params.model,
-            usage: { completionImageTokens },
-        },
-    };
+    const billedUsage =
+        completionImageTokens > 0 ? { completionImageTokens } : undefined;
+    try {
+        const { images } = (await response.json()) as {
+            images?: { url?: string; content_type?: string }[];
+        };
+        const image = images?.[0];
+        if (!image?.url || image.content_type !== SVG) {
+            throw UpstreamError.fromProvider(502, {
+                message: "Ideogram returned no SVG",
+                ...(billedUsage ? { billedUsage } : {}),
+            });
+        }
+        const output = await fetchUpstream(image.url, {
+            errorLabel: "Failed to download Ideogram SVG",
+        });
+        return {
+            buffer: Buffer.from(await output.arrayBuffer()),
+            mimeType: SVG,
+            trackingData: {
+                actualModel: params.model,
+                usage: { completionImageTokens },
+            },
+        };
+    } catch (error) {
+        throw withBilledUsage(
+            error,
+            billedUsage,
+            "Failed to download Ideogram SVG",
+        );
+    }
 }

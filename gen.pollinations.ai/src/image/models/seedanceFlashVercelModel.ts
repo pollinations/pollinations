@@ -4,7 +4,15 @@ import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
+import { withBilledUsage } from "../utils/billedError.ts";
 import { seedanceFlashAspectRatio } from "./openRouterVideoModel.ts";
+
+// Conservative fallback floor when ByteDance completes generation but omits
+// completion_tokens metadata: (width * height * 24fps * duration) / 1024.
+function fallbackVideoTokens(resolution: string | undefined, duration: number) {
+    const pixels = resolution === "720p" ? 1280 * 720 : 864 * 480;
+    return Math.max(1, Math.round((pixels * 24 * duration) / 1024));
+}
 
 // Both Gateway operations use POST. Only the status operation can safely be
 // repeated after a timeout: its body identifies the already-paid job.
@@ -96,19 +104,35 @@ export async function callVercelSeedance25FlashAPI(
         throw UpstreamError.fromProvider(502, {
             message:
                 "Vercel Seedance returned no valid billable video token count",
+            billedUsage: {
+                completionVideoSeconds: duration,
+                completionVideoTokens: fallbackVideoTokens(
+                    params.resolution,
+                    duration,
+                ),
+            },
         });
     }
-    return {
-        buffer: Buffer.from(result.video.uint8Array),
-        mimeType: result.video.mediaType,
-        durationSeconds: duration,
-        trackingData: {
-            actualModel: params.model,
-            // ByteDance meters the entire request, including reference video, in these tokens.
-            usage: {
-                completionVideoSeconds: duration,
-                completionVideoTokens: tokens,
-            },
-        },
+    const billedUsage = {
+        completionVideoSeconds: duration,
+        completionVideoTokens: tokens,
     };
+    try {
+        return {
+            buffer: Buffer.from(result.video.uint8Array),
+            mimeType: result.video.mediaType,
+            durationSeconds: duration,
+            trackingData: {
+                actualModel: params.model,
+                // ByteDance meters the entire request, including reference video, in these tokens.
+                usage: billedUsage,
+            },
+        };
+    } catch (error) {
+        throw withBilledUsage(
+            error,
+            billedUsage,
+            "Failed to read Vercel Seedance video payload",
+        );
+    }
 }

@@ -1,11 +1,13 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
+import { withBilledUsage } from "../utils/billedError.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 
 const AZURE_MODEL = "lightricks/ltx-2.5-pro:azure";
@@ -44,6 +46,7 @@ export async function callLtxVideo(
     let result: LtxResult;
     let seconds = duration;
     let providerBilling: { units: number; unitCost: number } | undefined;
+    let billedUsage: Usage | undefined;
     if (params.model === AZURE_MODEL) {
         // Azure bills the requested duration. The tested six-second meter
         // reported six units and the queue response carried no billing header.
@@ -53,7 +56,16 @@ export async function callLtxVideo(
             `${operation}/pro`,
             input,
         );
-        result = (await response.json()) as LtxResult;
+        billedUsage = { completionVideoSeconds: seconds };
+        try {
+            result = (await response.json()) as LtxResult;
+        } catch (error) {
+            throw withBilledUsage(
+                error,
+                billedUsage,
+                "Failed to parse LTX Pro Azure response",
+            );
+        }
     } else {
         const apiKey = getImageEnv("FAL_KEY");
         if (!apiKey)
@@ -76,8 +88,18 @@ export async function callLtxVideo(
             if (!rate) throw new Error("Missing LTX Pro rate");
             seconds = (units * unitCost) / rate;
             providerBilling = { units, unitCost };
+            if (Number.isFinite(seconds) && seconds > 0) {
+                billedUsage = { completionVideoSeconds: seconds };
+            }
             result = (await response.json()) as LtxResult;
         } catch (error) {
+            if (billedUsage) {
+                throw withBilledUsage(
+                    error,
+                    billedUsage,
+                    "Failed to parse LTX Pro Fal response",
+                );
+            }
             if (!(error instanceof FalError)) throw error;
             throw UpstreamError.fromProvider(error.status ?? 502, {
                 message: error.message,
@@ -88,19 +110,28 @@ export async function callLtxVideo(
     if (!result.video?.url)
         throw UpstreamError.fromProvider(502, {
             message: "LTX Pro returned no video",
+            ...(billedUsage ? { billedUsage } : {}),
         });
-    const video = await fetchFalVideo(
-        result.video.url,
-        "Failed to download LTX Pro video",
-    );
-    return {
-        buffer: Buffer.from(await video.arrayBuffer()),
-        mimeType: "video/mp4",
-        durationSeconds: seconds,
-        trackingData: {
-            actualModel: params.model,
-            usage: { completionVideoSeconds: seconds },
-            providerBilling,
-        },
-    };
+    try {
+        const video = await fetchFalVideo(
+            result.video.url,
+            "Failed to download LTX Pro video",
+        );
+        return {
+            buffer: Buffer.from(await video.arrayBuffer()),
+            mimeType: "video/mp4",
+            durationSeconds: seconds,
+            trackingData: {
+                actualModel: params.model,
+                usage: { completionVideoSeconds: seconds },
+                providerBilling,
+            },
+        };
+    } catch (error) {
+        throw withBilledUsage(
+            error,
+            billedUsage,
+            "Failed to download LTX Pro video",
+        );
+    }
 }

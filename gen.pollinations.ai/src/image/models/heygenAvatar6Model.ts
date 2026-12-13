@@ -1,9 +1,11 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
+import { withBilledUsage } from "../utils/billedError.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { generateOpenRouterVideo } from "./openRouterVideoModel.ts";
@@ -92,6 +94,7 @@ export async function callHeygenAvatar6(
         throw UpstreamError.fromProvider(500, {
             message: "FAL_KEY is not configured",
         });
+    let billedUsage: Usage | undefined;
     try {
         const unitCost = await falUnitPrice(request.endpoint, key);
         const response = await runFalJobResponse(
@@ -99,22 +102,30 @@ export async function callHeygenAvatar6(
             key,
         );
         const units = falBillableUnits(response);
+        const meteredSeconds = (units * unitCost) / rate;
+        if (Number.isFinite(meteredSeconds) && meteredSeconds > 0) {
+            billedUsage = { completionVideoSeconds: meteredSeconds };
+        }
         const payload = (await response.json()) as {
             video?: { url?: string; duration?: number; content_type?: string };
         };
+        const seconds =
+            payload.video?.duration &&
+            Number.isFinite(payload.video.duration) &&
+            payload.video.duration > 0
+                ? payload.video.duration
+                : meteredSeconds;
+        if (Number.isFinite(seconds) && seconds > 0) {
+            billedUsage = { completionVideoSeconds: seconds };
+        }
         if (!payload.video?.url)
             throw UpstreamError.fromProvider(502, {
                 message: "Fal Avatar 6 returned no video URL",
+                ...(billedUsage ? { billedUsage } : {}),
             });
         const downloaded = await fetchUpstream(payload.video.url, {
             errorLabel: "Fal Avatar 6 download failed",
         });
-        const seconds =
-            payload.video.duration &&
-            Number.isFinite(payload.video.duration) &&
-            payload.video.duration > 0
-                ? payload.video.duration
-                : (units * unitCost) / rate;
         return {
             buffer: Buffer.from(await downloaded.arrayBuffer()),
             mimeType:
@@ -129,6 +140,13 @@ export async function callHeygenAvatar6(
             },
         };
     } catch (error) {
+        if (billedUsage) {
+            throw withBilledUsage(
+                error,
+                billedUsage,
+                "Fal Avatar 6 download failed",
+            );
+        }
         if (error instanceof UpstreamError) throw error;
         if (error instanceof FalError)
             throw UpstreamError.fromProvider(error.status ?? 502, {

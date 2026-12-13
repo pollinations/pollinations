@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 
 type Command = {
@@ -11,6 +12,29 @@ type Command = {
 
 type DiscordUser = { id: string; avatar?: string | null };
 
+const MAX_PROCESSED_IDS = 10_000;
+const MAX_IN_FLIGHT = 8;
+
+function hasValidSecret(
+    headerValue: string | string[] | undefined,
+    authHeader: string | string[] | undefined,
+    expected: string,
+): boolean {
+    const raw =
+        typeof headerValue === "string"
+            ? headerValue
+            : typeof authHeader === "string" &&
+                authHeader.startsWith("Bearer ")
+              ? authHeader.slice(7)
+              : "";
+    const actualBuf = Buffer.from(raw, "utf8");
+    const expectedBuf = Buffer.from(expected, "utf8");
+    return (
+        actualBuf.length === expectedBuf.length &&
+        timingSafeEqual(actualBuf, expectedBuf)
+    );
+}
+
 export function serveInteractions(
     port: number,
     command: string,
@@ -20,9 +44,23 @@ export function serveInteractions(
     allowed: (userId: string) => boolean,
 ) {
     const processed = new Set<string>();
+    let inFlight = 0;
+    const expectedSecret = process.env.DISCORD_INTERACTION_SECRET?.trim() || "";
+    const host = process.env.DISCORD_INTERACTION_HOST?.trim() || "127.0.0.1";
     const server = createServer(async (req, res) => {
         if (req.method !== "POST" || req.url !== "/") {
             res.writeHead(404).end();
+            return;
+        }
+        if (
+            expectedSecret &&
+            !hasValidSecret(
+                req.headers["x-interaction-secret"],
+                req.headers.authorization,
+                expectedSecret,
+            )
+        ) {
+            res.writeHead(401).end();
             return;
         }
         let interaction: Command;
@@ -52,15 +90,29 @@ export function serveInteractions(
             prompt.length > 1000 ||
             !/^\d{16,22}$/.test(interaction.id) ||
             !/^\d{16,22}$/.test(interaction.application_id) ||
-            !/^[a-zA-Z0-9_.-]{1,512}$/.test(interaction.token)
+            !/^[a-zA-Z0-9_.-]{1,512}$/.test(interaction.token) ||
+            interaction.token === "." ||
+            interaction.token === ".."
         ) {
             res.writeHead(400).end();
             return;
         }
-        res.writeHead(202).end();
-        if (processed.has(interaction.id)) return;
+        if (processed.has(interaction.id)) {
+            res.writeHead(202).end();
+            return;
+        }
+        if (inFlight >= MAX_IN_FLIGHT) {
+            res.writeHead(503).end();
+            return;
+        }
+        if (processed.size >= MAX_PROCESSED_IDS) {
+            const oldest = processed.values().next().value;
+            if (oldest !== undefined) processed.delete(oldest);
+        }
         processed.add(interaction.id);
         setTimeout(() => processed.delete(interaction.id), 15 * 60_000).unref();
+        inFlight += 1;
+        res.writeHead(202).end();
         const author = interaction.member?.user ?? interaction.user;
         const avatarUrl =
             author &&
@@ -79,15 +131,15 @@ export function serveInteractions(
             }).catch(() => null);
             await reply?.body?.cancel().catch(() => {});
         };
-        // The same per-user hourly cap as mentions: each command spends the
-        // shared org key.
-        if (!allowed(author?.id ?? "")) {
-            await say(
-                "You've reached the limit of answers an hour. Try again a bit later.",
-            );
-            return;
-        }
         try {
+            // The same per-user hourly cap as mentions: each command spends the
+            // shared org key.
+            if (!allowed(author?.id ?? "")) {
+                await say(
+                    "You've reached the limit of answers an hour. Try again a bit later.",
+                );
+                return;
+            }
             const image = await generate(prompt.trim(), avatarUrl);
             const form = new FormData();
             form.set(
@@ -111,7 +163,13 @@ export function serveInteractions(
         } catch {
             await say("Generation failed. Please try again.");
             console.error(`Discord command ${command} failed`);
+        } finally {
+            inFlight -= 1;
         }
     });
-    server.listen(port, "0.0.0.0");
+    server.headersTimeout = 10_000;
+    server.requestTimeout = 15_000;
+    server.keepAliveTimeout = 5_000;
+    server.listen(port, host);
+    return server;
 }

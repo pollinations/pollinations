@@ -99,13 +99,28 @@ export function splitImages(text) {
 }
 
 // Allows each id at most `limit` calls in any rolling hour.
-export function hourlyLimit(limit, now = () => Date.now()) {
+export function hourlyLimit(limit, now = () => Date.now(), maxEntries = 10_000) {
     const calls = new Map();
     return (id) => {
-        const hourAgo = now() - 3_600_000;
+        const current = now();
+        const hourAgo = current - 3_600_000;
+        if (calls.size >= maxEntries) {
+            for (const [key, timestamps] of calls) {
+                const active = timestamps.filter((at) => at > hourAgo);
+                if (active.length === 0) calls.delete(key);
+                else calls.set(key, active);
+            }
+        }
         const recent = (calls.get(id) ?? []).filter((at) => at > hourAgo);
-        if (recent.length >= limit) return false;
-        calls.set(id, [...recent, now()]);
+        if (recent.length >= limit) {
+            calls.set(id, recent);
+            return false;
+        }
+        if (!calls.has(id) && calls.size >= maxEntries) {
+            const oldest = calls.keys().next().value;
+            if (oldest !== undefined) calls.delete(oldest);
+        }
+        calls.set(id, [...recent, current]);
         return true;
     };
 }

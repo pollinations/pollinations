@@ -598,6 +598,32 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
     await c.close();
 });
 
+test("feed_read falls back to Atom updated when the optional published date is blank", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(
+                `<feed xmlns="http://www.w3.org/2005/Atom"><title>Example feed</title>
+              <entry><title>First</title><published/><updated>2026-12-01T18:21:00Z</updated></entry>
+              <entry><title>Second</title><published>2026-12-01T12:00:00Z</published><updated>2026-12-01T19:06:00Z</updated></entry>
+            </feed>`,
+            ),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "feed_read",
+        arguments: { url: "https://example.org/feed" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const { entries } = JSON.parse(result.content[0].text);
+    assert.deepEqual(
+        entries.map((entry) => entry.published),
+        ["2026-12-01T18:21:00Z", "2026-12-01T12:00:00Z"],
+    );
+});
+
 test("feed XML keeps inline Atom XHTML content in document order", () => {
     const atom = parseFeed(
         '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Inline</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',

@@ -1,4 +1,5 @@
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     readFileSync,
@@ -43,6 +44,7 @@ export const saveCredentials = (creds: PolliCredentials) => {
         encoding: "utf-8",
         mode: 0o600,
     });
+    chmodSync(CREDENTIALS_FILE, 0o600);
 };
 
 export const clearCredentials = () => {

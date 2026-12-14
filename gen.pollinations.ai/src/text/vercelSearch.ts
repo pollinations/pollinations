@@ -1,7 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { createParser } from "eventsource-parser";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { requireChatCompletionUsage } from "./chat/usage.ts";
 import { genericOpenAIClient } from "./genericOpenAIClient.ts";
 import type {

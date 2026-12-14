@@ -15,7 +15,10 @@ describe("callVercelSearch Step-1 billedUsage preservation", () => {
                     choices: [
                         {
                             index: 0,
-                            message: { role: "assistant", content: "Facts with URL" },
+                            message: {
+                                role: "assistant",
+                                content: "Facts with URL",
+                            },
                             finish_reason: "stop",
                         },
                     ],
@@ -38,11 +41,13 @@ describe("callVercelSearch Step-1 billedUsage preservation", () => {
             callVercelSearch(
                 [{ role: "user", content: "find news" }],
                 {
+                    model: "google/gemini-2.5-flash-lite:search",
                     tools: [{ type: "function", function: { name: "search" } }],
                     response_format: { type: "json_object" },
                 } as never,
                 {
-                    endpoint: () => "https://gateway.example/v1/chat/completions",
+                    endpoint: () =>
+                        "https://gateway.example/v1/chat/completions",
                     authHeaders: () => ({}),
                     fetcher,
                 } as never,
@@ -84,11 +89,13 @@ describe("callVercelSearch Step-1 billedUsage preservation", () => {
             callVercelSearch(
                 [{ role: "user", content: "find news" }],
                 {
+                    model: "google/gemini-2.5-flash-lite:search",
                     tools: [{ type: "function", function: { name: "search" } }],
                     response_format: { type: "json_object" },
                 } as never,
                 {
-                    endpoint: () => "https://gateway.example/v1/chat/completions",
+                    endpoint: () =>
+                        "https://gateway.example/v1/chat/completions",
                     authHeaders: () => ({}),
                     fetcher,
                 } as never,

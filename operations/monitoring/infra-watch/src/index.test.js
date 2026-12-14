@@ -333,10 +333,11 @@ it("counts a primary-weak model for the next day's digest instead of opening a c
         route("openrouter", 26, 102, false),
         route("deepinfra", 38, 38, true),
     ];
-    await checks(stub, 3);
+    await checks(stub, 5);
     expect(posted()).toHaveLength(0);
     const weak = await stored(stub, "weak");
-    expect(weak.counts).toEqual({ "a/model": 3 });
+    expect(weak.counts).toEqual({ "a/model": 5 });
+    expect(weak.providers).toEqual({ "a/model": "openrouter" });
     // The first check of the next UTC day posts the day before.
     await runInDurableObject(stub, (_, state) =>
         state.storage.put("weak", { ...weak, day: "2026-12-10" }),
@@ -349,8 +350,10 @@ it("counts a primary-weak model for the next day's digest instead of opening a c
     await stub.check();
     const [digest] = posted();
     expect(posted()).toHaveLength(1);
-    expect(digest.text).toContain("Primary weak · 2026-12-10 UTC");
-    expect(digest.text).toContain(`• a/model · 3 min`);
+    expect(digest.text).toContain("DAILY: fallbacks covered 1 model");
+    expect(digest.text).toContain("DAY     2026-12-10 UTC");
+    expect(digest.text).toContain("5 min   a/model");
+    expect(digest.text).toContain("primary: openrouter");
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {

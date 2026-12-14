@@ -63,7 +63,12 @@ const primaryOf = (routes = []) => {
     );
     const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
     const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
-    return { attempts, success: attempts > 0 ? ok / attempts : 1 };
+    return {
+        attempts,
+        success: attempts > 0 ? ok / attempts : 1,
+        // Routes are sorted busiest primary first.
+        provider: primaries[0]?.provider,
+    };
 };
 
 export function modelCondition(info) {
@@ -77,30 +82,69 @@ export function modelCondition(info) {
         primary.attempts >= MIN_REQUESTS &&
         primary.success < PRIMARY_MIN_SUCCESS
     )
-        return { ...info, kind: "PRIMARY_WEAK" };
+        return { ...info, kind: "PRIMARY_WEAK", primary: primary.provider };
     return null;
 }
 
-// Primary-weak models get one post a day instead of a card each: their
-// fallback answered every caller. Counts the checks (one a minute) that found
-// each model weak, per UTC day; the first check of a new day posts the last.
-export function weakDigest(saved, models, now) {
+// Primary-weak models get one card a day instead of a card each: their
+// fallback kept callers served. Counts the checks (one a minute) that found
+// each model weak, per UTC day, with its primary provider; the first check
+// of a new day posts the last. Models weak for under DIGEST_MIN_MINUTES only
+// add to a footer count, and a day with no model above it posts nothing.
+const DIGEST_MIN_MINUTES = 5;
+const modelCount = (n) => `${n} model${n === 1 ? "" : "s"}`;
+export function weakDigest(saved, weak, now) {
     const day = new Date(now).toISOString().slice(0, 10);
-    const counts = saved?.day === day ? { ...saved.counts } : {};
-    for (const model of models) counts[model] = (counts[model] ?? 0) + 1;
-    const last = saved && saved.day !== day ? Object.entries(saved.counts) : [];
-    const lines = last
-        .sort((a, b) => b[1] - a[1])
-        .map(([model, minutes]) => `• ${model} · ${minutes} min`);
+    const today = saved?.day === day;
+    const counts = today ? { ...saved.counts } : {};
+    const providers = today ? { ...saved.providers } : {};
+    for (const { model, provider } of weak) {
+        counts[model] = (counts[model] ?? 0) + 1;
+        providers[model] = provider;
+    }
+    const last =
+        saved && !today
+            ? Object.entries(saved.counts).sort((a, b) => b[1] - a[1])
+            : [];
+    const shown = last.filter(([, min]) => min >= DIGEST_MIN_MINUTES);
+    const brief = last.length - shown.length;
     return {
-        state: { day, counts },
-        post: lines.length
+        state: { day, counts, providers },
+        post: shown.length
             ? {
-                  text: [
-                      `**Primary weak · ${saved.day} UTC**`,
-                      "Minutes each model's primary failed often while its fallback answered every request:",
-                      ...lines,
-                  ].join("\n"),
+                  text: panel(
+                      `DAILY: fallbacks covered ${modelCount(shown.length)}`,
+                      [
+                          ["DAY", `${saved.day} UTC`],
+                          [
+                              "WHY",
+                              `primary under ${PRIMARY_MIN_SUCCESS * 100}% success`,
+                          ],
+                          [
+                              "IMPACT",
+                              `callers stayed over ${MIN_SUCCESS * 100}% success`,
+                          ],
+                          ["", ""],
+                          ...shown.flatMap(([model, min]) => [
+                              [`${min} min`, model],
+                              // Counts saved before providers were kept
+                              // have none.
+                              [
+                                  "",
+                                  `primary: ${saved.providers?.[model] ?? "not recorded"}`,
+                              ],
+                          ]),
+                          ...(brief
+                              ? [
+                                    [
+                                        "",
+                                        `+${modelCount(brief)} under ${DIGEST_MIN_MINUTES} min`,
+                                    ],
+                                ]
+                              : []),
+                      ],
+                      AMBER,
+                  ),
                   color: AMBER,
               }
             : null,

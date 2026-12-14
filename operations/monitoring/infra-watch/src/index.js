@@ -443,7 +443,14 @@ export class Watch extends DurableObject {
             (key) => found[key].kind === "PRIMARY_WEAK",
         );
         const savedWeak = await this.ctx.storage.get("weak");
-        const weak = weakDigest(savedWeak, weakKeys.map(modelOf), now);
+        const weak = weakDigest(
+            savedWeak,
+            weakKeys.map((key) => ({
+                model: modelOf(key),
+                provider: found[key].primary,
+            })),
+            now,
+        );
         for (const key of weakKeys) delete found[key];
         // A failed digest keeps its day's counts, so the next check retries it.
         const sent =

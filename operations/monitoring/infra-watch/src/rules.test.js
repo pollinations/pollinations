@@ -128,24 +128,51 @@ test("our own failures before any provider call do not weaken the primary", () =
 
 test("primary-weak models are counted per UTC day and posted the next day", () => {
     const day = Date.parse("2026-12-11T00:00:00Z");
-    let r = weakDigest(undefined, ["a/model"], day + MIN);
-    for (let t = 2; t <= 3; t++)
-        r = weakDigest(r.state, ["a/model", "b/model"], day + t * MIN);
+    const a = { model: "a/model", provider: "deepinfra" };
+    const b = { model: "b/model", provider: "openrouter" };
+    const c = { model: "c/model", provider: "aws" };
+    let r = weakDigest(undefined, [a, c], day + MIN);
+    for (let t = 2; t <= 6; t++) r = weakDigest(r.state, [a, b], day + t * MIN);
     assert.equal(r.post, null);
     assert.deepEqual(r.state, {
         day: "2026-12-11",
-        counts: { "a/model": 3, "b/model": 2 },
+        counts: { "a/model": 6, "c/model": 1, "b/model": 5 },
+        providers: {
+            "a/model": "deepinfra",
+            "c/model": "aws",
+            "b/model": "openrouter",
+        },
     });
-    r = weakDigest(r.state, ["b/model"], day + 24 * 60 * MIN);
+    r = weakDigest(r.state, [b], day + 24 * 60 * MIN);
     assert.deepEqual(r.state, {
         day: "2026-12-12",
         counts: { "b/model": 1 },
+        providers: { "b/model": "openrouter" },
     });
-    assert.match(r.post.text, /Primary weak · 2026-12-11 UTC/);
-    assert.match(r.post.text, /• a\/model · 3 min\n• b\/model · 2 min$/);
-    // A day without primary-weak models posts nothing.
-    r = weakDigest({ day: "2026-12-12", counts: {} }, [], day + 48 * 60 * MIN);
-    assert.equal(r.post, null);
+    // One boxed card: longest first, each with its primary provider, and
+    // models weak for under five minutes only counted.
+    const rows = r.post.text
+        .split("\n")
+        .map((line) => line.slice(2, -2).trim());
+    assert.match(rows[1], /DAILY: fallbacks covered 2 models/);
+    assert.deepEqual(rows.slice(2, -2), [
+        "DAY     2026-12-11 UTC",
+        "WHY     primary under 80% success",
+        "IMPACT  callers stayed over 90% success",
+        "",
+        "6 min   a/model",
+        "primary: deepinfra",
+        "5 min   b/model",
+        "primary: openrouter",
+        "+1 model under 5 min",
+    ]);
+    // A day with no model weak for five minutes posts nothing.
+    for (const counts of [{}, { "a/model": 4 }])
+        assert.equal(
+            weakDigest({ day: "2026-12-12", counts }, [], day + 48 * 60 * MIN)
+                .post,
+            null,
+        );
 });
 
 test("platform drop against the previous 50 minutes", () => {

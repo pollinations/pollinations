@@ -403,6 +403,55 @@ describe("polli gen chat session lifecycle", () => {
         expect(process.exitCode).toBe(0);
     });
 
+    it("aborts an active turn and saves only completed turns when output closes", async () => {
+        prepare(async () => new Response(STREAM_OK));
+        let activeSignal: AbortSignal | undefined;
+        let finishActive = () => {};
+        const fetch = vi
+            .fn(
+                async (_url: string, _init: RequestInit) =>
+                    new Response(STREAM_OK),
+            )
+            .mockImplementationOnce(async () => new Response(STREAM_OK))
+            .mockImplementationOnce(async (_url, init) => {
+                activeSignal = init.signal ?? undefined;
+                return new Promise<Response>((resolve, reject) => {
+                    finishActive = () => resolve(new Response(STREAM_OK));
+                    activeSignal?.addEventListener(
+                        "abort",
+                        () => reject(activeSignal?.reason),
+                        { once: true },
+                    );
+                });
+            });
+        vi.stubGlobal("fetch", fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-output-"));
+        const path = join(dir, "chat.txt");
+
+        try {
+            const line = await startSession(["--save", path]);
+            await line("completed question");
+            const active = line("active question");
+            const queued = line("queued question");
+            process.stderr.emit(
+                "error",
+                Object.assign(new Error("write EPIPE"), { code: "EPIPE" }),
+            );
+            // Let the test settle even on the broken path where nothing aborts.
+            finishActive();
+            await Promise.all([active, queued]);
+
+            expect(fetch).toHaveBeenCalledTimes(2);
+            expect(activeSignal?.aborted).toBe(true);
+            expect(readFileSync(path, "utf-8")).toBe(
+                "You: completed question\n\nAI: hi",
+            );
+            expect(process.exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("does not prompt a closed interface when stdin ends mid-turn", async () => {
         let release: (() => void) | undefined;
         const gate = new Promise<void>((resolve) => {

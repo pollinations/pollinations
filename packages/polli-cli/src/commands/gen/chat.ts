@@ -193,11 +193,12 @@ export function createChatCommand() {
             let pending: Promise<void> | undefined;
 
             // A closed output pipe (`polli gen chat --json | head -1`) ends the
-            // session: stop sending turns whose replies nobody can read.
+            // session: cancel pending work whose output nobody can read.
             const outputs = [process.stdout, process.stderr];
             const stopOnClosedPipe = (err: NodeJS.ErrnoException) => {
                 if (err.code !== "EPIPE") return;
                 stopped = true;
+                interrupt.abort();
                 rl.close();
             };
             for (const out of outputs) out.on("error", stopOnClosedPipe);
@@ -284,7 +285,7 @@ export function createChatCommand() {
                     process.exitCode ??= 0;
                 };
                 // EOF closes input, not the conversation: drain accepted turns.
-                // On Ctrl+C, let the aborted turn remove itself before autosave.
+                // Let any aborted turn remove itself before autosave.
                 if (pending && (!stopped || interrupt.signal.aborted))
                     void pending.then(finish);
                 else finish();

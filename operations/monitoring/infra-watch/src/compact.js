@@ -7,6 +7,7 @@ import {
     earlyErrors,
     MEMORY_WORKERS,
     modelOf,
+    NEUTRAL,
     NO_PROVIDER,
     pings,
     renderCard,
@@ -100,11 +101,10 @@ export function groupDatabase(found, open, rows, covered = [], errors) {
 
 export function mismatchCard({ model, declared, served }, at) {
     return {
-        title: "Community",
+        title: "Community · Model name mismatch",
         color: 0x5796ee,
         text: [
-            "**Model name mismatch**",
-            `🔵 Needs review · Observed ${time(at)}`,
+            `Needs review · Observed ${time(at)}`,
             "",
             boldName(model),
             `Requested ${inline(declared)} · Reported ${inline(served)}`,
@@ -115,19 +115,21 @@ export function mismatchCard({ model, declared, served }, at) {
 
 // Only final responses count toward the failure rate. Provider attempts
 // can include retries of the same request.
-function historyLine(sample) {
+function historyLine(sample, current = false) {
     const { at, from, state, failures, requests } = sample;
     const badge = sampleBadge(sample);
-    const when =
+    const range =
         from != null && at - from < 300_000
             ? `${time(from)}–${time(at)}`
             : time(at);
-    if (requests == null) return `⚪ ${when} · Data unavailable`;
-    if (!requests) return `${badge} ${when} · No final requests`;
+    // The embed border already carries the current status.
+    const when = current ? range : `${badge} ${range}`;
+    if (requests == null) return `${when} · Data unavailable`;
+    if (!requests) return `${when} · No final requests`;
     const rate = Math.round((100 * failures) / requests);
     if (badge === "🟡")
-        return `${badge} ${when} · **0%** (0/${requests}) · No customer errors`;
-    return `${badge} ${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
+        return `${when} · **0%** (0/${requests}) · No customer errors`;
+    return `${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
 }
 
 export function compactCard(key, incident, options) {
@@ -144,7 +146,6 @@ export function compactCard(key, incident, options) {
     const model = modelOf(key);
     const data = closed ? (peak ?? info) : info;
     let title;
-    let issue;
     let severe = info.severe;
     let modelStatus;
     let timing = closed
@@ -152,8 +153,7 @@ export function compactCard(key, incident, options) {
         : `Detected ${time(openedAt)}`;
     const details = [];
     if (model) {
-        title = "Model";
-        issue = model;
+        title = `Model · ${model}`;
         const latest = timeline.at(-1);
         const sample = timeline.reduce(worseSample, incident.earlierPeak);
         modelStatus = sampleBadge(latest);
@@ -214,24 +214,24 @@ export function compactCard(key, incident, options) {
                 if (incident.firstSample?.at !== timeline[0].from)
                     details.push("_Earlier samples omitted_");
             }
-            details.push(...timeline.map(historyLine));
+            for (const entry of timeline)
+                details.push(historyLine(entry, entry === latest));
         } else details.push("Waiting for the first sample");
     } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
         const burst = kind === "EARLY_ERRORS" ? info : info.burst;
         const database =
             kind === "D1_PRESSURE" || burst.d1 * 2 >= burst.failures;
         const cause = info.overloads
-            ? "Overload"
+            ? "overload"
             : info.slow
-              ? "High latency"
-              : "Request failures";
+              ? "high latency"
+              : "request failures";
         const storage = !database && burst.r2 * 2 >= burst.failures;
-        title = database ? "Database" : storage ? "Storage" : "API";
-        issue = database
-            ? `D1 · ${cause}`
+        title = database
+            ? `Database · D1 ${cause}`
             : storage
-              ? "R2 write failures"
-              : "Error burst";
+              ? "Storage · R2 write failures"
+              : "API · Error burst";
         severe = burst?.severe;
         if (burst) {
             details.push(
@@ -260,18 +260,17 @@ export function compactCard(key, incident, options) {
                 );
         }
     } else if (kind === "MEMORY_EXCEEDED") {
-        title = MEMORY_WORKERS[data.worker].replace(/^./, (c) =>
+        const worker = MEMORY_WORKERS[data.worker].replace(/^./, (c) =>
             c.toUpperCase(),
         );
-        issue = "Memory limit exceeded";
+        title = `${worker} · Memory limit exceeded`;
         details.push(
             `**${closed ? "Peak · " : ""}${count(data.kills, "invocation")} killed in 30 min**`,
         );
         details.push(`128 MB limit · Last failure ${time(info.lastAt)}`);
         if (closed) timing = "30 min clear";
     } else if (kind === "LOCKOUT") {
-        title = "Paid requests";
-        issue = "Concurrency limit reached";
+        title = "Paid requests · Concurrency limit";
         const { accounts } = data;
         const holds = accounts.reduce((sum, a) => sum + a.holds, 0);
         const oldest =
@@ -294,8 +293,7 @@ export function compactCard(key, incident, options) {
         if (closed) details.push(`${time(closedAt)} · Lockout alert cleared`);
     } else if (kind === "JOB_STALE") {
         const job = STALE_JOBS[info.job];
-        title = `Job · ${job.name}`;
-        issue = "Missing updates";
+        title = `${job.name} · Missing updates`;
         details.push(
             closed
                 ? "Fresh update received"
@@ -303,26 +301,30 @@ export function compactCard(key, incident, options) {
         );
     } else return renderCard(key, incident, options);
     const label = closed
-        ? "🟢 Recovered"
-        : modelStatus === "🟡"
-          ? "🟡 Degraded"
+        ? "Recovered"
+        : modelStatus === "⚪"
+          ? "Awaiting data"
+          : severe
+            ? "Failing"
+            : "Degraded";
+    const color = closed
+        ? 0x639922
+        : severe
+          ? COLOR.EARLY_ERRORS
           : modelStatus === "⚪"
-            ? "⚪ Awaiting data"
-            : severe
-              ? "🔴 Failing"
-              : "🟠 Degraded";
+            ? NEUTRAL
+            : modelStatus === "🟡"
+              ? AMBER
+              : COLOR.DEGRADED;
+    // Keep an unusually long identifier intact outside Discord's 256-character title.
+    if (model && title.length > 256) {
+        title = "Model";
+        details.unshift(boldName(model));
+    }
     return {
         title,
-        text: [boldName(issue), `${label} · ${timing}`, "", ...details].join(
-            "\n",
-        ),
-        color: closed
-            ? 0x639922
-            : severe
-              ? COLOR.EARLY_ERRORS
-              : modelStatus === "🟡"
-                ? AMBER
-                : COLOR.DEGRADED,
+        text: [`${label} · ${timing}`, "", ...details].join("\n"),
+        color,
         ping: incident.pinged ?? pings(incident),
     };
 }

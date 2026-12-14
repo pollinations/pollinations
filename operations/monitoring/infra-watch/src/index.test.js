@@ -56,6 +56,7 @@ async function discord(url, init) {
         method: init.method,
         path: url.pathname,
         color: embeds[0].color,
+        title: embeds[0].title,
         text: embeds[0].description,
         content,
         users: allowed_mentions.users,
@@ -2369,7 +2370,7 @@ it("compact mode groups the same D1 minute, closes on health and keeps unrelated
     await stub.check();
     await settle(stub);
     expect(posted()).toHaveLength(1);
-    expect(posted()[0].text).toContain("D1 · Overload");
+    expect(posted()[0].title).toBe("Database · D1 overload");
     expect(posted()[0].text).toContain("118 failures");
     expect(posted()[0].content).toBe(MAINTAINERS);
     world.d1 = null;
@@ -2393,7 +2394,7 @@ it("compact mode groups the same D1 minute, closes on health and keeps unrelated
     });
     await stub.check();
     expect(posted()).toHaveLength(2);
-    expect(posted()[1].text).toContain("R2 write failures");
+    expect(posted()[1].title).toBe("Storage · R2 write failures");
 });
 
 it("compact model recovery keeps the sequence of observed failure rates in the same post", async () => {
@@ -2450,16 +2451,17 @@ it("compact mode reuses a burst message when D1 telemetry is late and separates 
     const minute = "2026-12-13 16:20:00";
     world.early = [{ minute, failures: 100, d1_failures: 100 }];
     await stub.check();
-    expect(posted()[0].text).toContain("Request failures");
+    expect(posted()[0].title).toBe("Database · D1 request failures");
     world.d1 = [{ minute, overloads: 1, mean_ms: 300 }];
     await stub.check();
     expect(posted()).toHaveLength(1);
-    expect(edits("m1").at(-1).text).toContain("D1 · Overload");
+    expect(edits("m1").at(-1).title).toBe("Database · D1 overload");
     world.early = [
         { minute, failures: 140, d1_failures: 110, r2_failures: 30 },
     ];
     await stub.check();
     expect(edits("m1").at(-1).text).toContain("110 failures");
     expect(posted()).toHaveLength(2);
-    expect(posted()[1].text).toMatch(/R2 write failures.*30 failures/s);
+    expect(posted()[1].title).toBe("Storage · R2 write failures");
+    expect(posted()[1].text).toContain("30 failures");
 });

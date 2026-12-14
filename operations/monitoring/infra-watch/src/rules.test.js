@@ -1286,11 +1286,8 @@ test("compact paid requests distinguish the hold, detection, refusal window and 
     const active = compactCard("lockout", peak.state.open.lockout, {
         now: 32 * MIN,
     });
-    assert.equal(active.title, "Paid requests");
-    assert.match(
-        active.text,
-        /^\*\*Concurrency limit reached\*\*\n🟠 Degraded · 12 min ongoing/,
-    );
+    assert.equal(active.title, "Paid requests · Concurrency limit");
+    assert.match(active.text, /^Degraded · 12 min ongoing/);
     assert.match(
         active.text,
         /<t:60:t> · Oldest hold began\n<t:1200:t> · Possible lockout detected\n<t:1920:t> · 44 refusals in 30 min$/,
@@ -1340,7 +1337,7 @@ test("compact model cards retain the successful fallback and the earlier severit
     const saved = card([route("a", 20, 8), route("b", 8, 0), route("c", 0, 0)]);
     assert.match(
         saved,
-        /🟢 Recovered.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*🟡 .*No customer errors.*🟢 .*Recovered/s,
+        /^Recovered.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*🟡 .*No customer errors.*Recovered/s,
     );
     assert.doesNotMatch(saved, /🔴|Fallback 2/);
     const retried = card([
@@ -1359,9 +1356,11 @@ test("compact model cards retain the successful fallback and the earlier severit
     );
     assert.match(
         failed,
-        /2\/40 requests failed.*Fallback 2 .*2\/3 failed.*🔴 .*10%.*🟢 .*Recovered/s,
+        /2\/40 requests failed.*Fallback 2 .*2\/3 failed.*🔴 .*10%.*Recovered/s,
     );
     for (const text of [saved, retried, failed]) {
+        assert.doesNotMatch(text, /🟢/);
+        assert.match(text.split("\n").at(-1), /^<t:600:t> .*Recovered$/);
         const routes = text
             .split("**Worst sample**")[1]
             .split("**Customer errors")[0];
@@ -1385,6 +1384,8 @@ test("compact cards keep fallback numbering when the first fallback is unused", 
         ],
     });
     const card = compactCard("model:a/model", incident);
-    assert.match(card.text, /🟡 Degraded.*Fallback 2 .*15\/15 succeeded/s);
+    assert.equal(card.title, "Model · a/model");
+    assert.doesNotMatch(card.text, /🟡|a\/model/);
+    assert.match(card.text, /^Degraded.*Fallback 2 .*15\/15 succeeded/s);
     assert.doesNotMatch(card.text, /Fallback 1/);
 });

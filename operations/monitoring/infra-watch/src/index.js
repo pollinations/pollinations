@@ -160,9 +160,12 @@ const enterHealth = (key) =>
             : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
     }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
 
+// Include title-only changes when deciding whether to edit a posted card.
+const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);
+
 const show = (label, body) =>
     console.log(
-        `[${label}] ${body.content} color=#${body.embeds[0].color?.toString(16)}\n${body.embeds[0].description}`,
+        `[${label}] ${body.content} color=#${body.embeds[0].color?.toString(16)}\n${cardText({ title: body.embeds[0].title, text: body.embeds[0].description })}`,
     );
 
 // Local `npm run dev` sets DRY_RUN=1; anywhere else a missing webhook is an
@@ -611,7 +614,7 @@ export class Watch extends DurableObject {
                 delete unposted[key];
                 Object.assign(incident, {
                     messageId: saved.id,
-                    text: card.text,
+                    text: cardText(card),
                     noted: snapshot(incident),
                     notedAt: now,
                 });
@@ -632,13 +635,13 @@ export class Watch extends DurableObject {
 
             if (model) {
                 const card = this.drawCard(key, incident, { now });
-                if (card.text !== incident.text) {
+                if (cardText(card) !== incident.text) {
                     if (
                         await this.writes(() =>
                             update(this.env, incident.messageId, card),
                         )
                     )
-                        incident.text = card.text;
+                        incident.text = cardText(card);
                     else failed++;
                 }
                 continue;
@@ -679,9 +682,9 @@ export class Watch extends DurableObject {
                 checking: pending || due,
                 now,
             });
-            if (card.text !== incident.text) {
+            if (cardText(card) !== incident.text) {
                 if (await this.writes(() => update(this.env, id, card)))
-                    incident.text = card.text;
+                    incident.text = cardText(card);
                 else failed++;
             }
         }

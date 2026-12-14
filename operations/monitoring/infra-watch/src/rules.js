@@ -825,7 +825,7 @@ export const COLOR = {
     SOURCE_DOWN: RED,
 };
 const GREEN = 0x639922;
-const NEUTRAL = 0x95a5a6;
+export const NEUTRAL = 0x95a5a6;
 // Early errors that are neither sustained nor a large share of requests.
 const calm = (incident) =>
     incident.kind === "EARLY_ERRORS" && incident.info.severe === false;

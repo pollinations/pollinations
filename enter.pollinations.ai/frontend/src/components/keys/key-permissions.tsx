@@ -211,7 +211,7 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
                                 section === "tools" &&
                                 visiblePermissions.has(id),
                         )) && (
-                        <ul className="text-sm">
+                        <ul className="grid grid-cols-1 gap-y-2 text-sm">
                             <AccountPermissionsInput
                                 {...accountPermissionProps}
                                 section="tools"

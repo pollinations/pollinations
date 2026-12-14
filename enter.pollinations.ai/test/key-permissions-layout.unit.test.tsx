@@ -2,6 +2,7 @@ import { AuthAccessItem } from "@pollinations/ui/auth";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, create } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
+import { OWNER_KEY_PERMISSIONS } from "../frontend/src/components/keys/account-permissions-input.tsx";
 import { AppEarningsRow } from "../frontend/src/components/keys/app-earnings-row.tsx";
 import { KeyNameField } from "../frontend/src/components/keys/key-name-field.tsx";
 import {
@@ -259,4 +260,21 @@ describe("key permissions layout", () => {
             expect(html).not.toContain("Manage keys, agents and models");
         },
     );
+
+    // Gen asks only sign-in keys for these grants, so an owner key's box
+    // would do nothing.
+    it("offers Computer and Connectors only on sign-in keys", () => {
+        const computer = "on your private Computer";
+        const connectors = "Act on your connected accounts";
+        const owner = renderToStaticMarkup(
+            <Editor visiblePermissions={OWNER_KEY_PERMISSIONS} />,
+        );
+        expect(owner).toContain("Run hosted sandboxes");
+        expect(owner).toContain("Manage keys, agents and models");
+        expect(owner).not.toContain(computer);
+        expect(owner).not.toContain(connectors);
+        const signIn = renderToStaticMarkup(<Editor />);
+        expect(signIn).toContain(computer);
+        expect(signIn).toContain(connectors);
+    });
 });

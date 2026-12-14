@@ -36,6 +36,16 @@ export const accountPermissions = [
 ] as const;
 
 /**
+ * Computer and Connectors bind only keys a user gave an app at sign-in, so a
+ * key the owner made doesn't offer them.
+ */
+export const OWNER_KEY_PERMISSIONS: ReadonlySet<string> = new Set(
+    accountPermissions
+        .map(({ id }) => id)
+        .filter((id) => id !== "computer" && id !== "connectors"),
+);
+
+/**
  * Shown wherever a key can get `keys`: keys it creates don't inherit its
  * budget, so it can spend the whole balance.
  */

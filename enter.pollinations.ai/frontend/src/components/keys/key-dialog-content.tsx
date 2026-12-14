@@ -19,6 +19,7 @@ import {
 } from "@pollinations/ui/auth";
 import type { FormEventHandler, ReactNode } from "react";
 import { genDocsUrl } from "../../config.ts";
+import { OWNER_KEY_PERMISSIONS } from "./account-permissions-input.tsx";
 import { AppEarningsRow } from "./app-earnings-row.tsx";
 import { KeyNameField } from "./key-name-field.tsx";
 import {
@@ -32,6 +33,8 @@ type KeyDialogContentProps = {
     mode: "create" | "edit";
     app: boolean;
     accessContext?: "app" | "device";
+    /** A key a user gave an app at sign-in, or one such a key created. */
+    signInKey?: boolean;
     name: string;
     onNameChange: (name: string) => void;
     permissions: ReturnType<typeof useKeyPermissions>;
@@ -57,6 +60,7 @@ export function KeyDialogContent({
     mode,
     app,
     accessContext,
+    signInKey = false,
     name,
     onNameChange,
     permissions,
@@ -261,6 +265,11 @@ export function KeyDialogContent({
                                 nameField={nameField}
                                 value={permissions}
                                 accessContext={accessContext}
+                                visiblePermissions={
+                                    signInKey
+                                        ? undefined
+                                        : OWNER_KEY_PERMISSIONS
+                                }
                                 disabled={isSubmitting}
                             />
                         )}

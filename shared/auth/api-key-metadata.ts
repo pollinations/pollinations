@@ -13,7 +13,7 @@ export const PREPAID_KEY_REFUSAL =
 // A key a user gave an app at sign-in, or a key such a key created (Enter
 // marks those fromSignIn).
 export function isSignInKey(
-    apiKey: { metadata?: Record<string, unknown> } | undefined,
+    apiKey: { metadata?: Record<string, unknown> | null } | undefined,
 ): boolean {
     return (
         apiKey?.metadata?.createdVia === "redirect-auth" ||

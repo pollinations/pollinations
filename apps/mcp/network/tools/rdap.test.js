@@ -11,17 +11,21 @@ describe("RDAP bounded projected cache", () => {
 
     it("caches only projected summaries rather than multi-megabyte raw RDAP documents", async () => {
         const padding = "x".repeat(2 * 1024 * 1024); // 2 MiB raw notices bloat
-        const fetchMock = vi.fn(async () =>
-            new Response(
-                JSON.stringify({
-                    ldhName: "example.com",
-                    handle: "DOM-1",
-                    status: ["active"],
-                    notices: [{ description: [padding] }],
-                    nameservers: [{ ldhName: "ns1.example.com" }],
-                }),
-                { status: 200, headers: { "content-type": "application/rdap+json" } },
-            ),
+        const fetchMock = vi.fn(
+            async () =>
+                new Response(
+                    JSON.stringify({
+                        ldhName: "example.com",
+                        handle: "DOM-1",
+                        status: ["active"],
+                        notices: [{ description: [padding] }],
+                        nameservers: [{ ldhName: "ns1.example.com" }],
+                    }),
+                    {
+                        status: 200,
+                        headers: { "content-type": "application/rdap+json" },
+                    },
+                ),
         );
         vi.stubGlobal("fetch", fetchMock);
 

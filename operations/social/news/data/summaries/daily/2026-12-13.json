@@ -1,0 +1,528 @@
+{
+  "date": "2026-12-13",
+  "period_start": "2026-12-13",
+  "period_end": "2026-12-13",
+  "title": "More ways to generate and work with media",
+  "summary": "Media and realtime tools grew, Crumb gained a CLI adapter, and a large batch of agent-tool and API fixes followed.\n\nA broad platform merge added a media library, more Playground generation controls, Gemini Live and transcription routes, and SDK realtime support. Cloudflare Clef 2 was added as a paid-only decision model for text, JSON, and image inputs. Image transparency, media detection, and several generation paths also received fixes. Zero-price models now share account-wide limits of 20 requests per minute and 2,000 per rolling 24 hours; eligible balance is still required.\n\nAgent discovery from pollinations.ai now reaches the API catalog and skills. MCP work corrected feed parsing, research dates and links, earthquake lookups, calculators, and media-tool boundaries. MCP model validation also accepts comma-separated fallback lists, subject to the API's four-model limit.\n\nPolli gained a Crumb harness adapter with on, off, and status commands. CLI fixes make chat output line-delimited JSON, check transcript paths before a billed turn, and handle uncertain authentication more accurately. SDK fixes cover device-code expiry, upload content types, response errors, and TypeScript types. Guides and API reference details were also updated.",
+  "pr_count": 108,
+  "prs": [
+    {
+      "number": 19295,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 19657,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 19720,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 19739,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 19927,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20033,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20385,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20605,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20660,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20668,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20675,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20707,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 20926,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21040,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21177,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21239,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21241,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21364,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21373,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21436,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21438,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21439,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21442,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21466,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21483,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21487,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21498,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21504,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21526,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21543,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21555,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21572,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21574,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21575,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21902,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21904,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21929,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 21996,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22045,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22050,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22075,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22076,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22095,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22098,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22100,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22102,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22104,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22108,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22110,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22112,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22114,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22123,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22125,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22127,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22129,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22130,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22132,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22138,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22140,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22142,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22145,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22147,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22148,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22150,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22152,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22155,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22157,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22162,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22164,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22165,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22167,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22168,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22171,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22173,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22174,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22178,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22184,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22185,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22186,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22189,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22220,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22222,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22224,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22225,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22226,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22230,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22232,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22233,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22238,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22239,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22241,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22245,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22246,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22252,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22254,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22255,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22275,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22277,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22280,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22282,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22284,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22286,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22304,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22321,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22340,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22345,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22349,
+      "date": "2026-12-13"
+    },
+    {
+      "number": 22406,
+      "date": "2026-12-13"
+    }
+  ],
+  "generated_at": "2026-12-14T06:12:38.309015+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "A home for media",
+      "text": "A media library and dashboard page were added for working with generated media.",
+      "prs": [
+        19657
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "✨",
+      "title": "More Playground controls",
+      "text": "The Playground gained more generation controls. [Open the Playground](https://pollinations.ai/play).",
+      "prs": [
+        19657
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Realtime SDK support",
+      "text": "SDK realtime support was added alongside the broader platform update. [Browse the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        19657
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Gemini Live routes",
+      "text": "Gemini Live routes were added to the API. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        19657
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Transcription routes added",
+      "text": "The API gained transcription routes for audio input. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        19657
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Cloudflare Clef 2",
+      "text": "Use the paid-only Clef 2 decision model to score typed questions against text, structured JSON, or images and get probabilities for each option. It accepts text and image input with a 65,536-token context. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22130
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Crumb joins Polli",
+      "text": "Connect Crumb 1.7.1+ with `polli harness crumb on`. The adapter leaves Crumb's model packs alone; Crumb selects models with `/model`. [Browse the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22140
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Security report Quest",
+      "text": "Send security reports through GitHub private vulnerability reporting. A confirmed and fixed report can earn Quest credit once its severity-rated advisory is published and you accept reporter credit: $2 for low, $10 for medium, or $25 for high or critical.",
+      "prs": [
+        22075,
+        22171
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Identify text notices",
+      "text": "Text-route 402 and 403 notices returned as chat replies now include `X-Pollinations-Notice`, so apps can tell them from model answers. JSON, audio, and notice-disabled paths still return plain HTTP errors without that header. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        19295
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

@@ -373,46 +373,51 @@ export const mcpRoutes = new Hono<Env>()
         const binding = c.env[server.binding] as Fetcher;
 
         const startedAt = new Date();
-        const releaseHold = () => releaseFunds(c, hold);
-        const mcpUser = mcpUserId(
-            user.id,
-            c.var.auth.apiKey,
-            c.var.auth.agentRun?.agentModelId,
-        );
-        const response = await binding
-            .fetch(requestForMcp(c.req.raw, server, user, mcpUser))
-            .catch(async (error) => {
-                await releaseHold();
-                throw error;
-            });
-        if (server.billing === "usage_receipt") {
-            // A receipt Gen can't bill is the server's bug: fail the call
-            // loudly and charge nothing, so the server gets fixed.
-            let usage: McpUsageReceipt | undefined;
-            let cost = 0;
-            try {
-                usage = parseMcpUsageHeaders(response.headers);
-                if (usage) cost = usageCost(server, usage);
-            } catch {
-                await releaseHold();
-                c.var.log.error("Invalid MCP usage receipt for {server}", {
-                    server: server.id,
-                });
-                throw new HTTPException(502, {
-                    message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
-                });
-            }
-            if (usage) {
+        // Whatever the receipt didn't charge goes back, however the call ends.
+        try {
+            const mcpUser = mcpUserId(
+                user.id,
+                c.var.auth.apiKey,
+                c.var.auth.agentRun?.agentModelId,
+            );
+            const response = await binding.fetch(
+                requestForMcp(c.req.raw, server, user, mcpUser),
+            );
+            if (server.billing === "usage_receipt") {
+                // A receipt Gen can't bill is the server's bug: fail the call
+                // loudly and charge nothing, so the server gets fixed.
+                let usage: McpUsageReceipt | undefined;
+                let cost = 0;
                 try {
-                    await settleUsage(c, server, usage, cost, startedAt, hold);
+                    usage = parseMcpUsageHeaders(response.headers);
+                    if (usage) cost = usageCost(server, usage);
                 } catch {
-                    c.var.log.error("MCP billing failed for {server}", {
+                    c.var.log.error("Invalid MCP usage receipt for {server}", {
                         server: server.id,
                     });
+                    throw new HTTPException(502, {
+                        message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
+                    });
+                }
+                if (usage) {
+                    try {
+                        await settleUsage(
+                            c,
+                            server,
+                            usage,
+                            cost,
+                            startedAt,
+                            hold,
+                        );
+                    } catch {
+                        c.var.log.error("MCP billing failed for {server}", {
+                            server: server.id,
+                        });
+                    }
                 }
             }
+            return responseForCaller(response);
+        } finally {
+            await releaseFunds(c, hold);
         }
-        // Whatever the receipt didn't charge goes back.
-        await releaseHold();
-        return responseForCaller(response);
     });

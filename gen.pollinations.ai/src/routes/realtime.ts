@@ -850,50 +850,16 @@ async function settleRealtimeSession(
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
-    if (!hasPositiveUsage(usage)) {
-        if (!tracking.deductionAttempted) {
-            try {
-                await handleBalanceDeduction({
-                    db: drizzle(c.env.DB),
-                    isBilledUsage: false,
-                    userId: tracking.identity.userId,
-                    apiKeyId: tracking.identity.apiKeyId,
-                    apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-                    apiKeyReservedAmount: takeKeyReservation(
-                        tracking.walletHold,
-                    ),
-                });
-            } finally {
-                await releaseSessionHold(c, tracking);
-            }
-            tracking.deductionAttempted = true;
-        }
+    const billing = hasPositiveUsage(usage)
+        ? sessionBilling(tracking, usage)
+        : undefined;
+    // Nothing to bill: the key's reservation and the hold go back.
+    if (!billing || billing.price.totalPrice <= 0) {
+        await releaseSessionHold(c, tracking);
         tracking.settled = true;
         return;
     }
-
-    const { cost, price, adjustments } = sessionBilling(tracking, usage);
-    if (price.totalPrice <= 0) {
-        if (!tracking.deductionAttempted) {
-            try {
-                await handleBalanceDeduction({
-                    db: drizzle(c.env.DB),
-                    isBilledUsage: false,
-                    userId: tracking.identity.userId,
-                    apiKeyId: tracking.identity.apiKeyId,
-                    apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-                    apiKeyReservedAmount: takeKeyReservation(
-                        tracking.walletHold,
-                    ),
-                });
-            } finally {
-                await releaseSessionHold(c, tracking);
-            }
-            tracking.deductionAttempted = true;
-        }
-        tracking.settled = true;
-        return;
-    }
+    const { cost, price, adjustments } = billing;
 
     const eventEndTime = new Date();
     const db = drizzle(c.env.DB) as unknown as Parameters<
@@ -917,6 +883,10 @@ async function settleRealtimeSession(
             ),
             questPollenOnly: tracking.questPollenOnly,
             walletHoldId: tracking.walletHold?.id,
+        }).catch(async (error) => {
+            // Settlement already gave the key back; the hold goes too.
+            await releaseSessionHold(c, tracking);
+            throw error;
         });
     }
 

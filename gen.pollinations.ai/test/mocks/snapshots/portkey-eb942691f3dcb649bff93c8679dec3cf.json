@@ -15,7 +15,8 @@
         "stream": true,
         "stream_options": {
           "include_usage": true
-        }
+        },
+        "temperature": 1
       }
     },
     "params": {}

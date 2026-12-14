@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Asuragen",
+    "url": "https://asuragen.netlify.app",
+    "description": "**Asuragen — AI Studio** gives you a black-and-white workspace for chatting with AI models and generating images side by side or one at a time. Made with Pollinations ai.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "red444ytchess-jpg",
+    "githubUserId": "242214873",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-13",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22211",
+    "approvedDate": "2026-12-14",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6355ccb3-55be-4d22-a470-5739bfa34ba4"
+  },
+  {
     "emoji": "✍️",
     "name": "Stretch — stretchtext for any web page",
     "url": null,

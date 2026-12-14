@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ImageInputErrorCode } from "@shared/error.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
@@ -123,6 +124,37 @@ function resolveMimeType(
 ): string | null {
     const claimed = declared?.split(";")[0].trim().toLowerCase();
     return claimed || detectImageMimeType(bytes);
+}
+
+/**
+ * Names a `data:` image by its content, as Media names a stored upload, so
+ * both share a cache entry. Only what `fetchUserImage` would accept gets a
+ * name: a cache hit skips decoding, so a malformed copy of an image must
+ * never reach the image's result.
+ */
+export function inlineImageIdentity(imageUrl: string) {
+    if (!imageUrl.startsWith("data:")) return;
+    const comma = imageUrl.indexOf(",");
+    const header = comma < 0 ? "" : imageUrl.slice(0, comma);
+    if (comma < 0 || !/;base64$/i.test(header)) return;
+    // What atob decodes: ASCII whitespace dropped, padding only at the end.
+    const data = imageUrl.slice(comma + 1).replace(/[\t\n\f\r ]+/g, "");
+    if (
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(data) ||
+        data.length % 4 === 1 ||
+        (data.endsWith("=") && data.length % 4 !== 0)
+    )
+        return;
+    const declared = header.slice(5).replace(/;base64$/i, "");
+    const hash = createHash("sha256");
+    let contentType: string | null = null;
+    // Whole 4-character groups decode alone, so the image is never copied whole.
+    for (let at = 0; at < data.length; at += 64 * 1024) {
+        const bytes = Buffer.from(data.slice(at, at + 64 * 1024), "base64");
+        contentType ??= resolveMimeType(bytes, declared);
+        hash.update(bytes);
+    }
+    if (contentType) return { sha256: hash.digest("hex"), contentType };
 }
 
 /**
@@ -295,6 +327,11 @@ export async function fetchUserImage(
         if (thrown instanceof UserImageError) throw thrown;
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
+        // Our storage failing is not the caller's error: keep it retryable.
+        if (storedInput && !signal?.aborted)
+            throw new UpstreamError(502, {
+                message: "An uploaded image is temporarily unavailable",
+            });
         // The body never arrived. The media type is still unknown at this
         // point, so blaming it would send callers looking at an image we never
         // actually read.

@@ -43,10 +43,14 @@ export function ingestInputs(limits: {
                     maxFileSize: limits.maxFileSize,
                 },
             );
-            // An empty body lets the model resolve and tracking start; the
-            // route then raises the refusal.
+            // A body of the model alone lets tracking start; the route then
+            // raises the refusal.
             if ("error" in result) c.set("inputError", result.error);
-            const json = "error" in result ? "{}" : result.json;
+            // Keeps the requested model for the refusal's attribution.
+            const json =
+                "error" in result
+                    ? JSON.stringify({ model: result.error.model })
+                    : result.json;
             const headers = new Headers(c.req.raw.headers);
             headers.set("content-length", String(Buffer.byteLength(json)));
             c.req.raw = new Request(c.req.raw, { body: json, headers });
@@ -69,6 +73,10 @@ export function ingestInputs(limits: {
         // recorded like any other invalid request.
         if ("error" in result) {
             c.set("inputError", result.error);
+            // Keeps the requested model for the refusal's attribution.
+            const form = new FormData();
+            if (result.error.model) form.set("model", result.error.model);
+            c.set("formData", form);
             return next();
         }
         const form = new FormData();

@@ -71,18 +71,24 @@ export type IngestedPart =
     | { kind: "field"; name: string; value: string }
     | ({ kind: "file"; field: string } & StoredInput);
 
-type IngestError = { error: { status: 400 | 413; message: string } };
+type IngestError = {
+    error: { status: 400 | 413; message: string; model?: string };
+};
 
 /** A refused request part becomes its status; any other error propagates. */
 function ingestError(error: unknown): IngestError {
-    if (error instanceof Error && "status" in error)
-        return {
-            error: {
-                status: error.status as 400 | 413,
-                message: error.message,
-            },
-        };
-    throw error;
+    if (!(error instanceof Error && "status" in error)) throw error;
+    // Gen attributes the refusal to the requested model.
+    const model = (
+        error as { fields?: { name: string; value: string }[] }
+    ).fields?.find((field) => field.name === "model")?.value;
+    return {
+        error: {
+            status: error.status as 400 | 413,
+            message: error.message,
+            ...(model && { model }),
+        },
+    };
 }
 
 // JSON edit fields other than images: a 32,000-character prompt with room.

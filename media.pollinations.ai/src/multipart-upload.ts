@@ -208,7 +208,11 @@ export async function readMultipart<File>(
             );
             return;
         }
-        fieldsSize += Buffer.byteLength(value);
+        // As RPC serializes text: a byte a character, two for every
+        // character once one is outside Latin-1.
+        fieldsSize += /[\u0100-\uffff]/.test(value)
+            ? value.length * 2
+            : value.length;
         if (fieldsSize > (limits.fieldsSize ?? Number.POSITIVE_INFINITY)) {
             fail(multipartUploadError(413, "Multipart fields are too large"));
             return;
@@ -301,9 +305,18 @@ export async function readMultipart<File>(
         );
         // A refused part or a failed store explains the failure better than
         // the parser's error.
-        if (failure) throw failure;
-        if (error instanceof Error && "status" in error) throw error;
-        throw invalidBody();
+        const thrown =
+            failure ??
+            (error instanceof Error && "status" in error
+                ? error
+                : invalidBody());
+        // The fields read before the failure, such as the model to which a
+        // refusal is attributed.
+        if (thrown instanceof Error)
+            Object.assign(thrown, {
+                fields: parts.filter((part) => part?.kind === "field"),
+            });
+        throw thrown;
     }
 }
 

@@ -4492,6 +4492,7 @@ test("refused large JSON image edits return tracked 400", async ({
 
     // Over 1 MiB, so Media reads it; the data URL is not valid base64.
     const body = JSON.stringify({
+        model: "bytedance/seedream-4.0",
         prompt: "make it blue",
         image: `data:image/png;base64,${"A".repeat(1024 * 1024)}!`,
     });
@@ -4515,6 +4516,30 @@ test("refused large JSON image edits return tracked 400", async ({
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         eventType: "generate.image",
         responseStatus: 400,
+        modelRequested: "bytedance/seedream-4.0",
+    });
+});
+
+test("a refused image edit is attributed to the requested model", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    const form = new FormData();
+    form.set("model", "bytedance/seedream-4.0");
+    form.set("prompt", new Blob(["make it blue"]), "prompt.txt");
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: { authorization: `Bearer ${paidApiKey}` },
+        body: form,
+    });
+
+    expect(response.status).toBe(400);
+    await wait();
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        responseStatus: 400,
+        modelRequested: "bytedance/seedream-4.0",
     });
 });
 

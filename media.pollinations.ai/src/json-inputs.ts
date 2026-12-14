@@ -225,6 +225,16 @@ export async function rewriteJsonDataUrls(
                 parts.push(new TextEncoder().encode(JSON.stringify(url)));
             }
         }
+    } catch (error) {
+        // The model read so far, to which Gen attributes a refusal.
+        const model = /"model"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(
+            new TextDecoder().decode(Buffer.concat(parts)),
+        )?.[1];
+        if (model && error instanceof Error)
+            Object.assign(error, {
+                fields: [{ name: "model", value: JSON.parse(model) }],
+            });
+        throw error;
     } finally {
         // Cancels the body when a refused or failed image stops the scan.
         await events.return(undefined);

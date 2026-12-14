@@ -49,6 +49,10 @@ export async function lookup({ ecosystem, name, version }) {
     if (ecosystem === "pypi") {
         const data = await fetchJson(
             `https://pypi.org/pypi/${encoded}/${version ? `${encodeURIComponent(version)}/` : ""}json`,
+            undefined,
+            // Without a version PyPI lists every file ever released: about
+            // 10 MB for aiohttp and grpcio.
+            16,
         );
         const info = data.info;
         return {

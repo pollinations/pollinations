@@ -266,6 +266,20 @@ test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank inform
         "https://pypi.org/pypi/Example/1.0/json",
     ]);
 });
+test("PyPI packages with a long release history are found", async (t) => {
+    const info = { name: "aiohttp", version: "3.14.0" };
+    let size = 10 * 1024 * 1024;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ info, releases: "x".repeat(size) }),
+    );
+    const data = await lookup({ ecosystem: "pypi", name: "aiohttp" });
+    assert.equal(data.version, "3.14.0");
+    size = 16 * 1024 * 1024;
+    await assert.rejects(
+        lookup({ ecosystem: "pypi", name: "aiohttp" }),
+        /16 MiB/,
+    );
+});
 test("Rust sparse index selects highest non-yanked stable and exact versions consistently", async (t) => {
     const releases = [
         {

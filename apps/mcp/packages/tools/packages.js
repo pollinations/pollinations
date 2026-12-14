@@ -9,8 +9,8 @@ export async function lookup({ ecosystem, name, version }) {
         pypi: /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/,
         crates: /^[A-Za-z][A-Za-z0-9_-]{0,63}$/,
         rubygems: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,
-        // Go modules can use a bare domain such as tailscale.com, or a nested path.
-        golang: /^(?=[^/]*(?:\.[A-Za-z0-9]|\/))[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)*$/,
+        // Go path elements allow letters, digits and -._~ but cannot start with a dot.
+        golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)*$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
         pubdev: /^[a-z_][a-z0-9_]{0,63}$/,

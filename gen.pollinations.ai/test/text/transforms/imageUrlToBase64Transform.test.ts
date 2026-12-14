@@ -133,8 +133,7 @@ describe("imageUrlToBase64Transform", () => {
             errorCode: "invalid_image_url",
         });
 
-        expect(fetchSpy).toHaveBeenCalledOnce();
-        expect(fetchSpy).toHaveBeenCalledWith(
+        expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
             new URL("https://example.com/redirect.png"),
             expect.objectContaining({ redirect: "manual" }),
         );

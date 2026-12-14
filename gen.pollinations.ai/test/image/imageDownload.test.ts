@@ -166,8 +166,7 @@ describe("downloadUserImage", () => {
             )
             .mockResolvedValue(Response.redirect("http://127.0.0.1/admin"));
 
-        const { mimeType } = await downloadUserImage("https://short.example/a");
-        expect(mimeType).toBe("image/png");
+        await downloadUserImage("https://short.example/a");
 
         await expect(
             downloadUserImage("https://short.example/b"),

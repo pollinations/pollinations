@@ -814,6 +814,7 @@ api.post(
                 // Written before the bytes, so the cron finds the file if
                 // this Worker stops before its library row.
                 let marker: string | undefined;
+                let upload: Awaited<ReturnType<typeof uploadUnlistedMedia>>;
                 try {
                     marker =
                         record &&
@@ -821,7 +822,7 @@ api.post(
                             ...record,
                             beforeStore: true,
                         }));
-                    const upload = await uploadUnlistedMedia(
+                    upload = await uploadUnlistedMedia(
                         c.env,
                         body,
                         {
@@ -836,17 +837,17 @@ api.post(
                         storedAt,
                         id,
                     );
-                    logUpload(upload.id, upload.size, upload.contentType);
-                    if (privacyApplied) c.header("X-Safety-Applied", "privacy");
-                    if (record && marker) {
-                        await recordUpload(c.env, record);
-                        await dropUploadMarker(c.env, marker);
-                    }
-                    return c.json(upload);
                 } catch (error) {
                     if (marker) await dropUploadMarker(c.env, marker);
                     throw error;
                 }
+                logUpload(upload.id, upload.size, upload.contentType);
+                if (privacyApplied) c.header("X-Safety-Applied", "privacy");
+                if (record && marker) {
+                    await recordUpload(c.env, record);
+                    await dropUploadMarker(c.env, marker);
+                }
+                return c.json(upload);
             } catch (error) {
                 console.error("Upload error:", error);
                 return c.json({ error: "Upload failed" }, 500);

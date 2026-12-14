@@ -334,8 +334,18 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", modelStatsRoutes)
     .route(
         "/",
+        // The Messages route already counted this request against the edge
+        // limits; counting its chat request too would halve them.
         createMessagesRoutes((request, c) =>
-            app.fetch(request, c.env, c.executionCtx),
+            app.fetch(
+                request,
+                {
+                    ...c.env,
+                    EDGE_RATE_LIMITER: undefined,
+                    EDGE_IP_RATE_LIMITER: undefined,
+                },
+                c.executionCtx,
+            ),
         ),
     )
     .route("/", proxyRoutes);

@@ -17,9 +17,6 @@ import { CreateEmbeddingResponseSchema } from "@/schemas/embeddings.ts";
 import { badRequest, inputToText, normalizeInputs } from "./input.ts";
 import type { EmbeddingRequest } from "./types.ts";
 
-// Special tokens and instruction prefixes a server may add to each input.
-const COMMUNITY_TEMPLATE_TOKENS_PER_INPUT = 64;
-
 export async function generateCommunityEmbeddings(
     endpoint: CommunityEndpointRuntime,
     request: EmbeddingRequest,
@@ -144,14 +141,11 @@ export async function generateCommunityEmbeddings(
             "Community embedding endpoint did not return positive prompt token usage required for billing",
         );
     }
-    // The endpoint's owner earns from the tokens it reports, so more than a
-    // token per input byte plus a template per input is never billed.
+    // Never bill more than a token per input byte plus 64 special or
+    // instruction tokens per input.
     const encoder = new TextEncoder();
     const limit = inputs.reduce(
-        (sum, input) =>
-            sum +
-            encoder.encode(input).length +
-            COMMUNITY_TEMPLATE_TOKENS_PER_INPUT,
+        (sum, input) => sum + encoder.encode(input).length + 64,
         0,
     );
     if (!(usage.prompt_tokens <= limit)) {

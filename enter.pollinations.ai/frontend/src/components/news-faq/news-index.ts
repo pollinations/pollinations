@@ -46,7 +46,6 @@ export function formatNewsDate(date: string): string {
 
 export type DailyItem = {
     date: string;
-    emoji?: string;
     title: string;
     text: string;
     /** PRs the item comes from; a few older items have none. */

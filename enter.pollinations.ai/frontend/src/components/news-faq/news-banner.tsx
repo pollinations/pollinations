@@ -262,7 +262,7 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
                         >
                             <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
                             <strong className="text-sm text-theme-text-strong">
-                                {item.emoji} {item.title}
+                                {item.title}
                             </strong>
                             <Markdown className="text-xs leading-5 text-theme-text-base">
                                 {text}

@@ -2374,6 +2374,33 @@ describe("community endpoint helpers", () => {
             await expect(call).rejects.toMatchObject({ status: 502 });
         });
 
+        it("passes other upstream 400s through unchanged", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message: "language 'xx' is not supported",
+                            },
+                        },
+                        { status: 400 },
+                    ),
+                ),
+            );
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: audioFile, language: "xx" },
+                    secret,
+                ),
+            ).rejects.toMatchObject({
+                status: 400,
+                message: "language 'xx' is not supported",
+            });
+        });
+
         // Each upload may report its measured audio plus a 30-second window,
         // at most 24 hours; unreadable bytes may report what they hold at
         // 2 kbit/s (4,000 bytes: 16 seconds).
@@ -2722,7 +2749,7 @@ describe("community endpoint helpers", () => {
             ).toEqual(TEST_MP3_BYTES);
         });
 
-        it("uses the existing UTF-16 character count for billing", async () => {
+        it("bills code points, like first-party OpenAI-compatible TTS", async () => {
             vi.stubGlobal(
                 "fetch",
                 vi.fn(
@@ -2736,7 +2763,7 @@ describe("community endpoint helpers", () => {
             const response = await callCommunitySpeechEndpoint(
                 await speechEndpoint(),
                 {
-                    // First-party TTS uses JavaScript string length.
+                    // Three code points, four UTF-16 units.
                     input: `hi${String.fromCodePoint(0x1f30d)}`,
                     voice: "alloy",
                     responseFormat: "mp3",
@@ -2749,7 +2776,7 @@ describe("community endpoint helpers", () => {
                         USAGE_TYPE_HEADERS.completionAudioTokens,
                     ),
                 ),
-            ).toBe(4);
+            ).toBe(3);
         });
 
         it("propagates upstream speech failures", async () => {

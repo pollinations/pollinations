@@ -488,6 +488,7 @@ function createGenerationMocks() {
                         usage: {
                             input_tokens: 10,
                             output_tokens: 20,
+                            total_tokens: 30,
                             input_tokens_details: {
                                 text_tokens: 10,
                                 image_tokens: 0,

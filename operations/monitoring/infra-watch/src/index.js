@@ -45,6 +45,7 @@ import {
     communityDown,
     conditions,
     d1Health,
+    dailyDigest,
     duration,
     earlyErrors,
     GEN_HEARTBEATS,
@@ -67,7 +68,6 @@ import {
     snapshot,
     step,
     waiting,
-    weakDigest,
 } from "./rules.js";
 
 const PUBLIC = "https://gen.pollinations.ai";
@@ -438,26 +438,11 @@ export class Watch extends DurableObject {
                 unposted,
                 sweeps,
             );
-        // Primary-weak models go to the daily digest, never a card.
-        const weakKeys = Object.keys(found).filter(
-            (key) => found[key].kind === "PRIMARY_WEAK",
-        );
-        const savedWeak = await this.ctx.storage.get("weak");
-        const weak = weakDigest(
-            savedWeak,
-            weakKeys.map((key) => ({
-                model: modelOf(key),
-                provider: found[key].primary,
-            })),
-            now,
-        );
-        for (const key of weakKeys) delete found[key];
-        // A failed digest keeps its day's counts, so the next check retries it.
-        const sent =
-            !weak.post || (await this.writes(() => post(this.env, weak.post)));
-        if (!sent) console.error("primary-weak digest: post failed");
-        else if (weakKeys.length || weak.state.day !== savedWeak?.day)
-            await this.ctx.storage.put("weak", weak.state);
+        // Primary-weak models are left to the daily post, never a card.
+        for (const key of Object.keys(found))
+            if (found[key].kind === "PRIMARY_WEAK") delete found[key];
+        // Only with this check's catalog: without it no model is official.
+        await this.daily(now, publicModels && gen, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -740,6 +725,25 @@ export class Watch extends DurableObject {
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
+        }
+    }
+
+    // The first check of a UTC day posts the day before from one read of
+    // the last 24 hours. A failed read or post retries on the next check.
+    // A new Watch starts counting from its first day.
+    async daily(now, gen, official) {
+        const today = new Date(now).toISOString().slice(0, 10);
+        const day = await this.ctx.storage.get("daily");
+        if (day === today || !gen) return;
+        try {
+            const card =
+                day &&
+                dailyDigest(await statusRows(gen, 24 * 60), official, day);
+            if (card && !(await this.writes(() => post(this.env, card))))
+                throw new Error("post failed");
+            await this.ctx.storage.put("daily", today);
+        } catch (error) {
+            console.error(`daily: ${error.message}`);
         }
     }
 

@@ -320,7 +320,7 @@ it("shows configured fallback routes even when they receive no eligible attempts
     );
 });
 
-it("counts a primary-weak model for the next day's digest instead of opening a card", async () => {
+it("posts the day before from one 24-hour read, and no card for a primary-weak model", async () => {
     const stub = watch();
     const route = (provider, ok, total, fallback_used) => ({
         ...row(ok, total),
@@ -333,28 +333,27 @@ it("counts a primary-weak model for the next day's digest instead of opening a c
         route("openrouter", 26, 102, false),
         route("deepinfra", 38, 38, true),
     ];
-    await checks(stub, 5);
+    // A new Watch only starts its day.
+    await checks(stub, 3);
     expect(posted()).toHaveLength(0);
-    const weak = await stored(stub, "weak");
-    expect(weak.counts).toEqual({ "a/model": 5 });
-    expect(weak.providers).toEqual({ "a/model": "openrouter" });
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await stored(stub, "daily")).toBe(today);
     // The first check of the next UTC day posts the day before.
     await runInDurableObject(stub, (_, state) =>
-        state.storage.put("weak", { ...weak, day: "2026-12-10" }),
+        state.storage.put("daily", "2026-12-10"),
     );
-    // Discord refuses it first: the counts wait for the next check.
+    // Discord refuses it first: the day waits for the next check.
     world.fails = () => true;
     await stub.check();
-    expect((await stored(stub, "weak")).day).toBe("2026-12-10");
+    expect(await stored(stub, "daily")).toBe("2026-12-10");
     world.fails = () => false;
     await stub.check();
-    const [digest] = posted();
+    const [daily] = posted();
     expect(posted()).toHaveLength(1);
-    expect(digest.text).toContain("DAILY: fallbacks covered 1 model");
-    expect(digest.text).toContain("DAY     2026-12-10 UTC");
-    expect(digest.text).toContain("MODEL   a/model");
-    expect(digest.text).toContain("FLAGGED 5 of 1440 checks");
-    expect(digest.text).toContain("PRIMARY openrouter");
+    expect(daily.text).toContain("DAILY · 10 Dec");
+    expect(daily.text).toContain("FALLBACK SAVED IT");
+    expect(daily.text).toMatch(/a\/model +76 +75%/);
+    expect(await stored(stub, "daily")).toBe(today);
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {

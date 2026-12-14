@@ -6,6 +6,7 @@ import {
     CONFIRM_CHECKS,
     communityDown,
     conditions,
+    dailyDigest,
     duration,
     earlyErrors,
     gpuPoolsMissing,
@@ -24,7 +25,6 @@ import {
     snapshot,
     step,
     waiting,
-    weakDigest,
 } from "./rules.js";
 
 const row = (model, ok, total, extra = {}) => ({
@@ -126,58 +126,40 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("primary-weak models are counted per UTC day and posted the next day", () => {
-    const day = Date.parse("2026-12-11T00:00:00Z");
-    const a = { model: "a/model", provider: "deepinfra" };
-    const b = { model: "b/model", provider: "openrouter" };
-    const c = { model: "c/model", provider: "aws" };
-    let r = weakDigest(undefined, [a, c], day + MIN);
-    for (let t = 2; t <= 6; t++) r = weakDigest(r.state, [a, b], day + t * MIN);
-    assert.equal(r.post, null);
-    assert.deepEqual(r.state, {
-        day: "2026-12-11",
-        counts: { "a/model": 6, "c/model": 1, "b/model": 5 },
-        providers: {
-            "a/model": "deepinfra",
-            "c/model": "aws",
-            "b/model": "openrouter",
-        },
-    });
-    r = weakDigest(r.state, [b], day + 24 * 60 * MIN);
-    assert.deepEqual(r.state, {
-        day: "2026-12-12",
-        counts: { "b/model": 1 },
-        providers: { "b/model": "openrouter" },
-    });
-    // One boxed card: most flagged first, each with its primary provider,
-    // and models flagged by fewer than five checks only counted.
-    const rows = r.post.text
-        .split("\n")
-        .map((line) => line.slice(2, -2).trim());
-    assert.match(rows[1], /DAILY: fallbacks covered 2 models/);
-    assert.deepEqual(rows.slice(2, -2), [
-        "DAY     2026-12-11 UTC",
-        "WHY     primary under 80% success",
-        "IMPACT  callers stayed over 90% success",
-        "CHECKS  every minute, over the last 15 min",
-        "",
-        "MODEL   a/model",
-        "FLAGGED 6 of 1440 checks",
-        "PRIMARY deepinfra",
-        "",
-        "MODEL   b/model",
-        "FLAGGED 5 of 1440 checks",
-        "PRIMARY openrouter",
-        "",
-        "+1 model under 5 checks",
-    ]);
-    // A day with no model flagged by five checks posts nothing.
-    for (const counts of [{}, { "a/model": 4 }])
-        assert.equal(
-            weakDigest({ day: "2026-12-12", counts }, [], day + 48 * 60 * MIN)
-                .post,
-            null,
-        );
+test("the daily lists models whose callers got errors, then those a fallback covered", () => {
+    const fallback = { fallback_used: true };
+    const rows = [
+        // 12% of callers failed: no fallback.
+        row("a/model", 880, 1000),
+        route("a/model", "bfl", 880, 1000),
+        // Callers fine, primary failed 300 of 1000: the fallback answered.
+        row("b/model", 1000, 1000),
+        route("b/model", "deepinfra", 700, 1000),
+        route("b/model", "groq", 300, 300, fallback),
+        // Under 1% and under 100 failed: not listed.
+        row("c/model", 9950, 10000),
+        route("c/model", "aws", 9950, 10000),
+        // A community model is never listed.
+        row("x/model", 0, 1000),
+    ];
+    const official = new Set(["a/model", "b/model", "c/model"]);
+    const card = dailyDigest(rows, official, "2026-12-13");
+    assert.deepEqual(
+        plain(card.text)
+            .split("\n")
+            .slice(2, -2)
+            .map((line) => line.slice(2, -2).trimEnd()),
+        [
+            "USERS GOT ERRORS          failed",
+            "a/model                      120  12%",
+            "",
+            "FALLBACK SAVED IT         failed",
+            "b/model                      300  30%",
+        ],
+    );
+    assert.match(plain(card.text), /DAILY · 13 Dec/);
+    // A day without either posts nothing.
+    assert.equal(dailyDigest(rows.slice(5), official, "2026-12-13"), null);
 });
 
 test("platform drop against the previous 50 minutes", () => {

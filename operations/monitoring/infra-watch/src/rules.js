@@ -13,7 +13,7 @@ const MIN_SUCCESS = 0.9;
 // under 90% but not worth an alert.
 const MIN_FAILURES = 5;
 // A primary route below this, while callers stay above MIN_SUCCESS thanks
-// to a fallback, is "primary weak": counted for the daily digest, no card.
+// to a fallback, is "primary weak": left to the daily post, no card.
 const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
 
@@ -63,12 +63,7 @@ const primaryOf = (routes = []) => {
     );
     const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
     const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
-    return {
-        attempts,
-        success: attempts > 0 ? ok / attempts : 1,
-        // Routes are sorted busiest primary first.
-        provider: primaries[0]?.provider,
-    };
+    return { attempts, success: attempts > 0 ? ok / attempts : 1 };
 };
 
 export function modelCondition(info) {
@@ -82,68 +77,73 @@ export function modelCondition(info) {
         primary.attempts >= MIN_REQUESTS &&
         primary.success < PRIMARY_MIN_SUCCESS
     )
-        return { ...info, kind: "PRIMARY_WEAK", primary: primary.provider };
+        return { ...info, kind: "PRIMARY_WEAK" };
     return null;
 }
 
-// Primary-weak models get one card a day instead of a card each: their
-// fallback kept callers served. Counts the checks (one a minute, each over
-// the last 15 minutes of requests) that found each model weak, per UTC day,
-// with its primary provider; the first check of a new day posts the last.
-// Models flagged by fewer than DIGEST_MIN_CHECKS only add to a footer count,
-// and a day with no model above it posts nothing.
-const DIGEST_MIN_CHECKS = 5;
-const CHECKS_A_DAY = 24 * 60;
-const modelCount = (n) => `${n} model${n === 1 ? "" : "s"}`;
-export function weakDigest(saved, weak, now) {
-    const day = new Date(now).toISOString().slice(0, 10);
-    const today = saved?.day === day;
-    const counts = today ? { ...saved.counts } : {};
-    const providers = today ? { ...saved.providers } : {};
-    for (const { model, provider } of weak) {
-        counts[model] = (counts[model] ?? 0) + 1;
-        providers[model] = provider;
-    }
-    const last =
-        saved && !today
-            ? Object.entries(saved.counts).sort((a, b) => b[1] - a[1])
-            : [];
-    const shown = last.filter(([, checks]) => checks >= DIGEST_MIN_CHECKS);
-    const brief = last.length - shown.length;
-    const rows = [
-        ["DAY", `${saved?.day} UTC`],
-        ["WHY", `primary under ${PRIMARY_MIN_SUCCESS * 100}% success`],
-        ["IMPACT", `callers stayed over ${MIN_SUCCESS * 100}% success`],
-        ["CHECKS", "every minute, over the last 15 min"],
-        ...shown.flatMap(([model, checks]) => [
-            ["", ""],
-            ["MODEL", model],
-            ["FLAGGED", `${checks} of ${CHECKS_A_DAY} checks`],
-            // Counts saved before providers were kept have none.
-            ["PRIMARY", saved.providers?.[model] ?? "not recorded"],
-        ]),
-        ...(brief
-            ? [
-                  ["", ""],
-                  [
-                      "",
-                      `+${modelCount(brief)} under ${DIGEST_MIN_CHECKS} checks`,
-                  ],
-              ]
+// One post a day for the day before, from one read of its requests: the
+// models whose callers got errors, then those whose primary failed while a
+// fallback answered. Primary-weak models get no card of their own; live
+// outages still do. A model is listed with DAILY_MIN_FAILED failed requests
+// that are 100 or more, or 1% of its requests; most failed first.
+const DAILY_MIN_FAILED = 10;
+const DAILY_MAX_ROWS = 8;
+const DAILY_NAME = 24;
+const listed = (failed, total) =>
+    failed >= DAILY_MIN_FAILED && (failed >= 100 || failed >= total / 100);
+function dailyRows(heading, models) {
+    if (!models.length) return [];
+    const shown = models
+        .sort((a, b) => b.failed - a.failed)
+        .slice(0, DAILY_MAX_ROWS);
+    const name = (n) =>
+        n.length > DAILY_NAME ? `${n.slice(0, DAILY_NAME - 1)}…` : n;
+    return [
+        `${heading.padEnd(DAILY_NAME)}${"failed".padStart(8)}`,
+        ...shown.map(
+            ({ model, failed, total }) =>
+                `${name(model).padEnd(DAILY_NAME)}${failed.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * failed) / total)}%`.padStart(5)}`,
+        ),
+        ...(models.length > shown.length
+            ? [`+${models.length - shown.length} more`]
             : []),
     ];
+}
+export function dailyDigest(rows, official, day) {
+    const health = modelHealth(rows);
+    const routes = modelRoutes(rows);
+    const users = [];
+    const covered = [];
+    for (const [model, { nonClient, ok }] of Object.entries(health)) {
+        if (!official.has(model)) continue;
+        if (listed(nonClient - ok, nonClient)) {
+            users.push({ model, failed: nonClient - ok, total: nonClient });
+            continue;
+        }
+        const primary = primaryOf(routes[model]);
+        const failed = Math.round(primary.attempts * (1 - primary.success));
+        if (listed(failed, primary.attempts))
+            covered.push({ model, failed, total: primary.attempts });
+    }
+    if (!users.length && !covered.length) return null;
+    const color = users.length ? RED : AMBER;
+    const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+    });
+    const lines = [
+        ...dailyRows("USERS GOT ERRORS", users),
+        ...(users.length && covered.length ? [""] : []),
+        ...dailyRows("FALLBACK SAVED IT", covered),
+    ];
     return {
-        state: { day, counts, providers },
-        post: shown.length
-            ? {
-                  text: panel(
-                      `DAILY: fallbacks covered ${modelCount(shown.length)}`,
-                      rows,
-                      AMBER,
-                  ),
-                  color: AMBER,
-              }
-            : null,
+        text: panel(
+            `DAILY · ${date}`,
+            lines.map((line) => [line, ""]),
+            color,
+        ),
+        color,
     };
 }
 

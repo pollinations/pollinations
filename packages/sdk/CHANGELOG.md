@@ -32,6 +32,8 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
   non-string URL the same way (#22272 by @Suraj7450).
 - A JSON GET response whose body is `null` gets the typed invalid-response
   error instead of failing later on a property read (#22168 by @kreggscode).
+- `imageUrl()` and `videoUrl()` return the stored link without downloading
+  the media bytes (#22475 by @Suraj7450).
 - Device login stops polling once the device code expires and stops at once
   when cancelled, including during the wait between polls; a token that
   arrives right at expiry is kept (#21526 by @csimplicio10).

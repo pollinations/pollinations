@@ -7,6 +7,7 @@ import {
 import { Buffer } from "node:buffer";
 import { deflateSync, gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
+import { slotKey } from "../../../shared/ip-slot.js";
 import worker, { generateCacheKey } from "../src/index.js";
 import primeHeaders from "./fixtures/text.pollinations.ai-prime.headers?raw";
 import vmModels from "./fixtures/vm-models.body?raw";
@@ -246,8 +247,8 @@ test("IPv6 addresses in one /64 share the free slot", async () => {
     });
     expect(response.status).toBe(200);
 
-    expect(await alarmOf("2001:db8:6:4::/64")).not.toBeNull();
-    expect(await alarmOf("2001:db8:6:4:aaaa::1")).toBeNull();
+    // Another address of the /64 finds the slot taken
+    expect(await alarmOf("2001:db8:6:4:bbbb::2")).not.toBeNull();
 });
 
 test("JSON cut off at the token limit is an error, not a stored answer", async () => {
@@ -1035,7 +1036,7 @@ test("while a free generation runs, a stream from the same IP gets a 429", async
         stream.text,
         429,
         "RATE_LIMITED",
-        "Your previous request is still running. The Classic API answers 1 request at a time per IP. Wait for it to finish, or run requests in parallel with a Pollinations API key at https://enter.pollinations.ai/?ref=text",
+        "Your previous request is still running. The Classic API answers 1 request at a time per network. Wait for it to finish, or run requests in parallel with a Pollinations API key at https://enter.pollinations.ai/?ref=text",
     );
     expect((await running).text).toBe("ok");
 });
@@ -1043,8 +1044,9 @@ test("while a free generation runs, a stream from the same IP gets a 429", async
 test("a stream that waits for the slot holds the IP, so a second waiter gets 429", async () => {
     const ip = nextIp();
     // The last free generation started 44.8 s ago and has ended
-    await runInDurableObject(env.IP_SLOT.getByName(ip), (_slot, state) =>
-        state.storage.setAlarm(Date.now() + 200),
+    await runInDurableObject(
+        env.IP_SLOT.getByName(slotKey(ip)),
+        (_slot, state) => state.storage.setAlarm(Date.now() + 200),
     );
 
     const waiting = call("/first%20waiter?stream=true", { ip });

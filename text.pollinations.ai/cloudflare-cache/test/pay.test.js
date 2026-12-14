@@ -1,6 +1,6 @@
 import { env, fetchMock, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { MAX_HOLD_MS } from "../../../shared/ip-slot.js";
+import { MAX_HOLD_MS, slotKey } from "../../../shared/ip-slot.js";
 import { nextMidnight, refundQuota, takeQuota } from "../src/daily-quota.js";
 import browserHeaders from "./fixtures/text.pollinations.ai-get-browser.headers?raw";
 import {
@@ -111,8 +111,9 @@ const call = (path, options) => callWorker(path, { testEnv, ...options });
 /** An IP whose free generation is running, as IpSlot stores it */
 async function limitedIp() {
     const ip = nextIp();
-    await runInDurableObject(env.IP_SLOT.getByName(ip), (_slot, state) =>
-        state.storage.setAlarm(Date.now() + MAX_HOLD_MS),
+    await runInDurableObject(
+        env.IP_SLOT.getByName(slotKey(ip)),
+        (_slot, state) => state.storage.setAlarm(Date.now() + MAX_HOLD_MS),
     );
     return ip;
 }
@@ -158,7 +159,7 @@ async function payFor(path, options) {
 
 const ENTER = "https://enter.pollinations.ai/?ref=text";
 const NOTICE =
-    /^Free limit reached: 1 reply every 45 seconds per IP\. Please wait \d+ seconds or \[get unlimited replies\]\(https:\/\/enter\.pollinations\.ai\/\?ref=text\), then try again\./;
+    /^Free limit reached: 1 reply every 45 seconds per network\. Please wait \d+ seconds or \[get unlimited replies\]\(https:\/\/enter\.pollinations\.ai\/\?ref=text\), then try again\./;
 
 test("a script or app past the free limit gets the notice in the 402, a Retry-After and the VM's challenge, on both hosts and with any query", async () => {
     for (const host of ["text.pollinations.ai", "text.myceli.ai"]) {
@@ -203,7 +204,7 @@ test("a JSON-mode request past the free limit gets gen's error body and the VM's
         success: false,
         error: {
             code: "FREE_LIMIT",
-            message: `Free limit reached: 1 reply every 45 seconds per IP. Retry after ${wait}s, or get unlimited replies with a Pollinations API key at ${ENTER}`,
+            message: `Free limit reached: 1 reply every 45 seconds per network. Retry after ${wait}s, or get unlimited replies with a Pollinations API key at ${ENTER}`,
             timestamp: body.error.timestamp,
             fixUrl: ENTER,
         },
@@ -248,16 +249,15 @@ test("POST /openai past the free limit gets gen's error body and the challenge",
     const { error } = JSON.parse(text);
     expect(error.code).toBe("FREE_LIMIT");
     expect(error.message).toBe(
-        `Free limit reached: 1 reply every 45 seconds per IP. Retry after ${wait}s, or get unlimited replies with a Pollinations API key at ${ENTER}`,
+        `Free limit reached: 1 reply every 45 seconds per network. Retry after ${wait}s, or get unlimited replies with a Pollinations API key at ${ENTER}`,
     );
     expect(response.headers.get("payment-required")).not.toBeNull();
 });
 
-/** The DailyQuota object of an IPv4 address's /24 today, with `used` free replies */
+/** The DailyQuota object of an IP's network today, with `used` free replies */
 async function quotaOf(ip, used) {
     const day = new Date().toISOString().slice(0, 10);
-    const network = ip.replace(/\.\d+$/, ".0/24");
-    const quota = env.DAILY_QUOTA.getByName(`${day} ${network}`);
+    const quota = env.DAILY_QUOTA.getByName(`${day} ${slotKey(ip)}`);
     if (used !== undefined) {
         await runInDurableObject(quota, (_quota, state) =>
             state.storage.put("used", used),
@@ -279,7 +279,7 @@ test("the 100th free reply of the day is served and counted, the 101st goes to t
     expect(await quotaOf(ip)).toBe(100);
     // 45 seconds later: the slot is free again
     await runInDurableObject(
-        env.IP_SLOT.getByName(ip),
+        env.IP_SLOT.getByName(slotKey(ip)),
         async (_slot, state) => {
             await state.storage.deleteAlarm();
             await state.storage.deleteAll();
@@ -372,7 +372,7 @@ test("a retry while the 100th reply is in flight is refused once, not until midn
     const refused = await call("/quota%20retry", { ip, headers: CURL });
     expect(refused.response.status).toBe(402);
     // It fails and gives its count back
-    await refundQuota(env.DAILY_QUOTA, ip, Date.now());
+    await refundQuota(env.DAILY_QUOTA, slotKey(ip), Date.now());
     const retried = await call("/quota%20retry%202", { ip, headers: CURL });
     expect(retried.response.status).toBe(200);
 });
@@ -405,7 +405,7 @@ test("a reply booked on either side of midnight counts on its own UTC day", asyn
     const used = (at) =>
         runInDurableObject(
             env.DAILY_QUOTA.getByName(
-                `${new Date(at).toISOString().slice(0, 10)} ${ip.replace(/\.\d+$/, ".0/24")}`,
+                `${new Date(at).toISOString().slice(0, 10)} ${ip}`,
             ),
             (_quota, state) => state.storage.get("used"),
         );
@@ -600,8 +600,9 @@ test("without every WEFT_* value the paywall is off: rate-limited requests queue
 
     // The last free generation started 44.8 s ago and has ended
     const ip = nextIp();
-    await runInDurableObject(env.IP_SLOT.getByName(ip), (_slot, state) =>
-        state.storage.setAlarm(Date.now() + 200),
+    await runInDurableObject(
+        env.IP_SLOT.getByName(slotKey(ip)),
+        (_slot, state) => state.storage.setAlarm(Date.now() + 200),
     );
     const waited = await call("/weft%20off%20waits", {
         ip,

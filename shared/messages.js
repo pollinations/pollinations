@@ -27,11 +27,11 @@ const genError = (status, code, message, kind = "text") =>
     });
 
 const limitError = (item, every, wait) =>
-    `Free limit reached: 1 ${item} every ${every} seconds per IP. Retry after ${wait}s, or get unlimited ${item === "image" ? "images" : "replies"} with a Pollinations API key at ${ENTER[item === "image" ? "image" : "text"]}`;
+    `Free limit reached: 1 ${item} every ${every} seconds per network. Retry after ${wait}s, or get unlimited ${item === "image" ? "images" : "replies"} with a Pollinations API key at ${ENTER[item === "image" ? "image" : "text"]}`;
 
 // Apps print a plain text answer as it is, so it names the fix as gen's notice does
 const limitNotice = (every, wait) =>
-    `Free limit reached: 1 reply every ${every} seconds per IP. Please wait ${wait} seconds or [get unlimited replies](${ENTER.text}), then try again.\n\n` +
+    `Free limit reached: 1 reply every ${every} seconds per network. Please wait ${wait} seconds or [get unlimited replies](${ENTER.text}), then try again.\n\n` +
     "If you're using someone else's app, ask whoever runs it to switch to a Pollinations API key.";
 
 const hoursUntil = (seconds) => {
@@ -324,8 +324,8 @@ export function failure(genStatus, kind = "text") {
 
 /** The Workers' refusals of a request the caller can fix */
 export const REFUSED = {
-    replyBusy: `Your previous request is still running. The Classic API answers 1 request at a time per IP. Wait for it to finish, or run requests in parallel with a Pollinations API key at ${ENTER.text}`,
-    imageBusy: `Your previous image is still being made. The Classic API makes 1 image at a time per IP. Wait for it to finish, or make images in parallel with a Pollinations API key at ${ENTER.image}`,
+    replyBusy: `Your previous request is still running. The Classic API answers 1 request at a time per network. Wait for it to finish, or run requests in parallel with a Pollinations API key at ${ENTER.text}`,
+    imageBusy: `Your previous image is still being made. The Classic API makes 1 image at a time per network. Wait for it to finish, or make images in parallel with a Pollinations API key at ${ENTER.image}`,
     badMessages:
         "messages must be a list of {role, content} objects. See https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
     jsonTooLong: (maxTokens) =>

@@ -74,12 +74,14 @@ export class IpSlot extends DurableObject {
 }
 
 /**
- * The free limit's caller for a cf-connecting-ip: an IPv4 address as is, an
- * IPv6 address as its /64. One customer gets a whole /64, so keying the full
- * address let a caller rotate addresses for a fresh slot per request.
+ * The free limits' caller for a cf-connecting-ip: an IPv4 address as its /24,
+ * an IPv6 address as its /64. Keying the full address let a caller rotate
+ * addresses for a fresh slot and quota per request: a farm used all 253
+ * addresses of one /24 (Tinybird, Dec 2026), and one customer gets a whole /64.
  */
 export function slotKey(ip) {
-    if (!ip.includes(":")) return ip;
+    if (!ip.includes(":"))
+        return ip.replace(/^(\d+\.\d+\.\d+)\.\d+$/, "$1.0/24");
     const [head, tail] = ip.split("::");
     const left = head ? head.split(":") : [];
     const right = tail ? tail.split(":") : [];

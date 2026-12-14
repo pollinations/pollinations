@@ -4,13 +4,13 @@ import {
     runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { MAX_HOLD_MS } from "../../../shared/ip-slot.js";
+import { MAX_HOLD_MS, slotKey } from "../../../shared/ip-slot.js";
 import { generateCacheKey } from "../src/cache-utils.ts";
 import worker from "../src/index.ts";
 
 let lastIp = 0;
-/** An IP no earlier call used: the IP slots and takeSlot's memo are per IP */
-export const nextIp = () => `198.51.100.${++lastIp}`;
+/** An IP in a /24 no earlier call used: the IP slots are per /24 */
+export const nextIp = () => `10.0.${++lastIp}.1`;
 
 type CallOptions = {
     ip?: string;
@@ -77,15 +77,16 @@ export const storedAt = (path: string) =>
     );
 
 export const alarmOf = (ip: string) =>
-    runInDurableObject(env.IP_SLOT.getByName(ip), (_slot, state) =>
+    runInDurableObject(env.IP_SLOT.getByName(slotKey(ip)), (_slot, state) =>
         state.storage.getAlarm(),
     );
 
 /** An IP whose free generation is running, as IpSlot stores it */
 export async function limitedIp() {
     const ip = nextIp();
-    await runInDurableObject(env.IP_SLOT.getByName(ip), (_slot, state) =>
-        state.storage.setAlarm(Date.now() + MAX_HOLD_MS),
+    await runInDurableObject(
+        env.IP_SLOT.getByName(slotKey(ip)),
+        (_slot, state) => state.storage.setAlarm(Date.now() + MAX_HOLD_MS),
     );
     return ip;
 }

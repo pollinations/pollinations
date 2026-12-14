@@ -170,13 +170,23 @@ test("a script past the free limit gets gen's error body, a Retry-After and the 
             success: false,
             error: {
                 code: "FREE_LIMIT",
-                message: `Free limit reached: 1 image every 45 seconds per IP. Retry after ${wait}s, or get unlimited images with a Pollinations API key at https://enter.pollinations.ai/?ref=image`,
+                message: `Free limit reached: 1 image every 45 seconds per network. Retry after ${wait}s, or get unlimited images with a Pollinations API key at https://enter.pollinations.ai/?ref=image`,
                 timestamp: body.error.timestamp,
                 fixUrl: "https://enter.pollinations.ai/?ref=image",
             },
         });
         expect(without(response.headers)).toEqual(vm);
     }
+});
+
+test("the addresses of one /24 share its free slot", async () => {
+    const ip = await limitedIp();
+    const neighbour = ip.replace(/\.\d+$/, ".2");
+    const { response } = await call("/prompt/a%20neighbour", {
+        ip: neighbour,
+        headers: CURL,
+    });
+    expect(response.status).toBe(402);
 });
 
 // What Chrome sends for an <img>

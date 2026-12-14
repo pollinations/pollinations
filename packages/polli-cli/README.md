@@ -132,6 +132,11 @@ polli my-models list         # your community models: private by default, public
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 
+In `polli quests --json`, `reward` remains the latest catalog reward.
+`claimableRewards` lists all pending rewards for each quest, including older
+ones on repeatable quests. If reward history is unavailable, Polli warns on
+stderr and falls back to the latest catalog rewards.
+
 Manage agents with API-shaped JSON config files:
 
 ```bash

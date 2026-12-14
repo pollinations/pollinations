@@ -26,3 +26,18 @@ it("serves every catalog entry in its published schema", () => {
     });
     expect(invalid).toEqual([]);
 });
+
+it("publishes the video billing floor separately from the clip duration limits", () => {
+    const models = getImageModelsInfo();
+    const happyhorse = models.find(
+        (model) => model.name === "alibaba/happyhorse-1.1",
+    );
+    expect(ModelInfoSchema.parse(happyhorse)).toMatchObject({
+        min_duration: 3,
+        min_billed_seconds: 5,
+    });
+    expect(
+        models.find((model) => model.name === "tongyi-mai/z-image-turbo")
+            ?.min_billed_seconds,
+    ).toBeUndefined();
+});

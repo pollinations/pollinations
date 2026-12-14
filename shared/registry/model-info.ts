@@ -216,6 +216,13 @@ export const ModelInfoSchema = z.object({
     min_duration: z.number().positive().optional(),
     max_duration: z.number().positive().optional(),
     default_duration: z.number().positive().optional(),
+    min_billed_seconds: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+            "Minimum seconds billed per clip, independent of its duration.",
+        ),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
     // 0: the model rejects reference images (image/params.ts).
@@ -419,6 +426,7 @@ export function modelInfoFromDefinition(
         min_duration: service.minDuration,
         max_duration: service.maxDuration,
         default_duration: service.defaultDuration,
+        min_billed_seconds: service.minBilledSeconds,
         allowed_durations: service.allowedDurations
             ? [...service.allowedDurations]
             : undefined,

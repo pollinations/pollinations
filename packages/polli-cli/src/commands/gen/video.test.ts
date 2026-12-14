@@ -34,6 +34,34 @@ describe("gen video request", () => {
         expect(errors.join("")).toContain("empty output path");
     });
 
+    it.each([
+        [[], null],
+        [["--audio"], "true"],
+        [["--no-audio"], "false"],
+    ] as const)(
+        "preserves the requested audio setting %j",
+        async (flags, audio) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-video-audio-"));
+            setKeyOverride("sk_test");
+            const fetch = vi.fn(
+                async (_url: string) => new Response(new Uint8Array([1])),
+            );
+            vi.stubGlobal("fetch", fetch);
+            try {
+                await createVideoCommand().parseAsync(
+                    ["waves", "--output", join(folder, "clip.mp4"), ...flags],
+                    { from: "user" },
+                );
+                expect(fetch).toHaveBeenCalledTimes(1);
+                expect(
+                    new URL(fetch.mock.calls[0][0]).searchParams.get("audio"),
+                ).toBe(audio);
+            } finally {
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
+
     it("sends --aspect-ratio without a default size and joins --image frames", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-video-test-"));
         process.chdir(folder);

@@ -4554,6 +4554,17 @@ describe("media.pollinations.ai", () => {
             );
         }
 
+        it("returns the top-level model with a refusal", async () => {
+            const json = JSON.stringify({
+                metadata: { model: "nested", note: 'a "model": x' },
+                model: "bytedance/seedream-4.0",
+                image: "data:image/png;base64,AAA!",
+            });
+            expect(await ingest(json, 7)).toMatchObject({
+                error: { status: 400, model: "bytedance/seedream-4.0" },
+            });
+        });
+
         it("stores image data URLs and keeps every other byte", async () => {
             const wrapped = Buffer.from(variant(21))
                 .toString("base64")

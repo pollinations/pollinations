@@ -181,6 +181,29 @@ async function* scanJson(
  * bytes to the end, and returns the JSON with each one replaced by its URL.
  * Everything else is copied, up to `maxText` bytes.
  */
+const JSON_STRING = /"(?:[^"\\]|\\.)*"/y;
+const JSON_STRING_VALUE = /\s*:\s*("(?:[^"\\]|\\.)*")/y;
+
+/** The top-level `model` string in the JSON text read so far, if any. */
+function topLevelModel(text: string): string | undefined {
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === "{" || char === "[") depth++;
+        else if (char === "}" || char === "]") depth--;
+        else if (char === '"') {
+            JSON_STRING.lastIndex = i;
+            const string = JSON_STRING.exec(text)?.[0];
+            if (!string) return;
+            i += string.length - 1;
+            if (depth !== 1 || string !== '"model"') continue;
+            JSON_STRING_VALUE.lastIndex = i + 1;
+            const value = JSON_STRING_VALUE.exec(text)?.[1];
+            if (value) return JSON.parse(value);
+        }
+    }
+}
+
 export async function rewriteJsonDataUrls(
     body: AsyncIterable<Uint8Array>,
     {
@@ -227,13 +250,11 @@ export async function rewriteJsonDataUrls(
         }
     } catch (error) {
         // The model read so far, to which Gen attributes a refusal.
-        const model = /"model"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(
+        const model = topLevelModel(
             new TextDecoder().decode(Buffer.concat(parts)),
-        )?.[1];
+        );
         if (model && error instanceof Error)
-            Object.assign(error, {
-                fields: [{ name: "model", value: JSON.parse(model) }],
-            });
+            Object.assign(error, { fields: [{ name: "model", value: model }] });
         throw error;
     } finally {
         // Cancels the body when a refused or failed image stops the scan.

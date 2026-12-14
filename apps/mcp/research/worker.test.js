@@ -1333,6 +1333,13 @@ test("UniProt search scopes organism and review status and keeps curated functio
                             { fullName: { value: "p53 fragment" } },
                         ],
                     },
+                    genes: [
+                        {
+                            orderedLocusNames: [{ value: "Rv0001" }],
+                            orfNames: [{ value: "MTCY10H4.01" }],
+                        },
+                        { orfNames: [{ value: "PF3D7_0523000" }] },
+                    ],
                 },
             ],
         });
@@ -1358,6 +1365,7 @@ test("UniProt search scopes organism and review status and keeps curated functio
     });
     assert.equal(fragment.name, "p53 fragment");
     assert.equal(fragment.reviewed, false);
+    assert.deepEqual(fragment.genes, ["Rv0001", "PF3D7_0523000"]);
     assert.equal(fragment.function, null);
     result = await call(c, "uniprot_search", {
         query: "insulin",

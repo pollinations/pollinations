@@ -151,7 +151,7 @@ export const modelsCommand = new Command("models")
                 const valid = rows.filter(
                     (r) =>
                         r.model !== "undefined" &&
-                        Number(r.total_requests ?? 0) > 1 &&
+                        Number(r.total_requests ?? 0) > 0 &&
                         (!categories || categories.has(String(r.model))),
                 );
                 if (getOutputMode() === "json") {

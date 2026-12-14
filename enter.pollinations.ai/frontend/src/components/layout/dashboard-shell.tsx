@@ -30,7 +30,7 @@ import type {
     RefObject,
 } from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { genDocsUrl } from "../../config.ts";
+import { config, genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
 import {
     DASHBOARD_NAV_ITEMS,
@@ -108,6 +108,8 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     useScrollLock(isDrawerOpen);
 
     useEffect(() => {
+        // The root keeps the staging title across sign-in and dashboard loads.
+        if (config.isolatedStaging) return;
         const meta = pageMeta(location.pathname);
         if (!meta) return;
         document.title = meta.title;

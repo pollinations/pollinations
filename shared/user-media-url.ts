@@ -53,14 +53,13 @@ export function validateUserMediaUrl(
 }
 
 /**
- * Fetch a URL that already passed `validateUserMediaUrl`. With `redirect`
- * "follow" (the default), up to 3 redirects are followed by hand, each target
- * checked by the same policy. Any other redirect is returned for the caller to
- * refuse.
+ * Fetch a URL that already passed `validateUserMediaUrl`, following up to 3
+ * redirects by hand so each target is checked by the same policy. A redirect
+ * it does not follow is returned for the caller to refuse.
  */
 export async function fetchUserMedia(
     url: URL,
-    { signal, redirect = "follow" }: Pick<RequestInit, "signal" | "redirect">,
+    signal?: AbortSignal,
 ): Promise<Response> {
     for (let hop = 0; ; hop++) {
         const response = await fetch(url, {
@@ -70,7 +69,6 @@ export async function fetchUserMedia(
         });
         const location = response.headers.get("location");
         if (
-            redirect !== "follow" ||
             hop >= 3 ||
             ![301, 302, 303, 307, 308].includes(response.status) ||
             !location

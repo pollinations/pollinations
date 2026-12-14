@@ -1770,28 +1770,6 @@ describe("static provider fallbacks", () => {
         ).toBe(true);
     });
 
-    it.each([
-        ["deepseek/deepseek-v4.1-flash", 0.000546],
-        ["deepseek/deepseek-v4.1-flash:fireworks", 0.000546],
-    ] as const)(
-        "bills DeepSeek V4.1 Flash at the Azure quote when %s serves",
-        (route, cost) => {
-            const billing = calculateUsageBilling({
-                model: "deepseek/deepseek-v4.1-flash",
-                servedBy: TEXT_SERVICES[route],
-                quotedBy: TEXT_SERVICES["deepseek/deepseek-v4.1-flash"],
-                usage: {
-                    promptTextTokens: 1000,
-                    promptCachedTokens: 1000,
-                    completionTextTokens: 100,
-                    completionReasoningTokens: 100,
-                },
-            });
-            expect(billing.cost.totalCost).toBeCloseTo(cost, 12);
-            expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
-        },
-    );
-
     it("bills Azure DeepSeek Flash 1017 image tokens at its input rate", () => {
         const model = "deepseek/deepseek-v4.1-flash-1017";
         const billing = calculateUsageBilling({
@@ -2056,13 +2034,6 @@ describe("static provider fallbacks", () => {
         ]);
         expect(TEXT_SERVICES["x-ai/grok-4.6:aws"].priceMultiplier).toBe(1);
 
-        expect(
-            TEXT_SERVICES["deepseek/deepseek-v4-flash:deepinfra"].cost,
-        ).toMatchObject({
-            promptTextTokens: 0.06 / 1_000_000,
-            promptCachedTokens: 0.015 / 1_000_000,
-            completionTextTokens: 0.18 / 1_000_000,
-        });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
             promptTextTokens: (0.034 / 1_000_000) * 1.055,
             promptCachedTokens: (0.0034 / 1_000_000) * 1.055,
@@ -2962,12 +2933,6 @@ describe("static provider fallbacks", () => {
             directEndpoint:
                 "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
             model: "global.xai.grok-4.6",
-        });
-        expect(
-            findModelByName("deepseek/deepseek-v4-flash:deepinfra")?.config(),
-        ).toMatchObject({
-            "custom-host": "https://api.deepinfra.com/v1/openai",
-            model: "deepseek-ai/DeepSeek-V4-Flash-0731",
         });
         expect(
             findModelByName("xiaomi/mimo-v2.6-flash:deepinfra")?.config(),

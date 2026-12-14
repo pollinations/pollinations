@@ -3,6 +3,7 @@ import type {
     Pollinations,
     StemSeparationOptions,
 } from "@pollinations/sdk";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import {
     type AudioCatalogMetadata,
     playgroundModelOverride,
@@ -43,7 +44,7 @@ export function supportsAudioLength(model: {
     allowedDurations: number[];
 }) {
     if (model.allowedDurations.length) return model.allowedDurations.length > 1;
-    return !playgroundModelOverride(model.id)?.durationFromInput;
+    return !mediaInputs(model.id)?.duration;
 }
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];

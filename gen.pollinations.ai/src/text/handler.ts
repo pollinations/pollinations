@@ -254,6 +254,7 @@ export async function generateChatAttempt(
                 billedUsage: openaiUsageToUsage(
                     result.usage as Parameters<typeof openaiUsageToUsage>[0],
                 ),
+                billedOutput: result,
             });
         }
     }

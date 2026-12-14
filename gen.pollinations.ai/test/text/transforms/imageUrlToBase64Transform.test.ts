@@ -116,12 +116,10 @@ describe("imageUrlToBase64Transform", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    it("does not follow redirects when fetching images", async () => {
+    it("refuses a redirect to a private host", async () => {
         const fetchSpy = vi
             .spyOn(globalThis, "fetch")
-            .mockResolvedValue(
-                Response.redirect("https://cdn.example.com/image.png"),
-            );
+            .mockResolvedValue(Response.redirect("http://127.0.0.1/image.png"));
 
         await expect(
             transform(

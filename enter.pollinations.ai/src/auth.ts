@@ -12,6 +12,7 @@ import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import * as betterAuthSchema from "@shared/db/better-auth.ts";
 import {
     account as accountTable,
+    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import {
@@ -58,7 +59,6 @@ function isDatabaseError(value: unknown): boolean {
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
-export const ADMIN_USER_IDS = ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv"];
 
 function oauthRole(
     user: {
@@ -70,8 +70,7 @@ function oauthRole(
 ) {
     if (user.banned) return "user";
     const roles = user.role?.split(",").map((role) => role.trim());
-    if (ADMIN_USER_IDS.includes(user.id) || roles?.includes("admin"))
-        return "admin";
+    if (roles?.includes("admin")) return "admin";
     if (clientId === STAGING_GATE.clientId && roles?.includes("team"))
         return "team";
     return "user";
@@ -88,6 +87,8 @@ export function createAuth(
         new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter;
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
+    // createAuth is request-scoped. Only the Google callback can set this.
+    let verifiedGoogleEmail: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
 
     /** The unbanned owner of the invite link's GitHub id. */
@@ -159,7 +160,6 @@ export function createAuth(
     };
 
     const adminPlugin = admin({
-        adminUserIds: ADMIN_USER_IDS,
         roles: { ...defaultRoles, team: userAc },
         bannedUserMessage: ACCOUNT_RESTRICTED_MESSAGE,
     });
@@ -170,6 +170,15 @@ export function createAuth(
             page: "/app/sign-in",
             // Confirm the existing session before signing in to a dashboard.
             shouldRedirect: () => true,
+        },
+        // The registered OAuth clients are internal. A GitHub session can
+        // still use the public product, but cannot continue to these apps.
+        postLogin: {
+            page: "/app/sign-in",
+            consentReferenceId: () => undefined,
+            shouldRedirect: ({ session }) =>
+                session.googleVerified !== true ||
+                Boolean(session.impersonatedBy),
         },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
@@ -182,9 +191,32 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: ({ user, jwt }) => ({
-            role: oauthRole(user, jwt.client_id),
-        }),
+        customUserInfoClaims: async ({ user, jwt }) => {
+            const role = oauthRole(user, jwt.client_id);
+            if (role === "user" || typeof jwt.sid !== "string")
+                return { role: "user" };
+            // Also covers access tokens issued before the Google requirement.
+            // Check the session that issued this token, never the user's other logins.
+            const session = await db
+                .select({
+                    googleVerified: sessionTable.googleVerified,
+                    impersonatedBy: sessionTable.impersonatedBy,
+                })
+                .from(sessionTable)
+                .where(
+                    and(
+                        eq(sessionTable.id, jwt.sid),
+                        eq(sessionTable.userId, user.id),
+                    ),
+                )
+                .get();
+            return {
+                role:
+                    session?.googleVerified && !session.impersonatedBy
+                        ? role
+                        : "user",
+            };
+        },
     });
 
     const openAPIPlugin = openAPI({
@@ -350,7 +382,33 @@ export function createAuth(
             schema: betterAuthSchema,
             provider: "sqlite",
         }),
+        session: { additionalFields: authAdditionalFields.session },
         databaseHooks: {
+            session: {
+                create: {
+                    before: async (session, context) => {
+                        if (
+                            callbackProvider(context) !== "google" ||
+                            !verifiedGoogleEmail
+                        )
+                            return;
+                        // Public accounts can link identities with different emails.
+                        const owner = await db
+                            .select({ email: userTable.email })
+                            .from(userTable)
+                            .where(eq(userTable.id, session.userId))
+                            .get();
+                        return {
+                            data: {
+                                ...session,
+                                googleVerified:
+                                    owner?.email.toLowerCase() ===
+                                    verifiedGoogleEmail,
+                            },
+                        };
+                    },
+                },
+            },
             user: {
                 // Admin removal skips deleteUser.beforeDelete. Sessions and
                 // logins are already gone here, so a failure is logged rather
@@ -532,6 +590,10 @@ export function createAuth(
                             message: "Verified email required",
                         });
                     }
+                    verifiedGoogleEmail =
+                        profile.email_verified === true
+                            ? profile.email.toLowerCase()
+                            : undefined;
                     assertStagingSignIn({ email: profile.email });
                     return {};
                 },

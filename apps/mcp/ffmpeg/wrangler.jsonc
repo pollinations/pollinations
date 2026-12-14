@@ -5,7 +5,7 @@
   "main": "entrypoint.js",
   "workers_dev": false,
   "compatibility_date": "2026-08-20",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "containers": [
     {
       "class_name": "FfmpegContainer",

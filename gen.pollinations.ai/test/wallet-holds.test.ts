@@ -35,6 +35,7 @@ import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
+    HELD_SHARE_OF_OUTPUT_LIMIT,
     reserveAttemptFunds,
     textAttemptCost,
     UNSIZED_HOLD,
@@ -142,7 +143,7 @@ describe("wallet hold ledger", () => {
         );
     });
 
-    it("stops counting a hold its request left behind an hour ago", async () => {
+    it("stops counting a hold after 20 minutes but still settles it once", async () => {
         const { userId } = await account({ tier: 0.25 });
         const stale = hold(userId, "tier", 0.25);
         expect(await reserveWalletHold(db, stale)).toBe(true);
@@ -150,11 +151,22 @@ describe("wallet hold ledger", () => {
             false,
         );
         await db.run(sql`
-            UPDATE wallet_hold SET created_at = unixepoch() - 3601
+            UPDATE wallet_hold SET created_at = unixepoch() - 1201
             WHERE id = ${stale.id}`);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+
+        // A request slower than 20 minutes still pays from its own hold, once.
+        expect(await settleWalletHold(db, userId, stale.id, 0.1)).toMatchObject(
+            {
+                bucket: "tier",
+                tierBalance: 0.15,
+            },
+        );
+        expect(
+            await settleWalletHold(db, userId, stale.id, 0.1),
+        ).toBeUndefined();
     });
 });
 
@@ -217,12 +229,25 @@ describe("requests at once before the first top-up", () => {
         );
     });
 
-    it("frees a slot when a request ends", async () => {
+    it.each([
+        [
+            "a request ends",
+            (userId: string, id: string) => releaseWalletHold(db, userId, id),
+        ],
+        [
+            "a request's hold is 20 minutes old",
+            (_: string, id: string) =>
+                db.run(sql`
+                    UPDATE wallet_hold SET created_at = unixepoch() - 1201
+                    WHERE id = ${id}`),
+        ],
+    ])("frees a slot when %s", async (_, stopCounting) => {
         const { userId } = await account({ tier: 10 });
         const first = hold(userId, "tier", 0.01);
         expect(await reserveWalletHold(db, first)).toBe(true);
         await burst(userId, UNPAID_REQUESTS_AT_ONCE);
-        await releaseWalletHold(db, userId, first.id);
+        expect(await atRequestLimit(db, userId)).toBe(true);
+        await stopCounting(userId, first.id);
         expect(await atRequestLimit(db, userId)).toBe(false);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
             true,
@@ -264,16 +289,22 @@ describe("text attempt cost", () => {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(250);
+        ).toBe(62.5);
     });
 
-    it("sizes the answer by the request's limit, an assumption without one, and the model's own maximum", () => {
+    it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(500);
+        ).toBe(125);
+        expect(
+            textAttemptCost(model({ maxCompletionTokens: 100 }), {
+                messages: messages("hi"),
+                max_tokens: 128_000,
+            }),
+        ).toBe(100);
         expect(textAttemptCost(model(), { messages: messages("hi") })).toBe(
             ASSUMED_OUTPUT_TOKENS,
         );
@@ -385,7 +416,7 @@ describe("text attempt cost", () => {
                 input: "x".repeat(4000),
                 max_output_tokens: 500,
             }),
-        ).toBeGreaterThan(1000 + 500);
+        ).toBeGreaterThan(1000 + 125);
         expect(
             textAttemptCost(reader("decision"), {
                 state: "x".repeat(4000),
@@ -422,7 +453,7 @@ describe("text attempt cost", () => {
                     messages: messages("hi"),
                     max_tokens: 500,
                 }),
-            ).toBe(500);
+            ).toBe(125);
         },
     );
 
@@ -502,9 +533,12 @@ describe("text requests through the gateway", () => {
             ],
             usage: usage(completionTokens),
         });
-    /** The worst case for a hold: the answer uses its whole token limit. */
-    const wholeLimit = (body: Record<string, number>) =>
-        completion(body.max_completion_tokens ?? body.max_tokens);
+    /** The longest answer a hold covers: its held share of the token limit. */
+    const heldLimit = (body: Record<string, number>) =>
+        completion(
+            (body.max_completion_tokens ?? body.max_tokens) *
+                HELD_SHARE_OF_OUTPUT_LIMIT,
+        );
 
     async function startChat(
         key: string,
@@ -547,7 +581,7 @@ describe("text requests through the gateway", () => {
                 }
                 if (
                     new URL(req.url).hostname !==
-                    "myceli-prod-eastus.openai.azure.com"
+                    "myceli-classic-eastus2.openai.azure.com"
                 )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);
@@ -919,7 +953,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             if (dispatched.length + refused >= total) release();
             await gate;
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const results = await Promise.all(
             Array.from({ length: total }, () =>
@@ -1118,7 +1152,7 @@ describe("text requests through the gateway", () => {
         const { key, userId } = await account({ tier: holdFor(body) * 1.5 });
         const dispatched = mockProvider(async (answered) => {
             if (dispatched.length === 1) throw new TypeError("fetch failed");
-            return wholeLimit(answered);
+            return heldLimit(answered);
         });
         const result = await chat(key, body);
         expect(result.status, result.text).toBe(200);
@@ -1408,7 +1442,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             // In flight, the hold leaves too little for a second request.
             expect(await heldTotal(userId)).toBeGreaterThan(pack / 2);
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const result = await chat(key, request());
         expect(result.status, result.text).toBe(200);

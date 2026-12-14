@@ -410,7 +410,7 @@ export const deviceRoutes = new Hono<Env>()
             // Re-validate the client app live (uncached) so keys revoked or
             // owners banned after /code issuance cannot still be approved.
             if (
-                device.clientId &&
+                device.clientId?.startsWith("pk_") &&
                 !(await isActiveDeviceClient(c.env, device.clientId))
             ) {
                 throw new HTTPException(400, {

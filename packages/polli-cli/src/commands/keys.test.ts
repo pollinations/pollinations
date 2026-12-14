@@ -239,7 +239,7 @@ describe("keys update", () => {
             Response.json({
                 id: "key-1",
                 name: "bot",
-                expiresAt: null,
+                expiresAt: "2027-01-01T00:00:00.000Z",
                 permissions: null,
                 pollenBalance: 0,
                 questPollenOnly: true,
@@ -255,7 +255,7 @@ describe("keys update", () => {
                 stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
             ),
         ).toMatchObject({
-            expires: "never",
+            expires: "2027-01-01T00:00:00.000Z",
             budget: 0,
             quest_pollen_only: true,
         });
@@ -280,24 +280,12 @@ describe("keys update", () => {
         expect(output).toContain("permissions: models:text|flux");
     });
 
-    it("clears the model restriction with --all-models", async () => {
-        const { fetch } = prepare(null);
-        await keysCommand.parseAsync(["update", "key-1", "--all-models"], {
-            from: "user",
-        });
-
-        const [, init] = fetch.mock.calls[0];
-        expect(init.method).toBe("PATCH");
-        expect(JSON.parse(String(init.body))).toEqual({
-            allowedModels: null,
-        });
-    });
-
     it.each([
         [
             ["--name", "bot", "--description", "nightly"],
             { name: "bot", description: "nightly" },
         ],
+        [["--all-models"], { allowedModels: null }],
         [["--budget", "5"], { pollenBudget: 5 }],
         [["--no-budget"], { pollenBudget: null }],
         [["--no-expiry"], { expiresAt: null }],
@@ -324,7 +312,7 @@ describe("keys update", () => {
 
     it("turns --expires-in into an expiry date", async () => {
         const { fetch } = prepare(null);
-        vi.spyOn(Date, "now").mockReturnValue(500);
+        vi.spyOn(Date, "now").mockReturnValue(1500);
         await keysCommand.parseAsync(
             ["update", "key-1", "--expires-in", "3600", "--budget", "5"],
             { from: "user" },
@@ -333,7 +321,7 @@ describe("keys update", () => {
         const [, init] = fetch.mock.calls[0];
         expect(JSON.parse(String(init.body))).toEqual({
             pollenBudget: 5,
-            expiresAt: "1970-01-01T01:00:00.000Z",
+            expiresAt: "1970-01-01T01:00:01.000Z",
         });
     });
 

@@ -29,7 +29,7 @@ export function communityVideoSeconds(
     if (duration === undefined || duration > (requestedDuration ?? 120) + 1) {
         throw UpstreamError.fromProvider(502, {
             message:
-                "Community video endpoint returned invalid, missing or excessive usage.duration; report generated seconds (at most the requested duration) in usage.duration or supply a request duration",
+                "Community video endpoint returned invalid, missing or excessive usage.duration; report generated seconds in usage.duration or supply a request duration",
         });
     }
     return duration;

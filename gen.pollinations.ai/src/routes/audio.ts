@@ -122,8 +122,7 @@ function settlePaidAudioUsage(error: unknown, billedUsage: Usage): never {
     }
     const message = error instanceof Error ? error.message : String(error);
     throw new UpstreamError(502, {
-        message:
-            message || "Audio synthesis failed after the provider charged",
+        message: message || "Audio synthesis failed after the provider charged",
         billedUsage,
     });
 }
@@ -3464,9 +3463,7 @@ export async function generateStableAudio3Medium(opts: {
     };
     try {
         const audioUrl =
-            typeof result.audio === "string"
-                ? result.audio
-                : result.audio?.url;
+            typeof result.audio === "string" ? result.audio : result.audio?.url;
         if (!audioUrl) {
             throw new UpstreamError(502 as ContentfulStatusCode, {
                 message: "Stable Audio 3 Medium returned no audio URL",

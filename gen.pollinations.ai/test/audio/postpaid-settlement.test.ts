@@ -199,9 +199,9 @@ describe("post-paid failure settlement on synthesis legs", () => {
         await vi.advanceTimersByTimeAsync(5000);
         const response = await pending;
         expect(await response.text()).toBe("ID3audio");
-        expect(
-            response.headers.get("x-usage-completion-audio-seconds"),
-        ).toBe("2");
+        expect(response.headers.get("x-usage-completion-audio-seconds")).toBe(
+            "2",
+        );
         vi.useRealTimers();
         vi.restoreAllMocks();
     });

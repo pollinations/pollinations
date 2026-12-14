@@ -52,6 +52,34 @@ describe("Cloudflare Clef 2 decision route", () => {
     });
 });
 
+describe("Nace.AI Drex Max v2 decision route", () => {
+    it("registers a paid OpenRouter decision model without aliases", () => {
+        const model = TEXT_SERVICES["nace-ai/drex-max-v2"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "openrouter",
+            paidOnly: true,
+            contextLength: 262144,
+            inputModalities: ["text", "image"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        const route = findModelByName("nace-ai/drex-max-v2");
+        expect(route?.useSystemOneApi).toBe(true);
+        expect(route?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["deepinfra"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+});
+
 describe("Liquid d1.3 Ultra decision routes", () => {
     it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
         const model = TEXT_SERVICES["liquid/d1.3-ultra"];

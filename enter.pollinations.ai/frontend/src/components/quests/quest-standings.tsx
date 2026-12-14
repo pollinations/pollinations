@@ -34,7 +34,6 @@ function Amount({ value }: { value: number }) {
                 className="h-3.5 w-3.5 self-center"
             />
             ${formatPollen(value)}
-            <span className="sr-only"> in Quest rewards</span>
         </span>
     );
 }
@@ -68,11 +67,11 @@ function nudge(
         const first = byReward[0];
         return first ? (
             <>
-                Complete a quest to join the race. {questName(first)} earns{" "}
+                Claim a quest reward to join the race. {questName(first)} earns{" "}
                 <Amount value={first.reward} />.
             </>
         ) : (
-            "Complete a quest to join the race."
+            "Claim a quest reward to join the race."
         );
     }
     if (rank === 1) return `You're leading ${monthName(standings.month)}.`;
@@ -83,7 +82,8 @@ function nudge(
     // A tie still needs the smallest quest reward to pass, not 0.
     const target = (
         <>
-            <Amount value={Math.max(gap, 0.25)} /> to pass @{above.githubLogin}
+            <Amount value={Math.max(gap, 0.25)} /> more to pass @
+            {above.githubLogin}
         </>
     );
     return pass ? (
@@ -183,7 +183,10 @@ function StandingRowView({ row, isYou }: { row: StandingRow; isYou: boolean }) {
             )}
             <span className="ml-auto flex shrink-0 items-center gap-2">
                 <Movement movement={row.movement} isYou={isYou} />
-                <Amount value={row.totalPollen} />
+                <span>
+                    <Amount value={row.totalPollen} />
+                    <span className="sr-only"> earned</span>
+                </span>
             </span>
         </li>
     );
@@ -236,7 +239,7 @@ export function QuestStandings({
             </div>
             {standings.rows.length === 0 ? (
                 <Text size="sm" tone="muted">
-                    Nobody has earned a quest this month yet.
+                    No quest rewards have been claimed this month yet.
                 </Text>
             ) : (
                 <ol className="flex flex-col">

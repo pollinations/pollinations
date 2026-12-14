@@ -7,24 +7,15 @@ import { releaseDomainSql } from "./quest-restrictions.js";
 // this many consecutive checks before it opens, and a status change on an
 // open incident must hold as long before it counts.
 export const CONFIRM_CHECKS = 3;
-// A model incident closes only after this many clean checks with a fresh
-// sample (one full 15-minute window), so a model hovering at the threshold
-// doesn't close and reopen every minute.
-export const RECOVER_CHECKS = 15;
-// A model failing again this soon after its last incident closed gets an
-// AGAIN row on its new card.
-const AGAIN_MS = 60 * 60 * 1000;
-
 const MIN_REQUESTS = 10;
 const MIN_SUCCESS = 0.9;
 // DEGRADED also needs this many failed requests: 2 failures out of 13 is
 // under 90% but not worth an alert.
 const MIN_FAILURES = 5;
 // A primary route below this, while callers stay above MIN_SUCCESS thanks
-// to a fallback, is "primary weak".
+// to a fallback, is "primary weak": left to the daily post, no card.
 const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
-const MAX_ROUTE_LINES = 4;
 
 // Final user-visible outcome per model: the rollup rows.
 function modelHealth(rows) {
@@ -41,6 +32,10 @@ function modelHealth(rows) {
     return health;
 }
 
+// Gen records this provider when one of our own steps failed before any
+// provider was called. Those failures are ours, never the primary's.
+export const NO_PROVIDER = "pollinations";
+
 // Each model's backend routes (attempts per provider), primaries first.
 function modelRoutes(rows) {
     const routes = {};
@@ -51,7 +46,10 @@ function modelRoutes(rows) {
             provider: row.provider,
             fallback: Boolean(row.fallback_used),
             ok: row.status_2xx,
-            attempts: row.total_requests - row.errors_4xx,
+            // A 503 retried on another backend is a spill, such as a full
+            // GPU queue handing the request to a fallback, not a failure.
+            attempts:
+                row.total_requests - row.errors_4xx - (row.retried_503s ?? 0),
         });
     }
     for (const list of Object.values(routes))
@@ -60,11 +58,120 @@ function modelRoutes(rows) {
 }
 
 const primaryOf = (routes = []) => {
-    const primaries = routes.filter((r) => !r.fallback);
+    const primaries = routes.filter(
+        (r) => !r.fallback && r.provider !== NO_PROVIDER,
+    );
     const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
     const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
     return { attempts, success: attempts > 0 ? ok / attempts : 1 };
 };
+
+export function modelCondition(info) {
+    if (info.nonClient < MIN_REQUESTS) return null;
+    if (info.success < MIN_SUCCESS)
+        return info.nonClient - info.ok >= MIN_FAILURES
+            ? { ...info, kind: "DEGRADED" }
+            : null;
+    const primary = primaryOf(info.routes);
+    if (
+        primary.attempts >= MIN_REQUESTS &&
+        primary.success < PRIMARY_MIN_SUCCESS
+    )
+        return { ...info, kind: "PRIMARY_WEAK" };
+    return null;
+}
+
+// One post a day for the day before, from one read of its requests: the
+// models whose callers got errors, then those a fallback rescued. A 4xx
+// from a fallback answers a request its primary already failed, so it
+// counts as an error the caller saw, not the caller's mistake. Rescues
+// come from Gen's `fallback_rescues`: a fallback that failed too saved
+// nothing. A 503 spill handed to a fallback is capacity, not a failing
+// primary, so primary spills are taken off. Primary-weak models get no card
+// of their own; live outages still do. A model is listed with
+// DAILY_MIN_COUNT requests that are 100 or more, or 1% of its requests;
+// most first.
+const DAILY_MIN_COUNT = 10;
+const DAILY_MAX_ROWS = 8;
+const DAILY_NAME = 24;
+const listed = (count, total) =>
+    count >= DAILY_MIN_COUNT && (count >= 100 || count >= total / 100);
+// A long name loses its provider prefix first, so the model stays readable.
+function shortName(model) {
+    const name =
+        model.length > DAILY_NAME ? model.slice(model.indexOf("/") + 1) : model;
+    return name.length > DAILY_NAME
+        ? `${name.slice(0, DAILY_NAME - 1)}…`
+        : name;
+}
+function dailyRows(heading, column, models) {
+    if (!models.length) return [];
+    const shown = models
+        .sort((a, b) => b.count - a.count)
+        .slice(0, DAILY_MAX_ROWS);
+    return [
+        `${heading.padEnd(DAILY_NAME)}${column.padStart(8)}`,
+        ...shown.map(
+            ({ model, count, total }) =>
+                `${shortName(model).padEnd(DAILY_NAME)}${count.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * count) / total)}%`.padStart(5)}`,
+        ),
+        ...(models.length > shown.length
+            ? [`+${models.length - shown.length} more`]
+            : []),
+    ];
+}
+export function dailyDigest(rows, official, day) {
+    const users = [];
+    const rescued = [];
+    for (const r of rows) {
+        if (!r.is_rollup || !official.has(r.model)) continue;
+        const routes = rows.filter((x) => x.model === r.model && !x.is_rollup);
+        const sum = (list, field) =>
+            list.reduce((n, x) => n + (x[field] ?? 0), 0);
+        const fallback4xx =
+            sum(
+                routes.filter((x) => x.fallback_used),
+                "errors_4xx",
+            ) -
+            sum(
+                routes.filter((x) => x.fallback_used),
+                "errors_402",
+            );
+        const total = r.total_requests - r.errors_4xx + fallback4xx;
+        const failed = total - r.status_2xx;
+        if (listed(failed, total)) {
+            users.push({ model: r.model, count: failed, total });
+            continue;
+        }
+        const spills = sum(
+            routes.filter((x) => !x.fallback_used),
+            "retried_503s",
+        );
+        const saved = Math.max(0, (r.fallback_rescues ?? 0) - spills);
+        if (listed(saved, total))
+            rescued.push({ model: r.model, count: saved, total });
+    }
+    if (!users.length && !rescued.length) return null;
+    const color = users.length ? RED : AMBER;
+    const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+    });
+    const lines = [
+        ...dailyRows("USERS GOT ERRORS", "failed", users),
+        ...(users.length && rescued.length ? [""] : []),
+        ...dailyRows("FALLBACK SAVED IT", "saved", rescued),
+    ];
+    return {
+        text: panel(
+            `DAILY · ${date}`,
+            lines.map((line) => [line, ""]),
+            color,
+        ),
+        color,
+    };
+}
 
 const totalRequests = (rows) =>
     rows
@@ -94,18 +201,13 @@ export function conditions({
     }
     const routes = modelRoutes(recent);
     for (const [model, h] of Object.entries(modelHealth(recent))) {
-        if (!official.has(model) || h.nonClient < MIN_REQUESTS) continue;
-        const info = { model, ...h, routes: routes[model] ?? [] };
-        const primary = primaryOf(info.routes);
-        if (h.success < MIN_SUCCESS) {
-            if (h.nonClient - h.ok >= MIN_FAILURES)
-                found[`model:${model}`] = { kind: "DEGRADED", ...info };
-        } else if (
-            primary.attempts >= MIN_REQUESTS &&
-            primary.success < PRIMARY_MIN_SUCCESS
-        ) {
-            found[`model:${model}`] = { kind: "PRIMARY_WEAK", ...info };
-        }
+        if (!official.has(model)) continue;
+        const issue = modelCondition({
+            model,
+            ...h,
+            routes: routes[model] ?? [],
+        });
+        if (issue) found[`model:${model}`] = issue;
     }
     const now10 = totalRequests(last10);
     const baseline10 = (totalRequests(last60) - now10) / 5;
@@ -198,10 +300,26 @@ export function legacyDown(rows, open = {}) {
 
 // Payments in trouble, the infra_watch_payments rows: a Stripe webhook or
 // checkout 5xx in the last 15 minutes, or a pack or auto top-up paid 15
-// minutes to 24 hours ago with no pollen credited. Each is a paying customer
+// minutes to 24 hours ago with no balance credit recorded. Each is a paying customer
 // and there are none in a normal month, so the first row opens the card.
 export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
+}
+
+// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
+// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
+// session; normally about 96% do, and 80% at the worst half hour of a week.
+// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
+// checks before opening.
+const SIGN_IN_MIN_RETURNS = 10;
+const SIGN_IN_MIN_SHARE = 0.6;
+export function signInFailing([{ returned, completed } = {}]) {
+    if (
+        !(returned >= SIGN_IN_MIN_RETURNS) ||
+        completed >= SIGN_IN_MIN_SHARE * returned
+    )
+        return {};
+    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
 }
 
 // Errors without a model label and D1 failures trigger while any minute of the
@@ -210,6 +328,16 @@ export function paymentsFailing(rows) {
 // minute opens the card, and the 30-minute window keeps that one card open
 // across bursts. `minutes` are the infra_watch_early_errors rows.
 const EARLY_MIN_FAILURES = 25;
+// The card is red and pings once the bursts are sustained (this many bad
+// minutes in the window) or the worst minute lost this share of its
+// requests; a lone small burst is orange and pings nobody. Of the last
+// week's two episodes, 23 Nov 00:48 was one minute at 5% and 13:02 to 13:20
+// nine minutes peaking at 41%.
+const SEVERE_BURSTS = 3;
+const SEVERE_SHARE = 0.1;
+// Failed requests as a share of failed plus served ones; all of them while
+// the served count is missing.
+const share = (failures, ok) => failures / (failures + (ok ?? 0));
 const minuteMs = (minute) => Date.parse(`${minute.replace(" ", "T")}Z`);
 const total = (rows, field) =>
     rows.reduce((sum, m) => sum + (m[field] ?? 0), 0);
@@ -220,14 +348,98 @@ export function earlyErrors(minutes) {
     return {
         early: {
             kind: "EARLY_ERRORS",
+            severe:
+                bursts.length >= SEVERE_BURSTS ||
+                share(worst.failures, worst.ok) >= SEVERE_SHARE,
             worst: worst.failures,
+            worstOk: worst.ok ?? null,
+            worstSeconds: worst.error_seconds ?? null,
             route: worst.top_route,
             bursts: bursts.length,
+            minutes: bursts.map((m) => m.minute.slice(13, 16)),
             failures: total(minutes, "failures"),
+            ok: minutes[0].window_ok ?? 0,
             d1: total(minutes, "d1_failures"),
             r2: total(minutes, "r2_failures"),
             firstAt: minuteMs(bursts[0].minute),
             lastAt: minuteMs(bursts.at(-1).minute),
+        },
+    };
+}
+
+// A 250 ms minute-wide mean held for two consecutive minutes in the Dec 2, Dec 3
+// and Dec 4 morning incidents. The later device-code flood triggered overload
+// errors. The highest mean in the 330 quiet minutes on Dec 4 was 148 ms.
+// Explicit D1 overloads count on the first observation. Three completed minutes
+// allow a check to see a pair after delayed telemetry arrives.
+export function d1Health(minutes) {
+    if (!minutes) return null;
+    const overloads = total(minutes, "overloads");
+    const slow = minutes.some(
+        (row, i) =>
+            i > 0 &&
+            row.mean_ms >= 250 &&
+            minutes[i - 1].mean_ms >= 250 &&
+            minuteMs(row.minute) - minuteMs(minutes[i - 1].minute) === 60_000,
+    );
+    if (overloads || slow)
+        return { d1: { kind: "D1_PRESSURE", overloads, slow } };
+    // Missing telemetry cannot establish recovery.
+    return minutes.length === 3 ? {} : null;
+}
+
+// Workers watched for memory kills, by Cloudflare script name.
+export const MEMORY_WORKERS = {
+    "pollinations-gen-production": "gen Worker",
+    "pollinations-enter-production": "Enter Worker",
+};
+// A Worker killed at its 128 MB isolate limit never sends its Tinybird event,
+// so kills are read from Cloudflare's invocation analytics: `rows` are
+// { at, worker, version, kills } per minute over the last 30 minutes. The
+// first kill opens the Worker's card; it is red once MEMORY_SEVERE_KILLS fall
+// within MEMORY_SEVERE_MS.
+const MEMORY_SEVERE_KILLS = 3;
+const MEMORY_SEVERE_MS = 10 * 60 * 1000;
+export function memoryKills(rows) {
+    const found = {};
+    for (const worker of new Set(rows.map((r) => r.worker))) {
+        const own = rows.filter((r) => r.worker === worker);
+        const from = (start) =>
+            own.filter((r) => r.at >= start && r.at - start < MEMORY_SEVERE_MS);
+        found[`memory:${worker}`] = {
+            kind: "MEMORY_EXCEEDED",
+            worker,
+            kills: total(own, "kills"),
+            severe: own.some(
+                (r) => total(from(r.at), "kills") >= MEMORY_SEVERE_KILLS,
+            ),
+            versions: [...new Set(own.map((r) => r.version).filter(Boolean))],
+            lastAt: Math.max(...own.map((r) => r.at)),
+        };
+    }
+    return found;
+}
+
+// An account that never bought a pack runs HOLD_LIMIT paid requests at once,
+// each holding a wallet_hold row until it ends
+// (shared/billing/wallet-holds.ts). A killed Worker leaves its rows behind,
+// and they count for an hour: the account is refused every paid request.
+// `rows` are the accounts refused at that limit in the last 30 minutes, each
+// with its `holds` older than STRANDED_HOLD_SECONDS. Of 6.3 million billed
+// requests in the week to 11 Dec 2026, 35 ran longer than 15 minutes, so
+// HOLD_LIMIT holds that old are not requests still running. Red at
+// LOCKOUT_SEVERE_ACCOUNTS accounts at once: the platform, not one account.
+export const HOLD_LIMIT = 5;
+export const STRANDED_HOLD_SECONDS = 15 * 60;
+const LOCKOUT_SEVERE_ACCOUNTS = 3;
+export function lockedOut(rows) {
+    const accounts = rows.filter((r) => r.holds >= HOLD_LIMIT);
+    if (!accounts.length) return {};
+    return {
+        lockout: {
+            kind: "LOCKOUT",
+            accounts,
+            severe: accounts.length >= LOCKOUT_SEVERE_ACCOUNTS,
         },
     };
 }
@@ -296,6 +508,9 @@ const CONFIRMED = new Set([
     "enter",
     "analytics",
     "platform",
+    "signin",
+    "memoryFeed",
+    "holdsFeed",
 ]);
 const HOSTS = { gen: true, public: true, upstream: true, enter: true };
 // A model incident's model, from its key; null for any other incident.
@@ -306,24 +521,13 @@ export const modelOf = (key) =>
 // status data or the platform. It opens once confirmed, updates on every
 // check that still finds it, and closes once clean; a closed incident is
 // never touched again. Returns what happened to each, and the next state.
-// A model's statuses from mild to bad: a closed card's title names the worst
-// one its incident reached.
-const SEVERITY = ["PRIMARY_WEAK", "DEGRADED"];
-const worse = (a, b) => (SEVERITY.indexOf(b) > SEVERITY.indexOf(a) ? b : a);
-
-export function step(state, found, now, recent = []) {
+export function step(state, found, now) {
     // Enter and GPU registry checks are independent of gen and analytics.
     // With analytics down, hostname checks can still be judged too.
     const open = { ...(state.open ?? {}) };
-    const closed = Object.fromEntries(
-        Object.entries(state.closed ?? {}).filter(
-            ([, at]) => now - at < AGAIN_MS,
-        ),
-    );
     const streaks = {};
     const clears = {};
     const actions = [];
-    const health = modelHealth(recent);
 
     for (const [key, info] of Object.entries(found)) {
         const streak = (state.streaks?.[key] ?? 0) + 1;
@@ -335,11 +539,18 @@ export function step(state, found, now, recent = []) {
                 key.startsWith("stale:") ||
                 key.startsWith("gpu:");
             if (streak < (confirm ? CONFIRM_CHECKS : 1)) continue;
+            // Keep counting a failed pipe while the analytics alert covers
+            // it. If only the pipe stays down, alert on the next check.
+            if (
+                key === "holdsFeed" &&
+                found.analytics?.lockoutsPaused &&
+                (state.open?.analytics ||
+                    (state.streaks?.analytics ?? 0) + 1 >= CONFIRM_CHECKS)
+            )
+                continue;
             open[key] = {
                 kind: info.kind,
-                worst: info.kind,
                 openedAt: now,
-                again: closed[key] ?? null,
                 start: info,
                 info,
             };
@@ -362,7 +573,6 @@ export function step(state, found, now, recent = []) {
         open[key] = {
             ...incident,
             kind,
-            worst: worse(incident.worst ?? incident.kind, kind),
             pending: moved ? null : pending,
             info,
         };
@@ -372,101 +582,65 @@ export function step(state, found, now, recent = []) {
     for (const [key, incident] of Object.entries(open)) {
         if (found[key]) continue;
         const gpu = key.startsWith("gpu:");
-        if (found.gen && key !== "enter" && !gpu) continue;
-        if (found.analytics && !HOSTS[key] && !gpu) continue;
+        const independent =
+            gpu ||
+            key === "d1" ||
+            incident.kind === "SOURCE_DOWN" ||
+            hasIncidentUpdates(incident);
+        if (found.gen && key !== "enter" && !independent) continue;
+        if (found.analytics && !HOSTS[key] && !independent) continue;
+        // Model incidents get a complete five-minute sample even after their
+        // rolling detection condition clears. The sample decides recovery.
+        if (modelOf(key)) {
+            if (incident.pending) open[key] = { ...incident, pending: null };
+            actions.push({ type: "update", key });
+            continue;
+        }
         if (gpu) {
             clears[key] = (state.clears?.[key] ?? 0) + 1;
             if (clears[key] < GPU_RECOVER_CHECKS) continue;
         }
-        // A model needs RECOVER_CHECKS clean checks in a row to close; a thin
-        // sample neither counts nor resets the run.
-        const model = modelOf(key);
-        if (model) {
-            const fresh = (health[model]?.nonClient ?? 0) >= MIN_REQUESTS;
-            clears[key] = (state.clears?.[key] ?? 0) + (fresh ? 1 : 0);
-            // A clean check also ends a status change in progress: it must
-            // hold on consecutive checks.
-            if (fresh && incident.pending)
-                open[key] = { ...incident, pending: null };
-            if (!fresh || clears[key] < RECOVER_CHECKS) continue;
-        }
         delete open[key];
-        closed[key] = now;
         actions.push({
             type: "close",
             key,
             incident: {
                 ...incident,
                 closedAt: now,
-                latest: model ? health[model] : null,
             },
         });
     }
 
-    return { actions, state: { open, closed, streaks, clears } };
+    for (const incident of Object.values(open))
+        if (hasIncidentUpdates(incident)) recordUpdate(incident, now);
+    return { actions, state: { open, streaks, clears } };
 }
 
-// A route counts as failing below this, with enough attempts to judge.
-const FAILING_ROUTE = 0.8;
-const MIN_ROUTE_ATTEMPTS = 5;
-
-// What an incident looks like, for telling a real change from noise.
-export function snapshot(incident) {
-    const { info } = incident;
+// Infrastructure incidents still use diagnostic notes.
+export function snapshot({ kind, info }) {
     return {
-        kind: incident.kind,
-        failing: (info.routes ?? [])
-            .filter(
-                (r) =>
-                    r.attempts >= MIN_ROUTE_ATTEMPTS &&
-                    r.ok / r.attempts < FAILING_ROUTE,
-            )
-            .map((r) => `${r.fallback ? "fallback" : "primary"} ${r.provider}`)
-            .join(", "),
-        errorKind: info.errorKind ?? null,
-        success: info.success ?? null,
-        failingCallers: info.callers?.failing_callers ?? null,
+        kind,
         worst: info.worst ?? null,
+        severe: info.severe ?? null,
     };
 }
 
-// Why the incident changed enough for a new AI line, or null if it is
-// the same problem: same status, routes and error, success within 20 points.
 export function noteworthy(before, now) {
     if (now.kind !== before.kind)
         return `status changed from ${before.kind} to ${now.kind}`;
-    if (now.failing !== before.failing)
-        return `failing routes changed from "${before.failing || "none"}" to "${now.failing || "none"}"`;
-    if (now.errorKind && before.errorKind && now.errorKind !== before.errorKind)
-        return `main error changed from ${before.errorKind} to ${now.errorKind}`;
-    if (
-        now.success != null &&
-        before.success != null &&
-        Math.abs(now.success - before.success) >= 0.2
-    )
-        return `final success moved from ${pct(before.success)} to ${pct(now.success)}`;
-    if ((before.failingCallers ?? 0) <= 1 && (now.failingCallers ?? 0) > 1)
-        return `failing callers went from ${before.failingCallers ?? 0} to ${now.failingCallers}`;
     if (
         now.worst != null &&
         before.worst != null &&
         now.worst >= 2 * before.worst
     )
         return `worst minute went from ${before.worst} to ${now.worst} failed requests`;
+    if (before.severe === false && now.severe)
+        return "error bursts became sustained or hit a large share of requests";
     return null;
 }
 
-// Worse in a way that needs a person again: callers now affected, the
-// affected callers went from one to several, or an early-errors burst at
-// least twice the worst one already pinged.
-export const escalates = (before, now) =>
-    (now.kind === "EARLY_ERRORS" &&
-        now.worst >= 2 * (before.worst ?? Number.POSITIVE_INFINITY)) ||
-    (now.kind === "DEGRADED" &&
-        (now.failingCallers ?? 2) > 1 &&
-        (before.kind !== "DEGRADED" || (before.failingCallers ?? 2) <= 1));
-
-const pct = (x) => `${(x * 100).toFixed(1)}%`;
+// As many ":MM" as fit a card row.
+const MAX_BURST_MINUTES = 9;
 const fit = (s) => (s.length > 38 ? `${s.slice(0, 37)}…` : s);
 const unix = (ms) => Math.round(ms / 1000);
 
@@ -562,29 +736,39 @@ const LABEL = {
     PUBLIC_DOWN: "DOWN",
     UPSTREAM_DOWN: "DOWN",
     ENTER_DOWN: "DOWN",
+    ENTER_THROTTLED: "DEGRADED",
+    D1_PRESSURE: "DEGRADED",
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
     DEGRADED: "DEGRADED",
-    PRIMARY_WEAK: "PRIMARY WEAK",
     WATCH_DOWN: "DOWN",
-    SIGNUP_BURST: "QUEST POLLEN RESTRICTED",
+    SIGNUP_BURST: "QUEST BALANCE RESTRICTED",
     LEGACY_DOWN: "DEGRADED",
     COMMUNITY_DOWN: "DOWN",
     PAYMENTS_FAILING: "FAILING",
+    SIGN_IN_FAILING: "FAILING",
     JOB_STALE: "STALE",
-    GPU_MISSING: "GPU MISSING",
-    EARLY_ERRORS: "FAILING",
+    GPU_MISSING: "CAPACITY REDUCED",
+    EARLY_ERRORS: "ERROR BURST",
+    MEMORY_EXCEEDED: "OUT OF MEMORY",
+    LOCKOUT: "POSSIBLE LOCKOUT",
+    SOURCE_DOWN: "MONITOR BLIND",
 };
 const SUBJECT = {
     gen: "gen Worker",
     public: "gen.pollinations.ai",
     upstream: "gen.myceli.ai",
     enter: "enter.pollinations.ai",
+    d1: "Enter database (D1)",
     analytics: "model status data",
     platform: "platform-wide",
     watch: "infra-watch",
     community: "community monitor",
     payments: "payments",
+    signin: "sign-in (GitHub, Google)",
+    lockout: "paid request limit",
+    memoryFeed: "Worker memory checks",
+    holdsFeed: "lockout checks",
 };
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
@@ -599,7 +783,9 @@ const subjectOf = (key) =>
               ? STALE_JOBS[key.slice(6)].name
               : key.startsWith("gpu:")
                 ? `${GPU_POOLS[key.slice(4)].name} GPU pool`
-                : SUBJECT[key];
+                : key.startsWith("memory:")
+                  ? (MEMORY_WORKERS[key.slice(7)] ?? key.slice(7))
+                  : SUBJECT[key];
 function titleOf(key, info) {
     if (key !== "early") return subjectOf(key);
     if (info.d1 * 2 >= info.failures) return "Enter database (D1)";
@@ -608,53 +794,49 @@ function titleOf(key, info) {
     return "requests without a model label";
 }
 
-// An open card's colour by severity: red down, orange degraded, amber weak
-// primary. A closed card's colour is set by cardColor.
+// An open card's colour by severity: red down, orange degraded. A recovered
+// model is always green.
 const RED = 0xe24b4a;
+// Amber: a model card whose failures reached no caller, and community cards.
+export const AMBER = 0xef9f27;
 export const COLOR = {
     GEN_DOWN: RED,
     PUBLIC_DOWN: RED,
     UPSTREAM_DOWN: RED,
     ENTER_DOWN: RED,
+    ENTER_THROTTLED: 0xd85a30,
+    D1_PRESSURE: 0xd85a30,
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
     DEGRADED: 0xd85a30,
-    PRIMARY_WEAK: 0xef9f27,
     WATCH_DOWN: RED,
     // A farm signing up stands out like an outage, without the ping.
     SIGNUP_BURST: RED,
     LEGACY_DOWN: 0xd85a30,
     COMMUNITY_DOWN: RED,
     PAYMENTS_FAILING: RED,
+    SIGN_IN_FAILING: RED,
     JOB_STALE: RED,
     GPU_MISSING: RED,
     EARLY_ERRORS: RED,
+    MEMORY_EXCEEDED: RED,
+    LOCKOUT: RED,
+    SOURCE_DOWN: RED,
 };
 const GREEN = 0x639922;
-const GREY = 0x888780;
+const NEUTRAL = 0x95a5a6;
+// Early errors that are neither sustained nor a large share of requests.
+const calm = (incident) =>
+    incident.kind === "EARLY_ERRORS" && incident.info.severe === false;
+// Orange until `severe`: a lone error burst or memory kill, one account's
+// lockout.
+const statusColor = (incident) =>
+    incident.info?.severe === false ? COLOR.DEGRADED : COLOR[incident.kind];
 
 // An AI line's colour: its card's status while open, green for the closing
 // line, so the last circle marks the end.
 export const lineColor = (incident) =>
-    incident.closedAt != null ? GREEN : COLOR[incident.kind];
-
-// What a closed outage cost callers: green when no request failed, orange
-// under half, red from half, grey when Tinybird couldn't say. An outage with
-// no request counts (not a model) keeps its status colour.
-function impactColor(key, incident) {
-    if (!key.startsWith("model:")) return COLOR[incident.kind];
-    const { lost } = incident;
-    if (!lost) return GREY;
-    if (!lost.failures) return GREEN;
-    return lost.failures / lost.requests < 0.5 ? COLOR.DEGRADED : RED;
-}
-
-// A card's colour: its status while open; once closed, an outage's impact,
-// and green for a domain card.
-function cardColor(key, incident) {
-    if (incident.closedAt == null) return COLOR[incident.kind];
-    return DOMAIN_KEY.test(key) ? GREEN : impactColor(key, incident);
-}
+    incident.closedAt != null ? GREEN : statusColor(incident);
 
 // Each AI line's circle, in its colour (lineColor), so the lines show how
 // the incident moved. Emoji, since the lines sit outside the box, where
@@ -662,8 +844,9 @@ function cardColor(key, incident) {
 const BADGE = {
     [RED]: "🔴",
     [COLOR.DEGRADED]: "🟠",
-    [COLOR.PRIMARY_WEAK]: "🟡",
+    [AMBER]: "🟡",
     [GREEN]: "🟢",
+    [NEUTRAL]: "⚪",
 };
 
 // While the AI is writing a line, the card ends with this.
@@ -677,40 +860,27 @@ export const waiting = (record, now) =>
     record.pendingAt != null &&
     now - record.pendingAt < PENDING_MS;
 
-// Who an opening card pings: a weak primary never (the fallback keeps
-// callers whole), a model failing for a single caller neither, a Myceli-only
-// hostname neither (users are fine), a stale job as STALE_JOBS says; every
+// Who an opening card pings: a model that failed a single account in the 15
+// minutes its detection looked at never (not just in its last 5-minute
+// sample), a Myceli-only hostname neither (users are fine), a lone small error
+// burst neither, a burst of mostly D1 errors neither while the D1 card, which
+// pinged for the same stall, is open; a stale job as STALE_JOBS says; every
 // other alert does.
-export function pings(incident) {
+export function pings(incident, open = {}) {
     const { kind, info } = incident;
-    if (["PRIMARY_WEAK", "UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind))
+    if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;
+    if (calm(incident)) return false;
+    if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
         return false;
     if (kind === "JOB_STALE") return STALE_JOBS[info.job].ping;
     if (kind === "DEGRADED" && info.model)
-        return info.callers?.failing_callers !== 1;
+        return incident.affectedAccounts !== 1;
     return true;
 }
 
-const routeRows = (routes = []) =>
-    routes.slice(0, MAX_ROUTE_LINES).map((r) => {
-        const rate = r.attempts > 0 ? r.ok / r.attempts : 1;
-        return [
-            r.fallback ? "FALLBACK" : "PRIMARY",
-            `${r.provider} ${r.ok}/${r.attempts} (${Math.round(rate * 100)}%)`,
-        ];
-    });
-const callersText = (callers) =>
-    callers
-        ? `${callers.failing_callers} of ${callers.callers} failing`
-        : "unknown";
-// How a model incident started, on its card open (once updated) and closed.
-const startRow = (start) => [
-    "START",
-    `${pct(start.success)} of ${start.nonClient} reqs, ${callersText(start.callers)}`,
-];
-
 // Server errors first, then each payment with its Stripe ids, oldest first.
 const MAX_PAYMENTS = 3;
+const MAX_LOCKOUTS = 3;
 const minute = (at) => `${at.slice(5, 16)} UTC`;
 function paymentRows(rows) {
     const errors = rows.filter((r) => r.kind === "server_error");
@@ -738,10 +908,63 @@ function paymentRows(rows) {
     ];
 }
 
-// Rows of an open card: what is true now, plus the frozen start once the
-// card has been updated, so the history stays on the card.
-function openRows(incident, now) {
-    const { info, start, kind } = incident;
+function specialCardStatus({ kind, info, closedAt }) {
+    const closed = closedAt != null;
+    if (kind === "PAYMENTS_FAILING") {
+        if (!closed)
+            return {
+                status: "FAILING",
+                color: COLOR.PAYMENTS_FAILING,
+                rows: paymentRows(info.rows),
+            };
+        if (info.credited)
+            return {
+                status: "PAYMENT CREDITED",
+                color: GREEN,
+                rows: [
+                    ["INVOICE", info.rows[0].ref],
+                    ["CREDIT", "Invoice credit confirmed"],
+                ],
+            };
+        return {
+            status: "PAYMENT ALERT CLEARED",
+            color: GREEN,
+            rows: [["CHECK", "No payment alerts in the current window"]],
+        };
+    }
+    if (kind !== "SIGNUP_BURST") return null;
+    const released = info.hold === "released";
+    const status = released
+        ? "DOMAIN HOLD RELEASED"
+        : info.sweepPending
+          ? "QUEST RESTRICTION PENDING"
+          : "QUEST SPENDING RESTRICTED";
+    return {
+        status,
+        color: released ? GREEN : COLOR.SIGNUP_BURST,
+        rows: [
+            [
+                "SIGNUPS",
+                info.burstEnded
+                    ? `${info.accounts} in last reported burst`
+                    : `${info.accounts} in 24h`,
+            ],
+            ["SINCE", utc(info.since * 1000)],
+            [
+                "QUEST",
+                released
+                    ? "Domain hold released by a maintainer"
+                    : info.sweepPending
+                      ? "Restriction pending; Paid usable"
+                      : "Domain hold active; Paid usable",
+            ],
+        ],
+    };
+}
+
+// Rows of an infrastructure card.
+function openRows(incident) {
+    const { info, kind } = incident;
     if (kind === "GEN_DOWN")
         return [
             ["WHY", "both hostnames failing:"],
@@ -763,15 +986,46 @@ function openRows(incident, now) {
             ],
         ];
     }
+    if (kind === "ENTER_THROTTLED")
+        return [
+            ["WHY", "Enter key check rate-limited"],
+            ["LATEST", info.error],
+        ];
+    if (kind === "D1_PRESSURE")
+        return [
+            ["WINDOW", "last 3 completed minutes"],
+            ["OVERLOADS", `${info.overloads} D1 calls`],
+            ...(info.slow
+                ? [["LATENCY", "mean 250+ ms in consecutive minutes"]]
+                : []),
+        ];
+    if (kind === "SIGN_IN_FAILING")
+        return [
+            [
+                "SESSION",
+                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
+            ],
+            ["", "normally about 96% get one"],
+            ["", "back from GitHub/Google, no session"],
+        ];
     if (kind === "ENTER_DOWN")
         return [
             ["WHY", `key check failing ${CONFIRM_CHECKS}x`],
             ["ERROR", info.error],
-            ["", "API keys, sign-in, billing fail"],
+            ["", "API key validation affected"],
         ];
     if (kind === "EARLY_ERRORS")
         return [
+            ["FAILED", `${info.failures} requests in 30 min`],
             ["WORST", `${info.worst} reqs failed in 1 min`],
+            ...(info.worstOk != null
+                ? [
+                      [
+                          "TRAFFIC",
+                          `${info.worst + info.worstOk} requests in that minute`,
+                      ],
+                  ]
+                : []),
             [
                 "CAUSE",
                 [
@@ -780,14 +1034,28 @@ function openRows(incident, now) {
                     `${info.failures - info.d1 - (info.r2 ?? 0)} other`,
                 ].join(", "),
             ],
-            ["BURSTS", `${info.bursts} min of 30, ${info.failures} failed`],
+            // The bad minutes, newest last: a steady rhythm points at a job.
+            ...(info.minutes?.length > 1
+                ? [["AT", info.minutes.slice(-MAX_BURST_MINUTES).join(" ")]]
+                : []),
             ["LAST", utc(info.lastAt)],
             ["ROUTE", info.route],
+        ];
+    if (kind === "SOURCE_DOWN")
+        return [
+            ["SOURCE", info.source],
+            ["FAILED", `${CONFIRM_CHECKS} consecutive checks`],
+            ["ACTION", "Check credentials and data access"],
         ];
     if (kind === "ANALYTICS_DOWN")
         return [
             ["WHY", `unreachable ${CONFIRM_CHECKS}x, gen is up`],
-            ["", "model alerts paused"],
+            [
+                "",
+                info.lockoutsPaused
+                    ? "model alerts and lockout checks paused"
+                    : "model alerts paused",
+            ],
         ];
     if (kind === "WATCH_DOWN")
         return [
@@ -805,7 +1073,6 @@ function openRows(incident, now) {
             ...(info.error ? [["ERROR", info.error]] : []),
             ["", "probes and community posts paused"],
         ];
-    if (kind === "PAYMENTS_FAILING") return paymentRows(info.rows);
     if (kind === "GPU_MISSING")
         return [
             ["ACTIVE", `${info.active} of ${info.expected} registered`],
@@ -832,10 +1099,6 @@ function openRows(incident, now) {
                 "REQS",
                 `${info.last_hour_requests} last hour, median ${info.median_requests}`,
             ],
-            [
-                "FINAL",
-                `${info.last_hour_success ?? 0}% last hour, median ${info.median_success}%`,
-            ],
         ];
         if (
             info.last_hour_success < info.median_success / 2 &&
@@ -849,32 +1112,7 @@ function openRows(incident, now) {
             ["REQS", `${info.now10} last 10m`],
             ["", `baseline ${Math.round(info.baseline10)}`],
         ];
-    if (kind === "SIGNUP_BURST") {
-        return [
-            ["ACCOUNTS", `${info.accounts} in 24h`],
-            ["SINCE", utc(info.since * 1000)],
-            [
-                "QUEST",
-                info.hold === "released"
-                    ? "released by a maintainer"
-                    : info.sweepPending
-                      ? "restriction pending; Paid usable"
-                      : "spending frozen; Paid usable",
-            ],
-        ];
-    }
-    const rows = [
-        ["FINAL", `${pct(info.success)} of ${info.nonClient} reqs 15m`],
-        ["CALLERS", callersText(info.callers)],
-        ...routeRows(info.routes),
-    ];
-    if (now > incident.openedAt) rows.push(startRow(start));
-    if (incident.again)
-        rows.push([
-            "AGAIN",
-            `last closed ${duration(incident.openedAt - incident.again)} ago`,
-        ]);
-    return rows;
+    return [];
 }
 
 // How long an incident lasted. Early errors come in bursts of seconds and
@@ -885,76 +1123,335 @@ export const lasted = (incident) =>
         ? incident.info.lastAt + 60_000 - incident.start.firstAt
         : incident.closedAt - incident.openedAt;
 
-// Rows of a closed card. A domain card keeps how long it lasted; a model
-// card keeps how it started, its routes then, and now; any other outage
-// keeps its box as last seen. How long it lasted and what it cost are in
-// its summary line.
-function closedRows(key, incident) {
-    if (DOMAIN_KEY.test(key))
-        return [["LASTED", duration(incident.closedAt - incident.openedAt)]];
-    if (!key.startsWith("model:")) return openRows(incident);
-    const { start, latest } = incident;
-    const rows = [startRow(start), ...routeRows(start.routes)];
-    if (latest)
-        rows.push([
-            "NOW",
-            `${pct(latest.success)} of ${latest.nonClient} reqs 15m`,
+export function cardFooter(incident) {
+    if (incident.closedAt == null)
+        return `### ⏱️ Open · detected <t:${unix(incident.openedAt)}:R>`;
+    const label = incident.kind === "EARLY_ERRORS" ? "Burst lasted" : "Lasted";
+    return `### ⏱️ ${label} ${duration(lasted(incident))}`;
+}
+
+// Discord webhook embed descriptions accept at most 4,096 characters.
+const EMBED_DESCRIPTION_LIMIT = 4096;
+const localTime = (at) => `<t:${unix(at)}:t>`;
+
+// A route's failed attempt may be retried. Only final failures reach callers.
+function impactBadge(finalFailures, providerFailed, attempts) {
+    if (finalFailures > 0) return "🔴";
+    if (providerFailed && finalFailures === 0) return "🟡";
+    if (!providerFailed && attempts > 0) return "🟢";
+    return "⚪";
+}
+
+function sampleBlock(sample) {
+    const {
+        at,
+        from,
+        state,
+        requests,
+        failures,
+        callers,
+        failing_callers,
+        routes,
+    } = sample;
+    const lines = [];
+    const time =
+        from != null && at - from < 5 * 60_000
+            ? `${localTime(from)}–${localTime(at)}`
+            : localTime(at);
+    const providerFailed = routes?.some((route) => route.failures > 0);
+    const badge = impactBadge(failures, providerFailed, requests);
+    lines.push(`**${badge} ${time} · ${state}**`);
+    if (requests == null) {
+        lines.push("Request and account counts unavailable");
+    } else if (requests > 0) {
+        lines.push(`${failures} out of ${requests} requests failed`);
+        if (failing_callers > 0)
+            lines.push(`${failing_callers} out of ${callers} accounts hit`);
+    }
+    let fallback = 0;
+    for (const route of routes ?? []) {
+        let count = `${route.failures} out of ${route.attempts} failed`;
+        if (route.attempts === 0)
+            count = route.excluded
+                ? `${route.excluded} excluded (4xx)`
+                : "No attempts";
+        if (route.provider === NO_PROVIDER) {
+            lines.push(`• Pollinations · no provider called · ${count}`);
+            continue;
+        }
+        const role = route.fallback ? `Fallback ${++fallback}` : "Primary";
+        lines.push(`• ${role} · ${route.provider} · ${count}`);
+    }
+    return lines.join("\n");
+}
+
+function modelCard(model, incident) {
+    const { openedAt, closedAt, affectedAccounts, timeline = [] } = incident;
+    const closed = closedAt != null;
+    const lastCountUnavailable = timeline.at(-1)?.requests == null;
+    const color = closed
+        ? GREEN
+        : affectedAccounts > 0 || timeline.some((sample) => sample.failures > 0)
+          ? RED
+          : lastCountUnavailable
+            ? NEUTRAL
+            : AMBER;
+    const label = closed ? "RECOVERED" : "OPEN";
+    const title = `${label} · ${model}`;
+    const panelRows = [];
+    // A long model ID wraps as a value instead of making the box wider than a phone.
+    if (title.length > ROW_MAX) panelRows.push(["MODEL", model]);
+    if (affectedAccounts > 0)
+        panelRows.push([
+            "IMPACT",
+            `${lastCountUnavailable ? "At least " : ""}${affectedAccounts} unique ${affectedAccounts === 1 ? "account" : "accounts"} hit overall`,
         ]);
-    return rows;
+    const header = [
+        panel(title.length > ROW_MAX ? label : title, panelRows, color, {
+            whole: true,
+        }),
+        `Detected ${localTime(openedAt)}${closed ? ` · Recovered ${localTime(closedAt)}` : ""}`,
+    ];
+
+    // Old stored timelines can contain several 4xx-only or idle windows.
+    const visible = timeline.filter(
+        (sample) =>
+            sample.requests !== 0 ||
+            sample.routes?.some((route) => route.failures > 0),
+    );
+    if (visible.length)
+        header.push("", "**5-minute updates**", "Server errors · excludes 4xx");
+    return timelineCard(incident, header, color, visible.map(sampleBlock));
 }
 
-// A share as a whole percentage; a share under 1% doesn't read as 0%.
-const percent = (x) => (x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
-
-// A closed outage card's last line, in bigger letters: how long it lasted
-// and, for a model, what it cost callers. The card's colour already says how
-// bad it was. Domain cards have no summary.
-function summary(key, incident) {
-    if (DOMAIN_KEY.test(key)) return null;
-    const took = `### ⏱️ ${duration(lasted(incident))}`;
-    if (!key.startsWith("model:")) return took;
-    const { lost } = incident;
-    if (!lost) return `${took} · impact unknown`;
-    const { requests, failures, callers, failing_callers } = lost;
-    const share = failures ? ` (${percent(failures / requests)})` : "";
-    return `${took} · 👥 ${failing_callers}/${callers} users hit · 📉 ${failures}/${requests} requests failed${share}`;
+function timelineCard(incident, header, color, blocks) {
+    const footer = `\n\n${cardFooter(incident)}`;
+    const omitted = "\n_Earlier updates omitted._";
+    const heading = header.join("\n");
+    let history = "";
+    let truncated = incident.timelineTruncated;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+        const block = blocks[i];
+        if (
+            heading.length +
+                footer.length +
+                omitted.length +
+                history.length +
+                block.length +
+                2 >
+            EMBED_DESCRIPTION_LIMIT
+        ) {
+            truncated = true;
+            break;
+        }
+        history = `\n\n${block}${history}`;
+    }
+    return {
+        text: `${heading}${truncated ? omitted : ""}${history}${footer}`,
+        ping: incident.pinged ?? pings(incident),
+        color,
+    };
 }
 
-// The incident's card, in any state: the box, then while open "open since",
-// then the AI's lines in order, each with its badge, then "checking why…"
-// while one is coming, and once an outage closed its summary line.
+const hasIncidentUpdates = ({ kind }) =>
+    kind === "MEMORY_EXCEEDED" || kind === "LOCKOUT";
+const impact = (info) => info.kills ?? info.accounts.length;
+const invocations = (n) => `${n} invocation${n === 1 ? "" : "s"}`;
+
+function updateDetail(info) {
+    if (info.kind === "MEMORY_EXCEEDED")
+        return `${invocations(info.kills)} exceeded memory in 30 min`;
+    const n = info.accounts.length;
+    const accounts = `${n} account${n === 1 ? "" : "s"} with ${HOLD_LIMIT}+ holds aged 15 min or more`;
+    if (info.accounts.some((a) => a.refusals == null)) return accounts;
+    const refusals = total(info.accounts, "refusals");
+    return `${accounts}\n${refusals} refusal${refusals === 1 ? "" : "s"} in 30 min`;
+}
+
+// Overlapping checks report many of the same failures. Keep the highest
+// observed count, never the sum of rolling windows.
+function recordUpdate(incident, at) {
+    const { info, peak, timeline = [] } = incident;
+    if (
+        !peak ||
+        impact(info) > impact(peak) ||
+        (info.accounts &&
+            impact(info) === impact(peak) &&
+            total(info.accounts, "refusals") > total(peak.accounts, "refusals"))
+    )
+        incident.peak = info;
+    const previous = timeline.at(-1);
+    const detail = updateDetail(info);
+    const color = statusColor(incident);
+    // Expiring minutes alone do not add history unless severity changes.
+    if (
+        previous?.color === color &&
+        (info.kills != null
+            ? info.lastAt === previous.lastAt && info.kills <= previous.kills
+            : previous.detail === detail)
+    )
+        return;
+    let state = previous ? "Updated" : "Detected";
+    if (previous && color !== previous.color)
+        state = info.severe ? "Escalated" : "Easing";
+    incident.timeline = [
+        ...timeline,
+        { at, state, detail, color, lastAt: info.lastAt, kills: info.kills },
+    ];
+    if (incident.timeline.length > 12) {
+        incident.timeline.shift();
+        incident.timelineTruncated = true;
+    }
+}
+
+function impactRows({ kind, closedAt, info: latest, peak }) {
+    const closed = closedAt != null;
+    const info = closed ? peak : latest;
+    if (kind === "MEMORY_EXCEEDED")
+        return [
+            ["WORKER", info.worker],
+            ...info.versions.slice(0, 3).map((v, i) => [i ? "" : "VERSION", v]),
+            [
+                closed ? "PEAK" : "KILLED",
+                `${invocations(info.kills)} in 30 min`,
+            ],
+            ...(info.severe ? [["", "3 or more within 10 minutes"]] : []),
+            ["LAST", utc(latest.lastAt)],
+            ["", "128 MB isolate limit (error 1102)"],
+            ...(!closed ? [["", "wallet holds may remain"]] : []),
+        ];
+    if (kind === "LOCKOUT") {
+        const shown = info.accounts.slice(0, MAX_LOCKOUTS);
+        return [
+            closed
+                ? [
+                      "PEAK",
+                      `${info.accounts.length} suspected lockout${info.accounts.length === 1 ? "" : "s"} at once`,
+                  ]
+                : [
+                      "ACCOUNTS",
+                      `${info.accounts.length} refused every paid request`,
+                  ],
+            ...shown.flatMap((a) => [
+                ["USER", a.user_id],
+                [
+                    "",
+                    `${a.holds} holds since ${utc(a.oldest * 1000).slice(11)}`,
+                ],
+                [
+                    "",
+                    a.refusals == null
+                        ? "Previously refused, holds still active"
+                        : `${a.refusals} refusals in 30 min`,
+                ],
+            ]),
+            ...(info.accounts.length > shown.length
+                ? [["", `+${info.accounts.length - shown.length} more`]]
+                : []),
+            ["", "holds 15+ min old, count for 1 h"],
+        ];
+    }
+}
+
+function incidentCard(key, incident) {
+    const { kind, openedAt, closedAt, timeline = [] } = incident;
+    const closed = closedAt != null;
+    const color = closed ? GREEN : statusColor(incident);
+    const label = closed ? "RECOVERED" : LABEL[kind];
+    const rows = impactRows(incident);
+    if (closed) rows.unshift(["ISSUE", LABEL[kind]]);
+    const header = [
+        panel(`${label}: ${subjectOf(key)}`, rows, color),
+        `Detected ${localTime(openedAt)}${closed ? ` · Recovered ${localTime(closedAt)}` : ""}`,
+        "",
+        "**Incident updates**",
+    ];
+    const blocks = timeline.map(
+        (entry) =>
+            `**${BADGE[entry.color]} ${localTime(entry.at)} · ${entry.state}**\n${entry.detail}`,
+    );
+    if (closed)
+        blocks.push(
+            `**🟢 ${localTime(closedAt)} · Recovered**\n${kind === "LOCKOUT" ? "No suspected lockouts in the latest check" : "No memory failures for 30 minutes"}`,
+        );
+    return timelineCard(incident, header, color, blocks);
+}
+
+// A closing card states what the latest check established. Keep the burst
+// evidence since its duration is measured between the first and last bad minutes.
+function closedStatus(incident) {
+    const { kind, info } = incident;
+    const color = GREEN;
+    if (kind === "EARLY_ERRORS")
+        return { status: "BURST ENDED", rows: openRows(incident), color };
+    if (kind === "GPU_MISSING")
+        return {
+            status: "CAPACITY RESTORED",
+            rows: [
+                [
+                    "ACTIVE",
+                    incident.activeAtClose == null
+                        ? "expected capacity available"
+                        : `${incident.activeAtClose} of ${info.expected} registered`,
+                ],
+            ],
+            color,
+        };
+    if (kind === "JOB_STALE")
+        return {
+            status:
+                GEN_HEARTBEATS.includes(info.job) || info.job === "d1_copy"
+                    ? "JOB CURRENT"
+                    : "FEED CURRENT",
+            rows: [["CHECK", "fresh update received"]],
+            color,
+        };
+    const checks = {
+        GEN_DOWN: "Gen responds to its health check",
+        PUBLIC_DOWN: "public hostname responds",
+        UPSTREAM_DOWN: "upstream hostname responds",
+        ENTER_DOWN: "API key check responds",
+        ENTER_THROTTLED: "API key check responds",
+        D1_PRESSURE: "D1 overload and latency thresholds cleared",
+        ANALYTICS_DOWN: "model status data available",
+        PLATFORM_DROP: "traffic alert threshold cleared",
+        LEGACY_DOWN: "hourly traffic and reliability recovered",
+        COMMUNITY_DOWN: "community cycle alert cleared",
+        WATCH_DOWN: "monitor checks resumed",
+        SIGN_IN_FAILING: "sign-ins create sessions again",
+        SOURCE_DOWN: "Data access restored",
+    };
+    return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
+}
+
+// Model cards show measurements. Infrastructure cards keep the diagnostic notes.
 // Mentions stay those of the opening post, so edits never change them.
 export function renderCard(
     key,
     incident,
-    { lines = [], checking = false, now } = {},
+    { lines = [], checking = false } = {},
 ) {
+    const model = modelOf(key);
+    if (model) return modelCard(model, incident);
+    if (hasIncidentUpdates(incident)) return incidentCard(key, incident);
     const closed = incident.closedAt != null;
-    // A released domain's burst card says so in its title too.
-    const label =
-        incident.info.hold === "released" ? "RELEASED" : LABEL[incident.kind];
-    // Closed, a domain card says how it ended; an outage keeps the worst
-    // status it reached.
-    const ended = incident.kind === "SIGNUP_BURST" ? "ENDED" : null;
-    const status = closed
-        ? (ended ?? LABEL[incident.worst ?? incident.kind])
-        : label;
-    const title = `${status}: ${titleOf(key, incident.info)}`;
-    const color = cardColor(key, incident);
+    const status =
+        specialCardStatus(incident) ??
+        (closed
+            ? closedStatus(incident)
+            : {
+                  status: LABEL[incident.kind],
+                  color: statusColor(incident),
+                  rows: openRows(incident),
+              });
+    const { color, rows } = status;
     const parts = [
-        panel(
-            title,
-            closed ? closedRows(key, incident) : openRows(incident, now),
-            color,
-        ),
+        panel(`${status.status}: ${titleOf(key, incident.info)}`, rows, color),
     ];
-    // Caller enrichment is cached separately from the current health rows.
-    // Keep its window explicit even when the card's final success has changed.
-    if (!closed && incident.info.callers && incident.enriched?.at != null)
-        parts.push(
-            `*Caller counts: separate 15m sample, checked <t:${unix(incident.enriched.at)}:f>.*`,
-        );
-    if (!closed) parts.push(`*open since <t:${unix(incident.openedAt)}:R>*`);
+    const timing = `Detected ${localTime(incident.openedAt)}`;
+    parts.push(
+        closed ? `${timing} · Closed ${localTime(incident.closedAt)}` : timing,
+    );
     for (const line of lines)
         parts.push(
             [BADGE[line.color], `<t:${unix(line.at)}:t>`, line.text]
@@ -963,8 +1460,7 @@ export function renderCard(
         );
     if (checking) parts.push(CHECKING);
     if (!closed) parts.push(...commands(incident));
-    const last = closed && summary(key, incident);
-    if (last) parts.push(last);
+    parts.push(cardFooter(incident));
     return {
         text: parts.join("\n"),
         ping: incident.pinged ?? pings(incident),

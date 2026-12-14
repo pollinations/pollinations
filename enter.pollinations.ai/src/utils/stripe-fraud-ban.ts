@@ -133,7 +133,7 @@ export function fraudBanQueries(userId: string) {
 export async function expireOpenStripeCheckoutSessions(
     stripe: Stripe,
     customerId: string,
-    logError: (...args: unknown[]) => void = console.error,
+    logError: (message: string) => void = console.error,
 ): Promise<void> {
     const sessions: Stripe.Checkout.Session[] = [];
     try {
@@ -144,10 +144,9 @@ export async function expireOpenStripeCheckoutSessions(
         })) {
             sessions.push(session);
         }
-    } catch (error) {
+    } catch {
         logError(
-            `Failed to list open Stripe Checkout sessions for customer ${customerId}:`,
-            error,
+            `Failed to list open Stripe Checkout sessions for customer ${customerId}`,
         );
         return;
     }
@@ -158,8 +157,7 @@ export async function expireOpenStripeCheckoutSessions(
     results.forEach((result, index) => {
         if (result.status !== "rejected") return;
         logError(
-            `Failed to expire Stripe Checkout session ${sessions[index]?.id} for customer ${customerId}:`,
-            result.reason,
+            `Failed to expire Stripe Checkout session ${sessions[index]?.id} for customer ${customerId}`,
         );
     });
 }

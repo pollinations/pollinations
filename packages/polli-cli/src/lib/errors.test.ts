@@ -1,78 +1,70 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { gen, paymentHint } from "./api.js";
 import { POLLI_CLIENT } from "./client.js";
-import { setKeyOverride } from "./config.js";
-import { budgetHint, fetchGen } from "./errors.js";
+import { ENTER_URL, setKeyOverride } from "./config.js";
+import { fetchGen } from "./errors.js";
+import { setOutputMode } from "./output.js";
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("budgetHint", () => {
-    it("directs exhausted keys to key settings without fetching wallet balance", async () => {
-        const fetch = vi.spyOn(globalThis, "fetch");
-        const hint = await budgetHint(
-            402,
-            JSON.stringify({ error: { code: "KEY_BUDGET_EXHAUSTED" } }),
-        );
-        expect(hint).toContain("https://enter.pollinations.ai/keys");
-        expect(hint).not.toContain("Top up:");
+describe("paymentHint", () => {
+    it("shows the server's specific payment guidance without adding conflicting remedies", async () => {
+        setKeyOverride("test-only");
+        const message =
+            "Your Quest balance is locked. Contact hello@pollinations.ai for help.";
+        const body = { error: { code: "QUEST_POLLEN_RESTRICTED", message } };
+        const fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(Response.json(body, { status: 402 }));
+        expect(paymentHint(402, JSON.stringify(body))).toBe(message);
         expect(fetch).not.toHaveBeenCalled();
+        await expect(gen("/test")).rejects.toMatchObject({
+            status: 402,
+            message,
+        });
+        expect(fetch).toHaveBeenCalledTimes(1);
     });
 
-    it("directs insufficient balances to wallet top-up", async () => {
-        setKeyOverride("test-only");
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({
-                balance: 4.4691,
-                accountBalance: { total: 0, tier: 0, paid: 0 },
-            }),
+    it("shows sandbox and plain-text payment messages", () => {
+        const message = "This sandbox couldn't start. Contact its owner.";
+        expect(paymentHint(402, JSON.stringify({ code: 402, message }))).toBe(
+            message,
         );
-        const hint = await budgetHint(
-            402,
-            JSON.stringify({ error: { code: "INSUFFICIENT_BALANCE" } }),
-        );
-        expect(hint).toContain("Top up: https://enter.pollinations.ai/pollen");
-        expect(hint).toContain("Balance: https://enter.pollinations.ai/pollen");
-        expect(hint).toContain(
-            "Complete Quests to add to your balance: https://enter.pollinations.ai/quests",
-        );
-        expect(hint).toContain("Account balance: $0.00");
-        expect(hint).not.toContain("Manage key budget:");
+        expect(paymentHint(402, message)).toBe(message);
     });
 
-    it("does not label a hidden wallet's key budget as the account balance", async () => {
-        setKeyOverride("test-only");
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({ balance: 4.4691 }),
-        );
-        const hint = await budgetHint(
-            402,
-            JSON.stringify({ error: { code: "INSUFFICIENT_BALANCE" } }),
-        );
-        expect(hint).not.toContain("Account balance:");
-        expect(hint).toContain("Balance too low");
-    });
+    it.each(["", JSON.stringify({ error: { code: "INSUFFICIENT_BALANCE" } })])(
+        "offers a single recovery hint when a 402 has no message",
+        (body) => {
+            expect(paymentHint(402, body)).toContain(
+                `Check your balance and key budget at ${ENTER_URL}`,
+            );
+        },
+    );
 
-    it("keeps reporting the visible wallet for an unbudgeted key", async () => {
-        setKeyOverride("test-only");
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({
-                balance: 2.5,
-                accountBalance: { total: 2.5, tier: 2.5, paid: 0 },
-            }),
-        );
-        const hint = await budgetHint(402, "Payment required");
-        expect(hint).toContain("Account balance: $2.50");
-    });
+    it.each([
+        [undefined, "https://staging.enter.pollinations.ai"],
+        ["https://billing.example.test", "https://billing.example.test"],
+    ])(
+        "uses the configured billing site for a staging 402 (override %s)",
+        async (override, expected) => {
+            vi.stubEnv("POLLINATIONS_ENV", "staging");
+            vi.stubEnv("POLLINATIONS_ENTER_URL", override);
+            vi.resetModules();
+            try {
+                const { paymentHint } = await import("./api.js");
+                expect(paymentHint(402, "")).toBe(
+                    `Payment required. Check your balance and key budget at ${expected}`,
+                );
+            } finally {
+                vi.unstubAllEnvs();
+                vi.resetModules();
+            }
+        },
+    );
 
-    it("does not assume an unknown 402 is a wallet failure", async () => {
-        setKeyOverride("test-only");
-        vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
-        const hint = await budgetHint(402, "Payment required");
-        expect(hint).toContain("Check your balance and API key budget");
-        expect(hint).toContain("https://enter.pollinations.ai/keys");
-    });
-
-    it("leaves non-payment errors alone", async () => {
-        expect(await budgetHint(429, "slow down")).toBeNull();
+    it("leaves non-payment errors alone", () => {
+        expect(paymentHint(429, "slow down")).toBeNull();
     });
 });
 
@@ -87,3 +79,30 @@ it("marks direct generation requests with the CLI version", async () => {
     const init = fetch.mock.calls[0]?.[1];
     expect(new Headers(init?.headers).get("X-Polli-Client")).toBe(POLLI_CLIENT);
 });
+
+it.each([
+    ["HIT", "human", true],
+    ["MISS", "human", false],
+    ["HIT", "json", false],
+] as const)(
+    "explains a cached result is missing from usage (x-cache %s, %s mode)",
+    async (cache, mode, shown) => {
+        setKeyOverride("test-only");
+        setOutputMode(mode);
+        const stderr: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            stderr.push(String(value));
+            return true;
+        });
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("audio", { headers: { "X-Cache": cache } }),
+        );
+        try {
+            const res = await fetchGen("/audio/Hello");
+            expect(await res.text()).toBe("audio");
+            expect(stderr.join("").includes("Served from cache")).toBe(shown);
+        } finally {
+            setOutputMode("human");
+        }
+    },
+);

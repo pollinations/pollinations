@@ -1,4 +1,4 @@
-import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import { PUBLIC_URLS, STAGING_WORKERS } from "@shared/public-urls.ts";
 
 function stripTrailingSlash(url: string): string {
     return url.replace(/\/+$/, "");
@@ -9,18 +9,24 @@ const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL
     : undefined;
 
 const developmentBaseUrl = window.location.origin;
+const isolatedStaging = developmentBaseUrl === STAGING_WORKERS.enter;
 
 const environmentConfig = {
     development: {
         baseUrl: developmentBaseUrl,
         apiBaseUrl: configuredApiBaseUrl ?? "/api",
-        genBaseUrl: "http://localhost:8788",
+        genBaseUrl:
+            import.meta.env.VITE_GEN_BASE_URL ?? "http://localhost:8788",
         authPath: "/api/auth",
     },
     staging: {
-        baseUrl: PUBLIC_URLS.enter.staging,
+        baseUrl: isolatedStaging
+            ? STAGING_WORKERS.enter
+            : PUBLIC_URLS.enter.staging,
         apiBaseUrl: configuredApiBaseUrl ?? "/api",
-        genBaseUrl: PUBLIC_URLS.gen.staging,
+        genBaseUrl: isolatedStaging
+            ? STAGING_WORKERS.gen
+            : PUBLIC_URLS.gen.staging,
         authPath: "/api/auth",
     },
     production: {
@@ -31,9 +37,13 @@ const environmentConfig = {
     },
 } as const;
 
-export const config =
-    environmentConfig[import.meta.env.MODE as keyof typeof environmentConfig];
+export const config = {
+    ...environmentConfig[
+        import.meta.env.MODE as keyof typeof environmentConfig
+    ],
+    isolatedStaging,
+};
 
-export function genDocsUrl(hash = ""): string {
-    return `${config.genBaseUrl}/docs${hash}`;
+export function genDocsUrl(path = ""): string {
+    return `${config.genBaseUrl}/docs${path}`;
 }

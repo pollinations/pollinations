@@ -1,3 +1,9 @@
+// The isolated preview uses exact origins. Never trust a workers.dev wildcard for auth.
+export const STAGING_WORKERS = {
+    enter: "https://enter.myceli-staging.workers.dev",
+    gen: "https://gen.myceli-staging.workers.dev",
+} as const;
+
 export const PUBLIC_URL_PROFILES = {
     pollinations: {
         root: "https://pollinations.ai",
@@ -10,6 +16,7 @@ export const PUBLIC_URL_PROFILES = {
         gen: {
             production: "https://gen.pollinations.ai",
             staging: "https://staging.gen.pollinations.ai",
+            dev: "https://dev.gen.pollinations.ai",
         },
     },
     myceli: {
@@ -23,6 +30,7 @@ export const PUBLIC_URL_PROFILES = {
         gen: {
             production: "https://gen.myceli.ai",
             staging: "https://staging.gen.myceli.ai",
+            dev: "https://dev.gen.myceli.ai",
         },
     },
 } as const;

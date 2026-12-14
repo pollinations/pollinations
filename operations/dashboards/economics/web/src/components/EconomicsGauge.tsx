@@ -1,29 +1,17 @@
 import { useAmountDisplay } from "./ReconcilePro";
 
-export type GaugePalette = "wallet" | "neutral";
-
-const GAUGE_PALETTE: Record<
-    GaugePalette,
-    {
-        leftFill: string;
-        leftLabel: string;
-        rightFill: string;
-        rightLabel: string;
-    }
-> = {
+const GAUGE_PALETTE = {
     wallet: {
         leftFill: "bg-paid-soft",
-        leftLabel: "text-paid-deep",
         rightFill: "bg-tier-soft",
-        rightLabel: "text-tier-deep",
     },
     neutral: {
         leftFill: "bg-theme-text-strong/70",
-        leftLabel: "text-theme-text-strong",
         rightFill: "bg-theme-text-muted/40",
-        rightLabel: "text-theme-text-muted",
     },
 };
+
+export type GaugePalette = keyof typeof GAUGE_PALETTE;
 
 export function gaugeParts(left: number, right: number) {
     const total = left + right;
@@ -69,42 +57,6 @@ export function Gauge({
                 className={`h-full ${colors.rightFill}`}
                 style={{ width: `${parts.rightPct}%` }}
             />
-        </div>
-    );
-}
-
-export function GaugeSummary({
-    left,
-    leftLabel,
-    palette = "wallet",
-    right,
-    rightLabel,
-}: {
-    left: number;
-    leftLabel: string;
-    palette?: GaugePalette;
-    right: number;
-    rightLabel: string;
-}) {
-    const { fmtUsd } = useAmountDisplay();
-    const colors = GAUGE_PALETTE[palette];
-    return (
-        <div className="flex flex-wrap items-center gap-2">
-            <span>
-                <span className={colors.leftLabel}>{leftLabel}</span>{" "}
-                {fmtUsd(left)}
-            </span>
-            <Gauge
-                left={left}
-                leftLabel={leftLabel}
-                palette={palette}
-                right={right}
-                rightLabel={rightLabel}
-            />
-            <span>
-                <span className={colors.rightLabel}>{rightLabel}</span>{" "}
-                {fmtUsd(right)}
-            </span>
         </div>
     );
 }

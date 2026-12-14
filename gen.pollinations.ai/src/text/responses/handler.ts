@@ -204,17 +204,18 @@ async function handleDirectResponse(
             try {
                 chatRequest = responsesToChatRequest(request);
             } catch (error) {
-                // Chat cannot express this request: it fails on an adapted
-                // primary and only skips adapted fallbacks.
+                // Chat cannot express this request: only native Responses
+                // routes can serve it, even when the primary is adapted.
+                const native = candidates.filter(
+                    (candidate) => !candidate.adapted,
+                );
                 if (
                     !(error instanceof ResponsesInvalidRequestError) ||
-                    candidates[0]?.adapted
+                    native.length === 0
                 ) {
                     throw error;
                 }
-                candidates = candidates.filter(
-                    (candidate) => !candidate.adapted,
-                );
+                candidates = native;
             }
         }
         const { result, candidate } = await withModelFallback(

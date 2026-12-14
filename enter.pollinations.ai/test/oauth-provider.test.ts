@@ -4,8 +4,9 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
+import { stagingRequest } from "../../operations/infrastructure/staging/worker.ts";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 const CLIENT_ID = "pk_vVa38CFt1R1gGScW";
@@ -55,7 +56,10 @@ async function authorize(
 
 async function completeFlow(sessionToken: string) {
     const authorization = await authorize(sessionToken);
-    const callback = new URL(authorization.headers.get("Location") || "");
+    const callback = await confirmDashboardAccount(
+        authorization,
+        `better-auth.session_token=${sessionToken}`,
+    );
     const code = callback.searchParams.get("code");
     if (!code) throw new Error("Expected authorization code");
 
@@ -100,11 +104,17 @@ function exchangeCode(code: string, verifier = VERIFIER) {
 describe("Better Auth OAuth Provider", () => {
     test("rejects a wrong PKCE verifier", async ({ sessionToken }) => {
         const response = await authorize(sessionToken);
-        const callback = new URL(response.headers.get("Location") || "");
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
         const code = callback.searchParams.get("code") || "";
         expect(code).toBeTruthy();
-        const tokenResponse = await exchangeCode(code, "wrong-verifier");
-        expect(tokenResponse.status).toBe(401);
+        const tokenResponse = await exchangeCode(code, "x".repeat(43));
+        expect(tokenResponse.status).toBe(400);
+        expect(await tokenResponse.json()).toMatchObject({
+            error: "invalid_grant",
+        });
     });
 
     test("does not exchange the same code twice", async ({ sessionToken }) => {
@@ -216,6 +226,150 @@ describe("Better Auth OAuth Provider", () => {
     });
 });
 
+const stagingOrigin = "https://pollinations.dev";
+function gate(path: string, init?: RequestInit) {
+    return stagingRequest(
+        new Request(new URL(path, stagingOrigin), init),
+        {
+            baseUrl: BASE,
+            sessionSecret: "test-session-secret-at-least-32-characters",
+            fetch: (input, options) => SELF.fetch(input, options),
+        },
+        SELF,
+        SELF,
+    );
+}
+
+test("keeps the staging website private and refuses alternate origins", async () => {
+    expect((await gate(`/media/${"a".repeat(64)}`)).status).toBe(404);
+    const home = await gate("/");
+    const body = await home.text();
+    expect(body).toContain("/_gate/login.js");
+    expect(body).toContain("Sign in with Pollinations");
+    expect(body).not.toContain("/auth/logout");
+    expect((await gate("/api/auth/ok")).status).toBe(404);
+    const deepLink = await gate("/play", { headers: { Accept: "text/html" } });
+    expect(await deepLink.text()).toBe(body);
+    expect((await gate("/play", { method: "POST" })).status).toBe(404);
+    expect(home.headers.get("Cache-Control")).toContain("no-store");
+    expect(home.headers.get("X-Robots-Tag")).toContain("noindex");
+    const robots = await gate("/robots.txt");
+    expect(await robots.text()).not.toContain("Disallow");
+    expect(robots.headers.get("X-Robots-Tag")).toContain("noindex");
+    expect((await gate("/auth/session")).status).toBe(401);
+    expect((await gate("/assets/private.js")).status).toBe(404);
+    expect(
+        (await gate("https://other.pollinations.dev/auth/login")).status,
+    ).toBe(404);
+    expect(
+        (
+            await gate("/auth/logout", {
+                method: "POST",
+                headers: { Origin: BASE },
+            })
+        ).status,
+    ).toBe(403);
+    expect(
+        (
+            await stagingRequest(
+                new Request(stagingOrigin),
+                {
+                    sessionSecret: "",
+                },
+                SELF,
+                SELF,
+            )
+        ).status,
+    ).toBe(503);
+});
+
+test.for(["admin", "team", "user,team", "user"])(
+    "checks %s through the staging gate and keeps dashboard privileges separate",
+    async (role, { sessionToken }) => {
+        const db = drizzle(env.DB);
+        await db
+            .update(schema.user)
+            .set({ role })
+            .where(eq(schema.user.email, "test@example.com"));
+        const start = await gate("/auth/login");
+        const flow = start.headers.get("Set-Cookie")?.split(";")[0];
+        if (!flow) throw new Error("Missing staging OAuth flow");
+        const url = new URL(start.headers.get("Location") || "");
+        expect(url.searchParams.get("redirect_uri")).toBe(
+            `${stagingOrigin}/auth/callback`,
+        );
+        expect(url.searchParams.get("scope")).toBe("openid profile email");
+        expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+        const enterCookie = `better-auth.session_token=${sessionToken}`;
+        const authorization = await SELF.fetch(url, {
+            headers: { Cookie: enterCookie, Accept: "text/html" },
+            redirect: "manual",
+        });
+        const callback = await confirmDashboardAccount(
+            authorization,
+            enterCookie,
+        );
+        expect(callback.origin).toBe(stagingOrigin);
+        const result = await gate(callback.href, { headers: { Cookie: flow } });
+        const session = result.headers
+            .getSetCookie()
+            .find((c) => c.startsWith("pollinations_session="))
+            ?.split(";")[0];
+        if (role === "user") {
+            expect(session).toBeUndefined();
+            expect(result.headers.get("Location")).toBe(
+                `${stagingOrigin}/?auth_error=team_required`,
+            );
+            return;
+        }
+        if (!session) throw new Error("Missing staging session");
+        const headers = { Cookie: session };
+        // Use the real Enter Worker as the downstream service in this test.
+        expect((await gate("/media/invalid", { headers })).status).toBe(404);
+        expect(
+            (await gate(`/media/${"a".repeat(64)}`, { headers })).status,
+        ).toBe(404);
+        const home = await gate("/api/auth/ok", { headers });
+        expect(await home.json()).toMatchObject({ ok: true });
+        const downstream = await gate("/api/auth/get-session", {
+            headers: { Cookie: `${session}; ${enterCookie}` },
+        });
+        expect(await downstream.json()).toBeNull();
+        expect(home.headers.get("Cache-Control")).toContain("no-store");
+        if (role === "team") {
+            const { profile } = await completeFlow(sessionToken);
+            expect(profile.role).toBe("user");
+            await db
+                .update(schema.user)
+                .set({ banned: true })
+                .where(eq(schema.user.email, "test@example.com"));
+            vi.useFakeTimers({ toFake: ["Date"] });
+            try {
+                vi.setSystemTime(Date.now() + 60_000);
+                expect((await gate("/auth/session", { headers })).status).toBe(
+                    401,
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        }
+        const logout = await gate("/auth/logout", {
+            method: "POST",
+            headers: { ...headers, Origin: stagingOrigin },
+        });
+        expect(logout.status).toBe(303);
+        expect(
+            logout.headers
+                .getSetCookie()
+                .some(
+                    (c) =>
+                        c.startsWith("pollinations_session=;") &&
+                        c.includes("Max-Age=0"),
+                ),
+        ).toBe(true);
+    },
+);
+
 test("fresh GitHub sign-in resumes the signed OAuth request through the actual client plugin", async ({
     mocks,
 }) => {
@@ -316,9 +470,9 @@ for (const [app, clientId] of [
                 redirectUri,
                 clientId,
             );
-            const callback = new URL(
-                response.headers.get("Location") || "",
-                BASE,
+            const callback = await confirmDashboardAccount(
+                response,
+                `better-auth.session_token=${sessionToken}`,
             );
             expect(callback.origin + callback.pathname).toBe(redirectUri);
             expect(callback.searchParams.get("code")).toBeTruthy();
@@ -326,3 +480,26 @@ for (const [app, clientId] of [
         });
     }
 }
+
+test("accepts the registered docs and pitch callbacks", async ({
+    sessionToken,
+}) => {
+    for (const redirectUri of [
+        "https://docs.pollinations.ai/auth/callback",
+        "https://pitch.pollinations.ai/auth/callback",
+        "https://preview.myceli-ai-docs.pages.dev/auth/callback",
+        "https://preview.myceli-ai-pitch.pages.dev/auth/callback",
+    ]) {
+        const response = await authorize(
+            sessionToken,
+            redirectUri,
+            "pk_1cB3vDyI6HNrunSV",
+        );
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
+        expect(callback.origin + callback.pathname).toBe(redirectUri);
+        expect(callback.searchParams.get("code")).toBeTruthy();
+    }
+});

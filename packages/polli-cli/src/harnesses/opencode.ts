@@ -288,12 +288,13 @@ export const opencode = {
             options.model ?? DEFAULT_MODEL,
         );
         const apiKey = await resolveHarnessKey(
+            ctx,
             {
                 id: ID,
                 label: LABEL,
                 existingKey: readKey(ctx) ?? legacyKey(ctx),
             },
-            { browser: options.browser },
+            options,
         );
         return configureOpenCode(ctx, { apiKey, model, models });
     },

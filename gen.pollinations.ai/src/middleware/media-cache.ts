@@ -4,9 +4,10 @@ import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
+import { recordMediaDelivery } from "../media/library-receipts.ts";
 import type { AuthVariables } from "./auth.ts";
 import {
-    callerCacheScope,
+    callerListCacheScope,
     createGenerationCache,
     createGenerationExecutionCache,
     type GenerationCacheAdapter,
@@ -46,12 +47,25 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const variables = c.var as typeof c.var &
                 Partial<ModelVariables & AuthVariables>;
             const cacheUrl = new URL(c.var.generationRequestUrl ?? c.req.url);
-            if (variables.model?.requested.includes(",")) {
+            // Only the server may supply these cache identity fields.
+            for (const field of [
+                "__caller_list_key",
+                "__request_body",
+                "__flux_png",
+                "__safe_header",
+                "__required_safety",
+                "__safety",
+                "__model_cache",
+            ]) {
+                cacheUrl.searchParams.delete(field);
+            }
+            const listScope = callerListCacheScope(
+                variables.auth,
+                variables.model,
+            );
+            if (listScope) {
                 c.set("generationCachePrivate", true);
-                cacheUrl.searchParams.set(
-                    "__caller_list_key",
-                    callerCacheScope(variables.auth),
-                );
+                cacheUrl.searchParams.set("__caller_list_key", listScope);
             }
             if (c.var.generationCacheBody) {
                 cacheUrl.searchParams.set(
@@ -61,6 +75,20 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                         c.var.generationCacheBody,
                     ),
                 );
+            }
+            // Older explicit PNG requests for FLUX stored JPEG bytes under this key.
+            if (
+                variables.model?.resolved ===
+                    "black-forest-labs/flux.1-schnell" &&
+                (c.req.method === "POST"
+                    ? (
+                          c.req.valid("json" as never) as
+                              | { output_format?: string }
+                              | undefined
+                      )?.output_format
+                    : cacheUrl.searchParams.get("output_format")) === "png"
+            ) {
+                cacheUrl.searchParams.append("__flux_png", "1");
             }
             return generateCacheKey(
                 cacheUrl,
@@ -72,6 +100,9 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
         async get(c, cacheKey) {
             const response = await c.env.MEDIA.get(cacheKey);
             if (!response) return null;
+            if (!c.var.generationExecution) {
+                recordMediaDelivery(c, cacheKey, response);
+            }
             response.headers.set(
                 "Cache-Control",
                 c.var.generationCachePrivate
@@ -105,9 +136,17 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                     stored.headers.delete(name);
                 }
             }
+            const stream = c.var.generationMediaStream;
             return {
                 response: captured,
-                write: c.env.MEDIA.put(cacheKey, stored),
+                write: stream
+                    ? c.env.MEDIA.putStream(
+                          cacheKey,
+                          stream.body,
+                          stream.length,
+                          stored.headers,
+                      )
+                    : c.env.MEDIA.put(cacheKey, stored, c.var.requestId),
             };
         },
     };

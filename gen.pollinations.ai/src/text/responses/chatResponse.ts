@@ -17,6 +17,7 @@ import {
     formatMcpCall,
     McpCallSchema,
 } from "../agents/mcp.ts";
+import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 
 type JsonObject = Record<string, unknown>;
@@ -250,10 +251,13 @@ export function responsesToChatCompletion(
     }
     const data = value as ResponsesData;
     if (data.status === "failed" || data.error) {
-        throw serviceError(
-            data.error?.message ?? "Responses provider failed the request",
-            requestUrl,
-            data.error ?? data,
+        throw Object.assign(
+            serviceError(
+                data.error?.message ?? "Responses provider failed the request",
+                requestUrl,
+                data.error ?? data,
+            ),
+            textProviderRejection(data.error),
         );
     }
     if (
@@ -357,10 +361,13 @@ export function responsesToChatStream(
         controller: TransformStreamDefaultController<Uint8Array<ArrayBuffer>>,
         message: string,
         code = "upstream_error",
+        status?: number,
     ) => {
         if (terminal) return;
         controller.enqueue(
-            dataEvent({ error: { message, type: "upstream_error", code } }),
+            dataEvent({
+                error: { message, type: "upstream_error", code, status },
+            }),
         );
         terminal = true;
     };
@@ -606,6 +613,9 @@ export function responsesToChatStream(
                             typeof payload.code === "string"
                                 ? payload.code
                                 : "upstream_error",
+                            typeof payload.status === "number"
+                                ? payload.status
+                                : undefined,
                         );
                         return;
                     }

@@ -90,6 +90,7 @@ type AuthFlowScreenProps = Omit<
     balance?: AccountBalance | null;
     /** Identity top-up link. Defaults to returning here; `null` on the top-up page. */
     topUpHref?: string | null;
+    accountHref?: string;
     /** The requests behind `error`: their 5xx or no response shows the outage notice instead. */
     errorPaths?: readonly string[];
 };
@@ -104,6 +105,7 @@ function returnToTopUpHref(): string {
 export function AuthFlowScreen({
     balance,
     topUpHref,
+    accountHref,
     footnote,
     error,
     errorPaths = [],
@@ -135,6 +137,7 @@ export function AuthFlowScreen({
                     <AuthAccountIdentity
                         user={user}
                         balance={balance ?? fetchedBalance}
+                        accountHref={accountHref}
                         topUpHref={
                             topUpHref === null
                                 ? undefined

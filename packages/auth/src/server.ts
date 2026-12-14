@@ -369,7 +369,9 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         try {
             tokenResponse = await requestFetch(tokenUrl, {
                 method: "POST",
-                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
                 body: new URLSearchParams({
                     grant_type: "authorization_code",
                     code,

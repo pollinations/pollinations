@@ -327,6 +327,10 @@ export const MEMORY_WORKERS = {
     "pollinations-gen-production": "gen Worker",
     "pollinations-enter-production": "Enter Worker",
 };
+// Durable Objects of those Workers, by namespace id. Others show their id.
+export const MEMORY_DURABLE_OBJECTS = {
+    "83c03e498ea348f598b0d017c1e270c2": "CommunityCatalog Durable Object",
+};
 // A Worker killed at its 128 MB isolate limit never sends its Tinybird event,
 // so kills are read from Cloudflare's invocation analytics: `rows` are
 // { at, worker, version, kills } per minute over the last 30 minutes. The
@@ -1252,7 +1256,9 @@ function impactRows({ kind, closedAt, info: latest, peak }) {
             ...(info.severe ? [["", "3 or more within 10 minutes"]] : []),
             ["LAST", utc(latest.lastAt)],
             ["", "128 MB isolate limit (error 1102)"],
-            ...(!closed ? [["", "wallet holds may remain"]] : []),
+            ...(!closed && info.worker in MEMORY_WORKERS
+                ? [["", "wallet holds may remain"]]
+                : []),
         ];
     if (kind === "LOCKOUT") {
         const shown = info.accounts.slice(0, MAX_LOCKOUTS);

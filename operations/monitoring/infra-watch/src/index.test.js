@@ -143,7 +143,13 @@ async function fake(input, init = {}) {
         return Response.json({
             data: {
                 viewer: {
-                    accounts: [{ workersInvocationsAdaptive: world.memory }],
+                    accounts: [
+                        {
+                            workersInvocationsAdaptive: world.memory,
+                            durableObjectsInvocationsAdaptiveGroups:
+                                world.objectMemory,
+                        },
+                    ],
                 },
             },
         });
@@ -221,6 +227,7 @@ beforeEach(async () => {
         early: [],
         d1: [],
         memory: [],
+        objectMemory: [],
         refused: [],
         enter: 200,
         catalog: [{ name: "a/model" }, { name: "b/model" }],
@@ -2215,6 +2222,77 @@ it("opens a memory card on the first kill Cloudflare reports, keeps it while Clo
         /3 invocations.*Detected.*Escalated.*Recovered.*No memory failures/s,
     );
     expect(posts(INFRA)).toHaveLength(1);
+});
+
+it("opens its own card for a Durable Object killed at the memory limit, by namespace", async () => {
+    const stub = watch();
+    const kill = (minute, namespaceId) => ({
+        sum: { requests: 54 },
+        dimensions: {
+            datetimeMinute: `2026-12-11T17:${minute}:00Z`,
+            namespaceId,
+        },
+    });
+    world.objectMemory = [
+        kill("04", "83c03e498ea348f598b0d017c1e270c2"),
+        kill("05", "0123456789abcdef0123456789abcdef"),
+    ];
+    await stub.check();
+    expect(world.memoryQuery).toContain(
+        "durableObjectsInvocationsAdaptiveGroups",
+    );
+    const { open } = await stored(stub, "state");
+    expect(Object.keys(open).filter((k) => k.startsWith("memory:"))).toEqual([
+        "memory:CommunityCatalog Durable Object",
+        "memory:Durable Object 0123456789abcdef0123456789abcdef",
+    ]);
+    const catalog = posts(INFRA).find((p) =>
+        p.text.includes("OUT OF MEMORY: CommunityCatalog Durable Object"),
+    );
+    expect(catalog.color).toBe(0xe24b4a);
+    expect(catalog.text).toContain("54 invocations in 30 min");
+    expect(catalog.text).not.toContain("wallet holds may remain");
+});
+
+it("reads at most 5 accounts' holds a run, keeps unchecked card accounts and checks them next", async () => {
+    const stub = watch();
+    const lockout = async () => (await stored(stub, "state")).open?.lockout;
+    const now = Math.floor(Date.now() / 1000);
+    const users = ["u1", "u2", "u3", "u4", "u5", "u6", "u7"];
+    for (const user of [...users, "new"]) {
+        await env.DB.prepare(
+            "INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+        )
+            .bind(user, user, `${user}@test.example`)
+            .run();
+        if (user === "new") continue;
+        for (let i = 0; i < 5; i++)
+            await env.DB.prepare(
+                "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+            )
+                .bind(`${user}-${i}`, user, now - 20 * 60)
+                .run();
+    }
+    const ids = async () =>
+        (await lockout())?.info.accounts.map((a) => a.user_id).sort() ?? [];
+    // Seven refused accounts: five are read. With the card full, each run
+    // rereads four card accounts and one waiting account.
+    world.refused = users.map((user_id) => ({ user_id, refusals: 3 }));
+    await stub.check();
+    expect(await ids()).toHaveLength(5);
+    await stub.check();
+    expect(await ids()).toHaveLength(6);
+    await stub.check();
+    expect(await ids()).toEqual(users);
+    // All holds gone and a new account refused: four card accounts and the
+    // new one are read; the other three keep their last reading.
+    await env.DB.prepare("DELETE FROM wallet_hold").run();
+    world.refused = [{ user_id: "new", refusals: 9 }];
+    await stub.check();
+    expect(await ids()).toHaveLength(3);
+    await stub.check();
+    await settle(stub);
+    expect(await lockout()).toBeUndefined();
 });
 
 it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {

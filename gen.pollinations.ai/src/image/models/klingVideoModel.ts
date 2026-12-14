@@ -1,5 +1,9 @@
 import { UpstreamError } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import {
+    IMAGE_SERVICES,
+    KLING_ASPECT_RATIOS,
+    KLING_FLASH_ASPECT_RATIOS,
+} from "@shared/registry/image.ts";
 import debug from "debug";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
@@ -24,15 +28,6 @@ const KLING_UNIT_PRICES = {
     "kwaivgi/kling-v4.0-flash": 0.094,
 } as const;
 const KLING_POLL_INTERVAL_MS = 3_000;
-// Text-to-video's aspect_ratio enum; image-to-video has no such field and
-// instead follows the supplied start image.
-const KLING_ASPECT_RATIOS = ["16:9", "9:16", "1:1"] as const;
-const KLING_FLASH_ASPECT_RATIOS = [
-    ...KLING_ASPECT_RATIOS,
-    "4:3",
-    "3:4",
-    "21:9",
-] as const;
 
 interface FalQueueSubmission {
     status_url?: string;

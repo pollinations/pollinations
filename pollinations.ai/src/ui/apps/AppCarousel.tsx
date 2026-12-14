@@ -39,7 +39,28 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
         <section
             aria-label="Featured apps"
             aria-roledescription="carousel"
-            className="min-w-0 overflow-hidden"
+            // The carousel container is the keyboard-operable widget: arrow
+            // keys move between featured apps, so it must be focusable.
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: carousel widget
+            tabIndex={0}
+            onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") {
+                    event.preventDefault();
+                    move(-1);
+                } else if (event.key === "ArrowRight") {
+                    event.preventDefault();
+                    move(1);
+                } else if (event.key === "Home") {
+                    event.preventDefault();
+                    setDirection(1);
+                    setActiveIndex(0);
+                } else if (event.key === "End") {
+                    event.preventDefault();
+                    setDirection(-1);
+                    setActiveIndex(apps.length - 1);
+                }
+            }}
+            className="min-w-0 overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border"
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
             onFocusCapture={() => setFocusWithin(true)}
@@ -51,6 +72,9 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
                 }
             }}
         >
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+                {app.name}
+            </span>
             <SpotlightTile
                 app={app}
                 direction={direction === -1 ? "back" : "forward"}

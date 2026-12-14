@@ -77,12 +77,40 @@ describe("Featured Apps rotation", () => {
             render()[releaseOne](other);
             render();
             vi.advanceTimersByTime(5_500);
-            expect(render().children.props.app.name).toBe("First");
+            expect(render().children[1].props.app.name).toBe("First");
 
             render()[releaseBoth](other);
             render();
             vi.advanceTimersByTime(5_500);
-            expect(render().children.props.app.name).toBe("Second");
+            expect(render().children[1].props.app.name).toBe("Second");
         },
     );
+
+    it("lets a keyboard user move between featured apps", () => {
+        vi.useFakeTimers();
+        vi.stubGlobal("window", {
+            matchMedia: () => ({ matches: false }),
+            setInterval: globalThis.setInterval,
+            clearInterval: globalThis.clearInterval,
+        });
+
+        const render = () => {
+            hooks.position = 0;
+            const carousel = SpotlightCarousel({ apps });
+            if (!carousel) throw new Error("Expected featured apps");
+            return carousel.props;
+        };
+        const preventDefault = vi.fn();
+        expect(render().tabIndex).toBe(0);
+        expect(typeof render().onKeyDown).toBe("function");
+        render().onKeyDown({ key: "ArrowRight", preventDefault });
+        expect(preventDefault).toHaveBeenCalled();
+        expect(render().children[1].props.app.name).toBe("Second");
+
+        render().onKeyDown({
+            key: "ArrowLeft",
+            preventDefault: vi.fn(),
+        });
+        expect(render().children[1].props.app.name).toBe("First");
+    });
 });

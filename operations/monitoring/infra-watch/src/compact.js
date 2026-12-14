@@ -3,8 +3,7 @@ import {
     COLOR,
     D1_SLOW_MS,
     duration,
-    EARLY_MIN_FAILURES,
-    earlyErrors,
+    lasted,
     MEMORY_WORKERS,
     modelOf,
     NEUTRAL,
@@ -22,82 +21,6 @@ const inline = (value) => `\`${String(value).replace(/[`\r\n]/g, " ")}\``;
 
 const boldName = (value) =>
     `**${value.replace(/[\r\n]/g, " ").replace(/[\\*`_~|<>[\]]/g, "\\$&")}**`;
-
-// Compare actual bad minutes, not the two overlapping lookback windows.
-// Remember covered minutes so a cleared D1 incident cannot reappear as
-// a new 30-minute burst. Never hide a separate non-database burst.
-export function groupDatabase(found, open, rows, covered = [], errors) {
-    const { d1 } = found;
-    if (d1 && open.d1?.info.burst) d1.burst = open.d1.info.burst;
-    if (!errors) return covered;
-    const previous = new Set(covered);
-    const matched = [];
-    const remaining = [];
-    for (const row of errors) {
-        const pressure = d1 && rows?.find((r) => r.minute === row.minute);
-        const underPressure =
-            pressure &&
-            (pressure.overloads > 0 ||
-                (d1.slow && pressure.mean_ms >= D1_SLOW_MS));
-        const database = row.d1_failures ?? 0;
-        const matches =
-            underPressure &&
-            database * 2 >= row.failures &&
-            row.failures >= EARLY_MIN_FAILURES;
-        if (!matches && !previous.has(row.minute)) {
-            remaining.push(row);
-            continue;
-        }
-        // A separate R2 or API burst can happen in the very same minute.
-        const other = {
-            ...row,
-            failures: row.failures - database,
-            d1_failures: 0,
-        };
-        if (other.failures >= EARLY_MIN_FAILURES) remaining.push(other);
-        if (underPressure && database) {
-            matched.push(
-                other.failures >= EARLY_MIN_FAILURES
-                    ? {
-                          ...row,
-                          failures: database,
-                          r2_failures: 0,
-                          top_route: null,
-                      }
-                    : row,
-            );
-            previous.add(row.minute);
-        }
-    }
-    const standalone = earlyErrors(remaining).early;
-    if (standalone) found.early = standalone;
-    else delete found.early;
-    if (!matched.length) return covered;
-    // Keep an earlier request alert's receipt when D1 telemetry comes in late.
-    const prior = open.early;
-    if (
-        prior?.pinged &&
-        !open.d1 &&
-        !standalone &&
-        prior.info.d1 * 2 >= prior.info.failures
-    ) {
-        open.d1 = { ...prior, kind: d1.kind, start: d1 };
-        delete open.early;
-    }
-    // Include quiet minutes for the window totals only when this is
-    // the only burst. Another alert owns any independent bad minutes.
-    const burst = earlyErrors(
-        standalone
-            ? matched
-            : errors.filter(
-                  (row) =>
-                      row.failures < EARLY_MIN_FAILURES ||
-                      matched.includes(row),
-              ),
-    ).early;
-    if (burst && (!d1.burst || burst.worst >= d1.burst.worst)) d1.burst = burst;
-    return [...previous].slice(-30);
-}
 
 export function mismatchCard({ model, declared, served }, at) {
     return {
@@ -220,7 +143,7 @@ export function compactCard(key, incident, options) {
     let severe = info.severe;
     let modelStatus;
     let timing = closed
-        ? duration(closedAt - openedAt)
+        ? duration(lasted(incident))
         : `Detected ${time(openedAt)}`;
     const details = [];
     if (model) {
@@ -275,7 +198,7 @@ export function compactCard(key, incident, options) {
             details.push(`30 min · ${causes.join(" · ")}`);
             if (burst.route && burst.route !== "/*")
                 details.push(`Top route · ${inline(burst.route)}`);
-            if (kind === "EARLY_ERRORS")
+            if (!closed && kind === "EARLY_ERRORS")
                 timing = `Last bad minute ${time(burst.lastAt)} · ${count(burst.bursts, "bad minute")}`;
         }
         if (!burst || !closed) {
@@ -326,7 +249,7 @@ export function compactCard(key, incident, options) {
         details.push(
             closed
                 ? "Fresh update received"
-                : `Last update ${duration(info.ageSeconds * 1000)} ago · ${job.effect}`,
+                : `${info.ageSeconds >= 86400 ? "No update in the last day" : `Last update ${duration(info.ageSeconds * 1000)} ago`} · Limit ${duration(job.maxSeconds * 1000)} · ${job.effect}`,
         );
     } else return renderCard(key, incident, options);
     const label = closed
@@ -350,8 +273,12 @@ export function compactCard(key, incident, options) {
         title = "Model";
         details.unshift(boldName(model));
     }
-    if (recoveredInHistory) details[details.length - 1] += ` in ${timing}`;
-    else details.unshift(`${label} · ${timing}`, "");
+    if (recoveredInHistory) {
+        // Model windows end at minute boundaries, even when cron runs late.
+        const firstMinute = Math.floor(openedAt / 60_000) * 60_000;
+        details[details.length - 1] +=
+            ` in ${duration(closedAt - firstMinute)}`;
+    } else details.unshift(`${label} · ${timing}`, "");
     return {
         title,
         text: details.join("\n").trimStart(),

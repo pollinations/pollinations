@@ -14,7 +14,7 @@ import {
     servedStreaks,
     WINDOW_MINUTES,
 } from "./community.js";
-import { compactCard, groupDatabase, mismatchCard } from "./compact.js";
+import { compactCard } from "./compact.js";
 import {
     discordIds,
     edit,
@@ -48,10 +48,10 @@ import {
     d1Health,
     dailyDigest,
     duration,
-    earlyErrors,
     GEN_HEARTBEATS,
     GPU_POOLS,
     gpuPoolsMissing,
+    groupDatabase,
     jobsStale,
     lasted,
     legacyDown,
@@ -60,13 +60,10 @@ import {
     MEMORY_WORKERS,
     memoryKills,
     modelOf,
-    noteworthy,
     paymentsFailing,
     pings,
-    renderCard,
     STRANDED_HOLD_SECONDS,
     signInFailing,
-    snapshot,
     step,
     waiting,
 } from "./rules.js";
@@ -163,10 +160,12 @@ const enterHealth = (key) =>
 // Include title-only changes when deciding whether to edit a posted card.
 const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);
 
-const show = (label, body) =>
+const show = (label, body) => {
+    if (!body.embeds.length) return console.log(`[${label}] ${body.content}`);
     console.log(
         `[${label}] ${body.content} color=#${body.embeds[0].color?.toString(16)}\n${cardText({ title: body.embeds[0].title, text: body.embeds[0].description })}`,
     );
+};
 
 // Local `npm run dev` sets DRY_RUN=1; anywhere else a missing webhook is an
 // error, never a silent dry run. Posts to the infra-watch channel, or the
@@ -212,14 +211,6 @@ export class Watch extends DurableObject {
     writes = serial();
     // The community cycle in flight, if any: a check never waits for it.
     cycle = null;
-
-    get compact() {
-        return this.env.COMPACT_CARDS === "1";
-    }
-
-    get drawCard() {
-        return this.compact ? compactCard : renderCard;
-    }
 
     async lastCheck() {
         return (await this.ctx.storage.get("checkedAt")) ?? null;
@@ -355,7 +346,6 @@ export class Watch extends DurableObject {
         if (enter) found.enter = enter;
         const database = d1Health(d1);
         if (database) Object.assign(found, database);
-        if (early && !this.compact) Object.assign(found, earlyErrors(early));
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
@@ -474,9 +464,7 @@ export class Watch extends DurableObject {
                 }
             }
         }
-        const covered = this.compact
-            ? groupDatabase(found, open, d1, saved.coveredD1, early)
-            : null;
+        const covered = groupDatabase(found, open, d1, saved.coveredD1, early);
         const next = step({ ...saved, open }, found, now);
         const paymentClose = next.actions.find(
             (a) => a.key === "payments" && a.type === "close",
@@ -505,11 +493,6 @@ export class Watch extends DurableObject {
             }
         }
         let ai = await this.ctx.storage.get("ai");
-        // Compact database and job cards only present measured facts.
-        const needsNote = (key, kind) =>
-            investigates(key, kind) &&
-            (!this.compact ||
-                !["D1_PRESSURE", "EARLY_ERRORS", "JOB_STALE"].includes(kind));
         const reserve = () => {
             const reserved = allow(ai, now);
             if (!reserved) console.error("investigator: daily limit reached");
@@ -569,12 +552,13 @@ export class Watch extends DurableObject {
                     action.type = "close";
                 }
             }
+            const investigate = investigates(key, incident.kind);
             if (action.type === "close") {
                 if (incident.kind === "GPU_MISSING")
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = needsNote(key, incident.kind) && reserve();
+                const closing = investigate && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -586,7 +570,7 @@ export class Watch extends DurableObject {
                         closed: { key, incident },
                     });
                     if (!closing) return this.finish(id);
-                    const card = this.drawCard(key, incident, {
+                    const card = compactCard(key, incident, {
                         lines,
                         checking: true,
                     });
@@ -599,8 +583,8 @@ export class Watch extends DurableObject {
 
             if (action.type === "open") {
                 incident.pinged = pings(incident, next.state.open);
-                const checking = needsNote(key, incident.kind) && reserve();
-                const card = this.drawCard(key, incident, { checking, now });
+                const checking = investigate && reserve();
+                const card = compactCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
                     // Not posted, or no readable receipt to edit it by: the
@@ -612,11 +596,14 @@ export class Watch extends DurableObject {
                     continue;
                 }
                 delete unposted[key];
+                if (key === "early") incident.channelId = saved.channel_id;
+                if (investigate) {
+                    incident.noted = { kind: incident.kind };
+                    incident.notedAt = now;
+                }
                 Object.assign(incident, {
                     messageId: saved.id,
                     text: cardText(card),
-                    noted: snapshot(incident),
-                    notedAt: now,
                 });
                 await this.ctx.storage.put(`lines:${saved.id}`, {
                     lines: [],
@@ -633,55 +620,55 @@ export class Watch extends DurableObject {
                 continue;
             }
 
-            if (model) {
-                const card = this.drawCard(key, incident, { now });
-                if (cardText(card) !== incident.text) {
-                    if (
-                        await this.writes(() =>
-                            update(this.env, incident.messageId, card),
-                        )
-                    )
-                        incident.text = cardText(card);
-                    else failed++;
-                }
-                continue;
+            // An edit keeps the original card, but a newly urgent D1 incident
+            // also needs one explicit mention. Retry only until Discord accepts it.
+            if (incident.notifyD1) {
+                const link = incident.channelId
+                    ? ` <https://discord.com/channels/885844321461485618/${incident.channelId}/${incident.messageId}>`
+                    : "";
+                const sent = await this.writes(() =>
+                    post(this.env, {
+                        ping: true,
+                        notice: `D1 pressure confirmed.${link}`,
+                    }),
+                );
+                if (sent) delete incident.notifyD1;
+                else failed++;
             }
 
-            // Keep the same Discord message throughout the incident.
-            const current = snapshot(incident);
+            // Only a confirmed status change can add an investigation line.
             const id = incident.messageId;
-            const record = await this.record(id);
-            const pending = waiting(record, now);
-            const reason = noteworthy(incident.noted, current);
-            const wanted =
-                Boolean(reason) &&
-                now - incident.notedAt >= NOTE_EVERY_MS &&
-                record.lines.length < MAX_LINES - 1;
-            const due =
-                wanted &&
-                !pending &&
-                needsNote(key, incident.kind) &&
-                reserve();
-            if (due) {
-                Object.assign(incident, { noted: current, notedAt: now });
-                await this.ctx.storage.put(`lines:${id}`, {
-                    ...record,
-                    pending: true,
-                    pendingAt: now,
-                });
-                notes.push({
-                    key,
-                    id,
-                    moment: "change",
-                    reason,
-                    info: incident.info,
-                });
+            const options = { now };
+            if (investigate) {
+                const record = await this.record(id);
+                const pending = waiting(record, now);
+                const previous = incident.noted.kind;
+                const due =
+                    previous !== incident.kind &&
+                    !pending &&
+                    now - incident.notedAt >= NOTE_EVERY_MS &&
+                    record.lines.length < MAX_LINES - 1 &&
+                    reserve();
+                if (due) {
+                    incident.noted = { kind: incident.kind };
+                    incident.notedAt = now;
+                    await this.ctx.storage.put(`lines:${id}`, {
+                        ...record,
+                        pending: true,
+                        pendingAt: now,
+                    });
+                    notes.push({
+                        key,
+                        id,
+                        moment: "change",
+                        reason: `status changed from ${previous} to ${incident.kind}`,
+                        info: incident.info,
+                    });
+                }
+                options.lines = record.lines;
+                options.checking = pending || due;
             }
-            const card = this.drawCard(key, incident, {
-                lines: record.lines,
-                checking: pending || due,
-                now,
-            });
+            const card = compactCard(key, incident, options);
             if (cardText(card) !== incident.text) {
                 if (await this.writes(() => update(this.env, id, card)))
                     incident.text = cardText(card);
@@ -690,11 +677,8 @@ export class Watch extends DurableObject {
         }
 
         // A failed post must leave the matching burst eligible for retry.
-        if (covered)
-            next.state.coveredD1 =
-                found.d1 && !next.state.open.d1
-                    ? (saved.coveredD1 ?? [])
-                    : covered;
+        next.state.coveredD1 =
+            found.d1 && !next.state.open.d1 ? (saved.coveredD1 ?? []) : covered;
         if (notes.length) await this.ctx.storage.put("ai", ai);
         await this.ctx.storage.put("state", {
             ...next.state,
@@ -1066,8 +1050,6 @@ export class Watch extends DurableObject {
         ])
             for (const message of messages) {
                 const [incident] = message.incidents;
-                if (this.compact && incident.kind === "mismatch")
-                    Object.assign(message, mismatchCard(incident, now));
                 if (!(await post(this.env, message, webhook, linked))) {
                     rejected.add(channel);
                     continue;
@@ -1177,7 +1159,7 @@ export class Watch extends DurableObject {
         const record = await this.record(id);
         if (!record.closed) return true;
         const { key, incident } = record.closed;
-        const card = this.drawCard(key, incident, { lines: record.lines });
+        const card = compactCard(key, incident, { lines: record.lines });
         if (!(await update(this.env, id, card))) return false;
         await this.ctx.storage.put(`lines:${id}`, { ...record, done: true });
         return true;
@@ -1242,7 +1224,7 @@ export class Watch extends DurableObject {
                 lines,
                 pending: false,
             });
-            const card = this.drawCard(key, latest, { lines, now: Date.now() });
+            const card = compactCard(key, latest, { lines, now: Date.now() });
             return update(this.env, id, card);
         });
         if (!done) console.error("investigator: edit failed");

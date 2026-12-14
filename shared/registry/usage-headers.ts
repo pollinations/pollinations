@@ -226,10 +226,6 @@ export function openaiUsageToUsage(openaiUsage: {
         rejected_prediction_tokens?: number | null;
     } | null;
 }): Usage {
-    const promptTokens = toNonNegativeTokens(openaiUsage.prompt_tokens);
-    const completionTokens = toNonNegativeTokens(openaiUsage.completion_tokens);
-    const totalTokens = toNonNegativeTokens(openaiUsage.total_tokens);
-
     const promptCachedTokens =
         toNonNegativeTokens(openaiUsage.prompt_tokens_details?.cached_tokens) ||
         toNonNegativeTokens(openaiUsage.cached_input_tokens) ||
@@ -271,11 +267,7 @@ export function openaiUsageToUsage(openaiUsage: {
     const completionDetailTokens = sumTokens(completionDetails);
     const { promptDetailsAreAdditive, completionDetailsAreAdditive } =
         detectUsageConvention(
-            {
-                prompt_tokens: promptTokens,
-                completion_tokens: completionTokens,
-                total_tokens: totalTokens,
-            },
+            openaiUsage,
             promptDetailTokens,
             completionDetailTokens,
             rawCompletionReasoningTokens,
@@ -283,18 +275,25 @@ export function openaiUsageToUsage(openaiUsage: {
 
     const cappedPromptDetails = promptDetailsAreAdditive
         ? promptDetails
-        : capDetailsToTotal(promptTokens, promptDetails);
+        : capDetailsToTotal(openaiUsage.prompt_tokens, promptDetails);
     const cappedCompletionDetails = completionDetailsAreAdditive
         ? completionDetails
-        : capDetailsToTotal(completionTokens, completionDetails);
+        : capDetailsToTotal(openaiUsage.completion_tokens, completionDetails);
 
     const promptTextTokens = promptDetailsAreAdditive
         ? promptTokens
-        : Math.max(0, promptTokens - sumTokens(cappedPromptDetails));
+        : Math.max(
+              0,
+              openaiUsage.prompt_tokens - sumTokens(cappedPromptDetails),
+          );
 
     const completionTextTokens = completionDetailsAreAdditive
         ? completionTokens
-        : Math.max(0, completionTokens - sumTokens(cappedCompletionDetails));
+        : Math.max(
+              0,
+              openaiUsage.completion_tokens -
+                  sumTokens(cappedCompletionDetails),
+          );
 
     const [
         cappedPromptCachedTokens,

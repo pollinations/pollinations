@@ -149,6 +149,7 @@ export type {
     // Image
     ImageModel,
     ImageQuality,
+    ImageReasoningMode,
     ImageResponse,
     JsonSchema,
     KeyAccountPermission,
@@ -164,6 +165,7 @@ export type {
     Model3dGenerateOptions,
     Model3dResponse,
     // Models
+    ModelCapability,
     ModelCategory,
     ModelInfo,
     ModelInputModality,

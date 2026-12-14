@@ -1046,6 +1046,20 @@ describe("Pollinations.embeddings", () => {
         expect(result.usage.total_tokens).toBe(2);
     });
 
+    it.each([null, [], "text", 42])(
+        "rejects a non-object embeddings body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+
+            await expect(
+                newClient().embeddings("Hello world"),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("accepts a batch of strings and omits unset options", async () => {
         fetchMock.mockResolvedValue(makeResponse(EMBEDDINGS_RESPONSE));
 

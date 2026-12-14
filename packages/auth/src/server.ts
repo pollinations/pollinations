@@ -6,6 +6,8 @@ const SESSION_PATH = "/auth/session";
 const FLOW_COOKIE = "pollinations_oauth_flow";
 const SESSION_COOKIE = "pollinations_session";
 const FLOW_MAX_AGE_SECONDS = 600;
+// A background navigation in another tab must not overwrite an in-flight login.
+const silentCookie = /^__Host-pollinations_silent_[A-Za-z0-9_-]{43}$/;
 const SESSION_MAX_AGE_SECONDS = 43_200;
 const REVALIDATE_SECONDS = 60;
 
@@ -59,7 +61,6 @@ type Flow = {
     state: string;
     verifier: string;
     returnTo: string;
-    silent?: boolean;
 };
 
 export type PollinationsAuthConfig = {
@@ -270,13 +271,23 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         }
     }
 
+    function flowCookie(request: Request, state: string | null) {
+        const name = `__Host-pollinations_${state}`;
+        if (config.allowTeam && silentCookie.test(name))
+            return { name, path: "/", silent: true };
+        return {
+            name: requestCookieName(request, FLOW_COOKIE),
+            path: CALLBACK_PATH,
+            silent: false,
+        };
+    }
+
     async function startLogin(request: Request, silent = false) {
         const requestUrl = new URL(request.url);
         const verifier = randomValue();
         const flow: Flow = {
-            state: randomValue(),
+            state: (silent ? "silent_" : "") + randomValue(),
             verifier,
-            silent,
             returnTo: safeReturnTo(
                 silent
                     ? requestUrl.href
@@ -299,30 +310,31 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         const prompt = silent ? "none" : config.prompt;
         if (prompt) loginUrl.searchParams.set("prompt", prompt);
 
+        const { name, path } = flowCookie(request, flow.state);
         return redirect(loginUrl.toString(), [
             cookie(
                 request,
-                requestCookieName(request, FLOW_COOKIE),
+                name,
                 encodeJson(flow),
-                FLOW_MAX_AGE_SECONDS,
-                CALLBACK_PATH,
+                silent ? 60 : FLOW_MAX_AGE_SECONDS,
+                path,
             ),
         ]);
     }
 
     async function finishLogin(request: Request) {
         const requestUrl = new URL(request.url);
-        const flowCookie = requestCookieName(request, FLOW_COOKIE);
-        const clearFlow = cookie(request, flowCookie, "", 0, CALLBACK_PATH);
+        const state = requestUrl.searchParams.get("state");
+        const { name, path, silent } = flowCookie(request, state);
+        const clearFlow = cookie(request, name, "", 0, path);
         function authError(reason: string) {
             const target = new URL("/", requestUrl.origin);
             target.searchParams.set("auth_error", reason);
             return redirect(target.toString(), [clearFlow]);
         }
         const code = requestUrl.searchParams.get("code");
-        const state = requestUrl.searchParams.get("state");
         const error = requestUrl.searchParams.get("error");
-        const storedFlow = cookieValue(request, flowCookie);
+        const storedFlow = cookieValue(request, name);
         let flow: Flow;
         try {
             flow = decodeJson<Flow>(storedFlow);
@@ -334,7 +346,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         }
         if (error) {
             if (
-                flow.silent &&
+                silent &&
                 [
                     "login_required",
                     "interaction_required",
@@ -521,14 +533,12 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             return finishLogin(request).catch(() => {
                 const target = new URL("/", url.origin);
                 target.searchParams.set("auth_error", "unavailable");
+                const { name, path } = flowCookie(
+                    request,
+                    url.searchParams.get("state"),
+                );
                 return redirect(target.toString(), [
-                    cookie(
-                        request,
-                        requestCookieName(request, FLOW_COOKIE),
-                        "",
-                        0,
-                        CALLBACK_PATH,
-                    ),
+                    cookie(request, name, "", 0, path),
                 ]);
             });
         if (url.pathname === SESSION_PATH && request.method === "GET") {
@@ -581,6 +591,18 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     CALLBACK_PATH,
                 ),
             );
+            if (config.allowTeam) {
+                for (const part of (request.headers.get("Cookie") ?? "").split(
+                    ";",
+                )) {
+                    const name = part.trim().split("=")[0];
+                    if (silentCookie.test(name))
+                        headers.append(
+                            "Set-Cookie",
+                            cookie(request, name, "", 0),
+                        );
+                }
+            }
             return new Response(null, { status: 204, headers });
         }
         return null;

@@ -562,6 +562,45 @@ test.for(["expired", "impersonated"])(
     },
 );
 
+test("parallel visits return to their own page and logout cancels pending checks", async () => {
+    const paths = ["/play", "/auth/enter?next=keys"];
+    const starts = await Promise.all(
+        paths.map((path) => gate(path, { headers: navigation })),
+    );
+    const cookies = starts.map(
+        (start) => start.headers.get("Set-Cookie")?.split(";")[0] ?? "",
+    );
+    const headers = { Cookie: cookies.join("; ") };
+    for (const [i, start] of starts.entries()) {
+        const url = new URL(start.headers.get("Location") || "");
+        const callback = new URL("/auth/callback", stagingOrigin);
+        callback.searchParams.set("state", url.searchParams.get("state") ?? "");
+        callback.searchParams.set("error", "login_required");
+        const result = await gate(callback.href, { headers });
+        const expected = new URL(paths[i], stagingOrigin);
+        expected.searchParams.set("auth_error", "login_required");
+        expect(result.headers.get("Location")).toBe(expected.href);
+        expect(result.headers.getSetCookie()).toHaveLength(1);
+        expect(result.headers.getSetCookie()[0].split("=")[0]).toBe(
+            cookies[i].split("=")[0],
+        );
+    }
+    const logout = await gate("/auth/logout", {
+        method: "POST",
+        headers: { ...headers, Origin: enterOrigin },
+    });
+    for (const entry of cookies)
+        expect(
+            logout.headers
+                .getSetCookie()
+                .some(
+                    (c) =>
+                        c.startsWith(`${entry.split("=")[0]}=`) &&
+                        c.includes("Max-Age=0"),
+                ),
+        ).toBe(true);
+});
+
 test("explicit staging logout keeps the browser signed out on reload and direct links", async () => {
     const logout = await gate("/auth/logout", {
         method: "POST",

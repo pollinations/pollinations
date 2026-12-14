@@ -2794,7 +2794,7 @@ describe("community endpoint helpers", () => {
             {
                 pull(controller) {
                     if (sent++ === 3) return controller.close();
-                    controller.enqueue(new Uint8Array(1024 * 1024).fill(32));
+                    controller.enqueue(new Uint8Array(1024 * 1024));
                 },
                 cancel,
             },

@@ -96,7 +96,7 @@ export async function callCommunitySpeechEndpoint(
     }
 
     // The audio is relayed and written to the media cache, so bound it here.
-    const audio = limitResponseBytes(
+    response = limitResponseBytes(
         response,
         MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
         () =>
@@ -105,7 +105,7 @@ export async function callCommunitySpeechEndpoint(
                 requestUrl: new URL(upstreamUrl),
             }),
     );
-    return new Response(audio.body, {
+    return new Response(response.body, {
         status: 200,
         headers: {
             "Content-Type": contentType,

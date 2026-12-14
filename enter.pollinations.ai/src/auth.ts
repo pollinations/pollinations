@@ -80,6 +80,7 @@ export function createAuth(
     env: Cloudflare.Env,
     ctx?: ExecutionContext,
     onError?: (message: string) => void,
+    silentStaging = false,
 ) {
     const db = drizzle(env.DB);
     const isolatedStaging =
@@ -168,8 +169,8 @@ export function createAuth(
         loginPage: "/app/sign-in",
         selectAccount: {
             page: "/app/sign-in",
-            // Confirm the existing session before signing in to a dashboard.
-            shouldRedirect: () => true,
+            // The silent staging check still goes through postLogin and UserInfo.
+            shouldRedirect: () => !silentStaging,
         },
         // The registered OAuth clients are internal. A GitHub session can
         // still use the public product, but cannot continue to these apps.

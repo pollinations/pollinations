@@ -41,8 +41,10 @@ async function authorize(
     sessionToken?: string,
     redirectUri = REDIRECT_URI,
     clientId = CLIENT_ID,
+    prompt?: "none" | "select_account",
 ) {
     const url = new URL(`${BASE}/api/auth/oauth2/authorize`);
+    if (prompt) url.searchParams.set("prompt", prompt);
     url.searchParams.set("response_type", "code");
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", redirectUri);
@@ -324,6 +326,108 @@ function gate(path: string, init?: RequestInit) {
         SELF,
     );
 }
+
+const stagingCallback = `${stagingOrigin}/auth/callback`;
+const stagingClient = "pk_internal_staging";
+
+test("only staging can silently reuse a verified Google session", async ({
+    googleSessionToken,
+    sessionToken,
+}) => {
+    const silent = async (token?: string) => {
+        const response = await authorize(
+            token,
+            stagingCallback,
+            stagingClient,
+            "none",
+        );
+        expect(response.status).toBe(302);
+        const target = new URL(response.headers.get("Location") || "", BASE);
+        expect(target.origin + target.pathname).toBe(stagingCallback);
+        return target.searchParams;
+    };
+    expect((await silent(googleSessionToken)).get("code")).toBeTruthy();
+    expect((await silent()).get("error")).toBe("login_required");
+    expect((await silent(sessionToken)).get("error")).toBe(
+        "interaction_required",
+    );
+    const dashboard = await authorize(
+        googleSessionToken,
+        REDIRECT_URI,
+        CLIENT_ID,
+        "none",
+    );
+    const target = new URL(dashboard.headers.get("Location") || "", BASE);
+    expect(target.searchParams.get("error")).toBe("account_selection_required");
+    expect(target.searchParams.has("code")).toBe(false);
+});
+
+test.for(["verified", "cancelled", "unverified"] as const)(
+    "explicit staging sign-in goes straight to Google and returns to staging (%s)",
+    async (result, { googleSessionToken, mocks }) => {
+        await mocks.enable("google", "tinybird");
+        const start = await authorize(
+            result === "cancelled" ? undefined : googleSessionToken,
+            stagingCallback,
+            stagingClient,
+            "select_account",
+        );
+        expect(start.status).toBe(302);
+        const google = new URL(start.headers.get("Location") || "", BASE);
+        expect(google.origin).toBe("https://accounts.google.com");
+        expect(google.searchParams.get("prompt")).toBe("select_account");
+        const callback = new URL(google.searchParams.get("redirect_uri") || "");
+        expect(callback.href).toBe(`${BASE}/api/auth/callback/google`);
+        callback.searchParams.set(
+            "state",
+            google.searchParams.get("state") || "",
+        );
+        if (result === "cancelled")
+            callback.searchParams.set("error", "access_denied");
+        else {
+            if (result === "unverified")
+                mocks.google.state.user.emailVerified = false;
+            callback.searchParams.set("code", "test-code");
+        }
+        const complete = await SELF.fetch(callback, {
+            headers: {
+                Cookie: start.headers.get("Set-Cookie") || "",
+                Accept: "text/html",
+            },
+            redirect: "manual",
+        });
+        expect(complete.status).toBe(302);
+        const target = new URL(complete.headers.get("Location") || "", BASE);
+        expect(target.origin + target.pathname).toBe(stagingCallback);
+        expect(target.searchParams.get("state")).toBe("test-state");
+        expect(target.searchParams.has("code")).toBe(result === "verified");
+        if (result !== "verified")
+            expect(target.searchParams.get("error")).toBe(
+                result === "cancelled" ? "access_denied" : "login_required",
+            );
+    },
+);
+
+test("the Google shortcut requires the registered staging client and callback", async () => {
+    const invalid = await authorize(
+        undefined,
+        REDIRECT_URI,
+        stagingClient,
+        "select_account",
+    );
+    expect(invalid.headers.get("Location")).not.toContain(
+        "accounts.google.com",
+    );
+    const dashboard = await authorize(
+        undefined,
+        REDIRECT_URI,
+        CLIENT_ID,
+        "select_account",
+    );
+    expect(
+        new URL(dashboard.headers.get("Location") || "", BASE).pathname,
+    ).toBe("/app/sign-in");
+});
 
 test("staging Media redirects only image reads to the authenticated site", async () => {
     const media = "https://media.pollinations.dev";

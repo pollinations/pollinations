@@ -237,6 +237,12 @@ describe("model news cards", () => {
             text: "A fee.\n\n- **$1** each",
             link: { label: "Read the docs", href: "https://example.com/d" },
         });
+        // A link wrapped onto its own line stays in its sentence.
+        expect(
+            itemLink(
+                "Download it from\n[the media store](https://example.com).",
+            ).text,
+        ).toBe("Download it from\nthe media store.");
     });
 
     it("puts the endpoint summary first in the API row details", () => {

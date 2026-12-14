@@ -35,7 +35,8 @@ import {
 } from "@shared/registry/sandbox.ts";
 import { useCallback, useEffect, useState } from "react";
 import { genFetch } from "../api.ts";
-import { cliCommand, config, genDocsUrl } from "../config.ts";
+import { config, genDocsUrl } from "../config.ts";
+import { cliCommand } from "../lib/cli-command.ts";
 import { generateFunName } from "../lib/fun-name.ts";
 import { ModelFormRow } from "./community-endpoints/model-form-row.tsx";
 import { ResourceConfirmationContent } from "./community-endpoints/resource-confirmation-content.tsx";

@@ -6,7 +6,7 @@ import {
     type SandboxProvider,
 } from "@shared/registry/sandbox.ts";
 import type { FC, ReactNode } from "react";
-import { cliCommand } from "../config.ts";
+import { cliCommand } from "../lib/cli-command.ts";
 import { CatalogCard } from "./catalog-card.tsx";
 import { BalanceAccessChip } from "./models/model-status-chips.tsx";
 

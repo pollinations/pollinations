@@ -11,7 +11,7 @@ import {
 import { LastEventsPanel } from "../components/pollen/last-events-panel.tsx";
 import { Footnotes } from "../components/pollen/pollen-balance.tsx";
 
-import { cliCommand } from "../config.ts";
+import { cliCommand } from "../lib/cli-command.ts";
 
 function stringArray(value: unknown): string[] | undefined {
     return Array.isArray(value) &&

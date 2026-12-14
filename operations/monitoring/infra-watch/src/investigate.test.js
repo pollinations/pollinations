@@ -44,6 +44,9 @@ test("model cards and sign-up bursts use deterministic updates", () => {
     // A model card saved under a retired kind still gets no AI lines.
     assert.equal(investigates("model:a/model", "PRIMARY_WEAK"), false);
     assert.equal(investigates("signup:farm.com", "SIGNUP_BURST"), false);
+    assert.equal(investigates("memory:gen", "MEMORY_EXCEEDED"), false);
+    assert.equal(investigates("lockout", "LOCKOUT"), false);
+    assert.equal(investigates("memoryFeed", "SOURCE_DOWN"), false);
 });
 
 test("a platform alert's evidence is the alert, without Stripe ids", () => {

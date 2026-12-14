@@ -49,7 +49,10 @@ export const CatalogCard: FC<{
         </div>
     );
     return (
-        <Surface className="flex flex-col gap-3 @min-[38rem]:grid @min-[38rem]:grid-cols-[minmax(0,1fr)_var(--catalog-price-width)] @min-[38rem]:gap-x-6">
+        <Surface
+            data-tooltip-boundary
+            className="flex flex-col gap-3 @min-[38rem]:grid @min-[38rem]:grid-cols-[minmax(0,1fr)_var(--catalog-price-width)] @min-[38rem]:gap-x-6"
+        >
             <div className="flex min-w-0 flex-col gap-2.5 @min-[38rem]:col-start-1 @min-[38rem]:row-start-1 @min-[38rem]:self-start">
                 <div className="flex min-w-0 items-center gap-2.5">
                     {logo && (

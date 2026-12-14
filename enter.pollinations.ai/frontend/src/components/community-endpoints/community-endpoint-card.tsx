@@ -29,6 +29,7 @@ import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { EndpointHealth } from "./endpoint-health.tsx";
 import {
     type CommunityEndpoint,
+    effectiveEndpointRpm,
     type ManagedAgent,
     openWebUiTestableModelId,
     type ProxyCommunityEndpoint,
@@ -53,6 +54,7 @@ export function CommunityEndpointCard({
     onEdit,
     onDelete,
 }: CommunityEndpointCardProps) {
+    const rpm = effectiveEndpointRpm(endpoint);
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
     const filteredByReliability = isPublic && health?.listed === false;
@@ -230,11 +232,11 @@ export function CommunityEndpointCard({
                                 value={endpoint.upstreamModel}
                             />
                         )}
-                        {endpoint.perUserRpm !== null && (
+                        {rpm !== null && (
                             <CommunityDetailRow
                                 icon={<TerminalIcon className="h-3.5 w-3.5" />}
                                 label="Per-user limit"
-                                value={`${endpoint.perUserRpm} RPM/user`}
+                                value={`${rpm} RPM/user`}
                             />
                         )}
                     </>

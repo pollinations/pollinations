@@ -1567,6 +1567,9 @@ export function Playground({
         currentModel &&
         audioTask === "music-and-sound-effects" &&
         supportsAudioLength(currentModel);
+    const audioDurationRange = showsAudioLength
+        ? mediaModelSettings(currentModel).duration
+        : undefined;
     const audioDuration = showsAudioLength
         ? Number(audioLength) || undefined
         : undefined;
@@ -2744,7 +2747,8 @@ export function Playground({
                                             aria-label="Duration in seconds"
                                             type="number"
                                             hideNumberSteppers
-                                            min={0}
+                                            min={audioDurationRange?.min}
+                                            max={audioDurationRange?.max}
                                             step="any"
                                             placeholder={
                                                 currentModel.defaultDuration?.toString() ??

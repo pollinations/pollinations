@@ -33,12 +33,14 @@ import {
     getSessionFromCtx,
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
+import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
 import { removeUserSites } from "./services/sites.ts";
+import { STAGING_GATE } from "./staging-client.ts";
 import {
     captureProductEvent,
     referringSource,
@@ -58,19 +60,21 @@ function isDatabaseError(value: unknown): boolean {
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
 export const ADMIN_USER_IDS = ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv"];
 
-export function isAdminUser(user: {
-    id: string;
-    role?: string | null;
-    banned?: boolean | null;
-}) {
-    return (
-        !user.banned &&
-        (ADMIN_USER_IDS.includes(user.id) ||
-            user.role
-                ?.split(",")
-                .map((role) => role.trim())
-                .includes("admin") === true)
-    );
+function oauthRole(
+    user: {
+        id: string;
+        role?: string | null;
+        banned?: boolean | null;
+    },
+    clientId: unknown,
+) {
+    if (user.banned) return "user";
+    const roles = user.role?.split(",").map((role) => role.trim());
+    if (ADMIN_USER_IDS.includes(user.id) || roles?.includes("admin"))
+        return "admin";
+    if (clientId === STAGING_GATE.clientId && roles?.includes("team"))
+        return "team";
+    return "user";
 }
 
 export function createAuth(
@@ -153,6 +157,7 @@ export function createAuth(
 
     const adminPlugin = admin({
         adminUserIds: ADMIN_USER_IDS,
+        roles: { ...defaultRoles, team: userAc },
         bannedUserMessage: ACCOUNT_RESTRICTED_MESSAGE,
     });
 
@@ -174,8 +179,8 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: ({ user }) => ({
-            role: isAdminUser(user) ? "admin" : "user",
+        customUserInfoClaims: ({ user, jwt }) => ({
+            role: oauthRole(user, jwt.client_id),
         }),
     });
 

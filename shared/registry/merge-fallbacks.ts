@@ -70,11 +70,13 @@ export function mergeFallbacks<
         ];
         merged[parentId] = parentCopy;
 
-        const inheritedDescriptors = Object.getOwnPropertyDescriptors(parent);
-        delete inheritedDescriptors.aliases;
-        delete inheritedDescriptors.fallbacks;
-        delete inheritedDescriptors.fallbackOnly;
-        delete inheritedDescriptors.hidden;
+        const {
+            aliases: _aliases,
+            fallbacks: _fallbacks,
+            fallbackOnly: _fallbackOnly,
+            hidden: _hidden,
+            ...inheritedDescriptors
+        } = Object.getOwnPropertyDescriptors(parent);
 
         for (const [routeId, overrides] of Object.entries(routes)) {
             const routeCopy = Object.defineProperties(

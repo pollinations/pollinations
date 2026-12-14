@@ -40,17 +40,11 @@ export function useModelMonitor(aggregationWindow = "60m") {
     });
     const error = healthError || catalogError;
     const healthRequest = useRef(null);
-    const catalogRequest = useRef(null);
 
     // Fetch model list from gen.pollinations.ai
     const fetchModels = useCallback(async () => {
-        catalogRequest.current?.abort();
-        const controller = new AbortController();
-        catalogRequest.current = controller;
         try {
-            const res = await fetch(MODEL_CATALOG_URL, {
-                signal: controller.signal,
-            });
+            const res = await fetch(MODEL_CATALOG_URL);
             if (!res.ok) {
                 throw new Error(`Catalog error: ${res.status}`);
             }
@@ -63,12 +57,10 @@ export function useModelMonitor(aggregationWindow = "60m") {
                 .filter(Boolean)
                 .sort((a, b) => a.name.localeCompare(b.name));
 
-            if (controller.signal.aborted) return;
             setEndpointStatus({ catalog: true });
             setModels(catalogModels);
             setCatalogError(null);
         } catch (err) {
-            if (controller.signal.aborted) return;
             console.error("Failed to fetch model catalog:", err);
             setEndpointStatus({ catalog: false });
             setCatalogError("Failed to fetch model catalog");
@@ -130,7 +122,6 @@ export function useModelMonitor(aggregationWindow = "60m") {
         return () => {
             clearInterval(interval);
             healthRequest.current?.abort();
-            catalogRequest.current?.abort();
         };
     }, [refresh, pollInterval]);
 

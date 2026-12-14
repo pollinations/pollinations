@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-13T06:13:15.111563+00:00",
+  "generated_at": "2026-12-14T06:13:39.088678+00:00",
   "models": [
     {
       "id": "2026-11-17:deepseek/deepseek-v4.1-flash-1017",
@@ -5033,6 +5033,112 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-13:cloudflare/clef-2",
+      "model_id": "cloudflare/clef-2",
+      "title": "Clef 2",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "decision",
+      "date": "2026-12-13",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "context_length": {
+          "before": null,
+          "after": 65536
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000002532",
+            "promptCachedTokens": "0.0000002532",
+            "promptImageTokens": "0.0000002532"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-13:vllm-sr/d3",
+      "model_id": "vllm-sr/d3",
+      "title": "D3",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-13",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "per_user_rpm": {
+          "before": 30,
+          "after": 20
+        }
+      }
+    },
+    {
+      "id": "2026-12-13:qwen/qwen3guard-gen-8b",
+      "model_id": "qwen/qwen3guard-gen-8b",
+      "title": "Qwen3Guard 8B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-13",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "per_user_rpm": {
+          "before": null,
+          "after": 20
+        }
+      }
+    },
+    {
+      "id": "2026-12-13:respan/span-01-lite",
+      "model_id": "respan/span-01-lite",
+      "title": "Span-01 Lite",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-13",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "per_user_rpm": {
+          "before": null,
+          "after": 20
+        }
+      }
     }
   ],
   "api": [
@@ -5134,6 +5240,97 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-13",
+      "emoji": "🎨",
+      "title": "A home for media",
+      "text": "A media library and dashboard page were added for working with generated media.",
+      "prs": [
+        19657
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "✨",
+      "title": "More Playground controls",
+      "text": "The Playground gained more generation controls. [Open the Playground](https://pollinations.ai/play).",
+      "prs": [
+        19657
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🔗",
+      "title": "Realtime SDK support",
+      "text": "SDK realtime support was added alongside the broader platform update. [Browse the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        19657
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🎵",
+      "title": "Gemini Live routes",
+      "text": "Gemini Live routes were added to the API. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        19657
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🎵",
+      "title": "Transcription routes added",
+      "text": "The API gained transcription routes for audio input. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        19657
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🤖",
+      "title": "Cloudflare Clef 2",
+      "text": "Use the paid-only Clef 2 decision model to score typed questions against text, structured JSON, or images and get probabilities for each option. It accepts text and image input with a 65,536-token context. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22130
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🔗",
+      "title": "Crumb joins Polli",
+      "text": "Connect Crumb 1.7.1+ with `polli harness crumb on`. The adapter leaves Crumb's model packs alone; Crumb selects models with `/model`. [Browse the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22140
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🎯",
+      "title": "Security report Quest",
+      "text": "Send security reports through GitHub private vulnerability reporting. A confirmed and fixed report can earn Quest credit once its severity-rated advisory is published and you accept reporter credit: $2 for low, $10 for medium, or $25 for high or critical.",
+      "prs": [
+        22075,
+        22171
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-13",
+      "emoji": "🔗",
+      "title": "Identify text notices",
+      "text": "Text-route 402 and 403 notices returned as chat replies now include `X-Pollinations-Notice`, so apps can tell them from model answers. JSON, audio, and notice-disabled paths still return plain HTTP errors without that header. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        19295
+      ],
+      "kind": "api"
+    },
     {
       "date": "2026-12-11",
       "emoji": "🤖",
@@ -6500,36 +6697,6 @@
       "text": "Open the relevant guide from a dashboard card, or copy its text into an AI chat. The Keys card picks docs for your key type.",
       "prs": [
         19674
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-13",
-      "emoji": "🤖",
-      "title": "Agents get their own page",
-      "text": "Browse Agents and MCP on dedicated pages. Manage your Agents, Models and Apps together in My listings.",
-      "prs": [
-        18932
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-13",
-      "emoji": "✨",
-      "title": "Browse sandbox starters",
-      "text": "Browse sandbox starter templates and prices without signing in. Sign in to create a sandbox or view yours.",
-      "prs": [
-        18932
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-13",
-      "emoji": "🔗",
-      "title": "Keys in two tabs",
-      "text": "Switch between Secret and App keys in one card. Open the App tab directly with `/keys?tab=app`. [Open Keys](https://enter.pollinations.ai/keys).",
-      "prs": [
-        18932
       ],
       "kind": "product"
     }

@@ -1026,7 +1026,7 @@ describe("FLUX.2 image billing", () => {
                 ruleId: "replicate.flux_2_pro.run.v1",
                 units: 1,
                 cost: 0.015,
-                price: 0.01125,
+                price: 0.015,
             },
         ]);
     });

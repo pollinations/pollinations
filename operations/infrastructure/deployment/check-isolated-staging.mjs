@@ -83,7 +83,7 @@ if (process.argv.includes("--login")) {
         `${enter}/error?error=staging_is_invite-only&next=discard`,
         302,
     );
-    assert.equal(refusal.headers.get("location"), `${gate}?next=invite`);
+    assert.equal(refusal.headers.get("location"), `${gate}?next=error`);
     for (const provider of ["github", "google"]) {
         const interrupted = await check(
             `${enter}/api/auth/callback/${provider}`,

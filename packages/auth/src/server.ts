@@ -393,10 +393,10 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         ]);
     }
 
-    async function getUser(
+    async function getAccess(
         request: Request,
         onSessionRefresh?: (value: string) => void,
-    ): Promise<PollinationsUser | null> {
+    ): Promise<{ user: PollinationsUser; validUntil: number } | null> {
         const value = cookieValue(
             request,
             requestCookieName(request, SESSION_COOKIE),
@@ -464,17 +464,33 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     ),
                 );
             }
+            // A downstream pass must never extend the cached role check.
+            const validUntil = Math.min(
+                session.exp,
+                session.checkedAt + REVALIDATE_SECONDS,
+            );
+            if (validUntil * 1000 <= Date.now()) return null;
             return {
-                sub: session.sub,
-                email: normalizeEmail(session.email),
-                name: session.name,
-                picture: session.picture,
-                preferred_username: session.preferred_username,
+                validUntil,
+                user: {
+                    sub: session.sub,
+                    email: normalizeEmail(session.email),
+                    name: session.name,
+                    picture: session.picture,
+                    preferred_username: session.preferred_username,
+                },
             };
         } catch (error) {
             if (error instanceof AuthUnavailableError) throw error;
             return null;
         }
+    }
+
+    async function getUser(
+        request: Request,
+        onSessionRefresh?: (value: string) => void,
+    ) {
+        return (await getAccess(request, onSessionRefresh))?.user ?? null;
     }
 
     async function handle(request: Request): Promise<Response | null> {
@@ -550,5 +566,5 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         return null;
     }
 
-    return { getUser, handle };
+    return { getAccess, getUser, handle };
 }

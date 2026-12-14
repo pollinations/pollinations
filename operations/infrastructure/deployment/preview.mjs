@@ -149,10 +149,7 @@ async function dashboard(request, env, ctx, pass) {
                 status: 403,
                 headers: { ...headers, "X-Staging-Team-Required": "1" },
             });
-        const invite =
-            pathname === "/error" &&
-            url.searchParams.get("error") === "staging_is_invite-only";
-        const next = invite ? "invite" : pathname.slice(1);
+        const next = pathname.slice(1);
         return new Response(null, {
             status: 302,
             headers: { ...headers, Location: `${gate}?next=${next}` },

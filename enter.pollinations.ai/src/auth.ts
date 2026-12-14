@@ -19,7 +19,11 @@ import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { AUTH_TRUSTED_ORIGINS, STAGING_WORKERS } from "@shared/public-urls.ts";
+import {
+    AUTH_TRUSTED_ORIGINS,
+    isIsolatedStaging,
+    STAGING_WORKERS,
+} from "@shared/public-urls.ts";
 import {
     type BetterAuthOptions,
     type BetterAuthPlugin,
@@ -60,6 +64,10 @@ function isDatabaseError(value: unknown): boolean {
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
 
+function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
+    return session?.googleVerified === true && !session.impersonatedBy;
+}
+
 function oauthRole(
     user: {
         id: string;
@@ -82,9 +90,7 @@ export function createAuth(
     onError?: (message: string) => void,
 ) {
     const db = drizzle(env.DB);
-    const isolatedStaging =
-        env.ENVIRONMENT === "staging" &&
-        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter;
+    const isolatedStaging = isIsolatedStaging(env);
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
     // createAuth is request-scoped. Only the Google callback can set this.
@@ -185,9 +191,7 @@ export function createAuth(
         postLogin: {
             page: "/app/sign-in",
             consentReferenceId: () => undefined,
-            shouldRedirect: ({ session }) =>
-                session.googleVerified !== true ||
-                Boolean(session.impersonatedBy),
+            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
         },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
@@ -219,12 +223,7 @@ export function createAuth(
                     ),
                 )
                 .get();
-            return {
-                role:
-                    session?.googleVerified && !session.impersonatedBy
-                        ? role
-                        : "user",
-            };
+            return { role: isVerifiedGoogleSession(session) ? role : "user" };
         },
     });
 

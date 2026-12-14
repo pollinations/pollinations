@@ -17,7 +17,6 @@ const passOptions = {
     secure: true,
     sameSite: "Lax",
 } as const;
-const passSeconds = 60;
 
 const imageId = /^[a-f0-9]{64}$/;
 type Service = { fetch(request: Request): Promise<Response> };
@@ -121,11 +120,11 @@ export async function stagingRequest(
     } else if (request.method !== "GET" && request.method !== "HEAD")
         return new Response(null, { status: 404, headers });
     try {
-        const user = await auth.getUser(request, (cookie) =>
+        const access = await auth.getAccess(request, (cookie) =>
             headers.append("Set-Cookie", cookie),
         );
-        if (renew && !user) return new Response(null, { status: 401, headers });
-        if (!user) {
+        if (!access) {
+            if (renew) return new Response(null, { status: 401, headers });
             if (
                 !enter &&
                 url.pathname !== "/" &&
@@ -140,21 +139,21 @@ export async function stagingRequest(
                 "Set-Cookie",
                 await serializeSigned(
                     passName,
-                    String(Date.now() + passSeconds * 1000),
+                    String(access.validUntil * 1000),
                     passKey,
-                    { ...passOptions, maxAge: passSeconds },
+                    {
+                        ...passOptions,
+                        maxAge:
+                            access.validUntil - Math.floor(Date.now() / 1000),
+                    },
                 ),
             );
             if (renew) return new Response(null, { status: 204, headers });
             const page = url.searchParams.get("next");
-            // Preserve the invite refusal after a slow Google account choice.
-            // Never forward arbitrary callback parameters to Enter.
             const path =
-                page === "invite"
-                    ? "error?error=staging_is_invite-only"
-                    : page !== null && enterPages.includes(`/${page}`)
-                      ? page
-                      : "account";
+                page !== null && enterPages.includes(`/${page}`)
+                    ? page
+                    : "account";
             headers.set("Location", `${STAGING_WORKERS.enter}/${path}`);
             return new Response(null, { status: 302, headers });
         }

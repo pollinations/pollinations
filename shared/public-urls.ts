@@ -5,6 +5,17 @@ export const STAGING_WORKERS = {
     media: "https://media.pollinations.dev",
 } as const;
 
+export function isIsolatedStaging(env: {
+    ENVIRONMENT?: string;
+    BETTER_AUTH_URL?: string;
+}) {
+    return (
+        env.ENVIRONMENT === "staging" &&
+        !!env.BETTER_AUTH_URL &&
+        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter
+    );
+}
+
 export const PUBLIC_URL_PROFILES = {
     pollinations: {
         root: "https://pollinations.ai",

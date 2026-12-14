@@ -511,6 +511,21 @@ it("encrypts the identity token and rejects a session after admin access is revo
     expect(await auth.getUser(request)).toBeNull();
 });
 
+it("caps access at the session expiry when less than a minute remains", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const auth = createPollinationsAuth({ ...config, fetch: userUpstream() });
+    const session = await authenticatedSession(auth);
+    const { exp } = flowFromCookie(session.split(".")[0]);
+    if (!exp) throw new Error("Missing session expiry");
+    const request = new Request("https://kpi.pollinations.ai/auth/session", {
+        headers: { Cookie: `pollinations_session=${session}` },
+    });
+    vi.setSystemTime(exp * 1000 - 5000);
+    expect((await auth.getAccess(request))?.validUntil).toBe(exp);
+    vi.setSystemTime(exp * 1000);
+    expect(await auth.getAccess(request)).toBeNull();
+});
+
 it("reuses a checked cookie for 60 seconds and renews it without extending expiry", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const upstream = userUpstream();

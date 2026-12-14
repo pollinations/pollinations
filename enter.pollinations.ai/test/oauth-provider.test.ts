@@ -590,10 +590,11 @@ test.for(["admin", "team", "user,team", "user"])(
         expect(enter.status).toBe(302);
         const destination = new URL(enter.headers.get("Location") ?? "");
         expect(destination.href).toBe(`${enterOrigin}/keys`);
-        const refusal = await gate("/auth/enter?next=invite", { headers });
-        expect(refusal.headers.get("Location")).toBe(
-            `${enterOrigin}/error?error=staging_is_invite-only`,
-        );
+        // Only registered pages can be carried through the team gate.
+        const removed = await gate("/auth/enter?next=invite", { headers });
+        expect(removed.headers.get("Location")).toBe(`${enterOrigin}/account`);
+        const error = await gate("/auth/enter?next=error", { headers });
+        expect(error.headers.get("Location")).toBe(`${enterOrigin}/error`);
         expect(
             (
                 await gate("/auth/enter?next=//example.com", { headers })
@@ -612,10 +613,12 @@ test.for(["admin", "team", "user,team", "user"])(
             "Secure",
             "HttpOnly",
             "SameSite=Lax",
-            "Max-Age=60",
             "Domain=pollinations.dev",
         ])
             expect(pass).toContain(attribute);
+        const lifetime = Number(pass.match(/Max-Age=(\d+)/)?.[1]);
+        expect(lifetime).toBeGreaterThan(0);
+        expect(lifetime).toBeLessThanOrEqual(60);
         const proof = pass.split(";")[0];
         expect(decodeURIComponent(proof)).toMatch(
             /^__Secure-staging_enter=\d+\.[^;]+$/,
@@ -655,7 +658,21 @@ test.for(["admin", "team", "user,team", "user"])(
                 .where(eq(schema.user.email, "test@example.com"));
             vi.useFakeTimers({ toFake: ["Date"] });
             try {
-                vi.setSystemTime(Date.now() + 60_000);
+                // A late renewal must not start another minute of access.
+                const deadline = Number(proof.split("=")[1].split(".")[0]);
+                vi.setSystemTime(deadline - 1000);
+                const late = await gate("/auth/enter", {
+                    method: "POST",
+                    headers: { ...headers, Origin: enterOrigin },
+                });
+                expect(late.status).toBe(204);
+                const latePass = late.headers
+                    .getSetCookie()
+                    .find((c) => c.startsWith("__Secure-staging_enter="));
+                expect(latePass).toContain("Max-Age=1;");
+                expect(latePass?.split(";")[0]).toBe(proof);
+                expect((await check(proof)).status).toBe(204);
+                vi.setSystemTime(deadline);
                 expect((await check(proof)).status).toBe(403);
                 expect(
                     (

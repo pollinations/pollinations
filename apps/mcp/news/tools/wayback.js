@@ -22,7 +22,9 @@ export const wayback = [
                 filter: "statuscode:200",
                 collapse: "digest",
                 limit: String(-limit),
-                fastLatest: "true",
+                // Without a lower bound, the fast lookup starts in the
+                // latest index block, which may be entirely after `to`.
+                fastLatest: to && !from ? "false" : "true",
             });
             if (from) params.set("from", from);
             if (to) params.set("to", to);

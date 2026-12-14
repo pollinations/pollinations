@@ -1604,30 +1604,6 @@ function replayable(request: Request) {
         : null;
 }
 
-// E2B answers 502 "The sandbox was not found" for a paused or killed sandbox,
-// with no body to a HEAD.
-const sandboxNotFound = async (request: Request, response: Response) =>
-    response.status === 502 &&
-    (request.method === "HEAD" ||
-        (await firstBytes(response)).includes("sandbox was not found"));
-
-// E2B's answer is a line; an app's own 502 can be long, or never end.
-async function firstBytes(response: Response) {
-    const reader = response.clone().body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    const read = async () => {
-        while (reader && text.length < 4096) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            text += decoder.decode(value, { stream: true });
-        }
-    };
-    await Promise.race([read(), scheduler.wait(1000)]);
-    reader?.cancel().catch(() => {});
-    return text;
-}
-
 // Serves a port that isn't shared, as E2B's own host does. A request to a
 // paused sandbox created with `autoResume` resumes it, as E2B's auto-resume
 // does: paid by the key that created it, serialized so simultaneous visitors
@@ -1645,7 +1621,9 @@ async function sendResuming(
     if (!autoResume) return send(request, origin);
     const replay = replayable(request);
     const response = await send(request, origin);
-    if (!(await sandboxNotFound(request, response))) return response;
+    // E2B's edge answers a paused sandbox with its own 502 page, and so may
+    // an app: the provider says which.
+    if (response.status !== 502) return response;
     const resumed = await resume(
         env,
         sandboxID,
@@ -1799,12 +1777,17 @@ async function forwardPort(
             : await wake();
     if (woken instanceof Response) return woken;
     noteRequestActivity(env, ctx, sandboxID);
-    // A sandbox stopped inside the cached lease: paused idle or by its owner,
-    // or killed. A request that can be sent again wakes it and tries again;
-    // any other, the next one.
     const replay = woken === cached ? replayable(request) : null;
     const response = await send(request, woken.origin, woken.token);
-    if (woken !== cached || !(await sandboxNotFound(request, response))) {
+    // E2B answers 502 "The sandbox was not found" for a sandbox that stopped
+    // inside the cached lease: paused idle or by its owner, or killed. A
+    // request that can be sent again wakes it and tries again; any other, the
+    // next one.
+    if (
+        woken !== cached ||
+        response.status !== 502 ||
+        !(await response.clone().text()).includes("sandbox was not found")
+    ) {
         return response;
     }
     wokenPorts.delete(key);

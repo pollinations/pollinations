@@ -73,6 +73,9 @@ function stubE2b() {
     const events: Record<string, unknown>[] = [];
     const files: WrittenFile[] = [];
     const portRequests: PortRequest[] = [];
+    // Gen reaching a paused sandbox's port sometimes gets Cloudflare's own
+    // HTML 502 page, not E2B's JSON (seen on staging, 14 Dec 2026).
+    const edge = { htmlFor502: false };
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
         const request = new Request(input, init);
@@ -105,6 +108,12 @@ function stubE2b() {
         if (port) {
             const sandbox = sandboxes.find((s) => s.sandboxID === port[2]);
             if (sandbox?.state !== "running") {
+                if (edge.htmlFor502) {
+                    return new Response("<!DOCTYPE html><title>502</title>", {
+                        status: 502,
+                        headers: { "content-type": "text/html" },
+                    });
+                }
                 return Response.json(
                     {
                         sandboxId: port[2],
@@ -281,6 +290,7 @@ function stubE2b() {
         sandboxes,
         files,
         portRequests,
+        edge,
         leases: () => events.filter((e) => e.eventType === "sandbox.lease"),
     };
 }
@@ -2079,6 +2089,7 @@ test("like E2B's autoResume, any request to a paused sandbox's port resumes it o
     ).toMatchObject({ lifecycle: { onTimeout: "pause", autoResume: true } });
     const host = `4000-${sandboxID}.pollinations.app`;
     const plain = { headers: { "x-pollinations-secret": "" } };
+    e2b.edge.htmlFor502 = true;
 
     // Running, it is served as before, and a request buys nothing.
     expect(await (await visit(host, "/", plain)).text()).toBe(

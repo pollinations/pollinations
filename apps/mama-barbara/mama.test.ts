@@ -301,7 +301,11 @@ test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds 
 
         await assert.rejects(
             runInBox(
-                { sandboxID: "abc.evil.com#", domain: "e2b.app", envdAccessToken: "tok" },
+                {
+                    sandboxID: "abc.evil.com#",
+                    domain: "e2b.app",
+                    envdAccessToken: "tok",
+                },
                 "echo hi",
                 {},
             ),
@@ -309,7 +313,11 @@ test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds 
         );
         await assert.rejects(
             runInBox(
-                { sandboxID: "sbx_123", domain: "evil.com/path#", envdAccessToken: "tok" },
+                {
+                    sandboxID: "sbx_123",
+                    domain: "evil.com/path#",
+                    envdAccessToken: "tok",
+                },
                 "echo hi",
                 {},
             ),
@@ -334,7 +342,11 @@ test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds 
         }) as typeof fetch;
 
         await assert.rejects(
-            runInBox({ sandboxID: "sbx_123", domain: "e2b.app" }, "echo hi", {}),
+            runInBox(
+                { sandboxID: "sbx_123", domain: "e2b.app" },
+                "echo hi",
+                {},
+            ),
             new RegExp(`exceeded ${MAX_ENVD_RESPONSE_BYTES} bytes`),
         );
         assert.equal(cancelled, true);
@@ -348,7 +360,11 @@ test("runInBox validates sandboxID/domain, sets timeout/redirect guards, bounds 
             return new Response(badFrame, { status: 200 });
         }) as typeof fetch;
         await assert.rejects(
-            runInBox({ sandboxID: "sbx_123", domain: "e2b.app" }, "echo hi", {}),
+            runInBox(
+                { sandboxID: "sbx_123", domain: "e2b.app" },
+                "echo hi",
+                {},
+            ),
             /truncated Connect-RPC frame/,
         );
     } finally {

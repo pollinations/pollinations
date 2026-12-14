@@ -60,25 +60,35 @@ export function mergeFallbacks<
             merged[parentId] = parent;
             continue;
         }
-        merged[parentId] = {
-            ...parent,
-            fallbacks: [...Object.keys(routes), ...(parent.fallbacks ?? [])],
-        };
-        const {
-            aliases: _aliases,
-            fallbacks: _fallbacks,
-            fallbackOnly: _fallbackOnly,
-            hidden: _hidden,
-            ...inherited
-        } = parent;
+        const parentCopy = Object.defineProperties(
+            {},
+            Object.getOwnPropertyDescriptors(parent),
+        ) as ModelDefinition;
+        parentCopy.fallbacks = [
+            ...Object.keys(routes),
+            ...(parent.fallbacks ?? []),
+        ];
+        merged[parentId] = parentCopy;
+
+        const inheritedDescriptors = Object.getOwnPropertyDescriptors(parent);
+        delete inheritedDescriptors.aliases;
+        delete inheritedDescriptors.fallbacks;
+        delete inheritedDescriptors.fallbackOnly;
+        delete inheritedDescriptors.hidden;
+
         for (const [routeId, overrides] of Object.entries(routes)) {
-            merged[routeId] = {
-                ...inherited,
-                ...overrides,
-                aliases: [],
-                hidden: true,
-                fallbackOnly: true,
-            };
+            const routeCopy = Object.defineProperties(
+                {},
+                inheritedDescriptors,
+            ) as ModelDefinition;
+            Object.defineProperties(
+                routeCopy,
+                Object.getOwnPropertyDescriptors(overrides),
+            );
+            routeCopy.aliases = [];
+            routeCopy.hidden = true;
+            routeCopy.fallbackOnly = true;
+            merged[routeId] = routeCopy;
         }
     }
     return merged as Merged<TBase, TFallbacks>;

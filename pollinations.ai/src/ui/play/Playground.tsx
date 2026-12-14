@@ -105,6 +105,7 @@ import { MediaModelOption } from "./MediaModelOption";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
+    resolveVisualSeed,
 } from "./media-model-settings";
 import {
     audioConstraintError,
@@ -1716,7 +1717,7 @@ export function Playground({
         : {};
     // A blank field sends the shown random seed. It changes only after a
     // success, so resending a failed run reuses the same generation and cache.
-    const requestSeed = Number(seed) || autoSeed;
+    const requestSeed = resolveVisualSeed(seed, autoSeed);
     // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
@@ -2931,7 +2932,7 @@ export function Playground({
                                                 <InfoTip
                                                     label="About seed"
                                                     tapEnabled
-                                                    content="A positive integer up to 2,147,483,647 (10 digits). Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
+                                                    content="A whole number from 0 to 2,147,483,647. Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
                                                 />
                                             </span>
                                         }
@@ -2943,7 +2944,7 @@ export function Playground({
                                             className="max-w-40"
                                             type="number"
                                             hideNumberSteppers
-                                            min={1}
+                                            min={0}
                                             max={2147483647}
                                             step={1}
                                             placeholder={String(autoSeed)}

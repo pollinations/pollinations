@@ -7,7 +7,18 @@ export const id = "deepseek/deepseek-v4.1-flash-1017";
 export default {
     // Azure accepts none, high and max for reasoning_effort.
     supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-    aliases: [],
+    // Azure retired V4 Flash 0731 (2026-12-03) and V4.1 Flash (2026-12-15);
+    // their IDs and aliases now call this release.
+    aliases: [
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek-v4",
+        "deepseek-v4-flash",
+        "deepseek-v4-lite",
+        "deepseek-lite",
+        "deepseek-flash",
+        "deepseek",
+    ],
     provider: "azure",
     publisher: "DeepSeek",
     category: "text",

@@ -456,15 +456,50 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<string> {
-        const response = await this.image(prompt, options);
-        if (!response.url) {
+        return this.fetchMediaUrl(
+            prompt,
+            () => this.buildImageUrl(prompt, options),
+            this.imageTimeout,
+            options.signal,
+            "Image",
+        );
+    }
+
+    private async fetchMediaUrl(
+        prompt: string,
+        buildUrl: () => string,
+        timeout: number,
+        signal: AbortSignal | undefined,
+        kind: "Image" | "Video",
+    ): Promise<string> {
+        if (!prompt || typeof prompt !== "string") {
             throw new PollinationsError(
-                'Image response did not include a stored media URL (rel="enclosure" Link header)',
-                "NO_IMAGE_URL",
-                502,
+                "Prompt is required and must be a string",
+                "INVALID_INPUT",
+                400,
             );
         }
-        return response.url;
+        return fetchWithTimeout(
+            buildUrl(),
+            { headers: this.getHeaders() },
+            timeout,
+            signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                const storedUrl = response.headers
+                    .get("link")
+                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
+                void response.body?.cancel().catch(() => undefined);
+                if (!storedUrl) {
+                    throw new PollinationsError(
+                        `${kind} response did not include a stored media URL (rel="enclosure" Link header)`,
+                        kind === "Image" ? "NO_IMAGE_URL" : "NO_VIDEO_URL",
+                        502,
+                    );
+                }
+                return storedUrl;
+            },
+        );
     }
 
     /**
@@ -748,15 +783,13 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<string> {
-        const response = await this.video(prompt, options);
-        if (response.url === undefined) {
-            throw new PollinationsError(
-                'Video response did not include a stored media URL (rel="enclosure" Link header)',
-                "NO_VIDEO_URL",
-                502,
-            );
-        }
-        return response.url;
+        return this.fetchMediaUrl(
+            prompt,
+            () => this.buildVideoUrl(prompt, options),
+            this.videoTimeout,
+            options.signal,
+            "Video",
+        );
     }
 
     /**

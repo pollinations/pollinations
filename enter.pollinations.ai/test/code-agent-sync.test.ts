@@ -198,8 +198,7 @@ describe("code agent sync", () => {
             success: key !== "agent-sync:all",
         }));
         const flooded = { ...bindings, ACTION_RATE_LIMITER: { limit } };
-        const upstream = vi.fn();
-        vi.stubGlobal("fetch", upstream);
+        vi.stubGlobal("fetch", vi.fn());
 
         expect((await sync(id, undefined, flooded)).status).toBe(401);
         expect((await sync(id, unscoped.key, flooded)).status).toBe(403);
@@ -209,7 +208,7 @@ describe("code agent sync", () => {
         const response = await sync(id, owner.key, flooded);
         expect(response.status).toBe(429);
         expect(response.headers.get("Retry-After")).toBe("60");
-        expect(upstream).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
     });
 });
 

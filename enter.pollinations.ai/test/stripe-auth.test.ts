@@ -1,7 +1,8 @@
 import { env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { expect, test } from "./fixtures.ts";
+import { expect } from "vitest";
+import { test } from "./fixtures.ts";
 
 test("PATCH /api/stripe/auto-top-up rejects cross-subdomain cookie requests (CSRF)", async ({
     sessionToken,

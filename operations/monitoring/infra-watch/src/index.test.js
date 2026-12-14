@@ -2302,7 +2302,7 @@ it("reads at most 5 accounts' holds a run, keeps unchecked card accounts and che
     expect(await lockout()).toBeUndefined();
 });
 
-it("gives the slot for a new account to each waiting account in turn, whatever their refusal ranking", async () => {
+it("gives the slot for a new account to each waiting account in turn, however the top 10 change", async () => {
     const stub = watch();
     const card = ["c1", "c2", "c3", "c4"].map((user_id) => ({
         user_id,
@@ -2311,23 +2311,26 @@ it("gives the slot for a new account to each waiting account in turn, whatever t
         oldest: 1,
     }));
     const read = [];
-    for (let minute = 0; minute < 4; minute++) {
-        // The two waiting accounts swap places in the ranking every minute.
+    for (let run = 0; run < 6; run++) {
+        // "m" stays refused while the ranking and the edge of the top 10
+        // change every run.
         world.refused =
-            minute % 2
+            run % 2
                 ? [
-                      { user_id: "locked", refusals: 7 },
-                      { user_id: "busy", refusals: 6 },
+                      { user_id: "z", refusals: 9 },
+                      { user_id: "m", refusals: 6 },
+                      { user_id: "n", refusals: 5 },
                   ]
                 : [
-                      { user_id: "busy", refusals: 6 },
-                      { user_id: "locked", refusals: 5 },
+                      { user_id: "a", refusals: 9 },
+                      { user_id: "m", refusals: 5 },
+                      { user_id: "n", refusals: 4 },
                   ];
-        const { rows } = await stub.lockouts(card, minute * 60_000);
+        const { rows } = await stub.lockouts(card);
         expect(rows).toHaveLength(5);
         read.push(rows.find((r) => !r.user_id.startsWith("c")).user_id);
     }
-    expect(read).toEqual(["busy", "locked", "busy", "locked"]);
+    expect(read).toEqual(["a", "m", "n", "z", "a", "m"]);
 });
 
 it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {

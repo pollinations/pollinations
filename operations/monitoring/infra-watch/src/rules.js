@@ -1267,7 +1267,14 @@ function impactRows({ kind, closedAt, info: latest, peak }) {
                 : []),
         ];
     if (kind === "LOCKOUT") {
-        const shown = info.accounts.slice(0, MAX_LOCKOUTS);
+        // The most refused first, steady while the checks take turns.
+        const shown = info.accounts
+            .toSorted(
+                (a, b) =>
+                    (b.refusals ?? -1) - (a.refusals ?? -1) ||
+                    a.user_id.localeCompare(b.user_id),
+            )
+            .slice(0, MAX_LOCKOUTS);
         return [
             closed
                 ? [

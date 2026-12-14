@@ -1176,6 +1176,13 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(red.color, 0xe24b4a);
     assert.match(plain(red.text), /ACCOUNTS 4 refused every paid request/);
     assert.match(plain(red.text), /\+1 more/);
+    // The checks take turns and reorder the accounts; the card stays put.
+    const turned = renderCard("lockout", {
+        kind: "LOCKOUT",
+        openedAt: 0,
+        info: { ...many.lockout, accounts: many.lockout.accounts.toReversed() },
+    });
+    assert.equal(turned.text, red.text);
 });
 
 test("rolling memory counts keep the peak, escalation and recovery without counting unchanged polls", () => {

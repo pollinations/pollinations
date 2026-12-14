@@ -306,7 +306,7 @@ export class Watch extends DurableObject {
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
             this.memory(now),
-            this.lockouts(saved.open?.lockout?.info.accounts, now),
+            this.lockouts(saved.open?.lockout?.info.accounts),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -808,19 +808,22 @@ export class Watch extends DurableObject {
     // expires. Check D1 before declaring a quiet account recovered.
     // At most LOCKOUT_READS lookups a run: a crash can put many accounts on
     // the card just when D1 struggles. Card accounts not checked this run keep
-    // their last reading and come first next run; one slot stays for a new
-    // account, taken in turn by minute.
-    async lockouts(previous = [], now = Date.now()) {
+    // their last reading and come first next run; one slot stays for new
+    // accounts, taken in id order after the last one read (the top 10 change
+    // between runs, so a position in them would skip accounts).
+    async lockouts(previous = []) {
         const refused = await this.tinybird("infra_watch_request_limit");
         if (!refused) return { rows: null, source: "Tinybird" };
         const refusals = (id) =>
             refused.find((r) => r.user_id === id)?.refusals ?? null;
-        // By id: the refusal ranking changes between runs and would undo
-        // the turns.
         const fresh = refused
             .filter((r) => !previous.some((a) => a.user_id === r.user_id))
             .sort((a, b) => a.user_id.localeCompare(b.user_id));
-        const turn = Math.floor(now / 60_000) % (fresh.length || 1);
+        const last = (await this.ctx.storage.get("lockoutTurn")) ?? "";
+        const turn = Math.max(
+            0,
+            fresh.findIndex((r) => r.user_id.localeCompare(last) > 0),
+        );
         const check = [
             ...previous.slice(0, LOCKOUT_READS - (fresh.length ? 1 : 0)),
             ...fresh.slice(turn),
@@ -838,6 +841,8 @@ export class Watch extends DurableObject {
                         .bind(user_id)
                         .first()),
                 });
+            const read = check.filter((r) => fresh.includes(r)).at(-1);
+            if (read) await this.ctx.storage.put("lockoutTurn", read.user_id);
             return { rows };
         } catch (error) {
             console.error(`lockouts: ${error.message}`);

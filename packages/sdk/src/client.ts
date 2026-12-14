@@ -2346,7 +2346,15 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                return response.json() as Promise<Site>;
+                const data = (await response.json()) as Site;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid deploy site response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

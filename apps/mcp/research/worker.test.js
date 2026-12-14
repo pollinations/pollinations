@@ -125,6 +125,8 @@ test("RFC tools distinguish Datatracker modification time from publication and e
                         title: "HTTP Semantics",
                         time: "2026-01-01",
                         abstract: "HTTP",
+                        std_level: "/api/v1/name/stdlevelname/std/",
+                        stream: "/api/v1/name/streamname/ietf/",
                     },
                 ],
             });
@@ -146,6 +148,8 @@ test("RFC tools distinguish Datatracker modification time from publication and e
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).rfcs[0].modifiedAt, "2026-01-01");
     assert.equal(value(result).rfcs[0].rfc, 9110);
+    assert.equal(value(result).rfcs[0].stdLevel, "Internet Standard");
+    assert.equal(value(result).rfcs[0].stream, "ietf");
     result = await call(c, "rfc_metadata", { rfc: 9110 });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).pubDate, "June 2022");

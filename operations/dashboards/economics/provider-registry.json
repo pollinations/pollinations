@@ -1045,6 +1045,7 @@
     "mistral-4": "mistralai/mistral-small-4"
   },
   "retiredModels": [
+    "subquadratic/subq-snap-1.2",
     "kimi-k2-thinking",
     "chickytutor",
     "claude-legacy",

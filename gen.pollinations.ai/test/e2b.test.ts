@@ -33,6 +33,7 @@ type Sandbox = {
     secure?: boolean;
     autoPause?: boolean;
     autoResume?: unknown;
+    lifecycle?: { onTimeout: string; autoResume: boolean };
     // What the fake's metrics report.
     cpuUsedPct?: number;
 };
@@ -176,6 +177,10 @@ function stubE2b() {
                 secure: body.secure,
                 autoPause: body.autoPause,
                 autoResume: body.autoResume,
+                lifecycle: {
+                    onTimeout: body.autoPause ? "pause" : "kill",
+                    autoResume: false,
+                },
             };
             sandboxes.push(sandbox);
             return Response.json(
@@ -2068,6 +2073,10 @@ test("like E2B's autoResume, any request to a paused sandbox's port resumes it o
         autoPause: true,
         metadata: { app: "web", pollinations_auto_resume: owner.id },
     });
+    // E2B's SDK `getInfo()` still reports it on.
+    expect(
+        await (await call(owner.key, `/sandboxes/${sandboxID}`)).json(),
+    ).toMatchObject({ lifecycle: { onTimeout: "pause", autoResume: true } });
     const host = `4000-${sandboxID}.pollinations.app`;
     const plain = { headers: { "x-pollinations-secret": "" } };
 

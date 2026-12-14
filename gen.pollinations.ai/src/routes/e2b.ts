@@ -131,6 +131,7 @@ type SandboxDetail = {
     state: "running" | "paused";
     idleTimeout?: number;
     metadata?: Record<string, string>;
+    lifecycle?: { onTimeout: string; autoResume: boolean };
 };
 
 type NewSandbox = {
@@ -274,7 +275,15 @@ async function showKeeps(env: CloudflareBindings, sandboxes: SandboxDetail[]) {
               )
         : [];
     const byId = new Map(keeps.map((keep) => [keep.sandboxId, keep]));
-    return sandboxes.map((sandbox) => {
+    return sandboxes.map((found) => {
+        // Gen resumes the sandbox, not E2B, which so reports it off.
+        const sandbox =
+            found.lifecycle && found.metadata?.[AUTO_RESUME_KEY]
+                ? {
+                      ...found,
+                      lifecycle: { ...found.lifecycle, autoResume: true },
+                  }
+                : found;
         const keep = byId.get(sandbox.sandboxID);
         if (!keep) return sandbox;
         return {
@@ -1607,12 +1616,15 @@ async function firstBytes(response: Response) {
     const reader = response.clone().body?.getReader();
     const decoder = new TextDecoder();
     let text = "";
-    while (reader && text.length < 4096) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value, { stream: true });
-    }
-    await reader?.cancel();
+    const read = async () => {
+        while (reader && text.length < 4096) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            text += decoder.decode(value, { stream: true });
+        }
+    };
+    await Promise.race([read(), scheduler.wait(1000)]);
+    reader?.cancel().catch(() => {});
     return text;
 }
 
@@ -1634,24 +1646,24 @@ async function sendResuming(
     const replay = replayable(request);
     const response = await send(request, origin);
     if (!(await sandboxNotFound(request, response))) return response;
-    let resuming = resumes.get(sandboxID);
-    if (!resuming) {
-        const payer = autoResume === owner ? null : autoResume;
-        resuming = resume(env, sandboxID, port, owner, payer).finally(() =>
-            resumes.delete(sandboxID),
-        );
-        resumes.set(sandboxID, resuming);
-    }
-    const resumed = await resuming;
-    if (resumed !== true) return resumed.clone();
-    return replay ? send(request, origin, undefined, replay.body) : response;
+    const resumed = await resume(
+        env,
+        sandboxID,
+        port,
+        owner,
+        autoResume === owner ? null : autoResume,
+    );
+    if (resumed instanceof Response) return resumed;
+    // A sandbox already running was resumed by another visitor, or its app
+    // answered like that: only a request safe to repeat is sent again.
+    const repeat =
+        resumed === "resumed" || ["GET", "HEAD"].includes(request.method);
+    return replay && repeat
+        ? send(request, origin, undefined, replay.body)
+        : response;
 }
 
-// The visitors this isolate has waiting on a sandbox's resume share it.
-const resumes = new Map<string, Promise<Response | true>>();
-
-// Resumes a paused sandbox for sendResuming: true once it runs, or the
-// refusal to send instead.
+// Resumes a paused sandbox for sendResuming, or says it runs, or refuses.
 async function resume(
     env: CloudflareBindings,
     sandboxID: string,
@@ -1659,28 +1671,27 @@ async function resume(
     owner: string,
     apiKeyId: string | null,
 ) {
-    // Only a paused sandbox resumes: not a killed one, nor a running one whose
-    // own app answered like that.
+    // Only a paused sandbox resumes: not a killed one, nor a running one.
     const sandbox = await getSandbox(env, sandboxID);
     if (!sandbox) {
         gensSandboxes.delete(sandboxID);
         return notGens();
     }
     if (sandbox.state === "running") {
-        // Resumed by another visitor since, or its app answered like that:
-        // send once more, and look again only after 30 seconds.
+        // Look again only after 30 seconds, so 502s from a running sandbox,
+        // as to a HEAD with nothing listening, cost no E2B call each.
         gensSandboxes.set(sandboxID, {
             sandbox: { owner },
             until: Math.min(Date.parse(sandbox.endAt), Date.now() + 30_000),
         });
-        return true;
+        return "running";
     }
     const woken = await env.AZURE_PORT_WAKE.getByName(sandboxID).wake({
         sandboxId: sandboxID,
         port,
         apiKeyId,
     });
-    if (!(woken instanceof Response)) return true;
+    if (!(woken instanceof Response)) return "resumed";
     // A wake that failed, as for a payer that can't pay, is tried again here
     // only after a minute.
     gensSandboxes.set(sandboxID, {

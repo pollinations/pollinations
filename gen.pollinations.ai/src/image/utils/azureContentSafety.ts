@@ -1,9 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
-import type { AuthResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
-import type { ImageParams } from "../params.ts";
-import { logGptImageError, logGptImagePrompt } from "./gptImageLogger.ts";
 
 const logError = debug("pollinations:error");
 
@@ -85,10 +82,10 @@ async function analyzeContent(
         );
 
         if (!response.ok) {
+            await response.body?.cancel();
             console.error(
                 "Azure Content Safety analysis error:",
                 response.status,
-                await response.text(),
             );
             return SAFE_RESULT;
         }
@@ -100,8 +97,8 @@ async function analyzeContent(
             }>;
         };
         return buildResultFromCategories(data.categoriesAnalysis || []);
-    } catch (error) {
-        console.error("Azure Content Safety analysis error:", error);
+    } catch {
+        console.error("Azure Content Safety analysis failed");
         return SAFE_RESULT;
     }
 }
@@ -123,33 +120,12 @@ export async function analyzeImageSafety(
     });
 }
 
-/**
- * Checks prompt safety with Azure Content Safety, logs the result, and throws
- * an UpstreamError(400) if the prompt is unsafe.
- */
-export async function requireSafePrompt(
-    prompt: string,
-    safeParams: ImageParams,
-    userInfo: AuthResult,
-): Promise<void> {
+export async function requireSafePrompt(prompt: string): Promise<void> {
     const promptSafetyResult = await analyzeTextSafety(prompt);
-
-    await logGptImagePrompt(prompt, safeParams, userInfo, promptSafetyResult);
-
     if (!promptSafetyResult.safe) {
-        const errorMessage = `Prompt contains unsafe content: ${promptSafetyResult.formattedViolations}`;
-        logError("Azure Content Safety rejected prompt:", errorMessage);
-
-        const error = UpstreamError.fromProvider(400, {
-            message: errorMessage,
+        logError("Azure Content Safety rejected prompt");
+        throw UpstreamError.fromProvider(400, {
+            message: `Prompt contains unsafe content: ${promptSafetyResult.formattedViolations}`,
         });
-        await logGptImageError(
-            prompt,
-            safeParams,
-            userInfo,
-            error,
-            promptSafetyResult,
-        );
-        throw error;
     }
 }

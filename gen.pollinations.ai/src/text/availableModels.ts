@@ -1287,6 +1287,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "cloudflare/clef-2",
+        config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1716,6 +1721,12 @@ const models: ModelDefinition[] = [
         name: "minimax/minimax-m3.1-flash",
         config: portkeyConfig["accounts/fireworks/models/minimax-m3p1-flash"],
         transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m3.1-flash:vercel:inference-net",
+        config: portkeyConfig[
+            "minimax/minimax-m3.1-flash:vercel:inference-net"
+        ],
     },
     {
         name: "meta/muse-glimmer-30b",

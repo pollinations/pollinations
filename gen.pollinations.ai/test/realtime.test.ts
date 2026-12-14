@@ -721,6 +721,33 @@ test("refuses publishable keys, which only identify an app", async () => {
     await waitOnExecutionContext(ctx);
 });
 
+// Realtime bills as it runs with no hold to stop it, so an x402 prepaid
+// account could overdraw far past its credit.
+test("refuses prepaid keys before calling the provider", async () => {
+    const { key } = await createTestApiKey({
+        name: "prepaid-realtime-key",
+        createdVia: "x402",
+        user: { packBalance: 10 },
+    });
+
+    for (const path of ["/realtime", "/v1/realtime"]) {
+        const { response, ctx } = await fetchWorkerWithContext(
+            `${path}?model=gpt-realtime-2`,
+            {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    Upgrade: "websocket",
+                },
+            },
+        );
+        expect(response.status, path).toBe(403);
+        expect(await response.text()).toContain(
+            "https://enter.pollinations.ai",
+        );
+        await waitOnExecutionContext(ctx);
+    }
+});
+
 test.each([
     [
         "/realtime",
@@ -1812,44 +1839,29 @@ test("bills partial realtime token details from aggregate remainders", async () 
     expect(telemetry.totalPrice).toBeCloseTo(expectedCharge, 8);
 });
 
-test("redacts credential query parameters from realtime referrer telemetry", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "referrer-redaction-realtime-key",
-        referrer:
-            "https://app.example/call?key=pk_secret&token=t&api_key=a&access_token=b&apikey=c&bearerToken=d&ok=1",
-    });
+test.each([
+    "https://app.example/call?key=pk_secret&token=t&api_key=a&access_token=b&apikey=c&bearerToken=d&ok=1",
+    "not a url?key=pk_secret&token=t",
+])(
+    "omits the referrer from realtime usage telemetry (%#)",
+    async (referrer) => {
+        const session = await openPaidRealtimeSession({
+            name: "referrer-redaction-realtime-key",
+            referrer,
+        });
 
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: { usage: { input_tokens: 1, output_tokens: 1 } },
-        }),
-    );
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: { usage: { input_tokens: 1, output_tokens: 1 } },
+            }),
+        );
 
-    const telemetry = await closeAndReadTelemetry(session);
-    expect(telemetry.referrerDomain).toBe("app.example");
-    expect(telemetry.referrerUrl).toBe(
-        "https://app.example/call?key=%5Bredacted%5D&token=%5Bredacted%5D&api_key=%5Bredacted%5D&access_token=%5Bredacted%5D&apikey=%5Bredacted%5D&bearerToken=%5Bredacted%5D&ok=1",
-    );
-});
-
-test("omits invalid realtime referrers instead of storing raw credential strings", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "invalid-referrer-realtime-key",
-        referrer: "not a url?key=pk_secret&token=t",
-    });
-
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: { usage: { input_tokens: 1, output_tokens: 1 } },
-        }),
-    );
-
-    const telemetry = await closeAndReadTelemetry(session);
-    expect(telemetry.referrerUrl).toBeUndefined();
-    expect(telemetry.referrerDomain).toBeUndefined();
-});
+        const telemetry = await closeAndReadTelemetry(session);
+        expect(telemetry).not.toHaveProperty("referrerUrl");
+        expect(telemetry).not.toHaveProperty("referrerDomain");
+    },
+);
 
 test("includes realtime model in OpenAI-compatible model discovery", async ({
     restrictedApiKey,

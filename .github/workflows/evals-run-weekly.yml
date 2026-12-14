@@ -55,7 +55,7 @@ jobs:
           node-version: '24'
           check-latest: true
 
-      - uses: nhedger/setup-sops@v3
+      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
 
       - name: Check out the evals data branch
         run: |

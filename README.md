@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [✍️ Stretch — stretchtext for any web page](https://github.com/agapovpavel387-code/stretchtext-web) | Stretchtext for any web page: click a sentence and a Pollinations model grows it in place, click again to go deeper, click the minus chip to collapse. Readers pay with their own Pollen. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 | [🖼️ Design Darbaar](https://izanastfu.github.io/design-darbaar) | Design Darbaar creates AI menu covers, restaurant posters, logos and social creatives with Pollinations image models. Sign in with Pollinations and generate on your own Pollen balance. | [@IzanaStfu](https://github.com/IzanaStfu) |
 | [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
 | [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
@@ -30,7 +31,6 @@
 | [🖼️ pollinations-comic](https://github.com/yoshikuro0625-ship-it/pollinations-comic-skill) | One sentence in, a finished 4-panel comic strip out. A text model writes the script and an image model draws the panels via the polli CLI. About $0.01 per strip. | [@kycodeclaude](https://github.com/kycodeclaude) |
 | [🎮 Hide in Plain Sight](https://benjaminkincses.github.io/hide-in-plain-sight) | Hide a secret word in an ordinary picture, then read it back with a fresh model call. Type a word, a Pollinations model draws a scene spelling it, and Reveal asks a new model what it finds. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Pocket Arcade](https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site) | Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game. | [@MrBRolz](https://github.com/MrBRolz) |
-| [📚 Say Again](https://say-again-mrbrolz.glazeddog2.chatgpt.site) | Practise English or Vietnamese readings with Pollinations transcription, word-by-word comparison, focused coaching and a reference voice. | [@MrBRolz](https://github.com/MrBRolz) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

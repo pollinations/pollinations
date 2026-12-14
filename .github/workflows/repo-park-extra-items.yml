@@ -1,18 +1,21 @@
 name: Repo / Park extra items
 
-# Reviews up to two open issues or PRs per person; newer ones wait with the
-# WAITING label and move up on their own when an earlier one is closed.
+# Reviews one open issue or PR per person at a time; newer ones wait with the
+# WAITING label. New items are parked as they open, and a daily run moves the
+# next one up once the active one is merged or closed.
 on:
   issues:
-    types: [opened, reopened, closed]
+    types: [opened, reopened]
   pull_request_target:
-    types: [opened, reopened, closed]
-  # Preview one person's queue.
+    types: [opened, reopened]
+  schedule:
+    - cron: "0 5 * * *"
+  # Preview or settle one person's queue, or everyone's without an author.
   workflow_dispatch:
     inputs:
       author:
-        description: "GitHub login"
-        required: true
+        description: "GitHub login (empty: everyone with a waiting item)"
+        required: false
       dry_run:
         description: "Log the plan without labelling"
         type: boolean
@@ -20,7 +23,7 @@ on:
 
 # One run per person, so two quick openings can't both count as active.
 concurrency:
-  group: park-${{ github.event.issue.user.login || github.event.pull_request.user.login || inputs.author }}
+  group: park-${{ github.event.issue.user.login || github.event.pull_request.user.login || inputs.author || 'daily' }}
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +47,7 @@ jobs:
           private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
           owner: pollinations
 
-      - name: Park or unpark
+      - name: Park or move up
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
           AUTHOR: ${{ inputs.author }}

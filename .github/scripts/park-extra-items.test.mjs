@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isExempt, LABEL, plan, withEvent } from "./park-extra-items.mjs";
+import {
+    fixedIssue,
+    isExempt,
+    LABEL,
+    plan,
+    withEvent,
+} from "./park-extra-items.mjs";
 
 const item = (number, day, extra = {}) => ({
     number,
@@ -12,28 +18,46 @@ const item = (number, day, extra = {}) => ({
     state: "open",
     ...extra,
 });
+const pr = (number, day, body) => item(number, day, { pull_request: {}, body });
+const parked = { labels: [{ name: LABEL }] };
 const numbers = (items) => items.map((i) => i.number);
 
-test("parks everything after the two oldest", () => {
-    const result = plan([item(5, 5), item(1, 1), item(3, 3), item(2, 2)]);
+test("keeps the oldest item active and parks the rest", () => {
+    const result = plan([item(5, 5), item(1, 1), item(3, 3)]);
     assert.deepEqual(numbers(result.park), [5, 3]);
     assert.deepEqual(result.unpark, []);
 });
 
-test("unparks an item once an earlier one is gone", () => {
-    const parked = { labels: [{ name: LABEL }] };
-    const result = plan([item(2, 2), item(3, 3, parked), item(4, 4, parked)]);
+test("the next item moves up once the active one is gone", () => {
+    const result = plan([item(3, 3, parked), item(4, 4, parked)]);
     assert.deepEqual(result.park, []);
     assert.deepEqual(numbers(result.unpark), [3]);
 });
 
+test("an issue and the PR that fixes it count as one", () => {
+    const items = [
+        item(1, 1),
+        pr(2, 2, "Fixes #1"),
+        item(3, 3),
+        pr(4, 4, "closes: #3"),
+    ];
+    assert.deepEqual(numbers(plan(items).park), [3, 4]);
+});
+
+test("fixedIssue only follows the author's own open issues", () => {
+    const issues = new Set([7]);
+    assert.equal(fixedIssue(pr(9, 9, "Resolves #7"), issues), 7);
+    assert.equal(fixedIssue(pr(9, 9, "Fixes #8"), issues), undefined);
+    assert.equal(
+        fixedIssue(item(9, 9, { body: "Fixes #7" }), issues),
+        undefined,
+    );
+});
+
 test("exempt items neither count nor get parked", () => {
     const submission = item(1, 1, { labels: [{ name: "APP-SUBMISSION" }] });
-    const access = item(2, 2, {
-        title: "[Community Publisher Access]: me",
-    });
-    const result = plan([submission, access, item(3, 3), item(4, 4)]);
-    assert.deepEqual(result.park, []);
+    const access = item(2, 2, { title: "[Community Publisher Access]: me" });
+    assert.deepEqual(plan([submission, access, item(3, 3)]).park, []);
 });
 
 test("isExempt covers the team and bots", () => {
@@ -42,15 +66,11 @@ test("isExempt covers the team and bots", () => {
     assert.ok(!isExempt(item(1, 1)));
 });
 
-test("withEvent fills in search lag", () => {
-    const opened = item(9, 9);
+test("withEvent adds a just-opened item that search has not indexed yet", () => {
     assert.deepEqual(
-        numbers(withEvent([item(1, 1)], { issue: opened })),
+        numbers(withEvent([item(1, 1)], { issue: item(9, 9) })),
         [1, 9],
     );
-    const closed = { ...item(1, 1), state: "closed" };
-    assert.deepEqual(
-        numbers(withEvent([item(1, 1), item(2, 2)], { pull_request: closed })),
-        [2],
-    );
+    const [, opened] = withEvent([item(1, 1)], { pull_request: item(9, 9) });
+    assert.ok(opened.pull_request, "an event PR is marked as a PR");
 });

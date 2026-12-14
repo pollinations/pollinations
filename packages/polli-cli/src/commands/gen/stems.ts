@@ -52,7 +52,11 @@ export function unzip(
         const commentLen = zip.readUInt16LE(entry + 32);
         const nameEnd = entry + 46 + nameLen;
         const nextEntry = nameEnd + extraLen + commentLen;
-        if (nameEnd > zip.length || nextEntry > zip.length || nextEntry <= entry)
+        if (
+            nameEnd > zip.length ||
+            nextEntry > zip.length ||
+            nextEntry <= entry
+        )
             fail("Malformed stem ZIP entry header");
         const name = zip.toString("utf8", entry + 46, nameEnd);
         const local = zip.readUInt32LE(entry + 42);

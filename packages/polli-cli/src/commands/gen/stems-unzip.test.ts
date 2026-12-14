@@ -2,7 +2,9 @@ import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { unzip } from "./stems.ts";
 
-function buildZip(entries: { name: string; data: Buffer; deflate?: boolean }[]): Buffer {
+function buildZip(
+    entries: { name: string; data: Buffer; deflate?: boolean }[],
+): Buffer {
     const locals: Buffer[] = [];
     const centrals: Buffer[] = [];
     let offset = 0;
@@ -58,7 +60,11 @@ describe("stems unzip bounds and filename safety", () => {
 
     it("rejects deflated entries exceeding maxEntryBytes (ZIP bomb protection)", () => {
         const zip = buildZip([
-            { name: "bomb.mp3", data: Buffer.alloc(64 * 1024, 0x41), deflate: true },
+            {
+                name: "bomb.mp3",
+                data: Buffer.alloc(64 * 1024, 0x41),
+                deflate: true,
+            },
         ]);
         expect(() =>
             unzip(zip, { maxEntryBytes: 1024, maxTotalBytes: 4096 }),
@@ -66,14 +72,18 @@ describe("stems unzip bounds and filename safety", () => {
     });
 
     it("rejects dot-segment traversal filenames like foo/..", () => {
-        const zip = buildZip([
-            { name: "foo/..", data: Buffer.from("bad") },
-        ]);
+        const zip = buildZip([{ name: "foo/..", data: Buffer.from("bad") }]);
         expect(() => unzip(zip)).toThrow();
     });
 
     it("rejects truncated/out-of-bounds central directory offsets", () => {
-        const bad = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0xff)]);
+        const bad = Buffer.from([
+            0x50,
+            0x4b,
+            0x05,
+            0x06,
+            ...new Array(18).fill(0xff),
+        ]);
         expect(() => unzip(bad)).toThrow();
     });
 });

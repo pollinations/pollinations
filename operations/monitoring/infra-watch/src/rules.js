@@ -328,6 +328,7 @@ export const MEMORY_WORKERS = {
     "pollinations-enter-production": "Enter Worker",
 };
 // Durable Objects of those Workers, by namespace id. Others show their id.
+// (`rows` below carry a namespace id as `worker`.)
 export const MEMORY_DURABLE_OBJECTS = {
     "83c03e498ea348f598b0d017c1e270c2": "CommunityCatalog Durable Object",
 };
@@ -722,7 +723,9 @@ const subjectOf = (key) =>
               : key.startsWith("gpu:")
                 ? `${GPU_POOLS[key.slice(4)].name} GPU pool`
                 : key.startsWith("memory:")
-                  ? (MEMORY_WORKERS[key.slice(7)] ?? key.slice(7))
+                  ? (MEMORY_WORKERS[key.slice(7)] ??
+                    MEMORY_DURABLE_OBJECTS[key.slice(7)] ??
+                    `Durable Object ${key.slice(7)}`)
                   : SUBJECT[key];
 function titleOf(key, info) {
     if (key !== "early") return subjectOf(key);
@@ -1247,7 +1250,10 @@ function impactRows({ kind, closedAt, info: latest, peak }) {
     const info = closed ? peak : latest;
     if (kind === "MEMORY_EXCEEDED")
         return [
-            ["WORKER", info.worker],
+            [
+                info.worker in MEMORY_WORKERS ? "WORKER" : "NAMESPACE",
+                info.worker,
+            ],
             ...info.versions.slice(0, 3).map((v, i) => [i ? "" : "VERSION", v]),
             [
                 closed ? "PEAK" : "KILLED",

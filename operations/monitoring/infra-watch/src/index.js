@@ -55,7 +55,6 @@ import {
     legacyDown,
     lineColor,
     lockedOut,
-    MEMORY_DURABLE_OBJECTS,
     MEMORY_WORKERS,
     memoryKills,
     modelOf,
@@ -746,20 +745,17 @@ export class Watch extends DurableObject {
         try {
             const token = this.env.CLOUDFLARE_ANALYTICS_TOKEN;
             if (!token) throw new Error("CLOUDFLARE_ANALYTICS_TOKEN missing");
+            const filter = `limit: 1000, filter: {
+                datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
+                status: "exceededMemory",
+                scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
+            }`;
             const query = `{ viewer { accounts(filter: { accountTag: "${CLOUDFLARE_ACCOUNT}" }) {
-                workersInvocationsAdaptive(limit: 1000, filter: {
-                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
-                    status: "exceededMemory",
-                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
-                }) {
+                workersInvocationsAdaptive(${filter}) {
                     sum { requests }
                     dimensions { datetimeMinute scriptName scriptVersion }
                 }
-                durableObjectsInvocationsAdaptiveGroups(limit: 1000, filter: {
-                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
-                    status: "exceededMemory",
-                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
-                }) {
+                durableObjectsInvocationsAdaptiveGroups(${filter}) {
                     sum { requests }
                     dimensions { datetimeMinute namespaceId }
                 }
@@ -796,9 +792,7 @@ export class Watch extends DurableObject {
                 ...account.durableObjectsInvocationsAdaptiveGroups.map(
                     ({ sum, dimensions }) => ({
                         at: Date.parse(dimensions.datetimeMinute),
-                        worker:
-                            MEMORY_DURABLE_OBJECTS[dimensions.namespaceId] ??
-                            `Durable Object ${dimensions.namespaceId}`,
+                        worker: dimensions.namespaceId,
                         kills: sum.requests,
                     }),
                 ),
@@ -821,9 +815,11 @@ export class Watch extends DurableObject {
         if (!refused) return { rows: null, source: "Tinybird" };
         const refusals = (id) =>
             refused.find((r) => r.user_id === id)?.refusals ?? null;
-        const fresh = refused.filter(
-            (r) => !previous.some((a) => a.user_id === r.user_id),
-        );
+        // By id: the refusal ranking changes between runs and would undo
+        // the turns.
+        const fresh = refused
+            .filter((r) => !previous.some((a) => a.user_id === r.user_id))
+            .sort((a, b) => a.user_id.localeCompare(b.user_id));
         const turn = Math.floor(now / 60_000) % (fresh.length || 1);
         const check = [
             ...previous.slice(0, LOCKOUT_READS - (fresh.length ? 1 : 0)),

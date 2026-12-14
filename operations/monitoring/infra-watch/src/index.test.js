@@ -2243,9 +2243,16 @@ it("opens its own card for a Durable Object killed at the memory limit, by names
     );
     const { open } = await stored(stub, "state");
     expect(Object.keys(open).filter((k) => k.startsWith("memory:"))).toEqual([
-        "memory:CommunityCatalog Durable Object",
-        "memory:Durable Object 0123456789abcdef0123456789abcdef",
+        "memory:83c03e498ea348f598b0d017c1e270c2",
+        "memory:0123456789abcdef0123456789abcdef",
     ]);
+    expect(
+        posts(INFRA).some((p) =>
+            p.text.includes(
+                "OUT OF MEMORY: Durable Object 0123456789abcdef0123456789abcdef",
+            ),
+        ),
+    ).toBe(true);
     const catalog = posts(INFRA).find((p) =>
         p.text.includes("OUT OF MEMORY: CommunityCatalog Durable Object"),
     );
@@ -2293,6 +2300,34 @@ it("reads at most 5 accounts' holds a run, keeps unchecked card accounts and che
     await stub.check();
     await settle(stub);
     expect(await lockout()).toBeUndefined();
+});
+
+it("gives the slot for a new account to each waiting account in turn, whatever their refusal ranking", async () => {
+    const stub = watch();
+    const card = ["c1", "c2", "c3", "c4"].map((user_id) => ({
+        user_id,
+        refusals: null,
+        holds: 5,
+        oldest: 1,
+    }));
+    const read = [];
+    for (let minute = 0; minute < 4; minute++) {
+        // The two waiting accounts swap places in the ranking every minute.
+        world.refused =
+            minute % 2
+                ? [
+                      { user_id: "locked", refusals: 7 },
+                      { user_id: "busy", refusals: 6 },
+                  ]
+                : [
+                      { user_id: "busy", refusals: 6 },
+                      { user_id: "locked", refusals: 5 },
+                  ];
+        const { rows } = await stub.lockouts(card, minute * 60_000);
+        expect(rows).toHaveLength(5);
+        read.push(rows.find((r) => !r.user_id.startsWith("c")).user_id);
+    }
+    expect(read).toEqual(["busy", "locked", "busy", "locked"]);
 });
 
 it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {

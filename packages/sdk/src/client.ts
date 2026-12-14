@@ -48,6 +48,9 @@ import type {
     ModelStatusResponse,
     PollinationsConfig,
     RequestOptions,
+    ResponsesOptions,
+    ResponsesResponse,
+    ResponsesStreamEvent,
     Site,
     SiteFile,
     SitesResponse,
@@ -245,6 +248,29 @@ function chatCompletionError(chunk: unknown): PollinationsError | null {
     }
     return new PollinationsError(message, code, status);
 }
+
+/** Input is required: a blank prompt or an empty item list is a caller bug. */
+function assertResponsesInput(options: { input?: string | unknown[] }): void {
+    const { input } = options;
+    const empty =
+        input === undefined ||
+        (typeof input === "string" && input.trim() === "") ||
+        (Array.isArray(input) && input.length === 0);
+    if (empty) {
+        throw new PollinationsError(
+            "Input is required and cannot be empty",
+            "INVALID_INPUT",
+            400,
+        );
+    }
+}
+
+/** Events that end a response stream. */
+const RESPONSES_TERMINAL_EVENTS = new Set([
+    "response.completed",
+    "response.failed",
+    "response.incomplete",
+]);
 
 function parseChatStreamData(data: string): ChatStreamChunk {
     let parsed: unknown;
@@ -1752,7 +1778,145 @@ export class Pollinations {
     }
 
     // ============================================================================
+    // Responses (/v1/responses)
+    // ============================================================================
+
+    /**
+     * Create a response (POST /v1/responses). Non-streaming: the finished
+     * response, including its usage, arrives in one piece.
+     *
+     * @example
+     * ```ts
+     * const response = await pollinations.responses({
+     *   model: 'openai',
+     *   input: 'What is the weather in Paris?',
+     * });
+     * console.log(response.output?.[0], response.usage);
+     * ```
+     */
+    async responses(options: ResponsesOptions): Promise<ResponsesResponse> {
+        assertResponsesInput(options);
+        const { signal, ...body } = options;
+        return fetchWithTimeout(
+            `${this.baseUrl}/v1/responses`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify({ ...body, stream: false }),
+            },
+            this.textTimeout,
+            signal,
+            async (response) => {
+                if (!response.ok) {
+                    await this.handleErrorResponse(response);
+                }
+                return (await response.json()) as ResponsesResponse;
+            },
+        );
+    }
+
+    /**
+     * Stream a response, yielding the native `/v1/responses` events untouched.
+     * The `response.completed` event carries the final response and its usage.
+     * A tool round-trip is a second call whose `input` lists the original
+     * `function_call` item followed by its `function_call_output`.
+     *
+     * @example
+     * ```ts
+     * for await (const event of pollinations.responsesStream({
+     *   model: 'openai',
+     *   input: 'Write a haiku',
+     * })) {
+     *   if (event.type === 'response.output_text.delta') {
+     *     process.stdout.write(String(event.delta));
+     *   }
+     * }
+     * ```
+     */
+    async *responsesStream(
+        options: Omit<ResponsesOptions, "stream">,
+    ): AsyncGenerator<ResponsesStreamEvent> {
+        assertResponsesInput(options);
+        const { signal, ...body } = options;
+        const response = await fetchWithTimeout(
+            `${this.baseUrl}/v1/responses`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify({ ...body, stream: true }),
+            },
+            this.textTimeout,
+            signal,
+            async (response) => {
+                if (!response.ok) {
+                    await this.handleErrorResponse(response);
+                }
+                // Streaming owns body cancellation; this timeout covers headers only.
+                return response;
+            },
+        );
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+            throw new PollinationsError("No response body", "NO_BODY", 500);
+        }
+
+        const decoder = new TextDecoder();
+        let completed = false;
+        let events: string[] = [];
+        const parser = createParser({
+            onEvent: ({ data }) => events.push(data),
+        });
+        const cancelReader = () => {
+            void reader.cancel().catch(() => undefined);
+        };
+        signal?.addEventListener("abort", cancelReader, { once: true });
+
+        try {
+            signal?.throwIfAborted();
+            while (true) {
+                const { done, value } = await reader.read();
+                signal?.throwIfAborted();
+                parser.feed(decoder.decode(value, { stream: !done }));
+                for (const data of events) {
+                    signal?.throwIfAborted();
+                    if (!data || data.trim() === "[DONE]") continue;
+                    const event = JSON.parse(data) as ResponsesStreamEvent;
+                    completed ||= RESPONSES_TERMINAL_EVENTS.has(
+                        event.type ?? "",
+                    );
+                    yield event;
+                }
+                events = [];
+                if (done) {
+                    if (completed) return;
+                    throw new PollinationsError(
+                        "Response stream closed before completion",
+                        "INCOMPLETE_STREAM",
+                        502,
+                    );
+                }
+            }
+        } catch (error) {
+            if (signal?.aborted) {
+                throw new PollinationsError(
+                    "Request was cancelled",
+                    "CANCELLED",
+                    499,
+                );
+            }
+            throw error;
+        } finally {
+            signal?.removeEventListener("abort", cancelReader);
+            // Release the connection on completion, early exit, or error.
+            await reader.cancel().catch(() => undefined);
+            reader.releaseLock();
+        }
+    }
+
+    // ============================================================================
     // Media Upload
+    // ============================================================================
     // ============================================================================
 
     /**

@@ -886,6 +886,71 @@ export interface DecisionResponse {
 }
 
 // ============================================================================
+// Responses (/v1/responses)
+// ============================================================================
+
+/**
+ * A native Responses input item: a `message`, a `function_call`, a
+ * `function_call_output` carrying the matching `call_id`, or any other item the
+ * API accepts. Items pass through untouched, so a second turn is just another
+ * request whose input lists the original call followed by its output.
+ */
+export type ResponsesInputItem = Record<string, unknown>;
+
+export interface ResponsesOptions extends RequestOptions {
+    /** Prompt text, or native input items for a tool round-trip */
+    input: string | ResponsesInputItem[];
+    /** Model to answer with (default: `openai`) */
+    model?: string;
+    /** System-level instructions for this response */
+    instructions?: string;
+    /** Tools the model may call */
+    tools?: ResponsesInputItem[];
+    /** `auto`, `none`, `required`, or a single tool object */
+    tool_choice?: string | ResponsesInputItem;
+    max_output_tokens?: number;
+    temperature?: number;
+    metadata?: Record<string, unknown>;
+    /** Keep the response server-side for `previous_response_id` chaining */
+    store?: boolean;
+    /** Ask for a stream; `responses()` forces it off, `responsesStream()` on */
+    stream?: boolean;
+}
+
+/** Token usage for a response */
+export interface ResponsesUsage {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    [key: string]: unknown;
+}
+
+/** One item of a response's output (message, function_call, ...) */
+export interface ResponsesOutputItem {
+    type?: string;
+    [key: string]: unknown;
+}
+
+/** A finished response: the final output plus its usage */
+export interface ResponsesResponse {
+    id: string;
+    status?: string;
+    model?: string;
+    output?: ResponsesOutputItem[];
+    usage?: ResponsesUsage | null;
+    error?: { code?: string | null; message?: string } | null;
+    incomplete_details?: { reason?: string } | null;
+    [key: string]: unknown;
+}
+
+/** A native server-sent event from a streamed response */
+export interface ResponsesStreamEvent {
+    type?: string;
+    sequence_number?: number;
+    [key: string]: unknown;
+}
+
+// ============================================================================
 // BYOP (Pollinations Pay)
 // ============================================================================
 

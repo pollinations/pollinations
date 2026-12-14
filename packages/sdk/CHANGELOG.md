@@ -2,6 +2,18 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.52] - 2026-12-14
+
+### Added
+
+- `responses()` and `responsesStream()` call `POST /v1/responses` from Node.
+  `responses()` returns the finished response with its usage; `responsesStream()`
+  yields the native server-sent events, so the `response.completed` event still
+  carries the final response, and a caller-run tool round-trip is a second call
+  whose `input` lists the `function_call` item followed by its
+  `function_call_output`. Both take the caller's `signal`, and a stream that
+  closes before a terminal event raises `INCOMPLETE_STREAM`.
+
 ## [5.1.0-alpha.51] - 2026-12-12
 
 ### Fixed

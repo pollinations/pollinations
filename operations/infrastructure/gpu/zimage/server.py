@@ -1,5 +1,4 @@
 import os
-import sys
 import io
 import base64
 import logging
@@ -402,7 +401,8 @@ def generate(
         return JSONResponse(content=response_content)
     except torch.cuda.OutOfMemoryError as e:
         logger.error(f"CUDA OOM Error: {e} - Exiting to trigger restart")
-        sys.exit(1)
+        # A request-thread SystemExit does not stop Uvicorn.
+        os._exit(1)
 
 
 @app.get("/health")

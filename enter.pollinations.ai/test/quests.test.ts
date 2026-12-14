@@ -3542,10 +3542,7 @@ test("restricted accounts can earn and claim Setup rewards into their frozen Que
         .set({ questPollenRestricted: true })
         .where(eq(schema.user.id, userId));
     await earnFirstKey(env, userId);
-    const token = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    });
+    const token = await signSessionToken(env, userId);
     const headers = { Authorization: `Bearer ${token}` };
     const history = await SELF.fetch(
         "http://localhost:3000/api/account/quests/rewards",

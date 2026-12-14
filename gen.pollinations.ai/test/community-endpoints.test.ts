@@ -553,10 +553,7 @@ async function fetchGen(
 // The account API is bearer-only: the dashboard calls it with a short-lived
 // session token, signed here for the user.
 async function sessionAuthorization(userId: string): Promise<string> {
-    return `Bearer ${await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    })}`;
+    return `Bearer ${await signSessionToken(env, userId)}`;
 }
 
 async function expectCommunityChatRequest(

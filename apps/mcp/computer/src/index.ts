@@ -18,13 +18,13 @@ import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { isBlockedHostname } from "../../../../shared/community-endpoint-urls.ts";
 import { MCP_MAX_BODY_BYTES } from "../../../../shared/mcp-request.ts";
-import { validateUserMediaUrl } from "../../../../shared/user-media-url.ts";
 import { withMcpUsageHeaders } from "../../../../shared/mcp-usage.ts";
 import {
     COMPUTER_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
 } from "../../../../shared/registry/mcp.ts";
+import { validateUserMediaUrl } from "../../../../shared/user-media-url.ts";
 import { createMediaAssets, type MediaService } from "./assets.ts";
 import { COLLECTIVE_REPO_URL, collectiveCredentials } from "./collective.ts";
 import { createJustGitClient } from "./git.ts";
@@ -127,7 +127,9 @@ export class Egress extends WorkerEntrypoint {
             currentUrl = assertPublicEgressUrl(request.url);
         } catch (error) {
             return new Response(
-                error instanceof Error ? error.message : "Outbound egress blocked",
+                error instanceof Error
+                    ? error.message
+                    : "Outbound egress blocked",
                 { status: 403 },
             );
         }

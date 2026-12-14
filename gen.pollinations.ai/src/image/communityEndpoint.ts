@@ -214,10 +214,9 @@ function communityImageUsage(
                 "Community image endpoint did not return billable image output tokens",
         });
     }
-    // The endpoint's owner earns from the tokens it reports, so more than the
-    // request can use is never billed: a token per prompt byte plus a
-    // template, a generous ceiling per input image, and one token per 8x8
-    // patch of the output (at least 1024x1024, for endpoints that upscale).
+    // Never bill more than a token per prompt byte plus 1,024, 65,536 per
+    // input image, and one per 8x8 output patch (counting at least 1024x1024,
+    // for endpoints that upscale, and at most 4096x4096).
     const { text_tokens, image_tokens } = openaiUsage.input_tokens_details;
     const outputPixels = Math.min(
         4096 ** 2,

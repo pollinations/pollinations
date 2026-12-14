@@ -1004,7 +1004,7 @@ api.post(
                     );
                 }
                 const namespaceInput =
-                    authResult.byopClientKeyId !== null
+                    authResult.byopClientKeyId != null
                         ? `${authResult.userId}\0${authResult.byopClientKeyId}`
                         : authResult.userId;
                 const namespace = bytesToHex(

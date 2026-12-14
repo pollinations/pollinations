@@ -1340,7 +1340,7 @@ test("compact model cards retain the successful fallback and the earlier severit
     const saved = card([route("a", 20, 8), route("b", 8, 0), route("c", 0, 0)]);
     assert.match(
         saved,
-        /🟢 Recovered.*🟡 Primary .*8\/20 failed.*🟢 Fallback 1 .*8\/8 succeeded.*🟡 .*Primary failed.*🟢 .*Recovered/s,
+        /🟢 Recovered.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*🟡 .*No customer errors.*🟢 .*Recovered/s,
     );
     assert.doesNotMatch(saved, /🔴|Fallback 2/);
     const retried = card([
@@ -1350,16 +1350,24 @@ test("compact model cards retain the successful fallback and the earlier severit
     ]);
     assert.match(
         retried,
-        /0\/40 requests failed.*🔴 Fallback 1 .*3\/8 failed.*🟢 Fallback 2 .*3\/3 succeeded.*🔴 .*Fallback failed.*0\/20 customer errors/s,
+        /0\/40 requests failed.*Fallback 1 .*3\/8 failed.*Fallback 2 .*3\/3 succeeded.*🟡 .*No customer errors/s,
     );
+    assert.doesNotMatch(retried, /🔴/);
     const failed = card(
         [route("a", 20, 8), route("b", 8, 3), route("c", 3, 2)],
         2,
     );
     assert.match(
         failed,
-        /2\/40 requests failed.*🔴 Fallback 2 .*2\/3 failed.*🔴 .*10%.*🟢 .*Recovered/s,
+        /2\/40 requests failed.*Fallback 2 .*2\/3 failed.*🔴 .*10%.*🟢 .*Recovered/s,
     );
+    for (const text of [saved, retried, failed]) {
+        const routes = text
+            .split("**Worst sample**")[1]
+            .split("**Customer errors")[0];
+        assert.doesNotMatch(routes, /🔴|🟡|🟢/);
+    }
+    assert.equal(failed.match(/🔴/g).length, 1);
 });
 
 test("compact cards keep fallback numbering when the first fallback is unused", () => {
@@ -1377,9 +1385,6 @@ test("compact cards keep fallback numbering when the first fallback is unused", 
         ],
     });
     const card = compactCard("model:a/model", incident);
-    assert.match(
-        card.text,
-        /🟡 Primary errors.*🟢 Fallback 2 .*15\/15 succeeded/s,
-    );
+    assert.match(card.text, /🟡 Degraded.*Fallback 2 .*15\/15 succeeded/s);
     assert.doesNotMatch(card.text, /Fallback 1/);
 });

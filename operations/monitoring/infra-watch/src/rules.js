@@ -1135,26 +1135,16 @@ export function cardFooter(incident) {
 const EMBED_DESCRIPTION_LIMIT = 4096;
 const localTime = (at) => `<t:${unix(at)}:t>`;
 
-// A route's failed attempt may be retried. Only final failures reach callers.
-function impactBadge(finalFailures, providerFailed, attempts) {
-    if (finalFailures > 0) return "🔴";
-    if (providerFailed && finalFailures === 0) return "🟡";
-    if (!providerFailed && attempts > 0) return "🟢";
-    return "⚪";
-}
-
-// A failed fallback is red even if the next fallback succeeded. Keep
-// final request counts separate from the health of individual attempts.
+// Provider retries may succeed. Only a failed final request is red.
 function sampleSeverity(sample) {
     if (sample?.requests == null) return 0;
-    if (sample.failures > 0) return 4;
-    if (sample.routes?.some((r) => r.fallback && r.failures > 0)) return 3;
+    if (sample.failures > 0) return 3;
     if (sample.routes?.some((r) => r.failures > 0)) return 2;
     return sample.requests > 0 ? 1 : 0;
 }
 
-export function routeBadge(sample) {
-    return ["⚪", "🟢", "🟡", "🔴", "🔴"][sampleSeverity(sample)];
+export function sampleBadge(sample) {
+    return ["⚪", "🟢", "🟡", "🔴"][sampleSeverity(sample)];
 }
 
 // Keep the most severe sample even when it leaves the rolling history.
@@ -1181,8 +1171,7 @@ function sampleBlock(sample) {
         from != null && at - from < 5 * 60_000
             ? `${localTime(from)}–${localTime(at)}`
             : localTime(at);
-    const providerFailed = routes?.some((route) => route.failures > 0);
-    const badge = impactBadge(failures, providerFailed, requests);
+    const badge = sampleBadge(sample);
     lines.push(`**${badge} ${time} · ${state}**`);
     if (requests == null) {
         lines.push("Request and account counts unavailable");

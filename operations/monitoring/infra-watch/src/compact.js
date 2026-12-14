@@ -10,8 +10,8 @@ import {
     NO_PROVIDER,
     pings,
     renderCard,
-    routeBadge,
     STALE_JOBS,
+    sampleBadge,
     worseSample,
 } from "./rules.js";
 
@@ -117,7 +117,7 @@ export function mismatchCard({ model, declared, served }, at) {
 // can include retries of the same request.
 function historyLine(sample) {
     const { at, from, state, failures, requests } = sample;
-    const badge = routeBadge(sample);
+    const badge = sampleBadge(sample);
     const when =
         from != null && at - from < 300_000
             ? `${time(from)}–${time(at)}`
@@ -125,10 +125,8 @@ function historyLine(sample) {
     if (requests == null) return `⚪ ${when} · Data unavailable`;
     if (!requests) return `${badge} ${when} · No final requests`;
     const rate = Math.round((100 * failures) / requests);
-    if (!failures && (badge === "🔴" || badge === "🟡")) {
-        const problem = badge === "🔴" ? "Fallback failed" : "Primary failed";
-        return `${badge} ${when} · ${problem} · 0/${requests} customer errors`;
-    }
+    if (badge === "🟡")
+        return `${badge} ${when} · **0%** (0/${requests}) · No customer errors`;
     return `${badge} ${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
 }
 
@@ -158,7 +156,7 @@ export function compactCard(key, incident, options) {
         issue = model;
         const latest = timeline.at(-1);
         const sample = timeline.reduce(worseSample, incident.earlierPeak);
-        modelStatus = routeBadge(latest);
+        modelStatus = sampleBadge(latest);
         severe = modelStatus === "🔴";
         const impact = [];
         if (
@@ -189,11 +187,10 @@ export function compactCard(key, incident, options) {
             const name = internal
                 ? role
                 : `${role} · ${inline(route.provider)}`;
-            const badge = route.failures ? routeBadge(sample) : "🟢";
             const result = route.failures
                 ? `${route.failures}/${route.attempts} failed`
                 : `${route.attempts}/${route.attempts} succeeded`;
-            attempts.push(`${badge} ${name} · ${result}`);
+            attempts.push(`${name} · ${result}`);
         }
         if (attempts.length) {
             details.push(
@@ -308,7 +305,7 @@ export function compactCard(key, incident, options) {
     const label = closed
         ? "🟢 Recovered"
         : modelStatus === "🟡"
-          ? "🟡 Primary errors"
+          ? "🟡 Degraded"
           : modelStatus === "⚪"
             ? "⚪ Awaiting data"
             : severe

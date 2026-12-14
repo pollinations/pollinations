@@ -65,7 +65,7 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 async function fetchKlingRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
-    deadline: number,
+    deadline = Date.now() + 10 * 60 * 1_000,
 ) {
     for (let attempt = 0; ; attempt++) {
         try {

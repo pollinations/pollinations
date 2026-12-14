@@ -53,6 +53,8 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 async function fetchFluxMaxRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
+    deadline = Date.now() + 10 * 60 * 1_000,
+    label = "Flux Max",
 ) {
     for (let attempt = 0; ; attempt++) {
         try {
@@ -145,10 +147,15 @@ async function runFluxVideoJob(
                 message: `${label} generation timed out`,
             });
         }
-        const statusResponse = await fetchFluxMaxRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: `${label} status check failed`,
-        });
+        const statusResponse = await fetchFluxMaxRead(
+            submission.status_url,
+            {
+                headers: authorization,
+                errorLabel: `${label} status check failed`,
+            },
+            deadline,
+            label,
+        );
         const status = await readJson<FalQueueStatus>(
             statusResponse,
             `${label} returned an invalid status`,
@@ -167,10 +174,15 @@ async function runFluxVideoJob(
         await sleep(FLUX_MAX_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchFluxMaxRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: `${label} result fetch failed`,
-    });
+    const resultResponse = await fetchFluxMaxRead(
+        submission.response_url,
+        {
+            headers: authorization,
+            errorLabel: `${label} result fetch failed`,
+        },
+        deadline,
+        label,
+    );
     const units = falBillableUnits(resultResponse);
     const result = await readJson<FluxMaxResult>(
         resultResponse,
@@ -182,9 +194,14 @@ async function runFluxVideoJob(
         });
     }
 
-    const videoResponse = await fetchFluxMaxRead(result.video.url, {
-        errorLabel: `Failed to download ${label} output`,
-    });
+    const videoResponse = await fetchFluxMaxRead(
+        result.video.url,
+        {
+            errorLabel: `Failed to download ${label} output`,
+        },
+        deadline,
+        label,
+    );
 
     return {
         buffer: Buffer.from(await videoResponse.arrayBuffer()),

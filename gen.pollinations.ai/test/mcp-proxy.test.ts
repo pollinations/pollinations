@@ -986,14 +986,11 @@ test.for(["composio", "computer"])(
                 childOf({ originAppKeyId: POLLI_CLI, fromThirdPartyApp: true }),
             ),
             // A child naming our app as its own client still isn't ours.
-            createAppKey(POLLI_CLI, {
-                ...childOf({ originAppKeyId: "third-party-app" }),
-                createdVia: "redirect-auth",
-            }),
-            createAppKey(POLLI_CLI, {
-                ...childOf({}),
-                createdVia: "redirect-auth",
-            }),
+            createAppKey(
+                POLLI_CLI,
+                childOf({ ...signIn, originAppKeyId: "third-party-app" }),
+            ),
+            createAppKey(POLLI_CLI, childOf(signIn)),
         ]);
 
         for (const { key, userId } of keys) {

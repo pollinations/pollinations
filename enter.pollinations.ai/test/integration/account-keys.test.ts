@@ -362,22 +362,27 @@ describe("Account Key Management API", () => {
                     name,
                     accountPermissions: ["keys"],
                 });
-            const signInAs = (id: string, appKeyId: string) =>
+            // As the consent screen would bind a key to an app.
+            const giveTo = (
+                key: { id: string; metadata: Record<string, unknown> },
+                appKeyId: string,
+            ) =>
                 drizzle(env.DB)
                     .update(schema.apikey)
                     .set({
                         byopClientKeyId: appKeyId,
                         metadata: JSON.stringify({
+                            ...key.metadata,
                             createdVia: "redirect-auth",
                         }),
                     })
-                    .where(eq(schema.apikey.id, id));
+                    .where(eq(schema.apikey.id, key.id));
 
             const own = await create(accountToken, "own");
             const theirs = await create(accountToken, "theirs");
-            await signInAs(theirs.id, "third-party-app");
+            await giveTo(theirs, "third-party-app");
             const polli = await create(accountToken, "polli");
-            await signInAs(polli.id, "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0");
+            await giveTo(polli, "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0");
 
             expect(
                 (await create(own.key, "own-child")).metadata,
@@ -392,7 +397,7 @@ describe("Account Key Management API", () => {
             const polliChild = await create(polli.key, "polli-child");
             expect(polliChild.metadata).not.toHaveProperty("fromThirdPartyApp");
             // polli handed this child to another app at sign-in.
-            await signInAs(polliChild.id, "third-party-app");
+            await giveTo(polliChild, "third-party-app");
             expect(
                 (await create(polliChild.key, "polli-grandchild")).metadata
                     .fromThirdPartyApp,

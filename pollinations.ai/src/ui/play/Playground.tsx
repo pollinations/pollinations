@@ -99,7 +99,6 @@ import {
     imageResult,
     previewImageFormats,
 } from "./image-output";
-import { legacyGifSelection } from "./legacy-gif";
 import { MediaModelOption } from "./MediaModelOption";
 import {
     type MediaModelMetadata,
@@ -1422,12 +1421,25 @@ export function Playground({
                 (model.id === linked || model.aliases.includes(linked)),
         );
         if (legacyGif) {
-            const selection = legacyGifSelection(visibleModels, linkedModel);
+            const image =
+                linkedModel?.category === "image" ? linkedModel : undefined;
+            const model =
+                image ??
+                visibleModels.find(
+                    (model) =>
+                        model.category === "image" &&
+                        model.outputFormats?.gif,
+                ) ??
+                visibleModels.find((model) => model.category === "image");
             setParams((previous) => ({
                 ...previous,
                 task: "image",
                 tab: "image",
-                ...selection,
+                model: model?.id,
+                format:
+                    model?.outputFormats?.gif?.mode === "selectable"
+                        ? "gif"
+                        : undefined,
             }));
             return;
         }

@@ -725,6 +725,49 @@ test("concurrent fixed-price MCP calls share a finite key budget", async () => {
     expect(await walletHoldAmount(userId)).toBeNull();
 });
 
+function toolCall(server: string, key: string, name: string) {
+    return SELF.fetch(`https://gen.pollinations.ai/mcp/${server}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...MCP_REQUEST, params: { name } }),
+    });
+}
+
+test("concurrent receipt-priced MCP calls share a finite key budget", async () => {
+    const { key, id, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+        pollenBudget: 0.3,
+    });
+    const results = await Promise.all([
+        toolCall("ffmpeg", key, "runFfmpeg"),
+        toolCall("ffmpeg", key, "runFfmpeg"),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        packBalance: 0.75,
+    });
+    expect(await keyBudget(id)).toBeCloseTo(0.05, 8);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
+test("Computer commands set aside only their price from a key budget", async () => {
+    const { key, id, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+        pollenBudget: 0.0004,
+    });
+    const results = await Promise.all([
+        toolCall("computer", key, "bash"),
+        toolCall("computer", key, "javascript"),
+        toolCall("computer", key, "bash"),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 402]);
+    expect(await keyBudget(id)).toBe(0);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
 test.each([
     { outcome: "rejected fetch", status: 503 },
     { outcome: "invalid receipt", status: 502 },

@@ -12,7 +12,6 @@ import {
 import {
     HOLD_TTL_SECONDS,
     raiseWalletHold,
-    releaseWalletHold,
 } from "@shared/billing/wallet-holds.ts";
 import {
     bytesToHex,
@@ -54,15 +53,16 @@ import {
 import { RealtimeUsageSchema } from "@/schemas/realtime.ts";
 import { generateRandomId } from "@/util.ts";
 import {
-    releaseApiKeyBudgetReservation,
     requireGenerationAccess,
     requiresPaidBalance,
-    reserveApiKeyBudget,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
 import {
+    releaseFunds,
     reserveFunds,
+    reserveKeyBudget,
+    takeKeyReservation,
     UNSIZED_HOLD,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
@@ -125,7 +125,6 @@ type RealtimeBillingContext = {
     identity: UserData & { userId: string };
     apiKeyPollenBalance?: number | null;
     questPollenOnly?: boolean;
-    apiKeyReservedAmount?: number;
     byopClientKeyId?: string | null;
     modelRequested: string;
     resolvedModelRequested: string;
@@ -860,13 +859,14 @@ async function settleRealtimeSession(
                     userId: tracking.identity.userId,
                     apiKeyId: tracking.identity.apiKeyId,
                     apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-                    apiKeyReservedAmount: tracking.apiKeyReservedAmount,
+                    apiKeyReservedAmount: takeKeyReservation(
+                        tracking.walletHold,
+                    ),
                 });
             } finally {
                 await releaseSessionHold(c, tracking);
             }
             tracking.deductionAttempted = true;
-            c.var.balance.apiKeyReservation = undefined;
         }
         tracking.settled = true;
         return;
@@ -882,13 +882,14 @@ async function settleRealtimeSession(
                     userId: tracking.identity.userId,
                     apiKeyId: tracking.identity.apiKeyId,
                     apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-                    apiKeyReservedAmount: tracking.apiKeyReservedAmount,
+                    apiKeyReservedAmount: takeKeyReservation(
+                        tracking.walletHold,
+                    ),
                 });
             } finally {
                 await releaseSessionHold(c, tracking);
             }
             tracking.deductionAttempted = true;
-            c.var.balance.apiKeyReservation = undefined;
         }
         tracking.settled = true;
         return;
@@ -909,7 +910,7 @@ async function settleRealtimeSession(
             userId: tracking.identity.userId,
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-            apiKeyReservedAmount: tracking.apiKeyReservedAmount,
+            apiKeyReservedAmount: takeKeyReservation(tracking.walletHold),
             byopClientKeyId: tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
@@ -917,7 +918,6 @@ async function settleRealtimeSession(
             questPollenOnly: tracking.questPollenOnly,
             walletHoldId: tracking.walletHold?.id,
         });
-        c.var.balance.apiKeyReservation = undefined;
     }
 
     const balances = await getUserBalance(db, tracking.identity.userId);
@@ -974,8 +974,8 @@ async function fundSession(
             );
             const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
             const keyShort =
-                tracking.apiKeyReservedAmount !== undefined &&
-                roundPollenLedgerAmount(spent) > tracking.apiKeyReservedAmount;
+                typeof tracking.apiKeyPollenBalance === "number" &&
+                roundPollenLedgerAmount(spent) > (hold.keyReserved ?? 0);
             if (spent <= hold.amount && !renew && !keyShort) return;
             if (spent > hold.amount || renew) {
                 const amount = Math.max(
@@ -992,13 +992,14 @@ async function fundSession(
                 hold.renewedAt = Date.now();
             }
             if (keyShort) {
-                c.var.balance.apiKeyBudgetEstimate = Math.min(
-                    hold.amount,
-                    Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
+                await reserveKeyBudget(
+                    c,
+                    hold,
+                    Math.min(
+                        hold.amount,
+                        Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
+                    ),
                 );
-                await reserveApiKeyBudget(c.var, c.env);
-                tracking.apiKeyReservedAmount =
-                    c.var.balance.apiKeyReservation?.amount;
             }
         }
     } catch (error) {
@@ -1625,21 +1626,6 @@ async function reserveSessionFunds(
         { atLeast: 0 },
     );
     tracking.walletHold = hold && { ...hold, renewedAt: Date.now() };
-    try {
-        await reserveApiKeyBudget(c.var, c.env);
-    } catch (error) {
-        await releaseSessionFunds(c, tracking);
-        throw error;
-    }
-    tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
-}
-
-async function releaseSessionFunds(
-    c: Context<Env>,
-    tracking: RealtimeBillingContext,
-): Promise<void> {
-    await releaseSessionHold(c, tracking);
-    await releaseApiKeyBudgetReservation(c.var, c.env);
 }
 
 async function releaseSessionHold(
@@ -1648,22 +1634,9 @@ async function releaseSessionHold(
 ): Promise<void> {
     const hold = tracking.walletHold;
     tracking.walletHold = undefined;
-    if (!hold) return;
     // A failed release keeps the hold counting until it expires (HOLD_TTL_SECONDS
     // after creation or its last raise); never hide the caller's error.
-    await releaseWalletHold(
-        drizzle(c.env.DB),
-        tracking.identity.userId,
-        hold.id,
-    ).catch((error) =>
-        c
-            .get("log")
-            .getChild("realtime")
-            .error("Realtime wallet hold {holdId} not released: {error}", {
-                holdId: hold.id,
-                error: error instanceof Error ? error.message : String(error),
-            }),
-    );
+    await releaseFunds(c, hold);
 }
 
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
@@ -1695,7 +1668,7 @@ export async function handleRealtimeWebSocket(
         try {
             return connect();
         } catch (error) {
-            await releaseSessionFunds(c, tracking);
+            await releaseSessionHold(c, tracking);
             throw error;
         }
     }
@@ -1757,7 +1730,7 @@ export async function handleRealtimeWebSocket(
             };
         }
     } catch (error) {
-        await releaseSessionFunds(c, tracking);
+        await releaseSessionHold(c, tracking);
         if (!(error instanceof UpstreamError) || !error.upstreamStatus)
             throw error;
         return new Response(error.responseBody, {
@@ -1774,7 +1747,7 @@ export async function handleRealtimeWebSocket(
     try {
         return proxyRealtimeWebSockets(c, upstream, tracking, deployment);
     } catch (error) {
-        await releaseSessionFunds(c, tracking);
+        await releaseSessionHold(c, tracking);
         closeSocket(upstream, 1011, "Unable to start realtime session");
         throw error;
     }

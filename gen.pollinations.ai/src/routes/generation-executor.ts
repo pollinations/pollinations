@@ -11,7 +11,6 @@ import {
 } from "@shared/schemas/openai.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { Hono } from "hono";
-import { every } from "hono/combine";
 import { createFactory } from "hono/factory";
 import { z } from "zod";
 import type { Env } from "@/env.ts";
@@ -37,7 +36,6 @@ import {
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import { apiKeyBudgetReservation } from "@/utils/generation-access.ts";
 import {
     handleStemSeparation,
     stemRequestCost,
@@ -74,7 +72,6 @@ const imageVideoHandlers = factory.createHandlers(
     track("generate.image"),
     imageExecutionCache,
     mediaRequestPrice,
-    apiKeyBudgetReservation,
     generateImageVideo,
 );
 
@@ -82,7 +79,7 @@ const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
     track("generate.image"),
     model3dExecutionCache,
-    every(model3dRequestCost, apiKeyBudgetReservation),
+    model3dRequestCost,
     generateModel3d,
 );
 
@@ -96,7 +93,6 @@ const decisionHandlers = factory.createHandlers(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateDecision,
 );
 
@@ -111,7 +107,7 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     audioExecutionCache,
-    every(stemRequestCost, apiKeyBudgetReservation),
+    stemRequestCost,
     handleStemSeparation,
 );
 
@@ -125,7 +121,6 @@ generationExecutorRoutes.post(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateChatCompletion,
 );
 
@@ -143,7 +138,6 @@ generationExecutorRoutes.post(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateCreateResponse,
 );
 
@@ -155,7 +149,6 @@ generationExecutorRoutes.post(
     track("generate.embedding"),
     prepareGenerationRequest,
     textExecutionCache,
-    apiKeyBudgetReservation,
     generateEmbeddingsResponse,
 );
 
@@ -167,7 +160,6 @@ generationExecutorRoutes.post(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateTextContent,
 );
 
@@ -179,7 +171,6 @@ generationExecutorRoutes.get(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateSimpleText,
 );
 
@@ -195,7 +186,7 @@ generationExecutorRoutes.post(
     track("generate.image"),
     prepareGenerationRequest,
     model3dExecutionCache,
-    every(model3dRequestCost, apiKeyBudgetReservation),
+    model3dRequestCost,
     generateModel3d,
 );
 
@@ -231,7 +222,6 @@ generationExecutorRoutes.get(
     }),
     track("generate.audio"),
     audioExecutionCache,
-    apiKeyBudgetReservation,
     handleSimpleAudio,
 );
 
@@ -244,7 +234,6 @@ generationExecutorRoutes.post(
     prepareGenerationRequest,
     imageExecutionCache,
     mediaRequestPrice,
-    apiKeyBudgetReservation,
     handleImageGeneration,
 );
 
@@ -256,7 +245,6 @@ generationExecutorRoutes.post(
     prepareGenerationRequest,
     imageExecutionCache,
     mediaRequestPrice,
-    apiKeyBudgetReservation,
     handleImageGeneration,
 );
 
@@ -269,7 +257,6 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
     handleVoiceChanger,
 );
 
@@ -282,7 +269,6 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
     handleVoiceIsolator,
 );
 
@@ -294,7 +280,6 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
     handleSpeech,
 );
 
@@ -307,7 +292,6 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     textExecutionCache,
-    apiKeyBudgetReservation,
     handleSpeechWithTimestamps,
 );
 
@@ -320,6 +304,5 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     textExecutionCache,
-    apiKeyBudgetReservation,
     handleTranscription,
 );

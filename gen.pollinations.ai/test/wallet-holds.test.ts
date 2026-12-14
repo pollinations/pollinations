@@ -31,16 +31,14 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
-import {
-    releaseAccountFunds,
-    requireAccountFunds,
-    takeAccountKeyReservation,
-} from "../src/utils/generation-access.ts";
+import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
     HELD_SHARE_OF_OUTPUT_LIMIT,
+    releaseFunds,
     reserveAttemptFunds,
+    takeKeyReservation,
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
@@ -1514,12 +1512,15 @@ describe("priced media and tools", () => {
 
         it("keeps the usual hold however small the key's budget", async () => {
             const balances = { tier: UNSIZED_HOLD, pack: 0 };
-            const { userId } = await account(balances);
+            const { userId, id } = await account(balances);
+            await db.run(
+                sql`UPDATE apikey SET pollen_balance = 0.001 WHERE id = ${id}`,
+            );
             const results = await Promise.allSettled(
                 Array.from({ length: 20 }, () => {
                     const c = attemptContext(
                         userId,
-                        { pollenBalance: 0.001 },
+                        { id, pollenBalance: 0.001 },
                         {
                             "v1:meter:tier": balances.tier,
                             "v1:meter:pack": balances.pack,
@@ -1531,6 +1532,7 @@ describe("priced media and tools", () => {
                 }),
             );
             expect(started(results)).toBe(1);
+            expect(await heldTotal(userId)).toBe(UNSIZED_HOLD);
         });
 
         it("runs one at a time on a Quest balance smaller than the hold, the whole balance set aside", async () => {
@@ -1754,10 +1756,10 @@ describe("fixed-price account funds", () => {
             `)
             )?.remaining;
         const reserved = await requireAccountFunds(ctx, 0.5);
-        expect(reserved?.keyReservation?.amount).toBe(0.5);
+        expect(reserved?.keyReserved).toBe(0.5);
         expect(await remaining()).toBe(0.5);
-        await releaseAccountFunds(ctx, reserved);
-        await releaseAccountFunds(ctx, reserved);
+        await releaseFunds(ctx, reserved);
+        await releaseFunds(ctx, reserved);
         expect(await remaining()).toBe(1);
         expect(await heldTotal(userId)).toBe(0);
     });
@@ -1788,12 +1790,12 @@ describe("fixed-price account funds", () => {
             userId,
             apiKeyId: id,
             apiKeyPollenBalance: 1,
-            apiKeyReservedAmount: takeAccountKeyReservation(reserved),
+            apiKeyReservedAmount: takeKeyReservation(reserved),
             walletHoldId: reserved?.id,
         });
         expect(result.billedPrice).toBe(0.5);
-        expect(takeAccountKeyReservation(reserved)).toBe(0);
-        await releaseAccountFunds(ctx, reserved);
+        expect(takeKeyReservation(reserved)).toBe(0);
+        await releaseFunds(ctx, reserved);
         const budget = await db.get<{ remaining: number }>(sql`
             SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
         `);

@@ -335,6 +335,11 @@ export const MCP_SERVERS = [
         // Keeps the 0.0002 preview price, below the estimated cost.
         priceMultiplier: COMPUTER_TOOL_CALL_PRICE / COMPUTER_TOOL_CALL_COST,
         billing: "usage_receipt",
+        // One command per call, so the hold is its price.
+        toolCallCosts: {
+            bash: COMPUTER_TOOL_CALL_COST,
+            javascript: COMPUTER_TOOL_CALL_COST,
+        },
         provider: "cloudflare",
         userScoped: true,
         pricing: COMPUTER_MCP_PRICING,

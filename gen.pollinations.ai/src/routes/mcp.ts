@@ -43,12 +43,14 @@ import { auth } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
-    type AccountFundsHold,
-    releaseAccountFunds,
     requireAccountFunds,
     requiresPaidBalance,
-    takeAccountKeyReservation,
 } from "@/utils/generation-access.ts";
+import {
+    releaseFunds,
+    takeKeyReservation,
+    type WalletHold,
+} from "../utils/wallet-hold.ts";
 
 function requestForMcp(
     request: Request,
@@ -128,7 +130,7 @@ async function settleUsage(
     usage: McpUsageReceipt,
     cost: number,
     startedAt: Date,
-    hold?: AccountFundsHold,
+    hold?: WalletHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
@@ -145,7 +147,7 @@ async function settleUsage(
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            apiKeyReservedAmount: takeAccountKeyReservation(hold),
+            apiKeyReservedAmount: takeKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -234,7 +236,6 @@ const perItemToolCosts: Partial<
 // receipt's adjustment ID or trust a tool registered on a different server.
 const meteredTools: Partial<Record<string, ReadonlySet<string>>> = {
     composio: COMPOSIO_ROUTER_TOOLS,
-    computer: new Set(["bash", "javascript"]),
     ffmpeg: new Set(["runFfmpeg", "probeMedia"]),
     visuals: new Set(["renderChart", "renderDiagram", "renderTable"]),
 };
@@ -347,10 +348,11 @@ export const mcpRoutes = new Hono<Env>()
                 await requireAccountFunds(c, 0);
             }
         }
-        // A tool call reserves its fixed price (cost × multiplier) up front;
-        // a cost known only from the receipt needs a positive paid balance.
-        // Free servers and tools, initialization and discovery need nothing.
-        let hold: AccountFundsHold | undefined;
+        // A tool call reserves its fixed price (cost × multiplier) up front,
+        // from the wallet and the key's budget; a cost known only from the
+        // receipt reserves an unsized hold. Free servers and tools,
+        // initialization and discovery need nothing.
+        let hold: WalletHold | undefined;
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
@@ -371,7 +373,7 @@ export const mcpRoutes = new Hono<Env>()
         const binding = c.env[server.binding] as Fetcher;
 
         const startedAt = new Date();
-        const releaseHold = () => releaseAccountFunds(c, hold);
+        const releaseHold = () => releaseFunds(c, hold);
         const mcpUser = mcpUserId(
             user.id,
             c.var.auth.apiKey,

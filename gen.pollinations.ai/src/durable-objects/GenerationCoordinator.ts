@@ -333,7 +333,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             auth: job.auth,
             requestId: job.requestId,
             balanceCheckResult: job.balanceCheckResult,
-            apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
             request: job.request,
             bodyChunks: chunks.length,
             started: false,
@@ -377,7 +376,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             auth: job.auth,
             requestId: job.requestId,
             balanceCheckResult: job.balanceCheckResult,
-            apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
             request: { ...job.request, ...(body !== undefined && { body }) },
         };
     }

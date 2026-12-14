@@ -57,13 +57,15 @@ import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
-    type AccountFundsHold,
-    releaseAccountFunds,
     requireAccountFunds,
     requiresPaidBalance,
-    takeAccountKeyReservation,
 } from "@/utils/generation-access.ts";
 import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
+import {
+    releaseFunds,
+    takeKeyReservation,
+    type WalletHold,
+} from "../utils/wallet-hold.ts";
 import {
     azureConfigured,
     azureDomain,
@@ -323,18 +325,11 @@ const capacity = (c: E2bContext) =>
 async function rollbackUnpaidSandbox(
     c: E2bContext,
     id: string,
-    hold: AccountFundsHold | undefined,
+    hold: WalletHold | undefined,
     operation: "create" | "resume",
 ) {
     // Cleanup failures belong in the logs. The caller receives the original error.
-    try {
-        await releaseAccountFunds(c, hold);
-    } catch {
-        c.var.log.error(
-            "Failed to release funds for sandbox {id} (hold {holdId})",
-            { holdId: hold?.id, id },
-        );
-    }
+    await releaseFunds(c, hold);
     try {
         // A lost pause response can still mean the sandbox stopped.
         if (
@@ -425,7 +420,7 @@ async function charge(
     c: E2bContext,
     { cost, price, provider }: Lease,
     startTime: Date,
-    hold: AccountFundsHold | undefined,
+    hold: WalletHold | undefined,
 ) {
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -439,7 +434,7 @@ async function charge(
             userId: c.var.auth.requireUser().id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            apiKeyReservedAmount: takeAccountKeyReservation(hold),
+            apiKeyReservedAmount: takeKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -449,7 +444,7 @@ async function charge(
         c.var.log.error("Sandbox lease charge failed");
     }
     // Whatever the charge didn't settle goes back.
-    await releaseAccountFunds(c, hold);
+    await releaseFunds(c, hold);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(
@@ -542,7 +537,7 @@ async function extendLease(
             ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
-        await releaseAccountFunds(c, hold);
+        await releaseFunds(c, hold);
         throw error;
     });
     if (response.status === 201 && sandbox.state === "running") {
@@ -559,14 +554,14 @@ async function extendLease(
             await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
             throw error;
         }
-        await releaseAccountFunds(c, hold);
+        await releaseFunds(c, hold);
         const paused = { ...sandbox, state: "paused" as const };
         return startWithCapacity(c, sandbox.sandboxID, () =>
             extendLease(c, paused, timeout, idleTimeout),
         );
     }
     if (response.ok && bill.price > 0) await charge(c, bill, startTime, hold);
-    else await releaseAccountFunds(c, hold);
+    else await releaseFunds(c, hold);
     return relay(response);
 }
 
@@ -838,7 +833,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
 
             // The template sets the size, so the price is known only now.
             let bill: Lease;
-            let hold: AccountFundsHold | undefined;
+            let hold: WalletHold | undefined;
             try {
                 const sandbox = await getSandbox(c.env, created.sandboxID);
                 if (!sandbox) {

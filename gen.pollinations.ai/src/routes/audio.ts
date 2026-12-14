@@ -76,7 +76,7 @@ import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import {
     mediaBodyLimit,
     type SimpleAudioQuery,
-    textBodyLimit,
+    urlOnlyBodyLimit,
 } from "./generation-handlers.ts";
 import {
     assertTranscriptionResponseFormat,
@@ -4570,9 +4570,9 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
     // resolveModel parses the body before auth, so cap it first: JSON speech
-    // requests at the text limit, uploads at the media limit.
+    // requests at the URL-only limit, uploads at the media limit.
     .use("*", (c, next) =>
-        (c.req.path.includes("/speech") ? textBodyLimit : mediaBodyLimit)(
+        (c.req.path.includes("/speech") ? urlOnlyBodyLimit : mediaBodyLimit)(
             c,
             next,
         ),

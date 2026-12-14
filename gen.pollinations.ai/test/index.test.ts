@@ -210,19 +210,20 @@ describe("gen worker routing", () => {
 
     // These routes read the body before authentication, so an anonymous
     // caller must not be able to make the isolate buffer an oversized one.
+    // Each refusal says what to do instead.
     it.for([
-        ["/v1/audio/voice-changer", 51 * 1024 * 1024],
-        ["/v1/audio/voice-isolator", 51 * 1024 * 1024],
-        ["/v1/audio/speech", 32 * 1024 * 1024],
-        ["/v1/audio/speech/with-timestamps", 32 * 1024 * 1024],
-        ["/alpha/audio/stem-separation", 51 * 1024 * 1024],
-        ["/v1/images/edits", 32 * 1024 * 1024],
-        ["/v1/images/generations", 32 * 1024 * 1024],
-        ["/3d/cube", 32 * 1024 * 1024],
-        ["/register", 64 * 1024],
+        ["/v1/audio/voice-changer", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/voice-isolator", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/speech", 1024 * 1024, "polli upload"],
+        ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
+        ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
+        ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
+        ["/3d/cube", 1024 * 1024, "polli upload"],
+        ["/register", 64 * 1024, "Send only the url and type fields"],
     ] as const)(
         "refuses an oversized anonymous body on %s",
-        async ([path, limit]) => {
+        async ([path, limit, hint]) => {
             const post = (length: number) =>
                 fetchWorker(path, env, {
                     method: "POST",
@@ -234,7 +235,9 @@ describe("gen worker routing", () => {
                 });
 
             expect((await post(limit)).status).not.toBe(413);
-            expect((await post(limit + 1)).status).toBe(413);
+            const refused = await post(limit + 1);
+            expect(refused.status).toBe(413);
+            expect(await refused.text()).toContain(hint);
         },
     );
 
@@ -246,10 +249,6 @@ describe("gen worker routing", () => {
         });
 
         expect(response.status).toBe(413);
-        // A refusal says how to send the media instead.
-        expect(await response.text()).toContain(
-            "https://media.pollinations.ai/upload",
-        );
     });
 
     it("serves root metadata for social previews", async () => {

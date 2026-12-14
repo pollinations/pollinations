@@ -119,6 +119,7 @@ import {
     simpleAudioQuerySchema,
     textBodyLimit,
     textRequestCost,
+    urlOnlyBodyLimit,
 } from "./generation-handlers.ts";
 import {
     attachModelHealth,
@@ -497,8 +498,19 @@ export const proxyRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
     // These routes parse the body before auth, so cap it first.
     .use("/v1/images/*", textBodyLimit)
-    .use("/3d/*", textBodyLimit)
-    .use("/register", bodyLimit({ maxSize: 64 * 1024 }))
+    .use("/3d/*", urlOnlyBodyLimit)
+    .use(
+        "/register",
+        bodyLimit({
+            maxSize: 64 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message:
+                        "Request body exceeds the 64 KiB limit. Send only the url and type fields.",
+                });
+            },
+        }),
+    )
     // Optional auth for models endpoints - doesn't require auth but uses it if provided
     .use("/v1/models", auth())
     // Canonical IDs contain slashes (`openai/gpt-5-nano`), so match the rest

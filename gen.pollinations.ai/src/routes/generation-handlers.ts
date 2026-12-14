@@ -64,6 +64,18 @@ export const textBodyLimit = bodyLimit({
     },
 });
 
+// Speech and 3D take text and media URLs only; valid bodies stay far below
+// 1 MiB.
+export const urlOnlyBodyLimit = bodyLimit({
+    maxSize: 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message:
+                "Request body exceeds the 1 MiB limit. Shorten the text, and pass reference audio or images as URLs: upload them with `polli upload <file>` or POST https://media.pollinations.ai/upload.",
+        });
+    },
+});
+
 // Audio uploads go up to 50 MB; the extra MiB leaves room for the multipart
 // fields.
 export const mediaBodyLimit = bodyLimit({

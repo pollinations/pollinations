@@ -167,7 +167,7 @@ describe("code agent sync", () => {
         expect(deploys).toBe(1);
     });
 
-    it("syncs only with the owner's account:keys key and counts only claimed syncs toward the total", async () => {
+    it("checks ownership and account:keys before the shared sync limit", async () => {
         const id = crypto.randomUUID();
         const owner = await createTestApiKey({ accountPermissions: ["keys"] });
         const unscoped = await createTestApiKey({ userId: owner.userId });
@@ -188,7 +188,6 @@ describe("code agent sync", () => {
                 }),
                 updatedAt: new Date(Date.now() - 60_000),
             });
-        // An agent the owner calls gets a run token for the owner's key.
         const runToken = await signAgentRunToken({
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: owner.id,

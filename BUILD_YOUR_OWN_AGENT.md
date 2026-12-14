@@ -90,7 +90,7 @@ Example `code-agent.json`:
 
 Create it with `npx @pollinations/cli agents create --config code-agent.json`. Add `--visibility public` to publish after your account has community publisher access. The API stores the GitHub-derived listing fields, repository, and deployed commit SHA. It does not store the source code. The repository binding and model ID are fixed after creation; syncing refreshes the code, title, and description.
 
-To deploy the newest default-branch revision after a push, save an API key with the `account:keys` permission as the repository secret `POLLINATIONS_API_KEY` and add this step to a GitHub Action (replace `AGENT_ID`):
+To deploy the newest default-branch revision after a push, save an API key with `account:keys` as the repository secret `POLLINATIONS_API_KEY` and add this step to a GitHub Action (replace `AGENT_ID`):
 
 ```yaml
 - run: |

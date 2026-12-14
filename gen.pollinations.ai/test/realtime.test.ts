@@ -1593,7 +1593,7 @@ async function waitForApiKeyBalance(apiKeyId: string, expected: number) {
 test("grows a realtime session's key budget reservation with its hold and settles it exactly", async () => {
     const session = await openBudgetedRealtimeSession(5);
     expect(await walletHoldAmounts(session.userId)).toEqual([0.25]);
-    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(5, 8);
+    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(4.75, 8);
 
     session.upstream.server.send(audioUsageEvent);
     expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([0.73]);
@@ -1714,7 +1714,7 @@ test("releases a realtime API key reservation when the session has no usage", as
         estimatedCost: 0.2,
     });
 
-    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(0.8, 8);
+    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(0.75, 8);
     await closeRealtimeSession(session);
 
     expect(await waitForApiKeyBalanceAbove(session.apiKeyId, 0.9)).toBeCloseTo(

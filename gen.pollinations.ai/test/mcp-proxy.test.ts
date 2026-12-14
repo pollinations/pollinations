@@ -8,6 +8,8 @@ import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { withByopMarkup } from "@shared/billing/markup.ts";
+import { apikey } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
@@ -25,7 +27,9 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { HTTPException } from "hono/http-exception";
 import { expect, onTestFinished } from "vitest";
 import worker from "../src/index.ts";
 
@@ -671,6 +675,177 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
         packBalance: 0.993,
     });
 });
+
+function exaSearch(key: string) {
+    return new Request("https://gen.pollinations.ai/mcp/exa", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            ...MCP_REQUEST,
+            params: {
+                name: "web_search_exa",
+                arguments: { query: "test" },
+            },
+        }),
+    });
+}
+
+async function keyBudget(id: string) {
+    const key = await drizzle(env.DB)
+        .select({ remaining: apikey.pollenBalance })
+        .from(apikey)
+        .where(eq(apikey.id, id))
+        .get();
+    return key?.remaining;
+}
+
+function walletHoldAmount(userId: string) {
+    return env.DB.prepare("SELECT amount FROM wallet_hold WHERE user_id = ?")
+        .bind(userId)
+        .first<number>("amount");
+}
+
+test("concurrent fixed-price MCP calls share a finite key budget", async () => {
+    const { key, id, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+        pollenBudget: 0.007,
+    });
+    const results = await Promise.all([
+        SELF.fetch(exaSearch(key)),
+        SELF.fetch(exaSearch(key)),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        packBalance: 0.993,
+    });
+    expect(await keyBudget(id)).toBe(0);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
+function toolCall(server: string, key: string, name: string) {
+    return SELF.fetch(`https://gen.pollinations.ai/mcp/${server}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...MCP_REQUEST, params: { name } }),
+    });
+}
+
+test("concurrent receipt-priced MCP calls share a finite key budget", async () => {
+    const { key, id, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+        pollenBudget: 0.3,
+    });
+    const results = await Promise.all([
+        toolCall("ffmpeg", key, "runFfmpeg"),
+        toolCall("ffmpeg", key, "runFfmpeg"),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        packBalance: 0.75,
+    });
+    expect(await keyBudget(id)).toBeCloseTo(0.05, 8);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
+test("Computer commands set aside only their price from a key budget", async () => {
+    const { key, id, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+        pollenBudget: 0.0004,
+    });
+    const results = await Promise.all([
+        toolCall("computer", key, "bash"),
+        toolCall("computer", key, "javascript"),
+        toolCall("computer", key, "bash"),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 402]);
+    expect(await keyBudget(id)).toBe(0);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
+test("Connectors discovery holds nothing, so it works from an empty wallet", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0 },
+        pollenBudget: 0.01,
+    });
+    const response = await toolCall("composio", key, "COMPOSIO_SEARCH_TOOLS");
+    expect(response.status).toBe(200);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
+test.each([
+    { outcome: "rejected fetch", status: 503 },
+    { outcome: "invalid receipt", status: 502 },
+    { outcome: "zero-cost error receipt", status: 200 },
+    { outcome: "key deleted", status: 204 },
+    { outcome: "key made unlimited", status: 503 },
+])(
+    "releases a marked-up MCP hold after $outcome",
+    async ({ outcome, status }) => {
+        const mocks = createFetchMock({ tinybird: createMockTinybird() });
+        await mocks.enable("tinybird");
+        onTestFinished(teardownFetchMock);
+        const db = drizzle(env.DB);
+        const app = await createTestApiKey({
+            type: "publishable",
+            metadata: { earningsEnabled: true },
+        });
+        const budget = withByopMarkup(0.007, true);
+        const { key, userId, id } = await createTestApiKey({
+            user: { packBalance: 1 },
+            pollenBudget: budget,
+        });
+        const caller = eq(apikey.id, id);
+        await db.update(apikey).set({ byopClientKeyId: app.id }).where(caller);
+        let remaining: number | null | undefined;
+        let held: number | null | undefined;
+        const fetch = async () => {
+            remaining = await keyBudget(id);
+            held = await walletHoldAmount(userId);
+            if (outcome === "key deleted") {
+                await db.delete(apikey).where(caller);
+                return new Response(null, { status: 204 });
+            }
+            if (outcome === "key made unlimited") {
+                await db
+                    .update(apikey)
+                    .set({ pollenBalance: null })
+                    .where(caller);
+                throw new HTTPException(503);
+            }
+            if (outcome === "rejected fetch") throw new HTTPException(503);
+            return withMcpUsageHeaders(new Response("{}"), {
+                tool: "web_search_exa",
+                status: 503,
+                cost: outcome === "invalid receipt" ? -1 : 0,
+                adjustmentId: "exa.search.v1",
+                adjustmentUnits: 0,
+            });
+        };
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            exaSearch(key),
+            { ...env, EXA_MCP: { connect: env.EXA_MCP.connect, fetch } },
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(remaining).toBe(0);
+        expect(held).toBe(budget);
+        expect(response.status).toBe(status);
+        expect(await walletHoldAmount(userId)).toBeNull();
+        expect((await getUserBalance(db, userId)).packBalance).toBe(1);
+        if (outcome === "key deleted")
+            expect(await keyBudget(id)).toBeUndefined();
+        else if (outcome === "key made unlimited")
+            expect(await keyBudget(id)).toBeNull();
+        else expect(await keyBudget(id)).toBe(budget);
+    },
+);
 
 test("fails with 502 and charges nothing when a receipt is malformed", async () => {
     const { key, userId } = await createTestApiKey({

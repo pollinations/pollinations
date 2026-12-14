@@ -5,7 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { stagingRequest } from "../../operations/infrastructure/staging/worker.ts";
-import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
+import {
+    oauthSignInCallback,
+    stagingSignInCallback,
+} from "../frontend/src/lib/oauth-sign-in.ts";
 import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -227,6 +230,7 @@ describe("Better Auth OAuth Provider", () => {
 });
 
 const stagingOrigin = "https://pollinations.dev";
+const enterOrigin = "https://enter.pollinations.dev";
 function gate(path: string, init?: RequestInit) {
     return stagingRequest(
         new Request(new URL(path, stagingOrigin), init),
@@ -239,6 +243,24 @@ function gate(path: string, init?: RequestInit) {
         SELF,
     );
 }
+
+test("staging Media redirects only image reads to the authenticated site", async () => {
+    const media = "https://media.pollinations.dev";
+    const id = "b".repeat(64);
+    for (const method of ["GET", "HEAD"]) {
+        const response = await gate(`${media}/${id}?discard=1`, { method });
+        expect(response.status).toBe(302);
+        expect(response.headers.get("Location")).toBe(
+            `${stagingOrigin}/media/${id}`,
+        );
+        expect(response.headers.get("Cache-Control")).toContain("no-store");
+        expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+    }
+    expect((await gate(`${media}/auth/login`)).status).toBe(404);
+    expect((await gate(`${media}/${id}`, { method: "POST" })).status).toBe(404);
+    expect((await gate(`${media}/${id}.svg`)).status).toBe(404);
+});
 
 test("keeps the staging website private and refuses alternate origins", async () => {
     expect((await gate(`/media/${"a".repeat(64)}`)).status).toBe(404);
@@ -283,6 +305,29 @@ test("keeps the staging website private and refuses alternate origins", async ()
     ).toBe(503);
 });
 
+test("requires a team session for Enter and restricts renewal to its exact origin", async () => {
+    const page = await gate("/auth/enter?next=keys");
+    expect(await page.text()).toContain("/_gate/login.js");
+    expect(page.headers.has("Set-Cookie")).toBe(false);
+    for (const origin of [
+        BASE,
+        stagingOrigin,
+        "https://gen.pollinations.dev",
+        enterOrigin,
+    ]) {
+        const response = await gate("/auth/enter", {
+            method: "POST",
+            headers: { Origin: origin },
+        });
+        expect(response.status).toBe(origin === enterOrigin ? 401 : 403);
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+        expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+            origin === enterOrigin ? enterOrigin : null,
+        );
+    }
+    expect((await gate("/auth/enter/check")).status).toBe(403);
+});
+
 test.for(["admin", "team", "user,team", "user"])(
     "checks %s through the staging gate and keeps dashboard privileges separate",
     async (role, { sessionToken }) => {
@@ -324,6 +369,51 @@ test.for(["admin", "team", "user,team", "user"])(
         }
         if (!session) throw new Error("Missing staging session");
         const headers = { Cookie: session };
+        const enter = await gate("/auth/enter?next=keys", { headers });
+        expect(enter.status).toBe(302);
+        const destination = new URL(enter.headers.get("Location") ?? "");
+        expect(destination.href).toBe(`${enterOrigin}/keys`);
+        expect(stagingSignInCallback(destination.pathname)).toBe(
+            `${enterOrigin}/keys`,
+        );
+        expect(stagingSignInCallback("//example.com")).toBe(
+            `${enterOrigin}/account`,
+        );
+        expect(
+            (
+                await gate("/auth/enter?next=https://example.com", { headers })
+            ).headers.get("Location"),
+        ).toBe(`${enterOrigin}/account`);
+        const pass = enter.headers
+            .getSetCookie()
+            .find((c) => c.startsWith("__Secure-staging_enter="));
+        if (!pass) throw new Error("Missing Enter pass");
+        for (const attribute of [
+            "Secure",
+            "HttpOnly",
+            "SameSite=Lax",
+            "Max-Age=60",
+            "Domain=pollinations.dev",
+        ])
+            expect(pass).toContain(attribute);
+        const proof = pass.split(";")[0];
+        expect(decodeURIComponent(proof)).toMatch(
+            /^__Secure-staging_enter=\d+\.[^;]+$/,
+        );
+        const check = (Cookie: string) =>
+            gate("/auth/enter/check", { headers: { Cookie } });
+        expect((await check(proof)).status).toBe(204);
+        expect((await check(proof.replace("=", "=1"))).status).toBe(403);
+        expect((await check(session)).status).toBe(403);
+        const renew = await gate("/auth/enter", {
+            method: "POST",
+            headers: { ...headers, Origin: enterOrigin },
+        });
+        expect(renew.status).toBe(204);
+        expect(renew.headers.get("Access-Control-Allow-Credentials")).toBe(
+            "true",
+        );
+        expect(renew.headers.has("Set-Cookie")).toBe(true);
         // Use the real Enter Worker as the downstream service in this test.
         expect((await gate("/media/invalid", { headers })).status).toBe(404);
         expect(
@@ -346,6 +436,15 @@ test.for(["admin", "team", "user,team", "user"])(
             vi.useFakeTimers({ toFake: ["Date"] });
             try {
                 vi.setSystemTime(Date.now() + 60_000);
+                expect((await check(proof)).status).toBe(403);
+                expect(
+                    (
+                        await gate("/auth/enter", {
+                            method: "POST",
+                            headers: { ...headers, Origin: enterOrigin },
+                        })
+                    ).status,
+                ).toBe(401);
                 expect((await gate("/auth/session", { headers })).status).toBe(
                     401,
                 );
@@ -358,6 +457,15 @@ test.for(["admin", "team", "user,team", "user"])(
             headers: { ...headers, Origin: stagingOrigin },
         });
         expect(logout.status).toBe(303);
+        expect(
+            logout.headers
+                .getSetCookie()
+                .some(
+                    (c) =>
+                        c.startsWith("__Secure-staging_enter=;") &&
+                        c.includes("Max-Age=0"),
+                ),
+        ).toBe(true);
         expect(
             logout.headers
                 .getSetCookie()

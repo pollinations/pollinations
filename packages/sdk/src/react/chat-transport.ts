@@ -238,12 +238,15 @@ function responseEventChunks(
                     {
                         type: "finish",
                         finishReason,
-                        messageMetadata: {
-                            usage: event.response?.usage ?? null,
-                            output: sanitizeAssistantOutput(
+                        messageMetadata: (() => {
+                            const output = sanitizeAssistantOutput(
                                 event.response?.output,
-                            ),
-                        },
+                            );
+                            return {
+                                usage: event.response?.usage ?? null,
+                                ...(output.length > 0 ? { output } : {}),
+                            };
+                        })(),
                     },
                 ],
                 terminal: true,

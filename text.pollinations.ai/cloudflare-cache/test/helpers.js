@@ -7,8 +7,11 @@ import {
 import worker, { generateCacheKey } from "../src/index.js";
 
 let lastIp = 0;
-/** An IP no earlier call used: the IP slots and takeSlot's memo are per IP */
-export const nextIp = () => `198.51.100.${++lastIp}`;
+/**
+ * An IP in a /24 no earlier call used: the IP slots and takeSlot's memo are
+ * per IP, the daily quota per /24
+ */
+export const nextIp = () => `10.0.${++lastIp}.1`;
 
 /** Calls the Worker as the edge would, reads the body, then waits for its background work */
 export async function call(

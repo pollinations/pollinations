@@ -32,8 +32,9 @@ import { prepareForwardedHeaders } from "./index.js";
 
 const GEN_URL = "https://gen.pollinations.ai/v1/chat/completions";
 const FREE_INTERVAL_MS = 45_000;
-// Free replies per IP and UTC day. Replies past the 100th were ~31% of the
-// gpt-oss cost, from ~300 IPs a day, almost all scripts (Tinybird, Nov 2026)
+// Free replies per network (IPv4 /24, IPv6 /64) and UTC day. Replies past the
+// 100th were ~31% of the gpt-oss cost, from ~300 IPs a day, almost all scripts
+// (Tinybird, Nov 2026)
 const FREE_PER_DAY = 100;
 const CLASSIC_PER_MINUTE = 300;
 const MAX_BODY_BYTES = 20 * 1024 * 1024; // body-parser's "20mb"

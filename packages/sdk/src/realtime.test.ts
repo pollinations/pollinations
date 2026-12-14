@@ -86,6 +86,26 @@ describe("realtimeUrl", () => {
         expect(url.pathname).toBe("/api/v1/realtime");
     });
 
+    it("preserves interior slashes in the proxy path", () => {
+        const url = new URL(
+            realtimeUrl({
+                apiKey: "sk_test",
+                baseUrl: "https://proxy.example.com/edge//api/",
+            }),
+        );
+        expect(url.pathname).toBe("/edge//api/v1/realtime");
+    });
+
+    it("normalizes a root slash on a custom base URL", () => {
+        const url = new URL(
+            realtimeUrl({
+                apiKey: "sk_test",
+                baseUrl: "https://proxy.example.com/",
+            }),
+        );
+        expect(url.pathname).toBe("/v1/realtime");
+    });
+
     it("refuses keys the gateway cannot authenticate in a query string", () => {
         expect(() => realtimeUrl({ apiKey: "pk_app" })).toThrow(/sk_/);
         expect(() => realtimeUrl({ apiKey: "sess_token" })).toThrow(/sk_/);

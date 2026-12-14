@@ -82,8 +82,10 @@ export function realtimeUrl(options: RealtimeOptions): string {
     }
     // The endpoint is appended to the base URL, so a base URL with a path
     // prefix (a reverse proxy) keeps that prefix.
-    const base = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    const url = new URL(`${base}/v1/realtime`);
+    const base = options.baseUrl ?? DEFAULT_BASE_URL;
+    let end = base.length;
+    while (end > 0 && base[end - 1] === "/") end--;
+    const url = new URL(`${base.slice(0, end)}/v1/realtime`);
     url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
     url.searchParams.set("model", options.model ?? DEFAULT_REALTIME_MODEL);
     url.searchParams.set("key", apiKey);

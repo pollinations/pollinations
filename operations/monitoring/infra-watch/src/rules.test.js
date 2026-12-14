@@ -368,6 +368,9 @@ test("early errors fail on any minute of 25+ failed requests in the window", () 
         kind: "EARLY_ERRORS",
         severe: true,
         worst: 232,
+        worstOk: null,
+        worstSeconds: null,
+        error: null,
         route: "/*",
         bursts: 2,
         failures: 318,
@@ -610,7 +613,7 @@ test("the model title and current severity appear once with only attempted route
         "2 accounts affected",
         "",
         "**5-minute history**",
-        "<t:3600:t> · **13% failed** (5/40) · Detected",
+        "<t:3600:t> · **13% failed** (5/40) · 2/9 accounts · Detected",
         "　Primary · `azure` · 15/40 failed",
         "　Fallback 1 · `aws` · 5/15 failed",
     ]);
@@ -676,7 +679,8 @@ test("routes with only excluded client errors do not count as attempts", () => {
             timeline: [{ ...sample, routes: [inactive] }],
         }),
     );
-    assert.doesNotMatch(text, /openai|Fallback|No attempts/);
+    assert.match(text, /Fallback 1 · `openai` · 12 excluded \(4xx\)/);
+    assert.doesNotMatch(text, /0\/0|succeeded/);
 });
 
 test("recovery is green, keeps earlier impact, and ends with the elapsed duration", () => {
@@ -1150,7 +1154,9 @@ test("an account refused at the limit is locked out only with 5 old holds; three
         text,
         /1 account affected.*5 holds at least 15 min old.*Oldest hold began/s,
     );
-    assert.doesNotMatch(text, /stuck|busy/);
+    assert.match(text, /`stuck` · 5 holds since .*40 refusals/);
+    assert.doesNotMatch(text, /busy/);
+    assert.match(text, /429 CONCURRENCY_LIMIT/);
     const many = lockedOut(["a", "b", "c", "d"].map((id) => account(id, 5)));
     assert.equal(many.lockout.severe, true);
     const red = compactCard("lockout", {
@@ -1189,6 +1195,13 @@ test("rolling memory counts keep the peak and last failure through recovery", ()
     assert.match(
         text,
         /Recovered · 30 min clear.*Peak · 5 invocations killed in 30 min/s,
+    );
+    assert.match(text, /1102.*Worker exceeded resource limits/);
+    assert.match(text, /Version · `v1`/);
+    assert.ok(
+        text.includes(
+            `<t:${Date.UTC(2026, 11, 11, 16, 6) / 1000}:t> · 3+ kills in 10 min`,
+        ),
     );
     assert.equal(closed.peakAt, Date.UTC(2026, 11, 11, 16, 9));
     assert.ok(
@@ -1414,4 +1427,29 @@ test("a real customer failure never rounds to zero percent", () => {
     const card = compactCard("model:a/model", incident);
     assert.match(card.text, /<1% failed.*1\/500/);
     assert.equal(card.color, 0xe24b4a);
+});
+
+test("mixed paid refusals retain known counts and identify old holds through recovery", () => {
+    const old = { user_id: "earlier", oldest: 60, holds: 5, refusals: 12 };
+    const opened = step({}, lockedOut([old]), 20 * MIN);
+    const mixed = step(
+        opened.state,
+        lockedOut([
+            { ...old, refusals: null },
+            { user_id: "current", oldest: 120, holds: 6, refusals: 44 },
+        ]),
+        32 * MIN,
+    );
+    const closed = step(mixed.state, {}, 60 * MIN).actions[0].incident;
+    for (const incident of [mixed.state.open.lockout, closed]) {
+        const { text } = compactCard("lockout", incident, { now: 32 * MIN });
+        assert.match(text, /2 accounts affected.*11 holds/s);
+        assert.match(
+            text,
+            /`earlier` · 5 holds since <t:60:t> · Refusal count unavailable/,
+        );
+        assert.match(text, /`current` · 6 holds since <t:120:t> · 44 refusals/);
+        assert.match(text, /<t:1920:t> · At least 44 refusals in 30 min/);
+        assert.doesNotMatch(text, /56 refusals|0 refusals|Peak of 44/);
+    }
 });

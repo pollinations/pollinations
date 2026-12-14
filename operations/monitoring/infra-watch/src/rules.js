@@ -352,6 +352,14 @@ export function earlyErrors(minutes) {
                 bursts.length >= SEVERE_BURSTS ||
                 share(worst.failures, worst.ok) >= SEVERE_SHARE,
             worst: worst.failures,
+            worstOk: worst.ok ?? null,
+            worstSeconds: worst.error_seconds ?? null,
+            error:
+                (worst.d1_failures * 2 >= worst.failures
+                    ? worst.d1_error
+                    : worst.r2_failures * 2 >= worst.failures
+                      ? worst.r2_error
+                      : worst.api_error) || null,
             route: worst.top_route,
             bursts: bursts.length,
             failures: total(minutes, "failures"),
@@ -414,6 +422,9 @@ export function groupDatabase(found, open, rows, covered = [], errors) {
         const other = {
             ...row,
             failures: row.failures - database,
+            // The route and time span cover both causes, not just this subset.
+            top_route: null,
+            error_seconds: null,
             d1_failures: 0,
         };
         if (other.failures >= EARLY_MIN_FAILURES) remaining.push(other);
@@ -424,6 +435,7 @@ export function groupDatabase(found, open, rows, covered = [], errors) {
                           ...row,
                           failures: database,
                           r2_failures: 0,
+                          error_seconds: null,
                           top_route: null,
                       }
                     : row,
@@ -479,8 +491,8 @@ export const MEMORY_WORKERS = {
 // { at, worker, version, kills } per minute over the last 30 minutes. The
 // first kill opens the Worker's card; it is red once MEMORY_SEVERE_KILLS fall
 // within MEMORY_SEVERE_MS.
-const MEMORY_SEVERE_KILLS = 3;
-const MEMORY_SEVERE_MS = 10 * 60 * 1000;
+export const MEMORY_SEVERE_KILLS = 3;
+export const MEMORY_SEVERE_MS = 10 * 60 * 1000;
 export function memoryKills(rows) {
     const found = {};
     for (const worker of new Set(rows.map((r) => r.worker))) {
@@ -1148,6 +1160,7 @@ const impact = (info) => info.kills ?? info.accounts.length;
 // observed count, never the sum of rolling windows.
 function recordPeak(incident, at) {
     const { info, peak } = incident;
+    if (info.kills && info.severe) incident.escalatedAt ??= at;
     if (
         !peak ||
         impact(info) > impact(peak) ||

@@ -283,7 +283,7 @@ const routeSample = (failed) => ({
     failures: failed,
 });
 
-it("omits unused and excluded fallbacks from the card while retaining registry order", async () => {
+it("shows excluded responses separately, retaining the number of the attempted fallback", async () => {
     const model = getModels().find(
         (id) => getRegistryModelDefinition(id).fallbacks?.length >= 2,
     );
@@ -315,7 +315,8 @@ it("omits unused and excluded fallbacks from the card while retaining registry o
     expect(card.text).toContain(
         `Primary · \`${getRegistryModelDefinition(model).provider}\``,
     );
-    expect(card.text).not.toContain("Fallback");
+    expect(card.text).not.toContain("Fallback 1");
+    expect(card.text).toMatch(/Fallback 2 .*7 excluded \(4xx\)/);
     const { timeline } = (await stored(stub, "state")).open[`model:${model}`];
     expect(timeline[0].routes.slice(1, 3)).toMatchObject([
         { id: first, attempts: 0, excluded: 0 },
@@ -1501,7 +1502,8 @@ it("opens an early-errors card on the first bad minute with a ping, keeps it whi
     expect(last.color).toBe(GREEN);
     expect(last.text).toContain("236 failures in the worst minute");
     expect(last.text).toContain("Recovered · 1 min");
-    expect(world.answers).toBe(0);
+    expect(last.text.match(/AI note/g)).toHaveLength(1);
+    expect(last.text).toContain(`Line ${world.answers}.`);
 });
 
 it("opens a community monitor card when no cycle gets done for 90 minutes, says why, and closes it once one does", async () => {
@@ -2091,6 +2093,7 @@ it("a stale feed opens after 3 checks with a ping, survives a failed read, and c
     ];
     const posted = world.writes.find((w) => w.ok && w.method === "POST");
     expect(posted.title).toBe("Enter feed (product_event) · Missing updates");
+    expect(edits(messageId).at(-1).text).toContain("**AI note** · Line 1.");
     expect(posted.text).toContain("20 min ago");
     expect(posted.users.length).toBeGreaterThan(0);
 
@@ -2298,8 +2301,21 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
     expect(edits(card.messageId).at(-1).text).toContain(
         "5 holds at least 15 min old",
     );
+    expect(edits(card.messageId).at(-1).text).toContain("Holds still active");
+    expect(edits(card.messageId).at(-1).text).not.toContain("0 refusals");
+
+    // One account reappears in the refusal feed while the original five
+    // holds remain open. Its count must survive the other account's null.
+    for (let i = 0; i < 4; i++) await hold("busy", i, 20 * 60);
+    world.refused = [{ user_id: "busy", refusals: 44 }];
+    await stub.check();
+    const mixed = edits(card.messageId).at(-1);
+    expect(mixed.text).toContain("At least 44 refusals in 30 min");
+    expect(mixed.text).toMatch(/`busy` .*44 refusals/);
+    expect(mixed.text).toMatch(/`stuck` .*Refusal count unavailable/);
+    expect(mixed.text).not.toContain("56 refusals");
     await env.DB.prepare(
-        "DELETE FROM wallet_hold WHERE user_id = 'stuck'",
+        "DELETE FROM wallet_hold WHERE user_id IN ('stuck', 'busy')",
     ).run();
     await stub.check();
     await settle(stub);
@@ -2308,7 +2324,7 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
 
     const recovered = edits(card.messageId).at(-1).text;
     expect(recovered).toMatch(
-        /Recovered.*1 account affected.*Oldest hold began.*Possible lockout detected.*Peak of 12 refusals.*Lockout alert cleared/s,
+        /Recovered.*2 accounts affected.*Oldest hold began.*Possible lockout detected.*At least 44 refusals.*Lockout alert cleared/s,
     );
     expect(posts(INFRA)).toHaveLength(1);
 });
@@ -2375,13 +2391,24 @@ it("Infra Watch groups the same D1 minute, closes on health and keeps unrelated 
     const minute = "2026-12-13 16:20:00";
     world.d1 = [{ minute, overloads: 1, mean_ms: 310 }];
     world.early = [
-        { minute, failures: 118, d1_failures: 118, top_route: "/v1/models" },
+        {
+            minute,
+            failures: 118,
+            d1_failures: 118,
+            top_route: "/v1/models",
+            d1_error: "HTTP 503 · D1_ERROR: resource_limit",
+            ok: 699,
+            error_seconds: 8,
+        },
     ];
     await stub.check();
     await settle(stub);
     expect(posted()).toHaveLength(1);
     expect(posted()[0].title).toBe("Database · D1 overload");
     expect(posted()[0].text).toContain("118 failures");
+    expect(posted()[0].text).toContain("HTTP 503 · D1_ERROR: resource_limit");
+    expect(posted()[0].text).toContain("699 served · 8 seconds with errors");
+    expect(posted()[0].text).toContain("D1_OVERLOADED");
     expect(posted()[0].content).toBe(MAINTAINERS);
     world.d1 = null;
     await stub.check();
@@ -2458,13 +2485,24 @@ it("Infra Watch reuses a burst message when D1 telemetry is late and separates s
     expect(posted()).toHaveLength(1);
     expect(edits("m1").at(-1).title).toBe("Database · D1 overload");
     world.early = [
-        { minute, failures: 140, d1_failures: 110, r2_failures: 30 },
+        {
+            minute,
+            failures: 140,
+            d1_failures: 110,
+            r2_failures: 30,
+            d1_error: "HTTP 503 · D1_ERROR: overloaded",
+            r2_error: "HTTP 500 · put: R2 error (10043)",
+        },
     ];
     await stub.check();
     expect(edits("m1").at(-1).text).toContain("110 failures");
     expect(posted()).toHaveLength(2);
     expect(posted()[1].title).toBe("Storage · R2 write failures");
     expect(posted()[1].text).toContain("30 failures");
+    expect(posted()[1].text).toContain("put: R2 error (10043)");
+    expect(posted()[1].text).not.toContain("D1_ERROR");
+    expect(edits("m1").at(-1).text).toContain("D1_ERROR: overloaded");
+    expect(edits("m1").at(-1).text).not.toContain("R2 error");
 });
 
 it("retries a grouped D1 alert without a receipt and retries its recovery edit", async () => {
@@ -2523,4 +2561,58 @@ it("promotes a quiet burst in place and retries only the D1 mention after Discor
             (w) => !w.text.includes("Recovered") && !w.users.length,
         ),
     ).toBe(true);
+});
+
+it("keeps each failed route's diagnostic with its own window after recovery", async () => {
+    const stub = watch();
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    world.rows = BAD;
+    world.modelSample = [
+        sample(2, 1),
+        {
+            ...routeSample(10),
+            last_error: "HTTP 502 BAD_GATEWAY · rate_limited",
+            excluded: 4,
+        },
+        {
+            ...routeSample(2),
+            id: "b/model",
+            provider: "aws",
+            fallback: 1,
+            attempts: 10,
+            last_error: "HTTP 504 GATEWAY_TIMEOUT · timeout",
+        },
+    ];
+    await stub.check();
+    clock.mockReturnValue(start + 5 * MINUTE);
+    await healthyGpuPools();
+    world.modelSample = [
+        sample(0, 0, 1),
+        {
+            ...routeSample(4),
+            last_error: "HTTP 503 SERVICE_UNAVAILABLE · overloaded",
+        },
+        {
+            ...routeSample(0),
+            id: "b/model",
+            provider: "aws",
+            fallback: 1,
+            attempts: 4,
+        },
+    ];
+    await stub.check();
+    clock.mockReturnValue(start + 10 * MINUTE);
+    await healthyGpuPools();
+    world.modelSample = [sample(0, 0, 1), routeSample(0)];
+    await stub.check();
+    const card = edits("m1").at(-1);
+    expect(card.text).toMatch(
+        /🔴 .*1\/8 accounts.*Primary .*502 BAD_GATEWAY · rate_limited.*4 excluded.*Fallback 1 .*504 GATEWAY_TIMEOUT · timeout/s,
+    );
+    expect(card.text).toMatch(
+        /🟡 .*Primary .*503 SERVICE_UNAVAILABLE · overloaded.*Fallback 1 .*4\/4 succeeded.*🟢 [^\n]*Recovered in 10 min$/s,
+    );
+    expect(card.text.match(/HTTP/g)).toHaveLength(3);
+    expect(posted()).toHaveLength(1);
 });

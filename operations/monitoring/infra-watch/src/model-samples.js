@@ -52,6 +52,8 @@ function sampleRoutes(model, rows) {
         route.fallback = fallback;
         route.attempts += Number(row.attempts);
         route.failures += Number(row.failures);
+        if (row.failures > 0 && row.last_error && row.provider !== "private")
+            route.error = row.last_error;
         route.excluded += Number(row.excluded ?? 0);
         routes.set(id, route);
     }

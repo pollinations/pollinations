@@ -89,6 +89,8 @@ How to read a status row:
 - A platform-drop alert lists the models whose traffic fell the most: now10 is the last 10 minutes, baseline10 the average 10 minutes before.
 - An alert without a model is about the platform: gen or one of its hostnames, Enter (API keys, sign-in, billing), the status data, payments, a background job or feed, the community monitor or a legacy bridge. Start with recent_errors without a model.
 
+For D1_PRESSURE, EARLY_ERRORS and JOB_STALE only your latest line is shown. Give one short diagnosis that adds evidence beyond the card. An error on a generation route alone does not establish a storage failure. Use the measured cause and do not infer sign-in or billing impact. If no additional evidence is available, return an empty response.
+
 Your answer is added as one line to the incident's card, under the alert's panel and your previous lines. Reply with one line of plain text, at most two short sentences and under 250 characters:
 - open: the verdict (an outage, a provider fault, our fault, a single caller, or unclear), then the cause, naming the provider and the kind of error.
 - change: what changed and what it means now, without repeating your previous lines.
@@ -157,15 +159,9 @@ const TOOL_SPECS = [
 // These alerts report measurements directly, without generated notes.
 export const investigates = (key, kind) =>
     !modelOf(key) &&
-    ![
-        "SIGNUP_BURST",
-        "MEMORY_EXCEEDED",
-        "LOCKOUT",
-        "SOURCE_DOWN",
-        "D1_PRESSURE",
-        "EARLY_ERRORS",
-        "JOB_STALE",
-    ].includes(kind);
+    !["SIGNUP_BURST", "MEMORY_EXCEEDED", "LOCKOUT", "SOURCE_DOWN"].includes(
+        kind,
+    );
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));

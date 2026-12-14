@@ -3,7 +3,10 @@ import {
     COLOR,
     D1_SLOW_MS,
     duration,
+    HOLD_LIMIT,
     lasted,
+    MEMORY_SEVERE_KILLS,
+    MEMORY_SEVERE_MS,
     MEMORY_WORKERS,
     modelOf,
     NEUTRAL,
@@ -57,7 +60,11 @@ function historyBlock(sample, current, worst) {
                 ? "Fallback succeeded"
                 : "No customer errors";
         else if (failures && worst) label = "Worst";
-        line = `${when} · **${rate}% failed** (${failures}/${requests}) · ${label}`;
+        const accounts =
+            failures && sample.failing_callers
+                ? ` · ${sample.failing_callers}/${sample.callers} accounts`
+                : "";
+        line = `${when} · **${rate}% failed** (${failures}/${requests})${accounts} · ${label}`;
     }
     if (state === "Recovered" || badge === "🟢") return line;
     let fallback = 0;
@@ -68,12 +75,16 @@ function historyBlock(sample, current, worst) {
             : route.fallback
               ? `Fallback ${++fallback}`
               : "Primary";
-        if (!route.attempts) continue;
+        if (!route.attempts && !route.excluded) continue;
         const name = internal ? role : `${role} · ${inline(route.provider)}`;
-        const result = route.failures
-            ? `${route.failures}/${route.attempts} failed`
-            : `${route.attempts}/${route.attempts} succeeded`;
-        const row = `\n　${name} · ${result}`;
+        const parts = [name];
+        if (route.failures) {
+            parts.push(`${route.failures}/${route.attempts} failed`);
+            if (route.error) parts.push(`Last · ${inline(route.error)}`);
+        } else if (route.attempts)
+            parts.push(`${route.attempts}/${route.attempts} succeeded`);
+        if (route.excluded) parts.push(`${route.excluded} excluded (4xx)`);
+        const row = `\n　${parts.join(" · ")}`;
         // Leave room for both the peak and the latest sample even with many routes.
         if (line.length + row.length > 1500)
             return `${line}\n　_More routes omitted_`;
@@ -189,6 +200,14 @@ export function compactCard(key, incident, options) {
             details.push(
                 `**${count(burst.worst, "failure")} in the worst minute**`,
             );
+            if (burst.error) details.push(`Sample · ${inline(burst.error)}`);
+            const traffic = [];
+            if (burst.worstOk != null) traffic.push(`${burst.worstOk} served`);
+            if (burst.worstSeconds)
+                traffic.push(
+                    `${count(burst.worstSeconds, "second")} with errors`,
+                );
+            if (traffic.length) details.push(traffic.join(" · "));
             const other = burst.failures - burst.d1 - burst.r2;
             const causes = [
                 burst.d1 && `${burst.d1} database`,
@@ -198,19 +217,21 @@ export function compactCard(key, incident, options) {
             details.push(`30 min · ${causes.join(" · ")}`);
             if (burst.route && burst.route !== "/*")
                 details.push(`Top route · ${inline(burst.route)}`);
-            if (!closed && kind === "EARLY_ERRORS")
+            if (kind === "D1_PRESSURE" || closed)
+                details.push(
+                    `${count(burst.bursts, "bad minute")} · Last ${time(burst.lastAt)}`,
+                );
+            else
                 timing = `Last bad minute ${time(burst.lastAt)} · ${count(burst.bursts, "bad minute")}`;
         }
-        if (!burst || !closed) {
-            if (info.overloads)
-                details.push(
-                    `${count(info.overloads, "overloaded D1 call")} in 3 min`,
-                );
-            if (info.slow)
-                details.push(
-                    `Mean latency ≥${D1_SLOW_MS} ms for consecutive minutes`,
-                );
-        }
+        if (info.overloads)
+            details.push(
+                `${inline("D1_OVERLOADED")} · ${count(info.overloads, "call")} in 3 min`,
+            );
+        if (info.slow)
+            details.push(
+                `Mean latency ≥${D1_SLOW_MS} ms for consecutive minutes`,
+            );
     } else if (kind === "MEMORY_EXCEEDED") {
         const worker = MEMORY_WORKERS[data.worker].replace(/^./, (c) =>
             c.toUpperCase(),
@@ -219,11 +240,29 @@ export function compactCard(key, incident, options) {
         details.push(
             `**${closed ? "Peak · " : ""}${count(data.kills, "invocation")} killed in 30 min**`,
         );
-        details.push(`128 MB limit · Last failure ${time(info.lastAt)}`);
-        if (closed) timing = "30 min clear";
+        details.push(
+            `${inline("1102")} Worker exceeded resource limits`,
+            `128 MB limit · Last failure ${time(info.lastAt)}`,
+        );
+        const versions = data.versions.slice(0, 3);
+        if (versions.length)
+            details.push(`Version · ${versions.map(inline).join(" · ")}`);
+        if (incident.escalatedAt != null)
+            details.push(
+                `${time(incident.escalatedAt)} · ${MEMORY_SEVERE_KILLS}+ kills in ${duration(MEMORY_SEVERE_MS)}`,
+            );
+        if (closed) {
+            details.push(`${time(openedAt)} → ${time(closedAt)} · ${timing}`);
+            timing = "30 min clear";
+        }
     } else if (kind === "LOCKOUT") {
         title = "Paid requests · Concurrency limit";
         const { accounts } = data;
+        // Only the ten most refused accounts are returned. Others can still
+        // have old holds. Keep the known counts and mark partial totals.
+        const measured = accounts.filter((a) => a.refusals != null);
+        const partial = measured.length < accounts.length;
+        const refused = measured.reduce((sum, a) => sum + a.refusals, 0);
         const holds = accounts.reduce((sum, a) => sum + a.holds, 0);
         const oldest =
             Math.min(...incident.start.accounts.map((a) => a.oldest)) * 1000;
@@ -231,17 +270,32 @@ export function compactCard(key, incident, options) {
         if (!closed) timing = `${duration(at - openedAt)} ongoing`;
         details.push(
             `**${count(accounts.length, "account")} affected** · ${count(holds, "hold")} at least 15 min old${closed ? " at peak" : ""}`,
+            `${inline("429 CONCURRENCY_LIMIT")} · This account is at its limit of ${HOLD_LIMIT} concurrent paid requests.`,
+        );
+        for (const account of accounts.slice(0, 3)) {
+            if (!account.user_id) continue;
+            const result =
+                account.refusals == null
+                    ? "Refusal count unavailable"
+                    : count(account.refusals, "refusal");
+            details.push(
+                `${inline(account.user_id)} · ${count(account.holds, "hold")} since ${time(account.oldest * 1000)} · ${result}`,
+            );
+        }
+        if (accounts.length > 3)
+            details.push(`+${accounts.length - 3} more accounts`);
+        details.push(
             "",
             "**Timeline**",
             `${time(oldest)} · Oldest hold began`,
             `${time(openedAt)} · Possible lockout detected`,
         );
-        if (accounts.every((a) => a.refusals != null)) {
-            const refused = accounts.reduce((sum, a) => sum + a.refusals, 0);
+        if (measured.length) {
+            const prefix = partial ? "At least " : closed ? "Peak of " : "";
             details.push(
-                `${at != null ? `${time(at)} · ` : ""}${closed ? "Peak of " : ""}${count(refused, "refusal")} in 30 min`,
+                `${at != null ? `${time(at)} · ` : ""}${prefix}${count(refused, "refusal")} in 30 min`,
             );
-        }
+        } else details.push("Holds still active · No current refusal counts");
         if (closed) details.push(`${time(closedAt)} · Lockout alert cleared`);
     } else if (kind === "JOB_STALE") {
         const job = STALE_JOBS[info.job];
@@ -268,6 +322,8 @@ export function compactCard(key, incident, options) {
             : modelStatus === "🟡"
               ? AMBER
               : COLOR.DEGRADED;
+    const note = options?.lines?.at(-1)?.text;
+    if (note && !model) details.push(`**AI note** · ${note}`);
     // Keep an unusually long identifier intact outside Discord's 256-character title.
     if (model && title.length > 256) {
         title = "Model";

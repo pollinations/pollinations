@@ -27,7 +27,7 @@ gateway charges to the serving gateway, including OpenRouter fallback charges.
    and archive them through the parent workflow. Keep funding separate from
    usage. Track any missing date range, project, currency or funding split
    as a gap. Record the dashboard's reporting delay and rounding.
-3. Reconcile direct usage against Pollen rows with serving provider `bfl`. Use
+3. Reconcile direct usage against usage rows with serving provider `bfl`. Use
    the cost reported for each successful request, preferring settled credits
    when returned. Some observed polling responses omitted settled cost. For
    those, reconcile submission credits to the dashboard's request count and

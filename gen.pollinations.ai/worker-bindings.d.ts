@@ -2,6 +2,7 @@ interface CloudflareBindings {
     ASSETS: Fetcher;
     ENTER: Fetcher;
     POLLINATIONS_MCP: Fetcher;
+    POLLINATIONS_CODE_MCP?: Fetcher;
     ASK_JEV_MCP: Fetcher;
     FFMPEG_MCP: Fetcher;
     EXA_MCP: Fetcher;
@@ -43,6 +44,7 @@ interface CloudflareBindings {
     // The disk image every Azure sandbox boots.
     AZURE_SANDBOX_IMAGE?: string;
     KV: KVNamespace;
+    MEDIA_LIBRARY_RECEIPTS: Queue<import("./src/media/library-receipts.ts").MediaLibraryReceipt>;
     MEDIA: Service<import("../media.pollinations.ai/src/media-upload.ts").MediaUpload>;
     TEXT_BUCKET: R2Bucket;
     SANDBOX_CAPACITY: DurableObjectNamespace<import("./src/durable-objects/SandboxCapacity.ts").SandboxCapacity>;
@@ -50,7 +52,7 @@ interface CloudflareBindings {
         import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
     >;
     GENERATION_COORDINATOR: DurableObjectNamespace<
-        import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
+        import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinatorV2
     >;
     DB: D1Database;
     ENVIRONMENT:
@@ -118,6 +120,7 @@ interface CloudflareBindings {
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
     XAI_API_KEY: string;
+    COMMUNITY_CATALOG: DurableObjectNamespace;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
     ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;

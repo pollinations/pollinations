@@ -78,6 +78,7 @@ import {
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
+import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import {
@@ -92,6 +93,7 @@ import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
+    selectTaskDraft,
     type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
@@ -110,6 +112,7 @@ import { MediaModelOption } from "./MediaModelOption";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
+    resolveVisualSeed,
 } from "./media-model-settings";
 import {
     agentAttachments,
@@ -120,6 +123,7 @@ import {
 } from "./model-abilities";
 import {
     audioConstraintError,
+    audioFilesForModelSwitch,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -130,6 +134,7 @@ import {
     uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
+import { RunAnnouncement } from "./RunAnnouncement";
 import {
     fastModelsByTime,
     formatRunCost,
@@ -140,7 +145,33 @@ import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import { videoOptions } from "./video-options";
 
-function errorMessage(error: unknown): string {
+const RECONNECT_ATTEMPTS = 3;
+
+// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
+// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
+// 4xx/5xx answers arrive as PollinationsError and are never resent.
+const connectionDropped = (error: unknown) =>
+    error instanceof TypeError &&
+    /failed to fetch|load failed|network ?error/i.test(error.message);
+
+// A phone that locks its screen suspends the page and drops the request, so
+// reconnect once the visitor is back rather than while the network is down.
+const pageVisible = () =>
+    new Promise<void>((resolve) => {
+        const check = () => {
+            if (document.visibilityState !== "visible") return;
+            document.removeEventListener("visibilitychange", check);
+            resolve();
+        };
+        document.addEventListener("visibilitychange", check);
+        check();
+    });
+
+function errorMessage(error: unknown, canReuseSeed: boolean): string {
+    if (connectionDropped(error))
+        return canReuseSeed
+            ? "The connection dropped. Generate again without changing the model, prompt, or settings to reuse the same seed."
+            : "The connection dropped before Play received a result. Check your connection before trying again.";
     if (error instanceof Error) return error.message;
     return "Something went wrong. Please try again.";
 }
@@ -1522,6 +1553,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         sound = "",
     } = params;
     const duration = Number(params.duration) || 0;
+    const [autoSeed, setAutoSeed] = useState(randomGenerationSeed);
     function setParam(key: keyof PlaySearch, value: string) {
         setParams((previous) => ({ ...previous, [key]: value }));
     }
@@ -1548,7 +1580,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     );
     const linkedModelRef = useRef(selectedModel);
     const { runStore } = task;
-    const { result, running, error } = useSyncExternalStore(
+    const { result, running, error, notice } = useSyncExternalStore(
         runStore.subscribe,
         runStore.get,
     );
@@ -1702,9 +1734,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 image ??
                 visibleModels.find(
                     (model) =>
-                        model.category === "image" &&
-                        (model.outputFormats?.gif ||
-                            model.outputFormats?.svg?.mode === "native"),
+                        model.category === "image" && model.outputFormats?.gif,
                 ) ??
                 visibleModels.find((model) => model.category === "image");
             setParams((previous) => ({
@@ -1840,6 +1870,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         currentModel &&
         audioTask === "music-and-sound-effects" &&
         supportsAudioLength(currentModel);
+    const audioDurationRange = showsAudioLength
+        ? mediaModelSettings(currentModel).duration
+        : undefined;
     const audioDuration = showsAudioLength
         ? Number(audioLength) || undefined
         : undefined;
@@ -2009,8 +2042,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
               height: Number(height) || undefined,
           }
         : {};
-    // Blank means a new random seed each run; a fixed seed repeats a result.
-    const fixedSeed = Number(seed) || undefined;
+    // A blank field sends the shown random seed. It changes only after a
+    // success, so resending a failed run reuses the same generation and cache.
+    const requestSeed = resolveVisualSeed(seed, autoSeed);
     // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
@@ -2085,7 +2119,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 resolution: mediaSettings.resolution,
                                 aspectRatio: videoAspectRatio,
                                 duration: videoDuration?.value,
-                                seed: fixedSeed,
+                                seed: requestSeed,
                                 image: acceptsImageParam
                                     ? exampleReferenceUrls(
                                           "image",
@@ -2138,18 +2172,17 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             videoReferences: referenceQueue,
             audioFiles,
         };
-        const draft = taskDrafts.current[next.id];
-        const saved =
-            !modelId || draft?.params.model === modelId ? draft : undefined;
+        const restored = selectTaskDraft(
+            taskDrafts.current[next.id],
+            next.id,
+            next.workspace.category,
+            modelId,
+        );
         linkedModelRef.current = "";
-        setParams({
-            ...(saved?.params ?? { model: modelId }),
-            task: saved || modelId ? next.id : undefined,
-            tab: next.workspace.category,
-        });
-        setReferenceImages(saved?.referenceImages ?? []);
-        setReferenceQueue(saved?.videoReferences ?? []);
-        setAudioFiles(saved?.audioFiles ?? []);
+        setParams(restored.params);
+        setReferenceImages(restored.referenceImages);
+        setReferenceQueue(restored.videoReferences);
+        setAudioFiles(restored.audioFiles);
     }
 
     function selectModel(model: PlaygroundModel, filter?: string) {
@@ -2205,7 +2238,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             sound: undefined,
             ...selection,
         }));
-        setAudioFiles([]);
+        setAudioFiles((files) =>
+            audioFilesForModelSwitch(files, task.id, model.inputModalities),
+        );
         setReferenceQueue([]);
     }
 
@@ -2250,8 +2285,31 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.set({ running: activeCategory, error: null, result: null });
+        runStore.start(activeCategory);
+        // Resending the identical request joins the generation still running
+        // or returns its cached file, so a reconnect is billed once.
+        const reconnecting = async <T,>(send: () => Promise<T>) => {
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    return await send();
+                } catch (err) {
+                    if (
+                        !connectionDropped(err) ||
+                        attempt === RECONNECT_ATTEMPTS
+                    )
+                        throw err;
+                    runStore.set({
+                        notice: `Connection dropped, reconnecting to your ${currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
+                    });
+                    await new Promise((resolve) =>
+                        setTimeout(resolve, attempt * 2000),
+                    );
+                    await pageVisible();
+                }
+            }
+        };
 
+        let canReuseSeed = false;
         try {
             const { client } = session;
             if (decisionRequest) {
@@ -2270,12 +2328,17 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 return;
             }
             const uploadFiles = (files: File[]) =>
-                Promise.all(
-                    files.map((file) =>
-                        uploadReference(client, file, session.referenceUrls),
+                reconnecting(() =>
+                    Promise.all(
+                        files.map((file) =>
+                            uploadReference(
+                                client,
+                                file,
+                                session.referenceUrls,
+                            ),
+                        ),
                     ),
                 );
-            const requestSeed = fixedSeed ?? randomGenerationSeed();
             const referenceUrls = acceptsImageParam
                 ? await uploadFiles(referenceImages)
                 : [];
@@ -2288,43 +2351,55 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             : Promise.resolve([]),
                     ),
                 );
-                const response = await client.video(trimmedPrompt, {
-                    audio:
-                        videoConfig.sound === "optional"
-                            ? videoSound
-                            : undefined,
-                    referenceImages: images.length ? images : undefined,
-                    referenceVideos: videos.length ? videos : undefined,
-                    referenceAudios: audios.length ? audios : undefined,
+                canReuseSeed = true;
+                const response = await reconnecting(() =>
+                    client.video(trimmedPrompt, {
+                        audio:
+                            videoConfig.sound === "optional"
+                                ? videoSound
+                                : undefined,
+                        referenceImages: images.length ? images : undefined,
+                        referenceVideos: videos.length ? videos : undefined,
+                        referenceAudios: audios.length ? audios : undefined,
 
-                    model: currentModel.id,
-                    duration: videoDuration?.value,
-                    aspectRatio: videoAspectRatio || undefined,
-                    resolution: mediaSettings.resolution,
-                    seed: requestSeed,
-                    referenceImage:
-                        referenceUrls.length > 0 ? referenceUrls : undefined,
-                });
+                        model: currentModel.id,
+                        duration: videoDuration?.value,
+                        aspectRatio: videoAspectRatio || undefined,
+                        resolution: mediaSettings.resolution,
+                        seed: requestSeed,
+                        referenceImage:
+                            referenceUrls.length > 0
+                                ? referenceUrls
+                                : undefined,
+                    }),
+                );
                 runStore.set({ result: mediaResult("video", response) });
+                setAutoSeed(randomGenerationSeed());
                 return;
             }
 
             if (currentModel.category === "image") {
-                const response = await client.image(trimmedPrompt, {
-                    model: currentModel.id,
-                    ...imageSize,
-                    ...outputOptions,
-                    resolution: mediaSettings.resolution,
-                    seed: requestSeed,
-                    referenceImage:
-                        referenceUrls.length > 0 ? referenceUrls : undefined,
-                });
+                canReuseSeed = true;
+                const response = await reconnecting(() =>
+                    client.image(trimmedPrompt, {
+                        model: currentModel.id,
+                        ...imageSize,
+                        ...outputOptions,
+                        resolution: mediaSettings.resolution,
+                        seed: requestSeed,
+                        referenceImage:
+                            referenceUrls.length > 0
+                                ? referenceUrls
+                                : undefined,
+                    }),
+                );
                 runStore.set({
                     result: imageResult(
                         response,
                         formatInfo?.mode === "default" ? undefined : format,
                     ),
                 });
+                setAutoSeed(randomGenerationSeed());
                 return;
             }
 
@@ -2359,9 +2434,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 return;
             }
         } catch (err) {
-            runStore.set({ error: errorMessage(err) });
+            runStore.set({ error: errorMessage(err, canReuseSeed) });
         } finally {
-            runStore.set({ running: null });
+            runStore.set({ running: null, notice: null });
         }
     }
 
@@ -3150,7 +3225,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                 aria-label="Duration in seconds"
                                                 type="number"
                                                 hideNumberSteppers
-                                                min={0}
+                                                min={audioDurationRange?.min}
+                                                max={audioDurationRange?.max}
                                                 step="any"
                                                 placeholder={
                                                     currentModel.defaultDuration?.toString() ??
@@ -3359,7 +3435,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     <InfoTip
                                                         label="About seed"
                                                         tapEnabled
-                                                        content="A positive integer up to 2,147,483,647 (10 digits). Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
+                                                        content="A whole number from 0 to 2,147,483,647. Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
                                                     />
                                                 </span>
                                             }
@@ -3371,10 +3447,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                 className="max-w-40"
                                                 type="number"
                                                 hideNumberSteppers
-                                                min={1}
+                                                min={0}
                                                 max={2147483647}
                                                 step={1}
-                                                placeholder="Random"
+                                                placeholder={String(autoSeed)}
                                                 value={seed}
                                                 onChange={(event) =>
                                                     setParam(
@@ -3399,16 +3475,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             size="lg"
                             intent="brand"
                             // The page's main action: nectar whether it signs
-                            // in or generates. Busy fills with honey and shows
-                            // Polli. aria-disabled, not disabled, so focus
-                            // stays on the button; generate() ignores repeats.
+                            // in or generates. Loading fills with honey, shows
+                            // Polli and keeps focus on the button.
                             disabled={!!blockedReason}
-                            aria-disabled={isGenerating || undefined}
-                            // A working agent fills and animates the button
-                            // too: it stays pressable, as Stop.
-                            aria-busy={
-                                isGenerating || (isAgent && agentChat.busy)
-                            }
+                            loading={isGenerating}
                             aria-describedby={
                                 clipError && blockedReason === clipError
                                     ? clipStatusId
@@ -3444,7 +3514,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             tone="muted"
                             className="empty:hidden max-sm:w-full"
                         >
-                            {blockedReason !== clipError && blockedReason}
+                            {(blockedReason !== clipError && blockedReason) ||
+                                notice}
                         </Text>
                         {/* Historical run statistics for the selected model. */}
                         {currentModel && !blockedReason && (
@@ -3460,7 +3531,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                     }
                                     costDetail={
                                         cost === "Free"
-                                            ? "This model is free to use."
+                                            ? freeModelAccess(
+                                                  currentModel.paidOnly,
+                                              )
                                             : isAgent
                                               ? "Median cost of successful paid runs over the last 7 days. The price depends on which models and tools the agent uses and how many times it calls them."
                                               : "Median cost of a successful paid request over the last 7 days. Your settings can change the price."
@@ -3495,6 +3568,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             </Text>
                         )}
 
+                    <RunAnnouncement
+                        busyLabel={isGenerating ? busyLabel : null}
+                        hasResult={!!result && !error}
+                    />
                     {/* Holds the result's place while an image or video is
                         on its way, so the API card below moves once, not
                         twice. Audio keeps just the button's cue. */}
@@ -3513,14 +3590,24 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             {busyVisual === activeCategory && (
                                 <BusyPlaceholder category={busyVisual} />
                             )}
-                            {result?.type === "image" && result.notice && (
-                                <Alert intent="advisory">{result.notice}</Alert>
-                            )}
-                            {result && (
-                                <ResultPanel
-                                    key={activeCategory}
-                                    result={result}
-                                />
+                            {!isGenerating && result && (
+                                <>
+                                    {error && (
+                                        <Text size="sm" tone="muted">
+                                            Last successful result
+                                        </Text>
+                                    )}
+                                    {result.type === "image" &&
+                                        result.notice && (
+                                            <Alert intent="advisory">
+                                                {result.notice}
+                                            </Alert>
+                                        )}
+                                    <ResultPanel
+                                        key={activeCategory}
+                                        result={result}
+                                    />
+                                </>
                             )}
                         </div>
                     )}

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { readResponseBytes } from "../../../../shared/response-bytes.ts";
+import { validateUserMediaUrl } from "../../../../shared/user-media-url.ts";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
     buildUrl,
@@ -10,42 +12,30 @@ import {
     requestMedia,
 } from "../utils/coreUtils.js";
 
+// gen's input limits: 25 MB for transcription, 50 MB for voice isolation,
+// voice changing and stem separation.
+const TRANSCRIPTION_MAX_MB = 25;
+const SPEECH_TRANSFORM_MAX_MB = 50;
+const SOURCE_AUDIO_TIMEOUT_MS = 60_000;
+
 function publicAudioUrl(source) {
-    let url;
-    try {
-        url = new URL(source);
-    } catch {
-        throw new Error("source must be a valid public HTTPS URL");
-    }
-    const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    const isIpAddress =
-        hostname.includes(":") ||
-        (hostname.split(".").length === 4 &&
-            hostname
-                .split(".")
-                .every((part) => /^\d+$/.test(part) && Number(part) <= 255));
-    if (
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        hostname === "localhost" ||
-        hostname.endsWith(".localhost") ||
-        isIpAddress
-    ) {
+    const validation = validateUserMediaUrl(source);
+    if (!validation.ok || validation.url.protocol !== "https:") {
         throw new Error(
             "source must be a public HTTPS URL without credentials or an IP address",
         );
     }
-    return url;
+    return validation.url;
 }
 
 /** Fetch the audio bytes we were asked to process from a validated public URL. */
-async function fetchPublicAudio(source) {
+async function fetchPublicAudio(source, maxMb) {
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.
         response = await fetch(source, {
             redirect: "manual",
+            signal: AbortSignal.timeout(SOURCE_AUDIO_TIMEOUT_MS),
         });
     } catch {
         throw new Error(
@@ -64,8 +54,16 @@ async function fetchPublicAudio(source) {
     if (!response.ok) {
         throw new Error(`Source returned HTTP ${response.status}`);
     }
+    const bytes = await readResponseBytes(
+        response,
+        maxMb * 1024 * 1024,
+        () => new Error(`Source audio must be ${maxMb} MB or smaller.`),
+    );
     return {
-        blob: await response.blob(),
+        // The MIME essence only: parameters can make Blob drop the whole type.
+        blob: new Blob([bytes], {
+            type: response.headers.get("content-type")?.split(";")[0].trim(),
+        }),
         filename: source.pathname.split("/").pop() || "audio",
     };
 }
@@ -78,7 +76,10 @@ async function fetchPublicAudio(source) {
 async function transformSpeech(params, context, { endpoint, name }) {
     requireApiKey(context);
     const { source, ...fields } = params;
-    const { blob, filename } = await fetchPublicAudio(publicAudioUrl(source));
+    const { blob, filename } = await fetchPublicAudio(
+        publicAudioUrl(source),
+        SPEECH_TRANSFORM_MAX_MB,
+    );
 
     const form = new FormData();
     form.append("file", blob, filename);
@@ -106,6 +107,7 @@ export async function transcribeAudio(params, context) {
     requireApiKey(context);
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(params.source),
+        TRANSCRIPTION_MAX_MB,
     );
 
     const form = new FormData();
@@ -268,7 +270,9 @@ export const audioTools = [
         {
             source: z
                 .url()
-                .describe("Direct public HTTPS URL for an audio file"),
+                .describe(
+                    "Direct public HTTPS URL for an audio file, up to 25 MB",
+                ),
             model: z
                 .string()
                 .optional()
@@ -315,7 +319,9 @@ export const audioTools = [
         {
             source: z
                 .url()
-                .describe("Direct public HTTPS URL of an audio or video file"),
+                .describe(
+                    "Direct public HTTPS URL of an audio or video file, up to 50 MB",
+                ),
             model: z
                 .string()
                 .optional()
@@ -331,7 +337,9 @@ export const audioTools = [
         {
             source: z
                 .url()
-                .describe("Direct public HTTPS URL of an audio file"),
+                .describe(
+                    "Direct public HTTPS URL of an audio file, up to 50 MB",
+                ),
             voice: z
                 .string()
                 .describe(

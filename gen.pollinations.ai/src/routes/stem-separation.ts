@@ -3,10 +3,12 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import { describeRoute } from "hono-openapi";
 import {
     handleStemSeparation,
     STEM_VARIATIONS,
+    stemRequestCost,
 } from "../audio/stem-separation.ts";
 import type { Env } from "../env.ts";
 import { auth } from "../middleware/auth.ts";
@@ -21,9 +23,10 @@ import {
     apiKeyBudgetReservation,
     generationAccess,
 } from "../utils/generation-access.ts";
+import { mediaBodyLimit } from "./generation-handlers.ts";
 
 export const stemSeparationRoutes = new Hono<Env>()
-    .use("/alpha/audio/stem-separation", edgeRateLimit)
+    .use("/alpha/audio/stem-separation", edgeRateLimit, mediaBodyLimit)
     .use("/alpha/audio/stem-separation", auth(), balance)
     .post(
         "/alpha/audio/stem-separation",
@@ -89,7 +92,7 @@ export const stemSeparationRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(stemRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         handleStemSeparation,

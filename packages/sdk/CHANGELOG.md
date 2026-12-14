@@ -2,12 +2,106 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.43] - 2026-12-03
+## [5.1.0-alpha.52] - 2026-12-14
 
 ### Changed
 
 - The Responses chat transport reports every server-run tool call, not only `mcp__` ones, and emits `tool-input-start` as soon as a call begins. Calls to the caller's own `tools` are still ignored.
 - The Responses chat transport sends `file` parts with an image media type as `input_image` links, and other `file` parts as `input_file` links, or as `input_file` data when the part holds a `data:` URL.
+
+## [5.1.0-alpha.51] - 2026-12-12
+
+### Fixed
+
+- An asynchronous media submission whose 202 response body is empty or not
+  JSON gets the typed invalid-response error instead of a raw `SyntaxError`
+  (#22084 by @kreggscode).
+
+## [5.1.0-alpha.50] - 2026-12-12
+
+### Fixed
+
+- `listKeys()` rejects a malformed account key-list response instead of
+  returning an empty list (#21547 by @csimplicio10).
+- The React Responses chat transport releases the response stream reader when
+  it finishes, fails or is cancelled (#21510 by @csimplicio10).
+- `authorizeDevice()` rejects a missing or invalid `expires_in`, and treats a
+  missing or invalid `interval` as the RFC 8628 default of 5 seconds instead of
+  polling without a delay (#20558 by @g33ky00).
+- An asynchronous media submission whose 202 response body is `null` gets the
+  typed invalid-response error instead of a `TypeError` (#21552 by
+  @csimplicio10).
+
+## [5.1.0-alpha.49] - 2026-12-11
+
+### Fixed
+
+- `deleteSite()` and `revokeKey()` cancel the successful response body they
+  ignore, so the fetch connection is released instead of staying pinned until
+  garbage collection.
+
+## [5.1.0-alpha.48] - 2026-12-10
+
+### Changed
+
+- Source comments use Pollinations Pay for the existing BYOP authorization flow.
+
+## [5.1.0-alpha.47] - 2026-12-10
+
+### Added
+
+- `ModelInfo.aspect_ratios` and `ModelInfo.sizes` list the only aspect ratios
+  and width×height values a media model accepts.
+
+## [5.1.0-alpha.46] - 2026-12-10
+
+### Fixed
+
+- `chat()` and `generateText(prompt, { raw: true })` return the refusal as
+  `text` for refusal-only completions, like `text()` already does.
+- `Retry-After` is read only as delay-seconds (digits) or an HTTP date.
+  Values such as `5e2`, `0x10`, `30.5` or `+9999` no longer set
+  `retryAfter`, and asctime dates are read as GMT instead of local time.
+- `connectRealtime()` rejects and closes the socket when the initial session
+  update cannot be sent, instead of never settling. JSON frames that are not
+  event objects are ignored.
+
+## [5.1.0-alpha.45] - 2026-12-10
+
+### Added
+
+- `ModelInfo.output_formats` lists an image model's default, native and
+  selectable output formats, the inputs each accepts, and suggested animation
+  parameters.
+
+## [5.1.0-alpha.44] - 2026-12-07
+
+### Fixed
+
+- `models(kind)` and `audioTransform({ operation })` URL-encode the kind and
+  operation like the SDK's other path segments, so an unchecked value from
+  plain JavaScript can no longer add `/`, `?` or `#` and send the key to a
+  different endpoint.
+
+## [5.1.0-alpha.43] - 2026-12-05
+
+### Removed
+
+- `private` from the `text()`, `textStream()` and `chat()` options. The API
+  never read it for text, so it did not keep a generation private; the image
+  option was removed earlier for the same reason.
+
+### Fixed
+
+- Generation hooks honor the caller's `AbortSignal` like `cancel()`: an
+  already-aborted signal sends nothing, and a later abort keeps the last result
+  without setting an error.
+- Changing `PolliProvider`'s `appKey` resets authentication to the new app's
+  storage namespace.
+- `Message` accepts assistant turns with `null` content and `tool_calls`, so
+  tool-use history can be passed back without casts.
+- The `AudioGenerateOptions.model` doc comment names the real server default,
+  `openai/tts-1`.
 
 ## [5.1.0-alpha.42] - 2026-12-02
 

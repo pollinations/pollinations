@@ -59,14 +59,14 @@ test("parseApiError displays gateway 402 error message unchanged", () => {
     const errorJson = JSON.stringify({
         error: {
             message:
-                "API key budget too low. This request costs ~0.0100 pollen, but this key has 0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
+                "API key budget too low. This request costs ~$0.0100, but this key has $0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
             code: "KEY_BUDGET_EXHAUSTED",
         },
     });
     const message = parseApiError(402, errorJson);
     assert.equal(
         message,
-        "API key budget too low. This request costs ~0.0100 pollen, but this key has 0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
+        "API key budget too low. This request costs ~$0.0100, but this key has $0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
     );
 });
 
@@ -185,4 +185,38 @@ test("requestMedia returns a cached 200 as the response, with one request", asyn
         mediaUrl: "https://media.pollinations.ai/abc",
     });
     assert.equal(calls, 1);
+});
+
+test("readMediaLink preserves the stored URL when the body errors", async () => {
+    const response = new Response(
+        new ReadableStream({
+            start(controller) {
+                controller.error(new Error("connection lost"));
+            },
+        }),
+        {
+            headers: {
+                "Content-Type": "video/mp4",
+                Link: '<https://media.pollinations.ai/abc>; rel="enclosure"',
+            },
+        },
+    );
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl: "https://media.pollinations.ai/abc",
+    });
+});
+
+test("readMediaLink preserves the missing-link error when cancellation fails", async () => {
+    const response = new Response(
+        new ReadableStream({
+            cancel() {
+                throw new Error("connection lost");
+            },
+        }),
+    );
+    await assert.rejects(
+        readMediaLink(response),
+        /Media generation returned no public file URL/,
+    );
 });

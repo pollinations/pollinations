@@ -11,21 +11,26 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { apikey } from "./better-auth.ts";
 
-export const sandboxKeep = sqliteTable("sandbox_keep", {
-    sandboxId: text("sandbox_id").primaryKey(),
-    // The key that set the timeout pays every renewal; without one (set from
-    // the dashboard), the sandbox's owner does.
-    apiKeyId: text("api_key_id").references(() => apikey.id, {
-        onDelete: "cascade",
-    }),
-    until: integer("until", { mode: "timestamp" }).notNull(),
-    // Opt-in: the cron pauses the sandbox after this many seconds without
-    // activity and leaves the keep, so the next wake resumes it.
-    idleTimeout: integer("idle_timeout"),
-    // The last activity gen saw: a request to a shared port, or a connect
-    // or timeout by the owner. The cron also counts the sandbox's own key.
-    activeAt: integer("active_at", { mode: "timestamp" }),
-});
+export const sandboxKeep = sqliteTable(
+    "sandbox_keep",
+    {
+        sandboxId: text("sandbox_id").primaryKey(),
+        // The key that set the timeout pays every renewal; without one (set from
+        // the dashboard), the sandbox's owner does.
+        apiKeyId: text("api_key_id").references(() => apikey.id, {
+            onDelete: "cascade",
+        }),
+        until: integer("until", { mode: "timestamp" }).notNull(),
+        // Opt-in: the cron pauses the sandbox after this many seconds without
+        // activity and leaves the keep, so the next wake resumes it.
+        idleTimeout: integer("idle_timeout"),
+        // The last activity gen saw: a request to a shared port, or a connect
+        // or timeout by the owner. The cron also counts the sandbox's own key.
+        activeAt: integer("active_at", { mode: "timestamp" }),
+    },
+    // Deleting a key checks this foreign key.
+    (table) => [index("sandbox_keep_api_key_id_idx").on(table.apiKeyId)],
+);
 
 // Gen's Azure sandboxes (gen's routes/azure-sandboxes.ts): what E2B keeps for
 // each sandbox and Azure doesn't. Azure keeps the box itself.
@@ -66,5 +71,8 @@ export const sandboxPort = sqliteTable(
         secretHash: text("secret_hash").notNull(),
         discordPublicKey: text("discord_public_key"),
     },
-    (table) => [primaryKey({ columns: [table.sandboxId, table.port] })],
+    (table) => [
+        primaryKey({ columns: [table.sandboxId, table.port] }),
+        index("sandbox_port_api_key_id_idx").on(table.apiKeyId),
+    ],
 );

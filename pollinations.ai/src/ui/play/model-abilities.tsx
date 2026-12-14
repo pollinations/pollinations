@@ -55,7 +55,7 @@ const WEB_SEARCH = { label: "Web search", Icon: GlobeIcon };
 const RUNS_CODE = { label: "Runs code", Icon: TerminalIcon };
 const OTHER_TOOLS = { label: "Other tools", Icon: ToolIcon };
 const MCP_SERVER_ABILITIES: Record<
-    Exclude<McpServerId, "composio">,
+    Exclude<McpServerId, "composio" | "pollinations-code">,
     Pick<Ability, "label" | "Icon" | "shownByInputs">
 > = {
     pollinations: { label: "Makes media", Icon: SparklesIcon },

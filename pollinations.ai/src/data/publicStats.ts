@@ -109,7 +109,7 @@ export const newestFirst = (a: DirectoryApp, b: DirectoryApp) =>
 const loadDirectory = cachePublic(async () => {
     const rows = await tinybird<DirectoryApp>(
         "app_directory_public",
-        "&limit=1000",
+        "&limit=2000",
     );
     const seen = new Set<string>();
     return rows.filter((app) => {

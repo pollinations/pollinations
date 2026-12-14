@@ -8,6 +8,7 @@ import {
     Field,
     FieldStack,
     GitHubIcon,
+    GoogleIcon,
     Heading,
     InlineLink,
     Input,
@@ -22,10 +23,12 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useState } from "react";
 import { authClient } from "../auth.ts";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
+import { discordDisconnectMessage } from "../components/account/discord-connection.ts";
 import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
+import { config } from "../config.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -41,6 +44,7 @@ type DiscordConnection = {
 export const Route = createFileRoute("/_dashboard/account")({
     beforeLoad: ({ context, location }) => {
         if (!context.user && !context.sessionUnavailable) {
+            if (config.isolatedStaging) return;
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },
@@ -71,7 +75,7 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
-            window.location.href = "/news";
+            window.location.href = config.isolatedStaging ? "/" : "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
             setSignOutError("Couldn’t sign out. Please try again.");
@@ -79,7 +83,7 @@ function AccountPage() {
         }
     }
 
-    return (
+    const identity = (
         <>
             <Section title="Profile">
                 <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -124,7 +128,13 @@ function AccountPage() {
             </Section>
 
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}
+        </>
+    );
+    if (config.isolatedStaging) return identity;
 
+    return (
+        <>
+            {identity}
             <Await
                 promise={profile}
                 fallback={
@@ -305,41 +315,72 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
             confirmDisabled={confirmation !== DELETE_CONFIRMATION || isDeleting}
             cancelDisabled={isDeleting}
         >
-            <Alert intent="danger" title="This cannot be undone">
-                <div className="flex flex-col gap-3">
-                    <p>Deleting your Pollinations account removes:</p>
-                    <ul className="list-disc space-y-1 pl-5">
-                        <li>
-                            Profile, sessions, connected accounts, and API keys
-                        </li>
-                        <li>
-                            Balances, access to reward history, agents, and
-                            community models
-                        </li>
-                        <li>Published media listings and tags</li>
-                    </ul>
-                    <p>
-                        We retain only your immutable GitHub or Google user ID
-                        with records of rewards already issued to prevent
-                        duplicate quest payouts.
-                    </p>
-                    <p>
-                        Cached copies of uploaded and generated media may remain
-                        temporarily until their retention period ends. Required
-                        billing and usage records may also be retained.
-                    </p>
+            <Alert intent="danger">
+                <div className="divide-y divide-current/20">
+                    <section className="pb-3">
+                        <h3 className="mb-1 font-bold">What gets deleted</h3>
+                        <ul className="list-disc pl-5">
+                            <li>
+                                Profile, sessions, app connections and API keys
+                            </li>
+                            <li>Balances, agents and community models</li>
+                            <li>Media list, public upload listings and tags</li>
+                        </ul>
+                        <p className="mt-1">
+                            Signing up again won’t restore your balance or
+                            reward history.
+                        </p>
+                    </section>
+                    <section className="py-3">
+                        <h3 className="mb-1 font-bold">
+                            What happens to your files
+                        </h3>
+                        <p>
+                            We queue your uploads for deletion. Media history
+                            entries expire within 30 days. Links to shared
+                            generated files and cached copies may still work
+                            after that.
+                        </p>
+                    </section>
+                    <section className="pt-3">
+                        <h3 className="mb-1 font-bold">What we keep</h3>
+                        <p>
+                            We keep your{" "}
+                            <span className="whitespace-nowrap">
+                                <GitHubIcon className="inline size-3.5 align-[-2px]" />{" "}
+                                GitHub
+                            </span>{" "}
+                            or{" "}
+                            <span className="whitespace-nowrap">
+                                <GoogleIcon className="inline size-3.5 align-[-2px]" />{" "}
+                                Google ID
+                            </span>{" "}
+                            with reward records so you can’t earn the same
+                            one-time reward twice. We may also keep billing,
+                            usage and fraud prevention records. See our{" "}
+                            <InlineLink href="https://pollinations.ai/privacy">
+                                Privacy Policy
+                            </InlineLink>{" "}
+                            for retention periods.
+                        </p>
+                    </section>
                 </div>
             </Alert>
 
             <FieldStack
                 label={
-                    <>
-                        Type{" "}
-                        <span className="font-mono font-semibold text-intent-danger-text">
-                            {DELETE_CONFIRMATION}
-                        </span>{" "}
-                        to confirm
-                    </>
+                    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <span>
+                            Type{" "}
+                            <span className="font-mono">
+                                {DELETE_CONFIRMATION}
+                            </span>{" "}
+                            to confirm
+                        </span>
+                        <span className="text-intent-danger-text">
+                            This cannot be undone.
+                        </span>
+                    </span>
                 }
                 error={error}
             >
@@ -369,7 +410,9 @@ function CommunityConnections({
     const [discordConnection, setDiscordConnection] = useState<
         DiscordConnection | null | undefined
     >();
-    const [connectionPending, setConnectionPending] = useState(false);
+    const [pendingConnection, setPendingConnection] = useState<
+        "github" | "discord" | null
+    >(null);
     const [connectionError, setConnectionError] = useState<string | null>(null);
     useEffect(() => {
         if (!discordAvailable) return;
@@ -414,7 +457,7 @@ function CommunityConnections({
 
     const checkingDiscord = discordAvailable && discordConnection === undefined;
     async function handleDiscordConnection(): Promise<void> {
-        setConnectionPending(true);
+        setPendingConnection("discord");
         setConnectionError(null);
 
         try {
@@ -423,7 +466,7 @@ function CommunityConnections({
                     accountId: discordConnection.authAccountId,
                 });
                 if (error) {
-                    setConnectionError("Could not disconnect Discord.");
+                    setConnectionError(discordDisconnectMessage(error));
                 } else {
                     setDiscordConnection(null);
                 }
@@ -442,20 +485,20 @@ function CommunityConnections({
                     : "Could not connect Discord.",
             );
         } finally {
-            setConnectionPending(false);
+            setPendingConnection(null);
         }
     }
 
     // GitHub stays connected once linked: quests and community models key on it.
     async function connectGitHub(): Promise<void> {
-        setConnectionPending(true);
+        setPendingConnection("github");
         setConnectionError(null);
         const { error } = await authClient
             .linkSocial({ provider: "github", callbackURL: "/account" })
             .catch(() => ({ error: true }));
         if (error) {
             setConnectionError("Could not connect GitHub.");
-            setConnectionPending(false);
+            setPendingConnection(null);
         }
     }
 
@@ -483,10 +526,13 @@ function CommunityConnections({
                         intent="commit"
                         icon={<GitHubIcon />}
                         className="shrink-0 self-start sm:self-center"
-                        disabled={connectionPending}
+                        disabled={pendingConnection === "discord"}
+                        loading={pendingConnection === "github"}
                         onClick={() => void connectGitHub()}
                     >
-                        {connectionPending ? "Working..." : "Connect GitHub"}
+                        {pendingConnection === "github"
+                            ? "Working..."
+                            : "Connect GitHub"}
                     </Button>
                 )}
             </Surface>
@@ -535,11 +581,12 @@ function CommunityConnections({
                     disabled={
                         !discordAvailable ||
                         checkingDiscord ||
-                        connectionPending
+                        pendingConnection === "github"
                     }
+                    loading={pendingConnection === "discord"}
                     onClick={() => void handleDiscordConnection()}
                 >
-                    {connectionPending
+                    {pendingConnection === "discord"
                         ? "Working..."
                         : discordConnection
                           ? "Disconnect Discord"

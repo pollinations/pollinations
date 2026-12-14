@@ -118,8 +118,8 @@ async function createJob(
     // stream stores it. The outer HEAD response still drops the body.
     const replayMethod = method === "HEAD" ? "GET" : method;
     // Media routes hand over the body text, a normalized image body or the
-    // parsed form; chat replays the JSON text Hono cached, encoded again. Encoded once per run, so a form gets a boundary
-    // matching its header.
+    // parsed form; chat replays the body bytes Hono cached. Encoded once per
+    // run, so a form gets a boundary matching its header.
     const body =
         replayMethod === "GET"
             ? undefined

@@ -383,7 +383,7 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(1);
     });
 
-    it("replays all multipart fields while excluding credentials from cache identity", async () => {
+    it("replays all multipart fields, again after a joiner's refusal, while excluding credentials from cache identity", async () => {
         const cache = new Map<string, string>();
         const jobs: ReceivedJob[] = [];
         const adapter = createAdapter(cache);
@@ -404,6 +404,18 @@ describe("generation request deduplication", () => {
                     ) => {
                         const job = { ...head, body };
                         jobs.push(job);
+                        // The shared run first ends with its owner's refusal,
+                        // so this caller runs once more on its own account.
+                        if (jobs.length === 1)
+                            return {
+                                status: "failed" as const,
+                                ranFor: "another-request",
+                                error: {
+                                    httpStatus: 402,
+                                    headers: [],
+                                    body: new Uint8Array(),
+                                },
+                            };
                         cache.set(job.cache.key, "generated");
                         return { status: "cached" as const };
                     },
@@ -430,36 +442,38 @@ describe("generation request deduplication", () => {
         );
 
         expect(await response.text()).toBe("generated");
-        expect(jobs).toHaveLength(1);
-        const job = jobs[0];
-        const contentType = new Headers(job.request.headers).get(
-            "content-type",
-        );
-        expect(contentType).toContain("multipart/form-data; boundary=");
-        const replayed = await new Request(job.request.url, {
-            ...job.request,
-            body: job.body,
-        }).formData();
-        expect(replayed.get("key")).toBe("body-secret");
-        // Cache identity: each file's SHA-256, name and type, without the key.
-        expect(job.cache.key).toBe(
-            stableStringify({
-                model: ["voice-transform"],
-                audio: [
-                    {
-                        file: "voice.wav",
-                        type: "audio/wav",
-                        hash: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                    },
-                ],
-            }),
-        );
-        expect(replayed.get("model")).toBe("voice-transform");
-        const audio = replayed.get("audio");
-        expect(audio).toBeInstanceOf(File);
-        expect(new Uint8Array(await (audio as File).arrayBuffer())).toEqual(
-            new Uint8Array([1, 2, 3]),
-        );
+        expect(jobs).toHaveLength(2);
+        // Each run encodes the form again, under its own boundary.
+        for (const job of jobs) {
+            const contentType = new Headers(job.request.headers).get(
+                "content-type",
+            );
+            expect(contentType).toContain("multipart/form-data; boundary=");
+            const replayed = await new Request(job.request.url, {
+                ...job.request,
+                body: job.body,
+            }).formData();
+            expect(replayed.get("key")).toBe("body-secret");
+            // Cache identity: each file's SHA-256, name and type, without the key.
+            expect(job.cache.key).toBe(
+                stableStringify({
+                    model: ["voice-transform"],
+                    audio: [
+                        {
+                            file: "voice.wav",
+                            type: "audio/wav",
+                            hash: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+                        },
+                    ],
+                }),
+            );
+            expect(replayed.get("model")).toBe("voice-transform");
+            const audio = replayed.get("audio");
+            expect(audio).toBeInstanceOf(File);
+            expect(new Uint8Array(await (audio as File).arrayBuffer())).toEqual(
+                new Uint8Array([1, 2, 3]),
+            );
+        }
     });
 
     it("fails closed when the coordinator binding is missing", async () => {

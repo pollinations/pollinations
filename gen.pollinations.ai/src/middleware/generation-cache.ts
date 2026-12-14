@@ -68,8 +68,6 @@ export type GenerationCacheVariables = {
     generationRequestMethod?: string;
     /** POST body passed to the generation executor: text, or the parsed form. */
     generationRequestBody?: string | FormData;
-    /** Multipart body parsed during model resolution and reused downstream. */
-    formData?: FormData;
     /** Uploaded files Media stored for this request, by URL. */
     storedInputs?: Map<string, StoredInput>;
     /** Media's refusal of the inputs, raised once the request is tracked. */

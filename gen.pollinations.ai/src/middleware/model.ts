@@ -30,6 +30,7 @@ const ENDPOINT_LABEL: Record<EventType, string> = {
 };
 
 export type ModelVariables = {
+    freeModelAdmitted?: boolean;
     model: {
         /** The model string from the request (before resolution) */
         requested: string;

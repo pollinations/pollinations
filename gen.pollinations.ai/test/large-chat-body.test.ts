@@ -6,13 +6,13 @@ import { describe, expect, it, vi } from "vitest";
 import { readLargeChatBody } from "../src/middleware/large-chat-body.ts";
 
 // The id the chat offload gives an input stored without an app key.
-async function chatInputId(
+function chatInputId(
     userId: string,
     contentType: string,
     bytes: Uint8Array,
-): Promise<string> {
+): string {
     return storedInputId(
-        await inputIdKey(env.BETTER_AUTH_SECRET, userId, null),
+        inputIdKey(env.BETTER_AUTH_SECRET, userId, null),
         contentType,
         createHash("sha256").update(bytes).digest("hex"),
     );
@@ -221,7 +221,7 @@ describe("large chat route", () => {
         } finally {
             fetch.mockRestore();
         }
-        const id = await chatInputId(userId, "application/pdf", bytes);
+        const id = chatInputId(userId, "application/pdf", bytes);
         expect(await env.MEDIA.has(id)).toBe(true);
         const forwardedParts = (
             forwarded as {
@@ -279,7 +279,7 @@ describe("large chat route", () => {
         } finally {
             fetch.mockRestore();
         }
-        const id = await chatInputId(userId, "audio/ogg", bytes);
+        const id = chatInputId(userId, "audio/ogg", bytes);
         expect(await env.MEDIA.has(id)).toBe(false);
     });
 
@@ -327,7 +327,7 @@ describe("large chat route", () => {
             "video/mp4",
             "application/pdf",
         ]) {
-            const id = await chatInputId(userId, contentType, imageBytes);
+            const id = chatInputId(userId, contentType, imageBytes);
             expect(await env.MEDIA.has(id)).toBe(true);
         }
     });

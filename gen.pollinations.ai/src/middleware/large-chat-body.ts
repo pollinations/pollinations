@@ -1,4 +1,4 @@
-import { bytesToHex } from "@shared/client-ip.ts";
+import { createHash } from "node:crypto";
 import {
     getRegistryModelDefinition,
     resolveModelName,
@@ -205,7 +205,6 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
 
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
         const user = c.var.auth.requireUser();
-        const appKeyId = c.var.auth.apiKey?.byopClientKeyId ?? null;
         const match =
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
@@ -225,25 +224,21 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             });
         }
         const bytes = Buffer.from(match[2], "base64");
-        const id = await storedInputId(
-            await inputIdKey(c.env.BETTER_AUTH_SECRET, user.id, appKeyId),
+        const id = storedInputId(
+            inputIdKey(
+                c.env.BETTER_AUTH_SECRET,
+                user.id,
+                c.var.auth.apiKey?.byopClientKeyId ?? null,
+            ),
             match[1],
-            bytesToHex(await crypto.subtle.digest("SHA-256", bytes)),
+            createHash("sha256").update(bytes).digest("hex"),
         );
-        // Media skips the bytes of a file it already has, and records it in
-        // the library again in case an earlier attempt stopped before that.
-        const upload = await c.env.MEDIA.upload(new Blob([bytes]).stream(), {
+        return c.env.MEDIA.storeInput(
             id,
-            contentType: match[1],
-            size: bytes.byteLength,
-            uploadedBy: user.id,
-            keyType: "chat-input",
-            // Lists the input in the account's library, so the owner can
-            // delete it and account deletion removes it.
-            userId: user.id,
-            appKeyId,
-        });
-        return upload.url;
+            new Blob([bytes]).stream(),
+            bytes.byteLength,
+            match[1],
+        );
     });
 
     const headers = new Headers(c.req.raw.headers);

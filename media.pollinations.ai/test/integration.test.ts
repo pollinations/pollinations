@@ -4025,11 +4025,7 @@ describe("media.pollinations.ai", () => {
     });
 
     describe("ingestMultipart", () => {
-        const owner = {
-            userId: "user_alice",
-            appKeyId: "pk_app_1",
-            idKey: "alice-input-key",
-        };
+        const idKey = "alice-input-key";
         const limits = {
             fileFields: ["image", "image[]"],
             maxFiles: 16,
@@ -4047,22 +4043,12 @@ describe("media.pollinations.ai", () => {
             ).ingestMultipart(
                 request.body as ReadableStream<Uint8Array>,
                 type ?? request.headers.get("content-type") ?? "",
-                owner,
+                idKey,
                 limits,
             );
         }
 
-        async function libraryRows(id: string) {
-            return drizzle(env.DB)
-                .select({
-                    owner: mediaItem.ownerUserId,
-                    app: mediaItem.appKeyId,
-                })
-                .from(mediaItem)
-                .where(eq(mediaItem.id, id));
-        }
-
-        it("stores each file in the owner's library and keeps the form order", async () => {
+        it("stores each file outside the library and keeps the form order", async () => {
             const form = new FormData();
             form.append("prompt", "make it blue");
             form.append("image", pngFile("a.png", variant(1)));
@@ -4090,16 +4076,48 @@ describe("media.pollinations.ai", () => {
             expect(again.url).toBe(a.url);
             expect(b.url).not.toBe(a.url);
             const id = a.url.split("/").pop() as string;
+            // The 2-day lifecycle rule applies to this prefix.
+            expect(id).toMatch(/^i_[0-9a-f]{64}$/);
             const stored = await SELF.fetch(a.url);
             expect(new Uint8Array(await stored.arrayBuffer())).toEqual(
                 variant(1),
             );
-            expect(stored.headers.get("cache-control")).toBe(
-                DELETABLE_CACHE_CONTROL,
+            expect(stored.headers.get("cache-control")).toBe("no-store");
+            expect(
+                await drizzle(env.DB)
+                    .select()
+                    .from(mediaItem)
+                    .where(eq(mediaItem.id, id)),
+            ).toEqual([]);
+        });
+
+        it("rewrites an input only once its copy is an hour old", async () => {
+            const media = new MediaUpload(createExecutionContext(), env);
+            const id = storedInputId(idKey, "image/png", sha256Hex(variant(5)));
+            const store = () =>
+                media.storeInput(
+                    id,
+                    new Blob([variant(5)]).stream(),
+                    variant(5).length,
+                    "image/png",
+                );
+            const url = await store();
+            const first = await env.MEDIA_BUCKET.head(id);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            expect(await store()).toBe(url);
+            expect((await env.MEDIA_BUCKET.head(id))?.uploaded).toEqual(
+                first?.uploaded,
             );
-            expect(await libraryRows(id)).toEqual([
-                { owner: "user_alice", app: "pk_app_1" },
-            ]);
+            vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+            try {
+                await store();
+            } finally {
+                vi.useRealTimers();
+            }
+            // The new write restarts the lifecycle age.
+            expect(
+                (await env.MEDIA_BUCKET.head(id))?.uploaded.getTime(),
+            ).toBeGreaterThan(first?.uploaded.getTime() ?? Infinity);
         });
 
         it("stores simultaneous identical uploads once", async () => {
@@ -4119,8 +4137,8 @@ describe("media.pollinations.ai", () => {
             expect(urls[0]).toBeDefined();
             expect(urls[1]).toBe(urls[0]);
             expect(
-                await libraryRows(urls[0]?.split("/").pop() as string),
-            ).toHaveLength(1);
+                await env.MEDIA_BUCKET.head(urls[0]?.split("/").pop() ?? ""),
+            ).not.toBeNull();
         });
 
         it("refuses a file outside the image fields before storing it", async () => {
@@ -4186,7 +4204,7 @@ describe("media.pollinations.ai", () => {
             const split = await new MediaUpload(
                 createExecutionContext(),
                 env,
-            ).ingestMultipart(trickle, type, owner, limits);
+            ).ingestMultipart(trickle, type, idKey, limits);
             expect(whole).toMatchObject({
                 parts: [{ contentType: "image/png" }],
             });
@@ -4318,12 +4336,12 @@ describe("media.pollinations.ai", () => {
             expect(
                 (await env.MEDIA_BUCKET.list({ prefix: "pending/" })).objects,
             ).toEqual([]);
-            const done = await storedInputId(
-                owner.idKey,
+            const done = storedInputId(
+                idKey,
                 "image/png",
                 sha256Hex(variant(11)),
             );
-            expect(await libraryRows(done)).toHaveLength(1);
+            expect(await env.MEDIA_BUCKET.head(done)).not.toBeNull();
         });
     });
 });

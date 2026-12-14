@@ -4514,10 +4514,9 @@ fixtureTest(
             MEDIA: {
                 has: (id: string) => media.has(id),
                 get: (id: string) => media.get(id),
-                upload: async (...args: Parameters<typeof media.upload>) => {
-                    const result = await media.upload(...args);
-                    uploads.push(result.id);
-                    return result;
+                storeInput: (...args: Parameters<typeof media.storeInput>) => {
+                    uploads.push(args[0]);
+                    return media.storeInput(...args);
                 },
             } as unknown as typeof media,
         });
@@ -4591,8 +4590,8 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        // Gen hands every inline file to Media, which stores each one once
-        // and only records it in the library again.
+        // Gen hands every inline file to Media under one id per content, and
+        // Media keeps the copy it stored within the hour.
         const stored = [...new Set(uploads)];
         expect(stored).toHaveLength(4);
         const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(

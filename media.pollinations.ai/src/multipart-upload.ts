@@ -1,6 +1,6 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { bytesToHex } from "@shared/client-ip.ts";
 import Busboy from "busboy";
 
 const PART_SIZE = 8 * 1024 * 1024;
@@ -40,13 +40,7 @@ export async function stageFile(
     let upload: R2MultipartUpload | undefined;
     const uploadedParts: R2UploadedPart[] = [];
     const temporaryKey = `pending/${crypto.randomUUID()}`;
-    // Gen type-checks this file with Node's Crypto, which lacks DigestStream.
-    const digest = new (
-        crypto as unknown as { DigestStream: typeof DigestStream }
-    ).DigestStream("SHA-256");
-    const hasher = digest.getWriter();
-    // A failed upload aborts the hash; nothing reads it then.
-    digest.digest.catch(() => {});
+    const hash = createHash("sha256");
     let head = new Uint8Array();
 
     try {
@@ -59,23 +53,16 @@ export async function stageFile(
                     `File too large. Max size: ${maxSize / 1024 / 1024}MB`,
                 );
             }
-            await hasher.write(bytes);
-            if (head.length < 32) {
-                const next = new Uint8Array(
-                    Math.min(32, head.length + bytes.byteLength),
-                );
-                next.set(head);
-                next.set(
-                    bytes.subarray(0, next.length - head.length),
-                    head.length,
-                );
-                head = next;
-            }
+            hash.update(bytes);
 
             let offset = 0;
             while (offset < bytes.byteLength) {
                 if (partSize === PART_SIZE) {
-                    upload ??= await bucket.createMultipartUpload(temporaryKey);
+                    if (!upload) {
+                        head = part.slice(0, 32);
+                        upload =
+                            await bucket.createMultipartUpload(temporaryKey);
+                    }
                     uploadedParts.push(
                         await upload.uploadPart(uploadedParts.length + 1, part),
                     );
@@ -103,10 +90,11 @@ export async function stageFile(
         }
 
         if (size === 0) throw multipartUploadError(400, "Empty file");
-        await hasher.close();
-        const sha256 = bytesToHex(await digest.digest);
-        if (!upload)
-            return { size, sha256, head, bytes: part.slice(0, partSize) };
+        const sha256 = hash.digest("hex");
+        if (!upload) {
+            const bytes = part.slice(0, partSize);
+            return { size, sha256, head: bytes.subarray(0, 32), bytes };
+        }
 
         if (partSize > 0) {
             uploadedParts.push(
@@ -119,18 +107,11 @@ export async function stageFile(
         await upload.complete(uploadedParts);
         return { size, sha256, head, temporaryKey };
     } catch (error) {
-        await hasher.abort().catch(() => {});
         if (upload) await upload.abort().catch(() => {});
         await bucket.delete(temporaryKey).catch(() => {});
         throw error;
     }
 }
-
-export type MultipartLimits = {
-    fieldSize: number;
-    fields: number;
-    files: number;
-};
 
 export type MultipartPart<File> =
     | { kind: "field"; name: string; value: string }
@@ -140,13 +121,12 @@ export type MultipartPart<File> =
  * Streams a multipart body through busboy and returns its parts in order.
  * `onFile` must consume or resume the file stream, and runs for one file at
  * a time; its result stands in for the file, and `undefined` leaves the
- * part out. If the form fails,
- * `discard` receives each file result already produced.
+ * part out. If the form fails, `discard` receives each result produced.
  */
 export async function readMultipart<File>(
     body: ReadableStream<Uint8Array> | null,
     contentType: string,
-    limits: MultipartLimits,
+    limits: { fieldSize: number; fields: number; files: number },
     onFile: (
         field: string,
         file: Readable,
@@ -231,10 +211,13 @@ export async function readMultipart<File>(
     }
 
     try {
+        // Readable.fromWeb leaves a rejected read behind when the parser is
+        // destroyed mid-write; Readable.from does not. (Gen type-checks this
+        // file with DOM streams, which are not typed as async iterables.)
         await pipeline(
-            Readable.fromWeb(
-                body as unknown as Parameters<typeof Readable.fromWeb>[0],
-            ),
+            Readable.from(body as unknown as AsyncIterable<Uint8Array>, {
+                objectMode: false,
+            }),
             parser,
         );
         await files;
@@ -307,7 +290,7 @@ export async function stageMultipartUpload(
 export async function putStagedMultipartUpload(
     bucket: R2Bucket,
     id: string,
-    upload: StagedMultipartUpload,
+    upload: StagedFile,
     options: R2PutOptions,
 ): Promise<R2Object | null> {
     if (!upload.temporaryKey) {

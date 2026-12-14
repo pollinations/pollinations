@@ -524,7 +524,7 @@ describe("OpenAI image cache", () => {
                     // The files are stored; the replay carries their URLs.
                     for (const url of result.input.image)
                         expect(url).toMatch(
-                            /^https:\/\/media\.pollinations\.ai\/[0-9a-f]{64}$/,
+                            /^https:\/\/media\.pollinations\.ai\/i_[0-9a-f]{64}$/,
                         );
                     expect(
                         JSON.parse(result.body).image.map(

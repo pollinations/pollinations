@@ -176,14 +176,11 @@ async function parseEditInput(c: Context): Promise<{
             throw new UpstreamError(400, {
                 message: "Invalid multipart form data",
             });
-        const promptField = formData.get("prompt");
-        // A file in the prompt field is not a prompt: passing it on reaches
-        // string helpers and used to surface as a 500.
-        if (typeof promptField !== "string" || !promptField)
+        const prompt = formData.get("prompt");
+        if (typeof prompt !== "string" || !prompt)
             throw new UpstreamError(400, {
                 message: "Missing required field: prompt",
             });
-        const prompt = promptField;
 
         const imageUrls = [
             ...formData.getAll("image"),

@@ -1152,7 +1152,7 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(card.title, "Paid requests · Concurrency limit");
     assert.match(
         text,
-        /1 account affected.*5 holds at least 15 min old.*Oldest hold began/s,
+        /1 account affected.*5 holds aged 10–20 min.*Oldest hold began/s,
     );
     assert.match(text, /`stuck` · 5 holds since .*40 refusals/);
     assert.doesNotMatch(text, /busy/);

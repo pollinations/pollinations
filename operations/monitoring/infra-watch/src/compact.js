@@ -4,6 +4,7 @@ import {
     D1_SLOW_MS,
     duration,
     HOLD_LIMIT,
+    HOLD_TTL_SECONDS,
     lasted,
     MEMORY_SEVERE_KILLS,
     MEMORY_SEVERE_MS,
@@ -14,6 +15,7 @@ import {
     pings,
     renderCard,
     STALE_JOBS,
+    STRANDED_HOLD_SECONDS,
     sampleBadge,
     worseSample,
 } from "./rules.js";
@@ -269,7 +271,7 @@ export function compactCard(key, incident, options) {
         const at = closed ? incident.peakAt : (options?.now ?? Date.now());
         if (!closed) timing = `${duration(at - openedAt)} ongoing`;
         details.push(
-            `**${count(accounts.length, "account")} affected** · ${count(holds, "hold")} at least 15 min old${closed ? " at peak" : ""}`,
+            `**${count(accounts.length, "account")} affected** · ${count(holds, "hold")} aged ${STRANDED_HOLD_SECONDS / 60}–${HOLD_TTL_SECONDS / 60} min${closed ? " at peak" : ""}`,
             `${inline("429 CONCURRENCY_LIMIT")} · This account is at its limit of ${HOLD_LIMIT} concurrent paid requests.`,
         );
         for (const account of accounts.slice(0, 3)) {

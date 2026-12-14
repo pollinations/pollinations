@@ -2258,31 +2258,30 @@ it("opens a memory card on the first kill Cloudflare reports, keeps it while Clo
     expect(posts(INFRA)).toHaveLength(1);
 });
 
-it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {
+it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds expire", async () => {
     const stub = watch();
     const lockout = async () => (await stored(stub, "state")).open?.lockout;
     const now = Math.floor(Date.now() / 1000);
     await env.DB.prepare(
         "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('stuck', 'stuck', 's@test.example', 1, 1), ('busy', 'busy', 'b@test.example', 1, 1)",
     ).run();
-    // Requests still running, one long one among them, and holds past the hour.
+    // Requests still running, one long one among them.
     const hold = (user, i, age) =>
         env.DB.prepare(
             "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
         )
-            .bind(`${user}-${age}-${i}`, user, now - age)
+            .bind(`${user}-${i}`, user, now - age)
             .run();
     for (let i = 0; i < 4; i++) await hold("busy", i, 30);
-    await hold("busy", 4, 20 * 60);
-    for (let i = 0; i < 5; i++) await hold("busy", i, 2 * 60 * 60);
+    await hold("busy", 4, 15 * 60);
     world.refused = [
         { user_id: "busy", refusals: 80 },
         { user_id: "stuck", refusals: 12 },
     ];
     await stub.check();
     expect(await lockout()).toBeUndefined();
-    // A killed Worker's holds, 20 minutes on.
-    for (let i = 0; i < 5; i++) await hold("stuck", i, 20 * 60);
+    // The stranded-hold window starts at 10 minutes.
+    for (let i = 0; i < 5; i++) await hold("stuck", i, 10 * 60);
     await stub.check();
     const card = await lockout();
     expect(card.info.accounts.map((a) => a.user_id)).toEqual(["stuck"]);
@@ -2294,19 +2293,23 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
     world.refused = null;
     await stub.check();
     expect(await lockout()).toBeDefined();
-    // The 30-minute refusal window ends while the holds still block the account.
+    // The account drops out of the refusal results while its holds still block it.
     world.refused = [];
     await stub.check();
     expect((await lockout()).messageId).toBe(card.messageId);
     expect(edits(card.messageId).at(-1).text).toContain(
-        "5 holds at least 15 min old",
+        "5 holds aged 10–20 min",
     );
     expect(edits(card.messageId).at(-1).text).toContain("Holds still active");
     expect(edits(card.messageId).at(-1).text).not.toContain("0 refusals");
 
     // One account reappears in the refusal feed while the original five
     // holds remain open. Its count must survive the other account's null.
-    for (let i = 0; i < 4; i++) await hold("busy", i, 20 * 60);
+    await env.DB.prepare(
+        "UPDATE wallet_hold SET created_at = ? WHERE user_id = 'busy'",
+    )
+        .bind(now - 15 * 60)
+        .run();
     world.refused = [{ user_id: "busy", refusals: 44 }];
     await stub.check();
     const mixed = edits(card.messageId).at(-1);
@@ -2314,9 +2317,12 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
     expect(mixed.text).toMatch(/`busy` .*44 refusals/);
     expect(mixed.text).toMatch(/`stuck` .*Refusal count unavailable/);
     expect(mixed.text).not.toContain("56 refusals");
+    // At 20 minutes both sets of holds stop counting, even before deletion.
     await env.DB.prepare(
-        "DELETE FROM wallet_hold WHERE user_id IN ('stuck', 'busy')",
-    ).run();
+        "UPDATE wallet_hold SET created_at = ? WHERE user_id IN ('stuck', 'busy')",
+    )
+        .bind(now - 20 * 60)
+        .run();
     await stub.check();
     await settle(stub);
     expect(await lockout()).toBeUndefined();

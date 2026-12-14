@@ -4400,4 +4400,107 @@ describe("media.pollinations.ai", () => {
             expect(await env.MEDIA_BUCKET.head(done)).not.toBeNull();
         });
     });
+
+    describe("ingestJson", () => {
+        const idKey = "alice-input-key";
+        const limits = {
+            keys: ["image", "image_url"],
+            maxFiles: 4,
+            maxFileSize: 20 * 1024 * 1024,
+        };
+        const dataUrl = (bytes: Uint8Array) =>
+            `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+
+        // Sends the body in pieces of `size` bytes, to split every token.
+        function ingest(json: string, size = 64 * 1024) {
+            const bytes = new TextEncoder().encode(json);
+            let offset = 0;
+            const body = new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    if (offset >= bytes.length) return controller.close();
+                    controller.enqueue(bytes.slice(offset, offset + size));
+                    offset += size;
+                },
+            });
+            return new MediaUpload(createExecutionContext(), env).ingestJson(
+                body,
+                idKey,
+                limits,
+            );
+        }
+
+        it("stores image data URLs and keeps every other byte", async () => {
+            const wrapped = Buffer.from(variant(21))
+                .toString("base64")
+                .replace(/(.{8})/g, "$1\\n");
+            const json = `{"prompt":"data:image/png;base64,AAAA \\"x\\"","image":[{"image_url":${JSON.stringify(dataUrl(variant(20)))}},{"image_url":"data:image\\/png;base64,${wrapped}"},{"image_url":"https://example.com/a.png"},{"image_url":${JSON.stringify(dataUrl(variant(20)))}}],"size":"1024x1024"}`;
+            for (const size of [1, 7, 64 * 1024]) {
+                const result = await ingest(json, size);
+                if ("error" in result) throw new Error(result.error.message);
+                const [first, second, again] = result.inputs;
+                expect(result.inputs).toHaveLength(3);
+                expect(again.url).toBe(first.url);
+                expect(second.sha256).toBe(sha256Hex(variant(21)));
+                expect(JSON.parse(result.json)).toEqual({
+                    prompt: 'data:image/png;base64,AAAA "x"',
+                    image: [
+                        { image_url: first.url },
+                        { image_url: second.url },
+                        { image_url: "https://example.com/a.png" },
+                        { image_url: first.url },
+                    ],
+                    size: "1024x1024",
+                });
+                const stored = await SELF.fetch(second.url);
+                expect(new Uint8Array(await stored.arrayBuffer())).toEqual(
+                    variant(21),
+                );
+            }
+        });
+
+        it("streams an image larger than one staging part", async () => {
+            const bytes = new Uint8Array(9 * 1024 * 1024);
+            for (let i = 0; i < bytes.length; i += 4096) bytes[i] = i & 0xff;
+            const result = await ingest(
+                JSON.stringify({ prompt: "blue", image: dataUrl(bytes) }),
+            );
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs[0]).toMatchObject({
+                sha256: sha256Hex(bytes),
+                contentType: "image/png",
+            });
+            const stored = await env.MEDIA_BUCKET.get(
+                result.inputs[0].url.split("/").pop() as string,
+            );
+            expect(stored?.size).toBe(bytes.length);
+        });
+
+        it.each([
+            [
+                "an invalid base64 character",
+                `"image":"data:image/png;base64,AA*A"`,
+                400,
+            ],
+            ["misplaced padding", `"image":"data:image/png;base64,AA=A"`, 400],
+            ["an empty image", `"image":"data:image/png;base64,"`, 400],
+            [
+                "a body cut off inside an image",
+                `"image":"data:image/png;base64,AAAA`,
+                400,
+            ],
+            [
+                "too many images",
+                `"image":[${Array(5).fill(`{"image_url":"data:image/png;base64,AAAA"}`).join(",")}]`,
+                400,
+            ],
+            [
+                "an image over the size limit",
+                `"image":"data:image/png;base64,${"A".repeat(28 * 1024 * 1024)}"`,
+                413,
+            ],
+        ])("refuses %s", async (_name, field, status) => {
+            const result = await ingest(`{"prompt":"x",${field}}`);
+            expect(result).toMatchObject({ error: { status } });
+        });
+    });
 });

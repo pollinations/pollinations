@@ -20,7 +20,7 @@ import {
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
-import { ingestMultipartInputs } from "../middleware/multipart-inputs.ts";
+import { ingestInputs } from "../middleware/multipart-inputs.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
 import { MAX_IMAGE_SIZE } from "../userImage.ts";
 import {
@@ -1372,7 +1372,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Edit images using a text prompt and one or more source images.",
                 "Accepts JSON with image URLs or multipart/form-data with file uploads.",
-                "Uploaded files (up to 20 MiB each) are stored at an unlisted media URL for about two days, as described under Media Storage.",
+                "Uploaded files, and base64 data URIs in JSON bodies over 1 MiB, (up to 20 MiB each) are stored at an unlisted media URL for about two days, as described under Media Storage.",
                 "Video models that advertise this endpoint in `/models` use the images as frame inputs. The Pollinations extensions `duration` (seconds) and `audio` (boolean) are forwarded in both JSON and multipart requests; supported values depend on the model.",
                 'Set response_format to "url" for a stored media URL, or "b64_json" for base64 image data (default).',
                 "Community image models forward edits to the registrant's OpenAI-compatible endpoint as multipart form data.",
@@ -1393,8 +1393,9 @@ export const proxyRoutes = new Hono<Env>()
             },
         }),
         every(
-            ingestMultipartInputs({
+            ingestInputs({
                 fileFields: ["image", "image[]"],
+                jsonFields: ["image", "image_url"],
                 maxFiles: MAX_EDIT_IMAGES,
                 maxFileSize: MAX_IMAGE_SIZE,
             }),

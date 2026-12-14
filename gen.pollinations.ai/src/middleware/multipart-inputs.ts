@@ -1,30 +1,70 @@
 import { inputIdKey } from "@shared/stored-input.ts";
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 
+// JSON bodies up to this size, such as URL-only edits, are parsed as before.
+const INLINE_JSON_LIMIT = 1024 * 1024;
+
+const idKey = (c: Context<Env>) =>
+    inputIdKey(
+        c.env.BETTER_AUTH_SECRET,
+        c.var.auth.requireUser().id,
+        c.var.auth.apiKey?.byopClientKeyId ?? null,
+    );
+
 /**
- * Streams a multipart request into Media, which stores each uploaded file
- * for the request's duration like a large chat input. The route then reads a
- * form whose files are their media URLs, so no file is held in this Worker.
+ * Streams a request's uploaded files into Media, which stores each one for
+ * the request's duration like a large chat input: multipart files, and
+ * base64 data URLs in the `jsonFields` of a large JSON body. The route then
+ * reads a form or JSON whose files are their media URLs, so no file is held
+ * in this Worker.
  */
-export function ingestMultipartInputs(limits: {
+export function ingestInputs(limits: {
     fileFields: string[];
+    jsonFields: string[];
     maxFiles: number;
     maxFileSize: number;
 }) {
+    const { jsonFields, ...multipartLimits } = limits;
     return createMiddleware<Env>(async (c, next) => {
         const contentType = c.req.header("content-type") ?? "";
-        if (!contentType.includes("multipart/form-data")) return next();
+        if (!contentType.includes("multipart/form-data")) {
+            // As for large chat bodies, a body without a length (chunked)
+            // is parsed as before.
+            if (!(Number(c.req.header("content-length")) > INLINE_JSON_LIMIT))
+                return next();
+            const result = await c.env.MEDIA.ingestJson(
+                c.req.raw.body,
+                idKey(c),
+                {
+                    keys: jsonFields,
+                    maxFiles: limits.maxFiles,
+                    maxFileSize: limits.maxFileSize,
+                },
+            );
+            if ("error" in result)
+                throw new HTTPException(result.error.status, {
+                    message: result.error.message,
+                });
+            const headers = new Headers(c.req.raw.headers);
+            headers.set(
+                "content-length",
+                String(Buffer.byteLength(result.json)),
+            );
+            c.req.raw = new Request(c.req.raw, { body: result.json, headers });
+            c.set(
+                "storedInputs",
+                new Map(result.inputs.map(({ url, ...input }) => [url, input])),
+            );
+            return next();
+        }
         const result = await c.env.MEDIA.ingestMultipart(
             c.req.raw.body,
             contentType,
-            inputIdKey(
-                c.env.BETTER_AUTH_SECRET,
-                c.var.auth.requireUser().id,
-                c.var.auth.apiKey?.byopClientKeyId ?? null,
-            ),
-            limits,
+            idKey(c),
+            multipartLimits,
         );
         if ("error" in result)
             throw new HTTPException(result.error.status, {

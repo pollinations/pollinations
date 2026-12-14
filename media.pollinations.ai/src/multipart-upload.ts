@@ -30,7 +30,7 @@ export function multipartUploadError(status: 400 | 413, message: string) {
 
 /** Streams one file into R2 in 8 MiB parts, hashing it on the way. */
 export async function stageFile(
-    file: Readable,
+    file: AsyncIterable<Uint8Array>,
     bucket: R2Bucket,
     maxSize: number,
 ): Promise<StagedFile> {
@@ -45,7 +45,7 @@ export async function stageFile(
 
     try {
         for await (const chunk of file) {
-            const bytes = chunk as Uint8Array;
+            const bytes = chunk;
             size += bytes.byteLength;
             if (size > maxSize) {
                 throw multipartUploadError(

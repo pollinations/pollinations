@@ -23,7 +23,7 @@ import {
 import { imageCache } from "@/middleware/media-cache.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
-import { ingestMultipartInputs } from "../src/middleware/multipart-inputs.ts";
+import { ingestInputs } from "../src/middleware/multipart-inputs.ts";
 import {
     formatOpenAIImageResponse,
     prepareOpenAIImageEdit,
@@ -40,7 +40,7 @@ const testLog = {
 } as unknown as Logger;
 
 // Media stores multipart files for the edits route before it parses the form.
-function ingestAs() {
+function ingestAs(maxFileSize = 1024) {
     return [
         createMiddleware<Env>(async (c, next) => {
             const id = c.req.header("x-test-user") ?? "user_a";
@@ -49,10 +49,11 @@ function ingestAs() {
             } as unknown as Env["Variables"]["auth"]);
             await next();
         }),
-        ingestMultipartInputs({
+        ingestInputs({
             fileFields: ["image", "image[]"],
+            jsonFields: ["image", "image_url"],
             maxFiles: 16,
-            maxFileSize: 1024,
+            maxFileSize,
         }),
     ] as const;
 }
@@ -304,6 +305,65 @@ describe("OpenAI image cache", () => {
         }>();
         expect(JSON.parse(result.body).seed).toBe(123);
         expect(JSON.parse(result.identity).seed).toBe(123);
+    });
+
+    it("stores JSON data URIs like multipart files, sharing their cache entry", async () => {
+        const bytes = new Uint8Array(1024 * 1024 + 1).fill(7);
+        const app = new Hono<Env>()
+            .use("*", async (c, next) => {
+                c.set("model", {
+                    requested: "flux",
+                    resolved: "flux",
+                    definition: {} as Env["Variables"]["model"]["definition"],
+                });
+                await next();
+            })
+            .post(
+                "/v1/images/edits",
+                ...ingestAs(2 * 1024 * 1024),
+                prepareOpenAIImageEdit,
+                prepareGenerationRequest,
+                (c) =>
+                    c.json({
+                        body: c.var.generationRequestBody,
+                        identity: c.var.generationCacheBody,
+                    }),
+            );
+        const form = new FormData();
+        form.set("prompt", "make it blue");
+        form.append("image", new Blob([bytes], { type: "image/png" }), "a.png");
+        const jsonBody = JSON.stringify({
+            prompt: "make it blue",
+            image: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+        });
+        const [json, multipart] = await Promise.all(
+            [
+                {
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Content-Length": String(jsonBody.length),
+                    },
+                    body: jsonBody,
+                },
+                { body: form },
+            ].map(async (init) => {
+                const response = await app.fetch(
+                    new Request("https://gen.pollinations.ai/v1/images/edits", {
+                        method: "POST",
+                        ...init,
+                    }),
+                    env,
+                );
+                expect(response.status).toBe(200);
+                return response.json<{ body: string; identity: string }>();
+            }),
+        );
+        // The replay carries the stored URL, not the image.
+        expect(json.body.length).toBeLessThan(1024);
+        expect(JSON.parse(json.body).image[0].image_url).toMatch(
+            /^https:\/\/media\.pollinations\.ai\/i_[0-9a-f]{64}$/,
+        );
+        expect(json.identity).toBe(multipart.identity);
     });
 
     it.each(["json", "multipart"])(

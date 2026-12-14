@@ -17,6 +17,7 @@ import {
     dropUploadMarker,
     recordUpload,
 } from "./catalog-maintenance.ts";
+import { rewriteJsonDataUrls } from "./json-inputs.ts";
 import {
     multipartUploadError,
     putStagedMultipartUpload,
@@ -64,15 +65,28 @@ export type UnlistedMediaUpload = {
     cacheControl?: string;
 };
 
+export type StoredInput = { url: string; sha256: string; contentType: string };
+
 export type IngestedPart =
     | { kind: "field"; name: string; value: string }
-    | {
-          kind: "file";
-          field: string;
-          url: string;
-          sha256: string;
-          contentType: string;
-      };
+    | ({ kind: "file"; field: string } & StoredInput);
+
+type IngestError = { error: { status: 400 | 413; message: string } };
+
+/** A refused request part becomes its status; any other error propagates. */
+function ingestError(error: unknown): IngestError {
+    if (error instanceof Error && "status" in error)
+        return {
+            error: {
+                status: error.status as 400 | 413,
+                message: error.message,
+            },
+        };
+    throw error;
+}
+
+// JSON edit fields other than images: a 32,000-character prompt with room.
+const MAX_JSON_TEXT = 1024 * 1024;
 
 // Room for a 32,000-character prompt in any script.
 const INPUT_FIELD_LIMITS = { fieldSize: 128 * 1024, fields: 50 };
@@ -461,6 +475,35 @@ function generationMediaOptions(id: string, headers: Headers) {
     };
 }
 
+/** Stages one input file while hashing it, then stores it under its `i_` id. */
+async function ingestInput(
+    env: MediaStorageEnv,
+    idKey: string,
+    file: AsyncIterable<Uint8Array>,
+    maxFileSize: number,
+    declaredType: string,
+): Promise<StoredInput> {
+    const bucket = env.MEDIA_BUCKET;
+    const staged = await stageFile(file, bucket, maxFileSize);
+    // Untyped parts reach busboy as text/plain (RFC 7578) or octet-stream;
+    // an image says what it is in its first bytes.
+    const contentType = /^(text\/plain|application\/octet-stream)?$/.test(
+        declaredType,
+    )
+        ? (detectImageMimeType(staged.head) ?? "application/octet-stream")
+        : declaredType;
+    const id = storedInputId(idKey, contentType, staged.sha256);
+    try {
+        const url = await storeInput(env, id, contentType, (options) =>
+            putStagedMultipartUpload(bucket, id, staged, options),
+        );
+        return { url, sha256: staged.sha256, contentType };
+    } finally {
+        if (staged.temporaryKey)
+            await bucket.delete(staged.temporaryKey).catch(() => {});
+    }
+}
+
 export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
     /**
      * An upload with a `userId` joins that account's library like its own
@@ -525,11 +568,7 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         contentType: string,
         idKey: string,
         limits: { fileFields: string[]; maxFiles: number; maxFileSize: number },
-    ): Promise<
-        | { parts: IngestedPart[] }
-        | { error: { status: 400 | 413; message: string } }
-    > {
-        const bucket = this.env.MEDIA_BUCKET;
+    ): Promise<{ parts: IngestedPart[] } | IngestError> {
         try {
             const parts = await readMultipart(
                 body,
@@ -541,46 +580,16 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
                             400,
                             `Field ${field} cannot be a file`,
                         );
-                    const staged = await stageFile(
-                        file,
-                        bucket,
-                        limits.maxFileSize,
-                    );
-                    // Untyped parts reach busboy as text/plain (RFC 7578) or
-                    // octet-stream; an image says what it is in its first bytes.
-                    const type =
-                        /^(text\/plain|application\/octet-stream)?$/.test(
-                            info.mimeType,
-                        )
-                            ? (detectImageMimeType(staged.head) ??
-                              "application/octet-stream")
-                            : info.mimeType;
-                    const id = storedInputId(idKey, type, staged.sha256);
-                    try {
-                        const url = await storeInput(
+                    return {
+                        field,
+                        ...(await ingestInput(
                             this.env,
-                            id,
-                            type,
-                            (options) =>
-                                putStagedMultipartUpload(
-                                    bucket,
-                                    id,
-                                    staged,
-                                    options,
-                                ),
-                        );
-                        return {
-                            field,
-                            url,
-                            sha256: staged.sha256,
-                            contentType: type,
-                        };
-                    } finally {
-                        if (staged.temporaryKey)
-                            await bucket
-                                .delete(staged.temporaryKey)
-                                .catch(() => {});
-                    }
+                            idKey,
+                            file,
+                            limits.maxFileSize,
+                            info.mimeType,
+                        )),
+                    };
                 },
             );
             return {
@@ -591,14 +600,42 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
                 ),
             };
         } catch (error) {
-            if (error instanceof Error && "status" in error)
-                return {
-                    error: {
-                        status: error.status as 400 | 413,
-                        message: error.message,
-                    },
-                };
-            throw error;
+            return ingestError(error);
+        }
+    }
+
+    /**
+     * Stores each base64 data URL in a JSON request's image fields as it
+     * streams in, and returns the JSON with each one replaced by its URL.
+     * Nothing holds a whole image in memory.
+     */
+    async ingestJson(
+        body: ReadableStream<Uint8Array> | null,
+        idKey: string,
+        limits: { keys: string[]; maxFiles: number; maxFileSize: number },
+    ): Promise<{ json: string; inputs: StoredInput[] } | IngestError> {
+        if (!body)
+            return { error: { status: 400, message: "Missing JSON body" } };
+        const inputs: StoredInput[] = [];
+        try {
+            const json = await rewriteJsonDataUrls(
+                body as unknown as AsyncIterable<Uint8Array>,
+                { ...limits, maxText: MAX_JSON_TEXT },
+                async (contentType, bytes) => {
+                    const input = await ingestInput(
+                        this.env,
+                        idKey,
+                        bytes,
+                        limits.maxFileSize,
+                        contentType,
+                    );
+                    inputs.push(input);
+                    return input.url;
+                },
+            );
+            return { json, inputs };
+        } catch (error) {
+            return ingestError(error);
         }
     }
 

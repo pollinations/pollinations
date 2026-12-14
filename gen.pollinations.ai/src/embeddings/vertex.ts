@@ -37,22 +37,15 @@ export function extractModalityUsage(result: GeminiEmbedResponse): Usage {
         );
     }
     const usage: Usage = {};
-    let totalTokens = 0;
     for (const { modality, tokenCount } of details) {
-        if (!modality || !tokenCount) continue;
-        const key = MODALITY_TO_USAGE_KEY[modality];
+        if (!tokenCount) continue;
+        const key = modality && MODALITY_TO_USAGE_KEY[modality];
         if (!key) {
             throw UpstreamError.fromProvider(502, {
                 message: `Vertex embed response returned unbillable modality "${modality}"`,
             });
         }
         usage[key] = (usage[key] ?? 0) + tokenCount;
-        totalTokens += tokenCount;
-    }
-    if (totalTokens <= 0) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Vertex embed response returned zero billable tokens",
-        });
     }
     return usage;
 }

@@ -55,36 +55,13 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
     return { mimeType, data };
 }
 
-const ALLOWED_VIDEO_MIME_TYPES = new Set(["video/mp4", "video/mpeg"]);
-
-function validateAllowedMimeType(
-    mimeType: string,
-    allowedMimeTypes?: Set<string>,
-): string {
-    const normalized = mimeType.split(";", 1)[0].trim().toLowerCase();
-    if (allowedMimeTypes && !allowedMimeTypes.has(normalized)) {
-        badRequest(
-            `Unsupported media MIME type "${normalized}". Allowed: ${[...allowedMimeTypes].join(", ")}`,
-        );
-    }
-    return normalized || mimeType;
-}
-
 async function urlToInlineData(
     url: string,
     mimeOverride?: string,
-    allowedMimeTypes?: Set<string>,
 ): Promise<GeminiPart> {
     if (url.startsWith("data:")) {
         const { mimeType, data } = parseDataUrl(url);
-        const resolvedMime = validateAllowedMimeType(
-            mimeOverride || mimeType,
-            allowedMimeTypes,
-        );
-        return { inlineData: { mimeType: resolvedMime, data } };
-    }
-    if (mimeOverride) {
-        validateAllowedMimeType(mimeOverride, allowedMimeTypes);
+        return { inlineData: { mimeType: mimeOverride || mimeType, data } };
     }
     // Every user-supplied media fetch goes through the shared guard: the URL
     // policy (HTTP(S) only; credentialed, loopback, and literal-IP hosts
@@ -92,13 +69,9 @@ async function urlToInlineData(
     // instead would let one URL exhaust the worker's memory.
     try {
         const { bytes, mimeType } = await fetchUserImage(url);
-        const resolvedMime = validateAllowedMimeType(
-            mimeOverride || mimeType,
-            allowedMimeTypes,
-        );
         return {
             inlineData: {
-                mimeType: resolvedMime,
+                mimeType: mimeOverride || mimeType,
                 data: Buffer.from(bytes).toString("base64"),
             },
         };
@@ -146,7 +119,6 @@ export async function inputToGeminiParts(
                 await urlToInlineData(
                     part.video_url.url,
                     part.video_url.mime_type,
-                    ALLOWED_VIDEO_MIME_TYPES,
                 ),
             );
         }

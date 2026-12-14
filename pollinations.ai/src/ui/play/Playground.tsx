@@ -106,6 +106,7 @@ import {
     type MediaModelMetadata,
     mediaModelSettings,
     resolveVisualSeed,
+    rotateVisualSeed,
 } from "./media-model-settings";
 import {
     audioConstraintError,
@@ -1258,7 +1259,16 @@ export function Playground({
         sound = "",
     } = params;
     const duration = Number(params.duration) || 0;
-    const [autoSeed, setAutoSeed] = useState(randomGenerationSeed);
+    const [visualSeeds, setVisualSeeds] = useState(() => ({
+        image: randomGenerationSeed(),
+        video: randomGenerationSeed(),
+    }));
+    function advanceVisualSeed(category: "image" | "video") {
+        const next = randomGenerationSeed();
+        setVisualSeeds((previous) =>
+            rotateVisualSeed(previous, category, next),
+        );
+    }
     function setParam(key: keyof PlaySearch, value: string) {
         setParams((previous) => ({ ...previous, [key]: value }));
     }
@@ -1722,7 +1732,9 @@ export function Playground({
           }
         : {};
     // A blank field sends the shown random seed. It changes only after a
-    // success, so resending a failed run reuses the same generation and cache.
+    // success for this media type, so retrying it reuses the same seed.
+    const autoSeed =
+        visualSeeds[currentModel?.category === "video" ? "video" : "image"];
     const requestSeed = resolveVisualSeed(seed, autoSeed);
     // A speech reference travels in the POST body.
     const audioGet =
@@ -2045,7 +2057,7 @@ export function Playground({
                     }),
                 );
                 runStore.set({ result: mediaResult("video", response) });
-                setAutoSeed(randomGenerationSeed());
+                advanceVisualSeed("video");
                 return;
             }
 
@@ -2070,7 +2082,7 @@ export function Playground({
                         formatInfo?.mode === "default" ? undefined : format,
                     ),
                 });
-                setAutoSeed(randomGenerationSeed());
+                advanceVisualSeed("image");
                 return;
             }
 

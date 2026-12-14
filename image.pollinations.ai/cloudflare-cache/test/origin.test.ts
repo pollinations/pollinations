@@ -1,6 +1,7 @@
 import { env, fetchMock, runInDurableObject } from "cloudflare:test";
 import { PhotonImage } from "@cf-wasm/photon";
 import { assert, beforeAll, describe, expect, test, vi } from "vitest";
+import { slotKey } from "../../../shared/ip-slot.js";
 import { ImageParamsSchema } from "../src/params.ts";
 import primeHeaders from "./fixtures/image.pollinations.ai-prime.headers?raw";
 // The Exif APP1 segments of VM images, marker included
@@ -581,13 +582,14 @@ test("without every WEFT_* value the paywall is off: a running generation gives 
     const body = JSON.parse(held.text);
     expect(body.error.code).toBe("RATE_LIMITED");
     expect(body.error.message).toBe(
-        "Your previous image is still being made. The Classic API makes 1 image at a time per IP. Wait for it to finish, or make images in parallel with a Pollinations API key at https://enter.pollinations.ai/?ref=image",
+        "Your previous image is still being made. The Classic API makes 1 image at a time per network. Wait for it to finish, or make images in parallel with a Pollinations API key at https://enter.pollinations.ai/?ref=image",
     );
 
     // The last free generation started 44.8 s ago and has ended
     const spaced = nextIp();
-    await runInDurableObject(env.IP_SLOT.getByName(spaced), (_slot, state) =>
-        state.storage.setAlarm(Date.now() + 200),
+    await runInDurableObject(
+        env.IP_SLOT.getByName(slotKey(spaced)),
+        (_slot, state) => state.storage.setAlarm(Date.now() + 200),
     );
     const waited = await call("/prompt/weft%20off%20waits", {
         ip: spaced,

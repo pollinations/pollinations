@@ -42,15 +42,9 @@ export function nextMidnight(now = Date.now()) {
     return Math.floor(now / DAY_MS) * DAY_MS + DAY_MS;
 }
 
-/**
- * The DailyQuota object of `ip`'s network on the UTC day of `at`. An IPv4
- * network is its /24: a farm got a fresh quota for each of the 253 addresses
- * of one /24 (Tinybird, Dec 2026). A slotKey() IPv6 /64 stays as it is.
- */
+/** The DailyQuota object of a slotKey() network on the UTC day of `at` */
 const quotaOf = (namespace, ip, at) =>
-    namespace.getByName(
-        `${new Date(at).toISOString().slice(0, 10)} ${ip.replace(/^(\d+\.\d+\.\d+)\.\d+$/, "$1.0/24")}`,
-    );
+    namespace.getByName(`${new Date(at).toISOString().slice(0, 10)} ${ip}`);
 
 /**
  * Counts one free reply for `ip` in the DAILY_QUOTA namespace, on the UTC day

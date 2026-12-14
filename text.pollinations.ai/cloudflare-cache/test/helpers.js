@@ -4,12 +4,13 @@ import {
     runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { slotKey } from "../../../shared/ip-slot.js";
 import worker, { generateCacheKey } from "../src/index.js";
 
 let lastIp = 0;
 /**
- * An IP in a /24 no earlier call used: the IP slots and takeSlot's memo are
- * per IP, the daily quota per /24
+ * An IP in a /24 no earlier call used: the IP slots, takeSlot's memo and the
+ * daily quota are per /24
  */
 export const nextIp = () => `10.0.${++lastIp}.1`;
 
@@ -70,6 +71,6 @@ export const storedAt = async (path, method = "GET") =>
     );
 
 export const alarmOf = (ip) =>
-    runInDurableObject(env.IP_SLOT.getByName(ip), (_slot, state) =>
+    runInDurableObject(env.IP_SLOT.getByName(slotKey(ip)), (_slot, state) =>
         state.storage.getAlarm(),
     );

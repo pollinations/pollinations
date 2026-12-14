@@ -1589,9 +1589,7 @@ export class Pollinations {
         const subtype = mime.startsWith("audio/")
             ? mime.slice(6).replace(/^x-/, "")
             : "";
-        let extension = subtype || "mp3";
-        if (subtype === "mpeg") extension = "mp3";
-        if (subtype === "mp4") extension = "m4a";
+        const extension = subtype === "mpeg" ? "mp3" : subtype || "mp3";
         formData.append(
             "file",
             blob,

@@ -313,12 +313,13 @@ Examples:
             const updated = await gen<KeyInfo>(
                 `/account/keys/${encodeURIComponent(id)}`,
                 {
-                apiKey: key,
-                method: "PATCH",
-                body: {
-                    allowedModels: opts.allModels ? null : opts.models,
+                    apiKey: key,
+                    method: "PATCH",
+                    body: {
+                        allowedModels: opts.allModels ? null : opts.models,
+                    },
                 },
-            });
+            );
 
             printSuccess(`Key ${id} updated.`);
             printResult({
@@ -347,9 +348,10 @@ const revoke = new Command("revoke")
             await gen<{ success: boolean }>(
                 `/account/keys/${encodeURIComponent(id)}`,
                 {
-                apiKey: key,
-                method: "DELETE",
-            });
+                    apiKey: key,
+                    method: "DELETE",
+                },
+            );
 
             printSuccess(`Key ${id} revoked.`);
             if (getOutputMode() === "json") printResult({ id });

@@ -2304,6 +2304,24 @@ describe("3D, model status and timestamped speech", () => {
         },
     );
 
+    it("returns the stored 3D enclosure instead of the generation URL", async () => {
+        const storedUrl = "https://media.pollinations.ai/generated/model.glb";
+        fetchMock.mockResolvedValue(
+            makeResponse(null, {
+                contentType: "model/gltf-binary",
+                headers: { Link: `<${storedUrl}>; rel="enclosure"` },
+            }),
+        );
+
+        const result = await newClient().model3d("a chair", {
+            referenceImage: "https://example.com/chair.png",
+        });
+
+        expect(result.url).toBe(storedUrl);
+        expect(result.buffer.byteLength).toBe(8);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("leaves 3D model defaults to the server and lists 3D models", async () => {
         fetchMock.mockResolvedValue(makeResponse([]));
         await newClient().model3d("chair");

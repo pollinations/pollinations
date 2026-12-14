@@ -826,7 +826,10 @@ export class Pollinations {
                     contentType:
                         response.headers.get("content-type") ||
                         "model/gltf-binary",
-                    url,
+                    url:
+                        response.headers
+                            .get("link")
+                            ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1] ?? url,
                 };
             },
         );

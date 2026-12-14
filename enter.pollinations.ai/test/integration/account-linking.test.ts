@@ -4,6 +4,7 @@ import {
     rewards as rewardsTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect } from "vitest";
@@ -380,6 +381,41 @@ test("checks staging access against the Google email", () => {
     expect(() => mapProfile({ email: "denied@example.com" } as never)).toThrow(
         "staging is invite-only",
     );
+});
+
+test("the preview accepts either invite and rechecks an existing session after removal", async ({
+    sessionToken,
+}) => {
+    const url = STAGING_WORKERS.enter;
+    const readSession = (emails: string) => {
+        const auth = createAuth({
+            ...env,
+            ENVIRONMENT: "staging",
+            BETTER_AUTH_URL: url,
+            STAGING_ALLOWED_GITHUB_IDS: "",
+            STAGING_ALLOWED_EMAILS: emails,
+        } as unknown as Cloudflare.Env);
+        return auth.handler(
+            new Request(`${url}/api/auth/get-session`, {
+                headers: {
+                    Cookie: `__Secure-better-auth.session_token=${sessionToken}`,
+                },
+            }),
+        );
+    };
+    for (const invites of [
+        "other@example.com, TEST@example.com ",
+        "test@example.com,other@example.com",
+    ]) {
+        const session = await readSession(invites);
+        expect(session.status).toBe(200);
+        expect(
+            ((await session.json()) as { user?: { email: string } } | null)
+                ?.user?.email,
+        ).toBe("test@example.com");
+    }
+    expect((await readSession("other@example.com")).status).toBe(403);
+    expect((await readSession("")).status).toBe(403);
 });
 
 test("links a Discord identity to the signed-in GitHub account", async ({

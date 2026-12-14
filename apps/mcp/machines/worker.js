@@ -40,7 +40,10 @@ export async function readBoundedTextStream(stream) {
             if (done) break;
             bytesRead += value.byteLength;
             text += decoder.decode(value, { stream: true });
-            if (bytesRead > READ_FILE_MAX_BYTES || text.length > OUTPUT_LIMIT * 2) {
+            if (
+                bytesRead > READ_FILE_MAX_BYTES ||
+                text.length > OUTPUT_LIMIT * 2
+            ) {
                 truncated = true;
                 await reader.cancel();
                 break;
@@ -378,7 +381,9 @@ function buildServer(token, env) {
                 user,
             });
             return {
-                content: [{ type: "text", text: await readBoundedTextStream(stream) }],
+                content: [
+                    { type: "text", text: await readBoundedTextStream(stream) },
+                ],
             };
         },
     );

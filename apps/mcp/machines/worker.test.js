@@ -186,7 +186,7 @@ test("creates a sandbox, runs node --version, pauses it, runs another command in
     const events = [];
     let state = "none";
 
-    t.mock.method(globalThis, "fetch", async (input, init) => {
+    t.t.mock.method(globalThis, "fetch", async (input, init) => {
         const req = new Request(input, init);
         const url = new URL(req.url);
 
@@ -648,7 +648,10 @@ test("readBoundedTextStream stops pulling and cancels oversized streams", async 
     });
     const out = await readBoundedTextStream(stream);
     assert.equal(cancelled, true);
-    assert.ok(chunksPulled <= 8, `expected early stop, pulled ${chunksPulled} chunks`);
+    assert.ok(
+        chunksPulled <= 8,
+        `expected early stop, pulled ${chunksPulled} chunks`,
+    );
     assert.equal(out, `${"x".repeat(100_000)}\n[cut at 100000 characters]`);
 });
 
@@ -658,7 +661,8 @@ test("run_command rejects timeoutMs=0 and values above MAX_COMMAND_TIMEOUT_MS", 
         fetchCalls += 1;
         return new Response("unexpected", { status: 500 });
     });
-    const client = await connectClient(t);
+    const client = await connectClient();
+    t.after(() => client.close());
     for (const badTimeout of [0, 999, 300_001]) {
         const result = await client.callTool({
             name: "run_command",
@@ -668,7 +672,11 @@ test("run_command rejects timeoutMs=0 and values above MAX_COMMAND_TIMEOUT_MS", 
                 timeoutMs: badTimeout,
             },
         });
-        assert.equal(result.isError, true, `expected validation error for timeoutMs=${badTimeout}`);
+        assert.equal(
+            result.isError,
+            true,
+            `expected validation error for timeoutMs=${badTimeout}`,
+        );
     }
     assert.equal(fetchCalls, 0);
 });

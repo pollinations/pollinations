@@ -4125,7 +4125,7 @@ describe("media.pollinations.ai", () => {
             await env.MEDIA_BUCKET.put(id, variant(4));
             const put = vi.spyOn(env.MEDIA_BUCKET, "put");
             // Lifecycle deletion can lag past the 15-day renewal age.
-            vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 86400000);
+            vi.setSystemTime(Date.now() + 16 * 86400000);
             try {
                 for (const range of [undefined, "bytes=0-3"]) {
                     const ctx = createExecutionContext();
@@ -4139,10 +4139,11 @@ describe("media.pollinations.ai", () => {
                     expect(response.ok).toBe(true);
                     await response.arrayBuffer();
                     await waitOnExecutionContext(ctx);
+                    expect(put, range ?? "full GET").not.toHaveBeenCalled();
                 }
-                expect(put).not.toHaveBeenCalled();
             } finally {
-                vi.restoreAllMocks();
+                vi.useRealTimers();
+                put.mockRestore();
             }
         });
 

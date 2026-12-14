@@ -95,7 +95,8 @@ async function dashboard(request, env, ctx) {
                 ...headers,
                 "Content-Type": "text/html; charset=utf-8",
                 "Content-Security-Policy":
-                    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+                    // Chromium checks the redirect from the local form POST, too.
+                    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
             },
         });
     }

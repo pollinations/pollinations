@@ -7,6 +7,7 @@ import {
 import { format } from "node:util";
 import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { expect, vi } from "vitest";
 import { createAuth } from "../src/auth.ts";
 import worker from "../src/index.ts";
@@ -201,32 +202,37 @@ test("a failed session lookup reports the database category without query detail
     expect(events[0]).not.toHaveProperty("request_inputs");
 });
 
-test("an existing session without staging access cannot mint a token", async ({
-    sessionToken,
-}) => {
-    const ctx = createExecutionContext();
-    const response = await worker.fetch(
-        new Request(`${BASE}/api/session-token`, {
-            method: "POST",
-            headers: {
-                Cookie: `better-auth.session_token=${sessionToken}`,
+test.for([BASE, STAGING_WORKERS.enter])(
+    "an existing session without staging access cannot mint a token on %s",
+    async (origin, { sessionToken }) => {
+        const ctx = createExecutionContext();
+        const prefix = origin === BASE ? "" : "__Secure-";
+        const response = await worker.fetch(
+            new Request(`${origin}/api/session-token`, {
+                method: "POST",
+                headers: {
+                    Cookie: `${prefix}better-auth.session_token=${sessionToken}`,
+                    Origin: origin,
+                },
+            }),
+            {
+                ...env,
+                ENVIRONMENT: "staging",
+                BETTER_AUTH_URL: origin,
+                STAGING_ALLOWED_GITHUB_IDS: "",
+                STAGING_ALLOWED_EMAILS:
+                    origin === BASE ? "" : "other@example.com",
             },
-        }),
-        {
-            ...env,
-            ENVIRONMENT: "staging",
-            STAGING_ALLOWED_GITHUB_IDS: "",
-            STAGING_ALLOWED_EMAILS: "",
-        },
-        ctx,
-    );
-    expect(response.status).toBe(403);
-    const body = await response.json();
-    expect(body).toMatchObject({
-        success: false,
-        error: { message: "staging is invite-only" },
-        status: 403,
-    });
-    expect(body).not.toHaveProperty("token");
-    await waitOnExecutionContext(ctx);
-});
+            ctx,
+        );
+        expect(response.status).toBe(403);
+        const body = await response.json();
+        expect(body).toMatchObject({
+            success: false,
+            error: { message: "staging is invite-only" },
+            status: 403,
+        });
+        expect(body).not.toHaveProperty("token");
+        await waitOnExecutionContext(ctx);
+    },
+);

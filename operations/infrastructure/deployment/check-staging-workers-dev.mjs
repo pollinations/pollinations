@@ -23,6 +23,10 @@ await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
     assert.equal(page.headers.get("referrer-policy"), "same-origin");
+    assert.match(
+        page.headers.get("content-security-policy") ?? "",
+        /(?:^|; )form-action 'self' https:\/\/accounts\.google\.com(?:;|$)/,
+    );
     assert.match(await page.text(), /Continue with Google/);
     const start = await check(login, 303, {
         method: "POST",
@@ -84,9 +88,46 @@ await check(`${enter}/api/account/balance`, 401);
 await check(`${gen}/account/balance`, 401);
 await check(`${enter}/api/app-lookup?client_id=pk_other`, 404);
 await check(`${gen}/models`, 403, { headers: { Authorization: "test" } });
-await check(`${gen}/v1/chat/completions`, 403, { method: "POST" });
+for (const path of [
+    "/api/auth/callback/github",
+    "/api/account/media",
+    "/api/admin",
+    "/api/quests/catalog",
+    "/api/x402/keys",
+    "/api/stripe/products",
+]) {
+    await check(enter + path, 404);
+}
+for (const path of [
+    "/api/auth/sign-in/email",
+    "/api/auth/link-social",
+    "/api/auth/delete-user",
+    "/api/stripe/checkout/test/session",
+]) {
+    await check(enter + path, 403, {
+        method: "POST",
+        headers: { Origin: enter },
+    });
+}
+for (const path of [
+    "/v1/embeddings",
+    "/v1/audio/speech",
+    "/mcp",
+    "/sandboxes",
+]) {
+    await check(gen + path, 403, { method: "POST" });
+}
 
 for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
+    await check(gen + path, 404);
+    for (const headers of [
+        {},
+        { Authorization: "Bearer pk_invalid" },
+        { Authorization: "Bearer sess_invalid" },
+        { "X-API-Key": "sk_invalid" },
+    ]) {
+        await check(gen + path, 403, { method: "POST", headers });
+    }
     const options = {
         method: "POST",
         headers: { Authorization: "Bearer sk_invalid" },
@@ -102,4 +143,4 @@ for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
         headers: { ...options.headers, Cookie: "test=1" },
     });
 }
-await check("https://pollinations.dev/media/invalid", 404);
+await check(`https://pollinations.dev/media/${"a".repeat(64)}`, 404);

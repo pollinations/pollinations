@@ -213,8 +213,8 @@ function DashboardLayout() {
             <OutageBanner />
             {config.isolatedStaging ? (
                 <div className="mb-4 rounded-lg bg-theme-bg-subtle px-4 py-3 text-sm">
-                    <strong>Isolated staging</strong> · Generation and billing
-                    disabled
+                    <strong>Isolated staging</strong> · Test credits only.
+                    Generation incurs real provider costs.
                     <Suspense fallback={null}>
                         <Await promise={data.balance}>
                             {(balance) =>

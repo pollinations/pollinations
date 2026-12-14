@@ -74,7 +74,7 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
-            // A team session can end while the dashboard is open.
+            // An invitation can be withdrawn while the dashboard is open.
             if (config.isolatedStaging && result?.error?.status === 403) {
                 forgetSessionToken();
                 lastDashboardSession = null;

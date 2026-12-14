@@ -43,32 +43,26 @@ describe("parseGithubIdList", () => {
 });
 
 describe("assertStagingAccess", () => {
-    it("only replaces the second allowlist on isolated Enter and Gen", () => {
+    it("enforces invitations on isolated Enter and Gen", () => {
         const user = { email: "tester@example.com" };
-        const env = {
-            ENVIRONMENT: "staging",
-            BETTER_AUTH_URL: STAGING_WORKERS.enter,
-        };
         for (const PREVIEW_SERVICE of ["enter", "gen"]) {
-            const isolated = { ...env, PREVIEW_SERVICE };
-            expect(() => assertStagingAccess(isolated, user)).not.toThrow();
-            expect(() => assertStagingAccess(isolated, null)).toThrow(
-                StagingAccessDeniedError,
-            );
+            const env = {
+                ENVIRONMENT: "staging",
+                BETTER_AUTH_URL: STAGING_WORKERS.enter,
+                PREVIEW_SERVICE,
+                STAGING_ALLOWED_EMAILS: user.email,
+            };
+            expect(() => assertStagingAccess(env, user)).not.toThrow();
+            expect(() =>
+                assertStagingAccess(env, { email: "removed@example.com" }),
+            ).toThrow(StagingAccessDeniedError);
             expect(() =>
                 assertStagingAccess(
-                    {
-                        ...isolated,
-                        BETTER_AUTH_URL:
-                            "https://staging.enter.pollinations.ai",
-                    },
+                    { ...env, STAGING_ALLOWED_EMAILS: "" },
                     user,
                 ),
             ).toThrow(StagingAccessDeniedError);
         }
-        expect(() => assertStagingAccess(env, user)).toThrow(
-            StagingAccessDeniedError,
-        );
     });
 
     const allowlist = "36901823,5099901";

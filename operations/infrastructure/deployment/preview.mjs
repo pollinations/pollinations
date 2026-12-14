@@ -21,58 +21,7 @@ const routes = {
     ],
 };
 
-const gate = "https://pollinations.dev/auth/enter";
-const passPrefix = "__Secure-staging_enter=";
-
-// Each host must clear its own session. Sign out of Enter first, even if
-// the 60-second team pass has expired. Never forward cookies between hosts.
-async function signOutOfStaging(request, env, ctx, headers) {
-    const site = new URL(gate).origin;
-    const origin = request.headers.get("Origin");
-    if (origin !== site && origin !== env.BETTER_AUTH_URL)
-        return new Response(null, { status: 403, headers });
-
-    const result = await worker.fetch(
-        new Request(`${env.BETTER_AUTH_URL}/api/auth/sign-out`, {
-            method: "POST",
-            headers: {
-                Cookie: request.headers.get("Cookie") ?? "",
-                Origin: env.BETTER_AUTH_URL,
-                "Content-Type": "application/json",
-            },
-            body: "{}",
-        }),
-        env,
-        ctx,
-    );
-    await result.body?.cancel();
-    const responseHeaders = new Headers(headers);
-    for (const cookie of result.headers.getSetCookie())
-        responseHeaders.append("Set-Cookie", cookie);
-
-    // A cross-origin 307 would lose the Origin the team gate validates.
-    const nonce = crypto.randomUUID();
-    responseHeaders.set("Content-Type", "text/html; charset=utf-8");
-    responseHeaders.set("Referrer-Policy", "strict-origin");
-    responseHeaders.set(
-        "Content-Security-Policy",
-        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action ${site} 'self'`,
-    );
-    const action = result.ok ? `${site}/auth/logout` : "/auth/logout";
-    const message = result.ok
-        ? "Signing out of staging…"
-        : "Couldn’t sign out of staging. Please try again.";
-    return new Response(
-        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign out of staging</title>
-<body style="color-scheme:light dark;background:Canvas;color:CanvasText;display:grid;place-items:center;min-height:100dvh;margin:0;font:16px system-ui">
-<form method="post" action="${action}" style="text-align:center"><p>${message}</p>
-<button type="submit" style="font:inherit;padding:8px 16px;border-radius:20px;cursor:pointer">${result.ok ? "Continue" : "Try again"}</button></form>
-${result.ok ? `<script nonce="${nonce}">document.forms[0].submit()</script>` : ""}</body></html>`,
-        { status: result.ok ? 200 : 503, headers: responseHeaders },
-    );
-}
-
-async function dashboard(request, env, ctx, pass) {
+async function dashboard(request, env, ctx) {
     const url = new URL(request.url);
     if (url.origin !== env.BETTER_AUTH_URL) return;
     const { pathname, search } = url;
@@ -86,8 +35,45 @@ async function dashboard(request, env, ctx, pass) {
         "X-Robots-Tag": "noindex, nofollow",
         "Referrer-Policy": "same-origin",
     };
-    if (pathname === "/auth/logout" && !search && request.method === "POST")
-        return signOutOfStaging(request, env, ctx, headers);
+    // Private image links use the same host-only session as the library.
+    const image = /^\/api\/account\/media\/([a-f0-9]{64})$/.exec(pathname);
+    if (image && !search && ["GET", "HEAD"].includes(request.method)) {
+        const missing = () => new Response(null, { status: 404, headers });
+        const cookie = request.headers.get("Cookie");
+        if (!cookie) return missing();
+        const result = await worker.fetch(
+            new Request(new URL("/api/auth/get-session", url), {
+                headers: { Cookie: cookie },
+            }),
+            env,
+            ctx,
+        );
+        if (!result.ok) return missing();
+        const session = await result.json();
+        if (!session?.user || session.user.banned) return missing();
+        const file = await env.MEDIA.fetch(
+            new Request(`https://media.pollinations.dev/${image[1]}`, {
+                method: request.method,
+            }),
+        );
+        const type = file.headers.get("content-type")?.split(";")[0];
+        if (
+            !file.ok ||
+            !type ||
+            !/^image\/(jpeg|png|webp|gif|avif)$/.test(type)
+        ) {
+            await file.body?.cancel();
+            return missing();
+        }
+        return new Response(file.body, {
+            headers: {
+                ...headers,
+                "Content-Type": type,
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+                "X-Content-Type-Options": "nosniff",
+            },
+        });
+    }
     const page = enterPages.includes(pathname);
     if (request.method === "GET") {
         if (
@@ -98,8 +84,6 @@ async function dashboard(request, env, ctx, pass) {
             )
         )
             return env.DASHBOARD.fetch(request);
-        // OAuth may take longer than the pass. Better Auth verifies the state
-        // from the gated sign-in request. Its destination checks the pass again.
         if (
             pathname === "/api/auth/callback/google" ||
             pathname === "/api/auth/callback/github"
@@ -133,28 +117,6 @@ async function dashboard(request, env, ctx, pass) {
             return new Response(null, { status: 403, headers });
     }
 
-    // Only the gate has the signing secret. Never send it Enter's session.
-    const status = pass
-        ? (
-              await env.STAGING_GATE.fetch(`${gate}/check`, {
-                  headers: { Cookie: pass },
-              })
-          ).status
-        : 403;
-    if (status !== 204 && status !== 403)
-        return new Response(null, { status: 503, headers });
-    if (status === 403) {
-        if (!page)
-            return new Response(null, {
-                status: 403,
-                headers: { ...headers, "X-Staging-Team-Required": "1" },
-            });
-        const next = pathname.slice(1);
-        return new Response(null, {
-            status: 302,
-            headers: { ...headers, Location: `${gate}?next=${next}` },
-        });
-    }
     if (page) {
         const asset = await env.DASHBOARD.fetch(request);
         const response = new Response(asset.body, asset);
@@ -162,7 +124,7 @@ async function dashboard(request, env, ctx, pass) {
             response.headers.set(name, value);
         response.headers.set(
             "Content-Security-Policy",
-            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} ${gate} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
         );
         return response;
     }
@@ -227,16 +189,6 @@ export default {
     ...worker,
     async fetch(request, env, ctx) {
         const { pathname, search } = new URL(request.url);
-        // Browsers send the domain cookie to Gen too. Keep all other cookie
-        // restrictions intact and never pass the proof on to either app.
-        const cookies = request.headers.get("Cookie")?.split(/;\s*/) ?? [];
-        const pass = cookies.find((c) => c.startsWith(passPrefix));
-        if (pass) {
-            request = new Request(request);
-            const rest = cookies.filter((c) => !c.startsWith(passPrefix));
-            if (rest.length) request.headers.set("Cookie", rest.join("; "));
-            else request.headers.delete("Cookie");
-        }
         // Validate the key even on a cache hit, before Gen checks billing.
         const authorization = request.headers.get("Authorization") ?? "";
         if (
@@ -267,7 +219,7 @@ export default {
             env.GOOGLE_CLIENT_SECRET &&
             !request.headers.has("Authorization")
         ) {
-            const response = await dashboard(request, env, ctx, pass);
+            const response = await dashboard(request, env, ctx);
             if (response) return response;
         }
         if (

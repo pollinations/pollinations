@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { get } from "node:https";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
 import { enterPages } from "./staging-pages.mjs";
 
@@ -12,84 +10,23 @@ async function check(url, status = 200, options = {}) {
         signal: AbortSignal.timeout(15000),
     });
     assert.equal(response.status, status, url);
-    if (status === 200)
+    if (status === 200 && !options.method && !options.headers)
         assert.match(response.headers.get("x-robots-tag") ?? "", /noindex/);
     console.log(response.status, url);
     return response;
 }
 
 const { enter, gen, media } = STAGING_WORKERS;
-const gate = "https://pollinations.dev/auth/enter";
 for (const path of enterPages) {
-    const signedOut = await check(enter + path, 302);
-    assert.equal(
-        signedOut.headers.get("location"),
-        `${gate}?next=${path.slice(1)}`,
-    );
-    assert.match(signedOut.headers.get("cache-control") ?? "", /no-store/);
+    const page = await check(enter + path);
+    assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+    assert.match(page.headers.get("cache-control") ?? "", /no-store/);
 }
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });
 await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
-    const site = new URL(gate).origin;
-    const navigation = { Accept: "text/html", "Sec-Fetch-Dest": "document" };
-    const silent = await check(`${gate}?next=keys`, 302, {
-        headers: navigation,
-    });
-    const targetUrl = new URL(silent.headers.get("location"));
-    assert.equal(targetUrl.origin, "https://enter.pollinations.ai");
-    assert.equal(targetUrl.pathname, "/api/auth/oauth2/authorize");
-    assert.equal(targetUrl.searchParams.get("prompt"), "none");
-    assert.equal(
-        targetUrl.searchParams.get("redirect_uri"),
-        `${site}/auth/callback`,
-    );
-    assert.equal(targetUrl.searchParams.get("code_challenge_method"), "S256");
-    await check(`${gate}?next=keys&auth_error=login_required`, 200, {
-        headers: navigation,
-    });
-    for (const origin of [site, enter, gen, "null"]) {
-        const allowed = origin === site || origin === enter;
-        const post = { method: "POST", headers: { Origin: origin } };
-        const logout = await check(
-            `${enter}/auth/logout`,
-            allowed ? 200 : 403,
-            post,
-        );
-        if (allowed) {
-            assert.ok(
-                logout.headers
-                    .getSetCookie()
-                    .some(
-                        (cookie) =>
-                            cookie.includes("session_token=;") &&
-                            cookie.includes("Max-Age=0"),
-                    ),
-            );
-            assert.ok(
-                (await logout.text()).includes(`action="${site}/auth/logout"`),
-            );
-        } else {
-            assert.ok(!logout.headers.has("set-cookie"));
-        }
-        const team = await check(
-            `${site}/auth/logout`,
-            allowed ? 303 : 403,
-            post,
-        );
-        assert.equal(team.headers.has("set-cookie"), allowed);
-        if (allowed) {
-            const marker = team.headers
-                .getSetCookie()
-                .find((c) => c.startsWith("__Host-staging_signed_out="));
-            assert.ok(marker);
-            await check(site, 200, {
-                headers: { ...navigation, Cookie: marker.split(";")[0] },
-            });
-        }
-    }
     for (const [next, path] of [
         ["/keys", "/keys"],
         ["/activity", "/activity"],
@@ -102,15 +39,7 @@ if (process.argv.includes("--login")) {
         );
         assert.equal(reload.headers.get("location"), enter + path);
     }
-    assert.match(
-        await (await check(gate)).text(),
-        /Sign in to the staging site/,
-    );
-    const refusal = await check(
-        `${enter}/error?error=staging_is_invite-only&next=discard`,
-        302,
-    );
-    assert.equal(refusal.headers.get("location"), `${gate}?next=error`);
+    await check(`${enter}/error?error=staging_is_invite-only`);
     for (const provider of ["github", "google"]) {
         const interrupted = await check(
             `${enter}/api/auth/callback/${provider}`,
@@ -120,22 +49,36 @@ if (process.argv.includes("--login")) {
             new URL(interrupted.headers.get("location"), enter).pathname,
             "/error",
         );
-        await check(login, 403, {
+        const response = await check(login, 200, {
             method: "POST",
             headers: { Origin: enter, "Content-Type": "application/json" },
             body: JSON.stringify({ provider }),
         });
+        const redirect = new URL((await response.json()).url);
+        assert.equal(
+            redirect.origin,
+            provider === "google"
+                ? "https://accounts.google.com"
+                : "https://github.com",
+        );
+        assert.equal(
+            redirect.searchParams.get("redirect_uri"),
+            `${enter}/api/auth/callback/${provider}`,
+        );
     }
-    await check(gate, 401, { method: "POST", headers: { Origin: enter } });
-    await check(`${enter}/api/session-token`, 403, {
+    await check(login, 403, {
+        method: "POST",
+        headers: { Origin: enter, "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "discord" }),
+    });
+    await check(`${enter}/api/session-token`, 401, {
         method: "POST",
         headers: { Origin: enter },
     });
-    for (const path of ["/api/auth/get-session", "/api/account/media"]) {
-        await check(enter + path, 403, {
-            headers: { "Sec-Fetch-Site": "same-origin" },
-        });
-    }
+    const browser = { headers: { "Sec-Fetch-Site": "same-origin" } };
+    const session = await check(`${enter}/api/auth/get-session`, 200, browser);
+    assert.equal(await session.json(), null);
+    await check(`${enter}/api/account/media`, 401, browser);
     await check(`${gen}/account/keys`, 401);
     const preflight = await check(`${gen}/account/keys`, 204, {
         method: "OPTIONS",
@@ -155,9 +98,10 @@ if (process.argv.includes("--login")) {
     });
 }
 const site = await check("https://pollinations.dev/");
-assert.match(await site.text(), /Sign in to the staging site/);
-await check("https://pollinations.dev/auth/session", 401);
-await check("https://pollinations.dev/assets/private.js", 404);
+assert.match(await site.text(), /<div id="root"|<script type="module"/);
+await check("https://pollinations.dev/auth/session", 404);
+await check("https://pollinations.dev/auth/enter", 404);
+await check("https://pollinations.dev/play");
 const issuer = await check(`${enter}/.well-known/oauth-authorization-server`);
 assert.equal((await issuer.json()).service_documentation, `${gen}/docs`);
 const resource = await check(`${gen}/.well-known/oauth-protected-resource`);
@@ -232,52 +176,12 @@ for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
     });
 }
 const id = "a".repeat(64);
-const image = await check(`${media}/${id}`, 302);
-const target = `https://pollinations.dev/media/${id}`;
-assert.equal(image.headers.get("location"), target);
-assert.match(image.headers.get("x-robots-tag") ?? "", /noindex/);
+const target = `${enter}/api/account/media/${id}`;
+for (const link of [`${media}/${id}`, `https://pollinations.dev/media/${id}`]) {
+    const image = await check(link, 302);
+    assert.equal(image.headers.get("location"), target);
+    assert.match(image.headers.get("x-robots-tag") ?? "", /noindex/);
+}
 await check(target, 404);
 await check(`${media}/upload`, 404, { method: "POST" });
 await check(`${media}/auth/login`, 404);
-
-// This also contacts production Enter. Stop at Google's redirect, before sign-in.
-if (process.argv.includes("--team-login")) {
-    const site = new URL(gate).origin;
-    const start = await check(`${site}/auth/login`, 302);
-    const target = new URL(start.headers.get("location"));
-    const issuer = "https://enter.pollinations.ai";
-    assert.equal(
-        target.origin + target.pathname,
-        `${issuer}/api/auth/oauth2/authorize`,
-    );
-    assert.equal(
-        target.searchParams.get("redirect_uri"),
-        `${site}/auth/callback`,
-    );
-    assert.equal(target.searchParams.get("prompt"), "select_account");
-
-    // Node fetch sends Sec-Fetch-Mode: cors. Better Auth handles navigations differently.
-    const request = get(`${issuer}/api/auth/oauth2/authorize${target.search}`, {
-        headers: {
-            Accept: "text/html",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-Dest": "document",
-        },
-        signal: AbortSignal.timeout(15000),
-    });
-    const [response] = await once(request, "response");
-    response.resume();
-    assert.equal(response.statusCode, 302);
-    const next = new URL(response.headers.location, issuer);
-    assert.equal(
-        next.origin,
-        "https://accounts.google.com",
-        "Expected Google's chooser immediately after Continue with Google",
-    );
-    assert.equal(next.searchParams.get("prompt"), "select_account");
-    assert.equal(
-        next.searchParams.get("redirect_uri"),
-        `${issuer}/api/auth/callback/google`,
-    );
-    console.log("Verified direct redirect to Google's account chooser");
-}

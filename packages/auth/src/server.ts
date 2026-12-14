@@ -6,8 +6,6 @@ const SESSION_PATH = "/auth/session";
 const FLOW_COOKIE = "pollinations_oauth_flow";
 const SESSION_COOKIE = "pollinations_session";
 const FLOW_MAX_AGE_SECONDS = 600;
-// A background navigation in another tab must not overwrite an in-flight login.
-const silentCookie = /^__Host-pollinations_silent_[A-Za-z0-9_-]{43}$/;
 const SESSION_MAX_AGE_SECONDS = 43_200;
 const REVALIDATE_SECONDS = 60;
 
@@ -67,8 +65,6 @@ export type PollinationsAuthConfig = {
     clientId: string;
     sessionSecret: string;
     allowTeam?: boolean;
-    prompt?: "select_account";
-    additionalLogoutOrigin?: string;
     baseUrl?: string;
     fetch?: typeof fetch;
 };
@@ -271,27 +267,14 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         }
     }
 
-    function flowCookie(request: Request, state: string | null) {
-        const name = `__Host-pollinations_${state}`;
-        if (config.allowTeam && silentCookie.test(name))
-            return { name, path: "/", silent: true };
-        return {
-            name: requestCookieName(request, FLOW_COOKIE),
-            path: CALLBACK_PATH,
-            silent: false,
-        };
-    }
-
-    async function startLogin(request: Request, silent = false) {
+    async function startLogin(request: Request) {
         const requestUrl = new URL(request.url);
         const verifier = randomValue();
         const flow: Flow = {
-            state: (silent ? "silent_" : "") + randomValue(),
+            state: randomValue(),
             verifier,
             returnTo: safeReturnTo(
-                silent
-                    ? requestUrl.href
-                    : requestUrl.searchParams.get("return_to"),
+                requestUrl.searchParams.get("return_to"),
                 requestUrl.origin,
             ),
         };
@@ -307,34 +290,31 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         );
         loginUrl.searchParams.set("code_challenge_method", "S256");
         loginUrl.searchParams.set("scope", "openid profile email");
-        const prompt = silent ? "none" : config.prompt;
-        if (prompt) loginUrl.searchParams.set("prompt", prompt);
 
-        const { name, path } = flowCookie(request, flow.state);
         return redirect(loginUrl.toString(), [
             cookie(
                 request,
-                name,
+                requestCookieName(request, FLOW_COOKIE),
                 encodeJson(flow),
-                silent ? 60 : FLOW_MAX_AGE_SECONDS,
-                path,
+                FLOW_MAX_AGE_SECONDS,
+                CALLBACK_PATH,
             ),
         ]);
     }
 
     async function finishLogin(request: Request) {
         const requestUrl = new URL(request.url);
-        const state = requestUrl.searchParams.get("state");
-        const { name, path, silent } = flowCookie(request, state);
-        const clearFlow = cookie(request, name, "", 0, path);
+        const flowCookie = requestCookieName(request, FLOW_COOKIE);
+        const clearFlow = cookie(request, flowCookie, "", 0, CALLBACK_PATH);
         function authError(reason: string) {
             const target = new URL("/", requestUrl.origin);
             target.searchParams.set("auth_error", reason);
             return redirect(target.toString(), [clearFlow]);
         }
         const code = requestUrl.searchParams.get("code");
+        const state = requestUrl.searchParams.get("state");
         const error = requestUrl.searchParams.get("error");
-        const storedFlow = cookieValue(request, name);
+        const storedFlow = cookieValue(request, flowCookie);
         let flow: Flow;
         try {
             flow = decodeJson<Flow>(storedFlow);
@@ -345,23 +325,6 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             return authError("invalid_state");
         }
         if (error) {
-            if (
-                silent &&
-                [
-                    "login_required",
-                    "interaction_required",
-                    "account_selection_required",
-                ].includes(error)
-            ) {
-                // Return once to the original page for interactive sign-in.
-                const target = new URL(
-                    safeReturnTo(flow.returnTo, requestUrl.origin),
-                );
-                target.searchParams.set("auth_error", "login_required");
-                return redirect(target.href, [clearFlow]);
-            }
-            if (config.allowTeam && error === "login_required")
-                return authError("team_required");
             return authError(
                 error === "access_denied" ? "cancelled" : "invalid_state",
             );
@@ -425,10 +388,10 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         ]);
     }
 
-    async function getAccess(
+    async function getUser(
         request: Request,
         onSessionRefresh?: (value: string) => void,
-    ): Promise<{ user: PollinationsUser; validUntil: number } | null> {
+    ): Promise<PollinationsUser | null> {
         const value = cookieValue(
             request,
             requestCookieName(request, SESSION_COOKIE),
@@ -496,33 +459,17 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     ),
                 );
             }
-            // A downstream pass must never extend the cached role check.
-            const validUntil = Math.min(
-                session.exp,
-                session.checkedAt + REVALIDATE_SECONDS,
-            );
-            if (validUntil * 1000 <= Date.now()) return null;
             return {
-                validUntil,
-                user: {
-                    sub: session.sub,
-                    email: normalizeEmail(session.email),
-                    name: session.name,
-                    picture: session.picture,
-                    preferred_username: session.preferred_username,
-                },
+                sub: session.sub,
+                email: normalizeEmail(session.email),
+                name: session.name,
+                picture: session.picture,
+                preferred_username: session.preferred_username,
             };
         } catch (error) {
             if (error instanceof AuthUnavailableError) throw error;
             return null;
         }
-    }
-
-    async function getUser(
-        request: Request,
-        onSessionRefresh?: (value: string) => void,
-    ) {
-        return (await getAccess(request, onSessionRefresh))?.user ?? null;
     }
 
     async function handle(request: Request): Promise<Response | null> {
@@ -533,12 +480,14 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             return finishLogin(request).catch(() => {
                 const target = new URL("/", url.origin);
                 target.searchParams.set("auth_error", "unavailable");
-                const { name, path } = flowCookie(
-                    request,
-                    url.searchParams.get("state"),
-                );
                 return redirect(target.toString(), [
-                    cookie(request, name, "", 0, path),
+                    cookie(
+                        request,
+                        requestCookieName(request, FLOW_COOKIE),
+                        "",
+                        0,
+                        CALLBACK_PATH,
+                    ),
                 ]);
             });
         if (url.pathname === SESSION_PATH && request.method === "GET") {
@@ -564,12 +513,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     status: 405,
                     headers: { Allow: "POST" },
                 });
-            const origin = request.headers.get("Origin");
-            if (
-                !origin ||
-                (origin !== url.origin &&
-                    origin !== config.additionalLogoutOrigin)
-            )
+            if (request.headers.get("Origin") !== url.origin)
                 return new Response(null, { status: 403 });
             const headers = new Headers({ "Cache-Control": "no-store" });
             headers.append(
@@ -591,22 +535,10 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     CALLBACK_PATH,
                 ),
             );
-            if (config.allowTeam) {
-                for (const part of (request.headers.get("Cookie") ?? "").split(
-                    ";",
-                )) {
-                    const name = part.trim().split("=")[0];
-                    if (silentCookie.test(name))
-                        headers.append(
-                            "Set-Cookie",
-                            cookie(request, name, "", 0),
-                        );
-                }
-            }
             return new Response(null, { status: 204, headers });
         }
         return null;
     }
 
-    return { getAccess, getUser, handle, startLogin };
+    return { getUser, handle };
 }

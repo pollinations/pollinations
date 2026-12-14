@@ -16,7 +16,6 @@ import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
 import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
-import { STAGING_WORKERS } from "../public-urls.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
     type AgentRunClaims,
@@ -95,8 +94,6 @@ export class StagingAccessDeniedError extends Error {
 export function assertStagingAccess(
     env: {
         ENVIRONMENT?: string;
-        BETTER_AUTH_URL?: string;
-        PREVIEW_SERVICE?: string;
         STAGING_ALLOWED_GITHUB_IDS?: string;
         STAGING_ALLOWED_EMAILS?: string;
     },
@@ -106,14 +103,6 @@ export function assertStagingAccess(
         | undefined,
 ): void {
     if (env.ENVIRONMENT !== "staging") return;
-    // The isolated Workers gate the browser before Enter issues sessions
-    // or API keys. Only legacy staging needs a second account allowlist.
-    if (
-        user &&
-        env.BETTER_AUTH_URL === STAGING_WORKERS.enter &&
-        (env.PREVIEW_SERVICE === "enter" || env.PREVIEW_SERVICE === "gen")
-    )
-        return;
     const allowedGithubIds = parseGithubIdList(env.STAGING_ALLOWED_GITHUB_IDS);
     const allowedEmails = parseEmailList(env.STAGING_ALLOWED_EMAILS);
     const ghId = user?.githubId;

@@ -21,7 +21,7 @@ function previewLinks(source: string) {
         source
             .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
             .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter)
-            // Generated images use the team gate. Uploads stay closed.
+            // Enter checks the session for private images. Uploads stay closed.
             .replaceAll("https://media.pollinations.ai", STAGING_WORKERS.media)
     );
 }

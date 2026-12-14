@@ -39,6 +39,7 @@ import {
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
 import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
+import { github } from "better-auth/social-providers";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
@@ -88,7 +89,6 @@ export function createAuth(
     env: Cloudflare.Env,
     ctx?: ExecutionContext,
     onError?: (message: string) => void,
-    silentStaging = false,
 ) {
     const db = drizzle(env.DB);
     const isolatedStaging = isIsolatedStaging(env);
@@ -184,8 +184,8 @@ export function createAuth(
         loginPage: "/app/sign-in",
         selectAccount: {
             page: "/app/sign-in",
-            // The silent staging check still goes through postLogin and UserInfo.
-            shouldRedirect: () => !silentStaging,
+            // Confirm the existing session before signing in to a dashboard.
+            shouldRedirect: () => true,
         },
         // The registered OAuth clients are internal. A GitHub session can
         // still use the public product, but cannot continue to these apps.
@@ -232,6 +232,10 @@ export function createAuth(
         disableDefaultReference: true,
     });
 
+    const githubOptions = {
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+    };
     return betterAuth({
         // Always anchor auth (callbacks, cookies, redirects) to the public
         // Pollinations hostname, never the Myceli upstream. The proxy
@@ -367,7 +371,7 @@ export function createAuth(
                 // Recheck the invite even if the cookie predates a removal.
                 if (isolatedStaging && authContext.path === "/get-session") {
                     const user = authContext.context.session?.user;
-                    if (user) assertStagingSignIn({ email: user.email });
+                    if (user) assertStagingSignIn(user);
                     return;
                 }
                 if (authContext.path !== "/callback/:id") return;
@@ -575,8 +579,28 @@ export function createAuth(
         },
         socialProviders: {
             github: {
-                clientId: env.GITHUB_CLIENT_ID,
-                clientSecret: env.GITHUB_CLIENT_SECRET,
+                ...githubOptions,
+                // The raw profile does not include GitHub's email verification.
+                // Reuse Better Auth's lookup before admitting an email invite.
+                getUserInfo: isolatedStaging
+                    ? async (tokens) => {
+                          const info =
+                              await github(githubOptions).getUserInfo(tokens);
+                          if (!info) return null;
+                          const id = Number(info.data.id);
+                          assertStagingSignIn(
+                              {
+                                  githubId: id,
+                                  email: info.user.emailVerified
+                                      ? info.user.email
+                                      : null,
+                              },
+                              true,
+                          );
+                          githubProfile = { id, username: info.data.login };
+                          return info;
+                      }
+                    : undefined,
                 mapProfileToUser: (profile) => {
                     assertStagingSignIn({
                         githubId: Number(profile.id),

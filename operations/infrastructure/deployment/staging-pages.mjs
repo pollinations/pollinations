@@ -1,4 +1,4 @@
-// Static Enter pages behind the team gate. API access is checked separately.
+// Public Enter pages. API access is checked separately.
 export const dashboardPaths = [
     "/account",
     "/activity",

@@ -383,18 +383,15 @@ test("checks staging access against the Google email", () => {
     );
 });
 
-async function isolatedSignIn(
-    provider: "github" | "google",
-    service?: "enter",
-) {
+async function isolatedSignIn(provider: "github" | "google", emails: string) {
     const origin = STAGING_WORKERS.enter;
     const auth = createAuth({
         ...env,
         ENVIRONMENT: "staging",
         BETTER_AUTH_URL: origin,
-        PREVIEW_SERVICE: service,
+        PREVIEW_SERVICE: "enter",
         STAGING_ALLOWED_GITHUB_IDS: "",
-        STAGING_ALLOWED_EMAILS: "invited@example.com",
+        STAGING_ALLOWED_EMAILS: emails,
     } as unknown as Cloudflare.Env);
     const start = await auth.handler(
         new Request(`${origin}/api/auth/sign-in/social`, {
@@ -420,11 +417,11 @@ async function isolatedSignIn(
 }
 
 for (const provider of ["github", "google"] as const) {
-    test(`team-gated Enter accepts an unrelated ${provider} account without retaining provider tokens`, async ({
+    test(`isolated Enter accepts an invited ${provider} account without retaining provider tokens`, async ({
         mocks,
     }) => {
         await mocks.enable(provider, "tinybird");
-        const response = await isolatedSignIn(provider, "enter");
+        const response = await isolatedSignIn(provider, "test@example.com");
         expect(response.status).toBe(302);
         expect(response.headers.get("location")).toBe(
             `${STAGING_WORKERS.enter}/account`,
@@ -447,19 +444,20 @@ for (const provider of ["github", "google"] as const) {
     });
 }
 
-test("an unwrapped isolated Google callback still refuses uninvited users", async ({
-    mocks,
-}) => {
-    await mocks.enable("google", "tinybird");
-    const callback = await isolatedSignIn("google");
-    expect(callback.status).toBe(302);
-    expect(callback.headers.get("location")).toBe(
-        "/error?error=staging_is_invite-only",
-    );
-    expect(callback.headers.get("set-cookie") ?? "").not.toContain(
-        "session_token=",
-    );
-});
+test.for(["github", "google"] as const)(
+    "isolated %s refuses uninvited users before issuing a session",
+    async (provider, { mocks }) => {
+        await mocks.enable(provider, "tinybird");
+        const callback = await isolatedSignIn(provider, "other@example.com");
+        expect(callback.status).toBe(302);
+        expect(callback.headers.get("location")).toBe(
+            "/error?error=staging_is_invite-only",
+        );
+        expect(callback.headers.get("set-cookie") ?? "").not.toContain(
+            "session_token=",
+        );
+    },
+);
 
 test("the preview accepts either invite and rechecks an existing session after removal", async ({
     sessionToken,

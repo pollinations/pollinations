@@ -87,7 +87,7 @@ if (values.media) {
         resolve(dist, "client/_headers"),
         `
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' ${STAGING_WORKERS.media} data: blob:; form-action 'self' ${STAGING_WORKERS.enter}/auth/logout; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' ${STAGING_WORKERS.media} ${STAGING_WORKERS.enter} data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
 `,
     );
     deploy(dist, {
@@ -134,7 +134,7 @@ function deployApi(name) {
         ratelimits,
         ...(name === "enter" && {
             services: [
-                { binding: "STAGING_GATE", service: "staging-gate" },
+                { binding: "MEDIA", service: "media" },
                 {
                     binding: "MEDIA_LIBRARY",
                     service: "media",

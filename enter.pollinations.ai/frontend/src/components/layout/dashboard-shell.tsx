@@ -20,7 +20,6 @@ import {
     useScrollLock,
     WalletIcon,
 } from "@pollinations/ui";
-import { StagingBar } from "@shared/staging-bar.tsx";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type {
     ComponentType,
@@ -31,7 +30,7 @@ import type {
     RefObject,
 } from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { config, genDocsUrl } from "../../config.ts";
+import { genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
 import {
     DASHBOARD_NAV_ITEMS,
@@ -175,7 +174,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
 
     return (
         <div className="flex h-dvh overflow-hidden bg-app-bg text-theme-text-strong">
-            {config.isolatedStaging && <StagingBar />}
             <div className="hidden lg:block">{rail}</div>
             <div
                 ref={drawerRef}
@@ -288,10 +286,7 @@ const DashboardRail: FC<DashboardRailProps> = ({
     return (
         <aside
             data-theme="neutral"
-            className={cn(
-                "flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68",
-                config.isolatedStaging && "pb-9",
-            )}
+            className="flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68"
             aria-label="Dashboard navigation"
         >
             {/* You first: your name (the way to Settings), or the sign-in

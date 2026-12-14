@@ -15,7 +15,6 @@ import {
     AuthModal,
     ErrorBanner,
 } from "../modules/auth/AuthModal.tsx";
-import { DashboardSignIn } from "../modules/auth/DashboardSignIn.tsx";
 import { GitHubSignInButton } from "../modules/auth/GitHubSignInButton.tsx";
 import { GoogleSignInButton } from "../modules/auth/GoogleSignInButton.tsx";
 import { PollinationsSignInButton } from "../modules/auth/PollinationsSignInButton.tsx";
@@ -29,25 +28,6 @@ import { TableHeaderCell } from "./Table.tsx";
 import { Textarea } from "./Textarea.tsx";
 
 describe("shared control accessibility", () => {
-    it("keeps the team check separate from product and admin sign-in", () => {
-        const props = {
-            appName: "Staging",
-            onSignIn: vi.fn(),
-            audience: "team",
-        } as const;
-        const gate = renderToStaticMarkup(<DashboardSignIn {...props} />);
-        expect(gate).toContain("Team access");
-        expect(gate).toContain("Continue with Google");
-        expect(gate).not.toContain("Sign in with GitHub");
-        expect(gate).not.toContain("Open staging");
-        expect(gate.match(/<button /g)).toHaveLength(1);
-        const admin = renderToStaticMarkup(
-            <DashboardSignIn appName="Economics" onSignIn={vi.fn()} />,
-        );
-        expect(admin).toContain("Sign in to Economics");
-        expect(admin).not.toContain("Team access");
-    });
-
     it.each([false, true])(
         "honors cancelDisabled=%s for dialog dismissal",
         (cancelDisabled) => {

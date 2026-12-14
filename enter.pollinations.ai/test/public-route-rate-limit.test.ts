@@ -50,7 +50,11 @@ test("one address cannot lock every user out of a public route", async () => {
     const attacker = "203.0.113.7";
     const victim = "198.51.100.42";
     const send = (ip: string) =>
-        worker.fetch(publicRouteRequest(ip), bindings, createExecutionContext());
+        worker.fetch(
+            publicRouteRequest(ip),
+            bindings,
+            createExecutionContext(),
+        );
 
     let attackerStatus = 0;
     for (let i = 0; i < 300; i++) {

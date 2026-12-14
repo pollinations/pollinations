@@ -291,9 +291,7 @@ export async function peekResponsePrefix(
         chunks.push(value);
         const remaining = maxBytes - bytes;
         const slice =
-            value.byteLength > remaining
-                ? value.subarray(0, remaining)
-                : value;
+            value.byteLength > remaining ? value.subarray(0, remaining) : value;
         prefix += decoder.decode(slice, { stream: true });
         bytes += slice.byteLength;
         if (value.byteLength >= remaining) {

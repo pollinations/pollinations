@@ -2532,10 +2532,9 @@ test("peekResponsePrefix and readResponsePrefix bound untrusted 502 bodies witho
     expect(cancelled).toBe(true);
 
     const notFound = await peekResponsePrefix(
-        new Response(
-            JSON.stringify({ message: "The sandbox was not found" }),
-            { status: 502 },
-        ),
+        new Response(JSON.stringify({ message: "The sandbox was not found" }), {
+            status: 502,
+        }),
         4096,
     );
     expect(notFound.prefix.includes("sandbox was not found")).toBe(true);

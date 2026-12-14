@@ -115,6 +115,7 @@ polli keys create --name myapp --type publishable \
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
 polli keys update <id> --all-models  # remove the model restriction
+polli keys update <id> --budget 5 --no-expiry  # raise the budget, never expire
 polli keys revoke <id>
 ```
 

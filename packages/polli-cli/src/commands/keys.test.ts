@@ -265,12 +265,57 @@ describe("keys update", () => {
     });
 
     it.each([
-        ["without a model option", ["update", "key-1"]],
+        [
+            ["--name", "bot", "--description", "nightly"],
+            { name: "bot", description: "nightly" },
+        ],
+        [["--budget", "5"], { pollenBudget: 5 }],
+        [["--no-budget"], { pollenBudget: null }],
+        [["--no-expiry"], { expiresAt: null }],
+        [
+            ["--permissions", "profile", "usage"],
+            { accountPermissions: ["profile", "usage"] },
+        ],
+        [["--no-permissions"], { accountPermissions: null }],
+        [["--quest-pollen-only"], { questPollenOnly: true }],
+        [["--no-quest-pollen-only"], { questPollenOnly: false }],
+    ])("sends only the changed fields for %j", async (args, body) => {
+        const { fetch } = prepare(null);
+        await keysCommand.parseAsync(["update", "key-1", ...args], {
+            from: "user",
+        });
+
+        const [, init] = fetch.mock.calls[0];
+        expect(JSON.parse(String(init.body))).toEqual(body);
+    });
+
+    it("turns --expires-in into an expiry date", async () => {
+        const { fetch } = prepare(null);
+        const before = Date.now();
+        await keysCommand.parseAsync(
+            ["update", "key-1", "--expires-in", "3600"],
+            { from: "user" },
+        );
+
+        const [, init] = fetch.mock.calls[0];
+        const { expiresAt } = JSON.parse(String(init.body));
+        const expires = Date.parse(expiresAt);
+        expect(expires).toBeGreaterThanOrEqual(before + 3600_000);
+        expect(expires).toBeLessThanOrEqual(Date.now() + 3600_000);
+    });
+
+    it.each([
+        ["without an option", ["update", "key-1"]],
         [
             "with both model options",
             ["update", "key-1", "--models", "text", "--all-models"],
         ],
-    ])("requires exactly one model option %s", async (_label, args) => {
+        [
+            "with both expiry options",
+            ["update", "key-1", "--expires-in", "60", "--no-expiry"],
+        ],
+        ["with an invalid budget", ["update", "key-1", "--budget", "-1"]],
+    ])("rejects an update %s", async (_label, args) => {
         const { fetch } = prepare(null);
         await expect(
             keysCommand.parseAsync(args, { from: "user" }),

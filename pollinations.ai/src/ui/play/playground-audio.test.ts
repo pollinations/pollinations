@@ -5,6 +5,7 @@ import { playgroundAudioMetadata } from "../../data/playground-model-overrides";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
+    audioFilesForModelSwitch,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -26,6 +27,38 @@ const model = (endpoint: string, inputs = ["audio"]) => ({
 });
 const video = new File(["video bytes"], "clip.mp4", { type: "video/mp4" });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("uploads when switching audio models", () => {
+    const untypedVideo = new File(["video bytes"], "clip.MKV");
+
+    it("keeps compatible audio files and drops video for an audio-only transcriber", () => {
+        expect(
+            audioFilesForModelSwitch(
+                [file, video, untypedVideo],
+                "transcription",
+                ["audio"],
+            ),
+        ).toEqual([file]);
+    });
+
+    it("keeps a supported video when the browser does not report a MIME type", () => {
+        expect(
+            audioFilesForModelSwitch([file, untypedVideo], "transcription", [
+                "audio",
+                "video",
+            ]),
+        ).toEqual([file, untypedVideo]);
+    });
+
+    it("clears prior audio files for other workspace tasks", () => {
+        expect(
+            audioFilesForModelSwitch([file, video], "music-and-sound-effects", [
+                "audio",
+                "video",
+            ]),
+        ).toEqual([]);
+    });
+});
 
 describe("catalog-driven audio requests", () => {
     it("supports the default speech route and registry overrides for audio uploads", () => {

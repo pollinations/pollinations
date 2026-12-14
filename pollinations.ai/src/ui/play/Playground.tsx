@@ -108,6 +108,7 @@ import {
 } from "./media-model-settings";
 import {
     audioConstraintError,
+    audioFilesForModelSwitch,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -1903,7 +1904,9 @@ export function Playground({
             sound: undefined,
             ...selection,
         }));
-        setAudioFiles([]);
+        setAudioFiles((files) =>
+            audioFilesForModelSwitch(files, task.id, model.inputModalities),
+        );
         setReferenceQueue([]);
     }
 

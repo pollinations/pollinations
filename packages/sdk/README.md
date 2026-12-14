@@ -661,6 +661,9 @@ audioEl.play();
 | `voice` | string | `'alloy'` | Voice to use (see voices below) |
 | `model` | string | `'openai/tts-1'` | `'openai/tts-1'`, `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
 | `duration` | number | - | Duration in seconds (for music models) |
+| `instrumental` | boolean | `false` | Music without vocals (ElevenLabs Music v2 and v2.5) |
+| `instructions` | string | - | Emotion or style, for models that follow one |
+| `responseFormat` | string | - | Output format, such as `'wav'`; depends on the model |
 | `seed` | number | random | Reproducible results |
 
 ### Available Voices

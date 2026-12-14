@@ -537,6 +537,33 @@ describe("audio inputs", () => {
         },
     );
 
+    it("sends music and style options on both audio endpoints", async () => {
+        fetchMock.mockImplementation(async () =>
+            makeResponse(null, { contentType: "audio/wav" }),
+        );
+        const options = {
+            instrumental: true,
+            instructions: "calm",
+            responseFormat: "wav" as const,
+        };
+        await newClient().audio("lofi beats", options);
+        await newClient().audioSpeech("hello", { ...options, speed: 1.5 });
+
+        const url = new URL(fetchMock.mock.calls[0][0]);
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+            instrumental: "true",
+            instructions: "calm",
+            response_format: "wav",
+        });
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+            input: "hello",
+            instrumental: true,
+            instructions: "calm",
+            response_format: "wav",
+            speed: 1.5,
+        });
+    });
+
     it("sends a reference video in the speech body", async () => {
         fetchMock.mockResolvedValue(
             makeResponse(null, { contentType: "audio/mpeg" }),

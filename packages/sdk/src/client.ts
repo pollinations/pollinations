@@ -1273,6 +1273,9 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            response_format: options.responseFormat,
+            instrumental: options.instrumental,
+            instructions: options.instructions,
         });
     }
 
@@ -1339,6 +1342,9 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            instrumental: options.instrumental,
+            instructions: options.instructions,
+            speed: options.speed,
             reference_audio: options.referenceAudio,
             reference_video: options.referenceVideo,
         };

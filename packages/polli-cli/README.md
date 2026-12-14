@@ -115,10 +115,11 @@ polli keys create --name myapp --type publishable \
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
 polli keys update <id> --all-models  # remove the model restriction
+polli keys update <id> --name bot --budget 5  # rename, set the remaining budget to $5
 polli keys revoke <id>
 ```
 
-`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. To change a key's name or budget, use the dashboard or revoke and recreate. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
+`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. `keys update` changes only the options you pass. An expiring key can't give another key a later expiry, and a budgeted key pays for budget it adds from its own. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
 polli usage                  # balance
@@ -171,7 +172,6 @@ polli harness bloom on            # creates a dedicated key for Bloom CLI
 polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
 polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
-polli harness crumb on            # dedicated key for Crumb's default models and connectors
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration
 polli harness hermes on           # adds the Pollinations provider + Polli skill to Hermes Agent
@@ -193,8 +193,6 @@ Messages API; launch with `claude --settings` so native Claude login stays
 untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
 provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
-Crumb reads its dedicated key from `~/.crumb/pollinations.key` (Crumb 1.7.1+); its
-`agent.json` and model packs are left as they are.
 The DSH adapter configures the Pollinations provider, hosted Pollinations MCP,
 and Polli CLI skill globally under `$DSH_HOME` (default `~/.dsh`). Hermes Agent
 stores its provider and skill under `$HERMES_HOME` (default `~/.hermes`, or

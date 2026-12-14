@@ -942,16 +942,20 @@ async function settleRealtimeSession(
 }
 
 const UNFUNDED_MESSAGE = "Session ended: the balance cannot cover more usage.";
-// Renew a hold well before its hour ends, so an open session keeps its funds
-// and its concurrency slot.
+// Renew a hold well before it stops counting, so an open session keeps its funds
+// and its concurrency slot. Renewal happens when a usage report arrives (even an
+// empty one, such as Scribe's empty commit): a session with no report for a
+// whole TTL loses both until its next one.
 const HOLD_RENEW_MS = (HOLD_TTL_SECONDS / 2) * 1000;
 
 /**
- * A session's hold covers what it has spent plus one more UNSIZED_HOLD, and a
- * key with a budget reserves the same, or all it has left down to what was
- * spent. When the balance or the key cannot cover that, or the hold cannot be
- * checked, the session ends, so it overruns its funds by at most the last
- * usage report.
+ * Raises a session's hold to what it has spent plus one more UNSIZED_HOLD when
+ * spending passes the hold or the hold is due for renewal, and a budgeted key's
+ * reservation to that hold, or all the key has left down to what was spent,
+ * when spending passes the reservation. When the balance or the key cannot
+ * cover that, or the hold cannot be checked, the session ends. Reports that arrive while a raise is pending, and
+ * balance other requests spend after an idle session's hold expires, can
+ * still leave the final settlement above the hold.
  */
 async function fundSession(
     c: Context<Env>,
@@ -1016,7 +1020,7 @@ function stopSession(tracking: RealtimeBillingContext): void {
     if (!tracking.deductionAttempted) tracking.stop?.();
 }
 
-/** Returns once the session's hold covers the usage, or the session ended. */
+/** Records the usage and funds the session for it unless a raise is already pending. */
 function addSessionUsage(
     c: Context<Env>,
     tracking: RealtimeBillingContext,
@@ -1294,7 +1298,7 @@ function proxyScribeOpenAIRealtime(
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
-        // hold grows, so a session overruns its funds by one chunk at most.
+        // hold grows, so a session sends no more audio until it is funded.
         if (tracking.funding) {
             queue.push(input);
             return;
@@ -1645,7 +1649,8 @@ async function releaseSessionHold(
     const hold = tracking.walletHold;
     tracking.walletHold = undefined;
     if (!hold) return;
-    // A failed release locks the hold for its hour; never hide the caller's error.
+    // A failed release keeps the hold counting until it expires (HOLD_TTL_SECONDS
+    // after creation or its last raise); never hide the caller's error.
     await releaseWalletHold(
         drizzle(c.env.DB),
         tracking.identity.userId,

@@ -663,7 +663,9 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                 ctx,
             );
             expect(replay.status).toBe(200);
-            expect(await replay.text()).toBe(secondPrompt);
+            // The executor hands its output only to Media; callers read the
+            // stored copy, checked below.
+            expect(await replay.text()).toBe("");
             expect(cacheWrite).toBeDefined();
             await cacheWrite;
             await waitOnExecutionContext(ctx);

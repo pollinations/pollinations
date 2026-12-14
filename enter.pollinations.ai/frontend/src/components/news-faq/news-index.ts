@@ -60,7 +60,7 @@ export function newsDaily(index: NewsIndex): DailyItem[] {
 }
 
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/;
-const CLOSING_LINK = /(^|[.!?]\s+)\[[^\]]+\]\([^)\s]+\)\.?\s*$/;
+const CLOSING_LINK = /(^|[.!?]\s+|\n\s*\n)\[[^\]]+\]\([^)\s]+\)\.?\s*$/;
 
 /**
  * Moves a daily item's link under its title: a closing call to action

@@ -1,4 +1,5 @@
 import { bytesToHex } from "@shared/client-ip.ts";
+import { UpstreamError } from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -57,7 +58,7 @@ export type GenerationCacheVariables = {
     /** Detached media can hand the cache its only copy of a large provider stream. */
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
-        length: number;
+        length?: number;
     };
     generationCache?: {
         adapter: GenerationCacheAdapter;
@@ -304,11 +305,26 @@ export function createGenerationExecutionCache(
         await next();
 
         const cacheWrite = capture(c, adapter, cacheKey);
-        if (!cacheWrite) return;
+        if (!cacheWrite) {
+            // Media reaches the caller only through storage.
+            if (
+                adapter.storage !== "media" ||
+                !c.res.ok ||
+                c.res.headers.get("X-Cache") === "HIT"
+            )
+                return;
+            await (c.var.generationMediaStream?.body ?? c.res.body)
+                ?.cancel()
+                .catch(() => undefined);
+            throw UpstreamError.fromProvider(502, {
+                message: `Provider returned an output that cannot be stored (${c.res.headers.get("content-type")})`,
+            });
+        }
 
-        // A streamed result is only successful after Media has the entire body.
-        // Settle before the outer tracking middleware can bill it.
-        if (c.var.generationMediaStream) await cacheWrite;
+        // Media is only successful once stored: settle before the outer
+        // tracking middleware bills it, so nobody pays for a lost output. Text
+        // stores what the caller reads, so it cannot wait here.
+        if (adapter.storage === "media") await cacheWrite;
         execution.registerCacheWrite(cacheWrite);
     });
 }

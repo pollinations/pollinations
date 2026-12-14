@@ -15,7 +15,11 @@ import {
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
-import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
+import {
+    createTestApiKey,
+    createTestUser,
+    test,
+} from "@shared/test/fixtures/index.ts";
 import {
     createFetchMock,
     teardownFetchMock,
@@ -695,7 +699,7 @@ test("fails with 502 and charges nothing when a receipt is malformed", async () 
         tierBalance: 1,
         packBalance: 0,
     });
-    // The hold reserved before the call is released, not left for an hour.
+    // The hold reserved before the call is released immediately.
     const holds = await env.DB.prepare(
         "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
     )
@@ -902,6 +906,87 @@ test("gives each agent its own Computer on the account, kept across runs", async
         await computerFor(await runOf("community/owner/agent-two")),
     ).not.toBe(agentOne);
     expect(await computerFor(parent.key)).not.toBe(agentOne);
+});
+
+// Each app a user signed in to gets its own connected accounts and Computer;
+// the owner's keys and the polli CLI keep the owner's.
+test("gives each signed-in app its own Connectors and Computer user", async () => {
+    const userId = await createTestUser({ packBalance: 1 });
+    const app = await createTestApiKey({
+        type: "publishable",
+        metadata: { redirectUris: ["https://app.example/callback"] },
+    });
+    const signIn = {
+        requestedClientId: app.key,
+        redirectUri: "https://app.example/callback",
+        redirectOrigin: "https://app.example",
+    };
+    const mcpUser = async (
+        serverId: string,
+        opts: Parameters<typeof createTestApiKey>[0],
+    ) => {
+        const { key } = await createTestApiKey({ userId, ...opts });
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/mcp/${serverId}`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(MCP_REQUEST),
+            },
+        );
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            result: { content: [{ text: string }] };
+        };
+        return body.result.content[0].text;
+    };
+    const appUser = `${userId}:app:${app.id}`;
+
+    expect(await mcpUser("composio", { createdVia: "api" })).toBe(userId);
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: signIn,
+        }),
+    ).toBe(appUser);
+    expect(
+        await mcpUser("computer", {
+            createdVia: "redirect-auth",
+            metadata: signIn,
+        }),
+    ).toContain(`computer:${appUser}:`);
+    // A key a sign-in key created stays with its app, even if it was itself
+    // created through another app's consent.
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: signIn,
+            signInApp: "other-app",
+        }),
+    ).toBe(`${userId}:app:other-app`);
+    // An app without an App Key is known by its redirect host.
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: { redirectOrigin: "https://plain.example" },
+        }),
+    ).toBe(`${userId}:app:plain.example`);
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: { deviceUserCode: "ABCD-EFGH" },
+        }),
+    ).toBe(`${userId}:app:@device`);
+    // The polli CLI signs in for the owner.
+    expect(
+        await mcpUser("composio", {
+            createdVia: "api",
+            signInApp: "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0",
+        }),
+    ).toBe(userId);
 });
 
 // The dashboard calls gen with its session token only for sandboxes.

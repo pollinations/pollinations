@@ -4,9 +4,11 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 
@@ -19,10 +21,10 @@ const OUTPUT = Uint8Array.from(
     (char) => char.charCodeAt(0),
 );
 
-/** Full provider stack: seedream-4.0 over Replicate, optionally held slow. */
 function mockReplicate(
     hold: boolean,
     tinybird: ReturnType<typeof createMockTinybird>,
+    video?: () => Response,
 ) {
     let executions = 0;
     let releaseGeneration: () => void = () => {};
@@ -42,12 +44,15 @@ function mockReplicate(
                 {
                     id: "wave5-stream-test",
                     status: "succeeded",
-                    output: ["https://replicate.delivery/wave5.png"],
+                    output: video
+                        ? "https://replicate.delivery/wan.mp4"
+                        : ["https://replicate.delivery/wave5.png"],
                 },
                 { status: 201 },
             );
         }
         if (url.host === "replicate.delivery") {
+            if (video) return video();
             return new Response(OUTPUT, {
                 headers: { "content-type": "image/png" },
             });
@@ -77,6 +82,87 @@ function mockReplicate(
         },
     };
 }
+
+it.each([false, true])(
+    "settles a lengthless video only after storage (interrupted=%s)",
+    async (interrupted) => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        env.REPLICATE_API_TOKEN = "workers-test-only";
+        const tinybird = createMockTinybird();
+        const billed = () =>
+            tinybird.state.events.filter((event) => event.isBilledUsage);
+        const gate = Promise.withResolvers<void>();
+        let downloading = false;
+        const provider = mockReplicate(
+            false,
+            tinybird,
+            () =>
+                new Response(
+                    new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            controller.enqueue(Uint8Array.of(1, 2));
+                        },
+                        async pull(controller) {
+                            downloading = true;
+                            await gate.promise;
+                            if (interrupted)
+                                return controller.error(
+                                    new Error("Video download interrupted"),
+                                );
+                            controller.enqueue(Uint8Array.of(3, 4));
+                            controller.close();
+                        },
+                    }),
+                    { headers: { "content-type": "video/mp4" } },
+                ),
+        );
+        const url = `https://gen.pollinations.ai/image/${crypto.randomUUID()}?model=alibaba/wan-2.7&duration=5&seed=1`;
+        const request = () =>
+            new Request(url, { headers: { authorization: `Bearer ${key}` } });
+        const balance = async () =>
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance;
+        const before = await balance();
+        const ctx = createExecutionContext();
+        const pending = worker.fetch(request(), env, ctx);
+        try {
+            await vi.waitFor(() => expect(downloading).toBe(true), {
+                timeout: 5000,
+            });
+            expect(billed()).toHaveLength(0);
+        } finally {
+            gate.resolve();
+        }
+        const response = await pending;
+        await waitOnExecutionContext(ctx);
+        if (interrupted) {
+            expect(response.status).toBeGreaterThanOrEqual(500);
+            await response.body?.cancel();
+            // Settlement is detached: wait for its event before checking it.
+            await vi.waitFor(() =>
+                expect(tinybird.state.events.length).toBeGreaterThan(0),
+            );
+            expect(billed()).toHaveLength(0);
+            expect(await balance()).toBe(before);
+        } else {
+            expect(response.status).toBe(200);
+            expect(await response.bytes()).toEqual(Uint8Array.of(1, 2, 3, 4));
+            const replayCtx = createExecutionContext();
+            const replay = await worker.fetch(request(), env, replayCtx);
+            expect(replay.headers.get("X-Cache")).toBe("HIT");
+            expect(await replay.bytes()).toEqual(Uint8Array.of(1, 2, 3, 4));
+            await waitOnExecutionContext(replayCtx);
+            await provider.drain();
+            expect(billed()).toHaveLength(1);
+            expect(before - (await balance())).toBeCloseTo(
+                billed()[0].totalPrice,
+                8,
+            );
+        }
+        expect(provider.executions).toBe(1);
+    },
+);
 
 const imageRequest = (key: string, prompt: string, stream: boolean) =>
     new Request(

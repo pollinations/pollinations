@@ -2,9 +2,15 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { fetchJson } from "./fetch.js";
 import { arxivTools } from "./tools/arxiv.js";
+import { clinicalTrialsTools } from "./tools/clinicaltrials.js";
 import { crossRefTools } from "./tools/crossref.js";
+import { dataciteTools } from "./tools/datacite.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
+import { gbifTools } from "./tools/gbif.js";
+import { openLibraryTools } from "./tools/openlibrary.js";
+import { pubChemTools } from "./tools/pubchem.js";
 import { rfcTools } from "./tools/rfc.js";
+import { uniProtTools } from "./tools/uniprot.js";
 import { wikidataTools } from "./tools/wikidata.js";
 import { wikipediaTools } from "./tools/wikipedia.js";
 import { wiktionaryTools } from "./tools/wiktionary.js";
@@ -24,8 +30,14 @@ const handler = () =>
                 ...wikidataTools,
                 ...europePmcTools,
                 ...arxivTools,
+                ...openLibraryTools,
                 ...worldBankTools,
                 ...crossRefTools,
+                ...pubChemTools,
+                ...gbifTools,
+                ...uniProtTools,
+                ...clinicalTrialsTools,
+                ...dataciteTools,
             ]) {
                 server.registerTool(
                     name,

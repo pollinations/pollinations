@@ -14,7 +14,11 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { actionRateLimit } from "@shared/rate-limit.ts";
+import {
+    actionRateLimit,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -23,7 +27,7 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
 import { limitAccountAction } from "../services/action-cooldown.ts";
 import {
     deleteCodeAgent,
@@ -280,6 +284,7 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 )
         ).meta.changes === 1;
     if (!claimed) {
+        recordRateLimitRefusal(c, "AGENT_SYNC_COOLDOWN");
         throw new HTTPException(429, {
             message: "Agent sync is limited to once every 30 seconds",
         });
@@ -353,15 +358,16 @@ async function requireAgentWriteAccess(
         ),
     });
     if (existing && existing.id !== currentId) {
-        throw new HTTPException(400, {
-            message: "Community model name is already registered",
+        // 409 with the existing id, so a client can PATCH it instead of
+        // listing every agent to find the one that holds the name.
+        throw new HTTPException(409, {
+            message: `Community model name is already registered (id: ${existing.id})`,
         });
     }
     return owner?.githubUsername ?? null;
 }
 
-export const agentsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const agentsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({
@@ -459,6 +465,7 @@ export const agentsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -562,9 +569,14 @@ export const agentsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Agent not found" },
+                429: {
+                    description:
+                        "Too many agent update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateAgentEnvelopeSchema),
@@ -705,6 +717,13 @@ export const agentsRoutes = new Hono<Env>()
 export const publicAgentSyncRoutes = new Hono<Env>().post(
     "/:id/sync",
     actionRateLimit("agent-sync"),
+    // Agent IDs are public and each agent may sync every 30 seconds, so many
+    // agents could keep redeploying, each sync spending the shared GitHub
+    // installation's quota. One total for all of them, before D1.
+    async (c, next) => {
+        await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
+        await next();
+    },
     describeRoute({
         tags: ["🤖 Community Agents"],
         summary: "Sync Code Agent",

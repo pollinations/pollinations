@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { decodeEntities } from "./europe-pmc.js";
+import { stripMarkupTags } from "./markup.js";
 
 const API_ROOT = "https://api.crossref.org/works";
 const MAILTO = "mailto=hello@pollinations.ai";
@@ -6,10 +8,7 @@ const ABSTRACT_LIMIT = 8_000;
 
 function cleanString(val) {
     if (!val) return "";
-    return String(val)
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
+    return decodeEntities(stripMarkupTags(val)).replace(/\s+/g, " ").trim();
 }
 
 function formatAuthors(authors) {
@@ -23,13 +22,21 @@ function formatAuthors(authors) {
 }
 
 function extractDate(item) {
-    const parts =
-        item.published?.["date-parts"]?.[0] ||
-        item["published-print"]?.["date-parts"]?.[0] ||
-        item["published-online"]?.["date-parts"]?.[0] ||
-        item.created?.["date-parts"]?.[0];
-    if (Array.isArray(parts) && parts.length > 0) {
-        return parts.join("-");
+    // Crossref writes an unknown date as [[null]], so look for a year.
+    const parts = [
+        item.published,
+        item["published-print"],
+        item["published-online"],
+        item.issued,
+    ]
+        .map((date) => date?.["date-parts"]?.[0])
+        .find((date) => Array.isArray(date) && date[0]);
+    if (parts) {
+        return parts
+            .map((part, index) =>
+                index === 0 ? String(part) : String(part).padStart(2, "0"),
+            )
+            .join("-");
     }
     return null;
 }
@@ -48,7 +55,9 @@ function formatWork(item) {
         type: item.type ?? null,
         citations: item["is-referenced-by-count"] ?? null,
         url: item.URL || (item.DOI ? `https://doi.org/${item.DOI}` : null),
-        abstract: abstract ? abstract.slice(0, ABSTRACT_LIMIT) : null,
+        abstract: abstract
+            ? [...abstract].slice(0, ABSTRACT_LIMIT).join("")
+            : null,
     };
 }
 
@@ -75,7 +84,7 @@ export const crossRefTools = [
                 ),
         },
         async ({ query, limit }, fetchJson) => {
-            const url = `${API_ROOT}?query=${encodeURIComponent(query.trim())}&rows=${limit}&${MAILTO}&select=DOI,title,author,container-title,published,published-print,published-online,created,type,is-referenced-by-count,URL,abstract`;
+            const url = `${API_ROOT}?query=${encodeURIComponent(query.trim())}&rows=${limit}&${MAILTO}&select=DOI,title,author,container-title,published,published-print,published-online,issued,type,is-referenced-by-count,URL,abstract`;
             const data = await fetchJson(url);
             const items = data?.message?.items || [];
             return {

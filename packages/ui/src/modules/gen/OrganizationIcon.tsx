@@ -51,6 +51,7 @@ import logoNebius from "../../brand/organizations/nebius.svg";
 import logoNexAgi from "../../brand/organizations/nex-agi.svg";
 import logoNvidia from "../../brand/organizations/nvidia.svg";
 import logoOpenai from "../../brand/organizations/openai.svg";
+import logoOpenmoss from "../../brand/organizations/openmoss.svg";
 import logoOpenrouter from "../../brand/organizations/openrouter.svg";
 import logoOvhcloud from "../../brand/organizations/ovhcloud.svg";
 import logoPerplexity from "../../brand/organizations/perplexity.svg";
@@ -60,6 +61,7 @@ import logoPruna from "../../brand/organizations/pruna.svg";
 import logoQuiverai from "../../brand/organizations/quiverai.svg";
 import logoQwen from "../../brand/organizations/qwen.svg";
 import logoRecraft from "../../brand/organizations/recraft.svg";
+import logoReflection from "../../brand/organizations/reflection.svg";
 import logoRespan from "../../brand/organizations/respan.svg";
 import logoRunpod from "../../brand/organizations/runpod.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
@@ -68,10 +70,12 @@ import logoSonilo from "../../brand/organizations/sonilo.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
+import logoSubquadratic from "../../brand/organizations/subquadratic.svg";
 import logoTencent from "../../brand/organizations/tencent.svg";
 import logoThinkingMachines from "../../brand/organizations/thinking-machines.svg";
 import logoTripo from "../../brand/organizations/tripo.svg";
 import logoTypesafe from "../../brand/organizations/typesafe.svg";
+import logoUpstage from "../../brand/organizations/upstage.svg";
 import logoVllmSr from "../../brand/organizations/vllm-sr.svg";
 import logoXai from "../../brand/organizations/xai.svg";
 import logoXiaomi from "../../brand/organizations/xiaomi.svg";
@@ -135,6 +139,7 @@ const logos: Record<string, string> = {
     "Nex AGI": logoNexAgi,
     "NVIDIA": logoNvidia,
     "OpenAI": logoOpenai,
+    "OpenMOSS": logoOpenmoss,
     "OpenRouter": logoOpenrouter,
     "OVHcloud": logoOvhcloud,
     "Perplexity": logoPerplexity,
@@ -144,6 +149,7 @@ const logos: Record<string, string> = {
     "QuiverAI": logoQuiverai,
     "Qwen": logoQwen,
     "Recraft": logoRecraft,
+    "Reflection": logoReflection,
     "Respan": logoRespan,
     "RunPod": logoRunpod,
     "Scaleway": logoScaleway,
@@ -152,10 +158,12 @@ const logos: Record<string, string> = {
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,
+    "Subquadratic": logoSubquadratic,
     "Tencent": logoTencent,
     "Thinking Machines": logoThinkingMachines,
     "Tripo": logoTripo,
     "TypeSafe": logoTypesafe,
+    "Upstage": logoUpstage,
     "vLLM Semantic Router": logoVllmSr,
     "xAI": logoXai,
     "Xiaomi": logoXiaomi,

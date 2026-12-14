@@ -4,6 +4,8 @@ export type RunState<T> = {
     /** The tab whose run is in flight, or null when idle. */
     running: string | null;
     error: string | null;
+    /** Progress note for the run in flight, such as a reconnect attempt. */
+    notice?: string | null;
 };
 
 /**
@@ -16,6 +18,14 @@ export function createRunStore<T extends { type: string; url?: string }>() {
     let state: RunState<T> = { result: null, running: null, error: null };
     const listeners = new Set<() => void>();
 
+    function set(patch: Partial<RunState<T>>) {
+        const previousUrl = state.result?.url;
+        state = { ...state, ...patch };
+        for (const listener of listeners) listener();
+        if (previousUrl && previousUrl !== state.result?.url)
+            URL.revokeObjectURL(previousUrl);
+    }
+
     return {
         get: () => state,
         subscribe(listener: () => void) {
@@ -24,12 +34,9 @@ export function createRunStore<T extends { type: string; url?: string }>() {
                 listeners.delete(listener);
             };
         },
-        set(patch: Partial<RunState<T>>) {
-            const previousUrl = state.result?.url;
-            state = { ...state, ...patch };
-            for (const listener of listeners) listener();
-            if (previousUrl && previousUrl !== state.result?.url)
-                URL.revokeObjectURL(previousUrl);
+        set,
+        start(running: string) {
+            set({ running, error: null, notice: null });
         },
     };
 }

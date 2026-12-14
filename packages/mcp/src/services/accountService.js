@@ -67,6 +67,9 @@ const getEarnings = ({ days }, context) =>
 const listQuests = (_params, context) =>
     callAccount("/account/quests", context);
 
+const getProfile = (_params, context) =>
+    callAccount("/account/profile", context);
+
 const listKeys = (_params, context) => callAccount("/account/keys", context);
 
 const createKey = (
@@ -123,8 +126,8 @@ export const accountTools = [
     [
         "getBalance",
         "Get the current balance for the authenticated API key. " +
-            "Returns key-scoped balance if the key has its own budget, otherwise account-wide. " +
-            "Requires an API key with 'account:usage' permission.",
+            "A key with its own budget sees that budget and needs no extra permission; " +
+            "otherwise this requires 'account:usage' and returns the account-wide balance.",
         {},
         getBalance,
     ],
@@ -183,6 +186,13 @@ export const accountTools = [
             "Requires 'account:usage' permission.",
         {},
         listQuests,
+    ],
+    [
+        "getProfile",
+        "Get the account profile: linked GitHub username, profile image, and community model access. " +
+            "Name and email are included only when the key has 'account:profile' permission.",
+        {},
+        getProfile,
     ],
     [
         "listKeys",
@@ -258,7 +268,7 @@ export const accountTools = [
     [
         "deploySite",
         "Publish a static site at https://<name>.pollinations.app, replacing what was there (`polli sites deploy`). " +
-            "Send every file inline; index.html is required, up to 5 MB per request. The first deploy claims the name. " +
+            "Send every file inline; index.html is required. The REST API accepts up to 5 MB inline, but the MCP transport caps the request body at 4 MiB, so use `polli sites deploy` or the site upload API for larger sites. The first deploy claims the name. " +
             "Requires 'account:machines' permission.",
         {
             name: siteName,

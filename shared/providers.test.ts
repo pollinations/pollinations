@@ -68,6 +68,8 @@ const PROTOCOL_VENDORS: Record<string, string> = {
 };
 const HOST_VENDORS: Record<string, string> = {
     "api.openai.com": "openai",
+    // Azure's regional host, for resources without a custom subdomain.
+    "polandcentral.api.cognitive.microsoft.com": "azure",
     "generativelanguage.googleapis.com": "google",
     "bedrock-mantle.us-east-1.api.aws": "aws",
     "bedrock-runtime.us-east-1.amazonaws.com": "aws",

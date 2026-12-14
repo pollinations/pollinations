@@ -6,6 +6,7 @@ import { createEmbeddingsCommand } from "./embeddings.js";
 import { createImageCommand } from "./image.js";
 import { createIsolateCommand } from "./isolate.js";
 import { createModel3dCommand } from "./model3d.js";
+import { createStemsCommand } from "./stems.js";
 import { createTextCommand } from "./text.js";
 import { createTranscribeCommand } from "./transcribe.js";
 import { createVideoCommand } from "./video.js";
@@ -22,6 +23,7 @@ export function createGenCommand() {
         .addCommand(createEmbeddingsCommand())
         .addCommand(createVoiceChangeCommand())
         .addCommand(createIsolateCommand())
+        .addCommand(createStemsCommand())
         .addCommand(createChatCommand())
         .addCommand(createTranscribeCommand())
         .addCommand(createDecideCommand());

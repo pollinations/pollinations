@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
@@ -8,8 +9,10 @@ import {
     releaseWalletHold,
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     getPriceDefinitionForModel,
+    hasAdditionalBilling,
     isFreeModel,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -143,7 +146,7 @@ export function textAttemptCost(
     const text = conversation + JSON.stringify(rest);
     let inputRate = 0;
     let outputRate = 0;
-    let extras = billsExtras(request) || Boolean(definition.billing);
+    let extras = billsExtras(request) || hasAdditionalBilling(definition);
     for (const sheet of priceSheets(definition)) {
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;
@@ -256,8 +259,10 @@ export async function reserveFunds(
             return { id, ...hold };
     }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
-    if (tried && (await atRequestLimit(db, userId)))
+    if (tried && (await atRequestLimit(db, userId))) {
+        recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
         throw requestLimitReached(c);
+    }
     throw walletHoldRefused(c, {
         needed: amount,
         paidOnly,
@@ -276,6 +281,11 @@ export async function reserveAttemptFunds(
     if (!c.var.auth?.user?.id) return;
     await releaseRequestHold(c);
     if (quote.definition && isFreeModel(quote.definition)) return;
+    // A legacy API request may overdraw, so a hold would set nothing aside.
+    // It settles with the direct debit, as a request without a hold does,
+    // and saves the hold's insert and delete: about 6 D1 rows written each.
+    if (mayOverdraw(c.var.auth.user.id, c.var.auth.apiKey?.id, quote.id))
+        return;
     const hold = await reserveFunds(
         c,
         Boolean(quote.definition?.paidOnly),

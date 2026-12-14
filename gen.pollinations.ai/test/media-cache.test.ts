@@ -2,12 +2,13 @@ import {
     createExecutionContext,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { GenerationCacheVariables } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
@@ -76,9 +77,11 @@ function createMediaCacheEnv(
     return {
         MEDIA: new MediaUpload(mediaCtx, {
             MEDIA_BUCKET: bucket,
+            DB: env.DB,
             MAX_FILE_SIZE: "104857600",
         }),
         mediaCtx,
+        MEDIA_LIBRARY_RECEIPTS: { send: vi.fn() },
     } as unknown as CloudflareBindings;
 }
 
@@ -115,6 +118,30 @@ async function consumeAndWait(result: Awaited<ReturnType<typeof dispatch>>) {
 }
 
 describe("media cache", () => {
+    it("ignores caller-supplied internal cache fields on public media reads", async () => {
+        const { app } = createMediaCacheApp(imageCache, "image/png");
+        const env = createMediaCacheEnv();
+        const path = "/media/example?model=flux";
+        const first = await dispatch(
+            app,
+            path,
+            {
+                headers: { authorization: "Bearer test-key" },
+            },
+            env,
+        );
+        expect(await consumeAndWait(first)).toBe("origin:1");
+
+        const replay = await dispatch(
+            app,
+            `${path}&__caller_list_key=one&__caller_list_key=two&__request_body=ignored&__model_cache=ignored`,
+            undefined,
+            env,
+        );
+        expect(await consumeAndWait(replay)).toBe("origin:1");
+        expect(replay.response.headers.get("X-Cache")).toBe("HIT");
+    });
+
     it.each(["key", "session"])(
         "caches caller lists per %s while repeats by the same caller rejoin",
         async (mode) => {
@@ -137,6 +164,7 @@ describe("media cache", () => {
                             mode === "session"
                                 ? { id: c.req.header("x-test-caller") }
                                 : undefined,
+                        requireModelAccess: () => {},
                     } as AuthVariables["auth"]);
                     await next();
                 })
@@ -173,6 +201,71 @@ describe("media cache", () => {
                 );
             }
             expect(originHits).toBe(2);
+        },
+    );
+
+    it.each(["pruna,flux", "community/owner/primary"])(
+        "misses the cached answer for %s when the key loses a model",
+        async (requested) => {
+            let originHits = 0;
+            const callerList = requested.includes(",");
+            let permitted = callerList
+                ? ["pruna", "flux"]
+                : [requested, "flux"];
+            const app = new Hono<TestEnv>()
+                .use("*", async (c, next) => {
+                    c.set("log", testLog);
+                    c.set("requestId", "same-request");
+                    // resolveModel drops the models the key may no longer use.
+                    const [resolved, ...alternates] = permitted;
+                    c.set("model", {
+                        requested,
+                        filteredFallbacks:
+                            !callerList && alternates.length === 0,
+                        resolved,
+                        definition: {},
+                        fallbackEntries: alternates.map((id) => ({
+                            id,
+                            definition: {},
+                        })),
+                    } as unknown as ModelVariables["model"]);
+                    c.set("auth", {
+                        apiKey: { id: c.req.header("x-test-caller") },
+                        requireModelAccess: () => {},
+                    } as AuthVariables["auth"]);
+                    await next();
+                })
+                .get(
+                    "/media/:prompt",
+                    imageCache,
+                    (c) =>
+                        new Response(
+                            `${c.var.model?.resolved}:${++originHits}`,
+                            {
+                                headers: { "Content-Type": "image/png" },
+                            },
+                        ),
+                );
+            const env = createMediaCacheEnv();
+            const request = (key = "key-1") =>
+                dispatch(
+                    app,
+                    `/media/list?model=${requested}`,
+                    { headers: { "x-test-caller": key } },
+                    env,
+                );
+
+            const first = await request();
+            expect(await consumeAndWait(first)).toBe(`${permitted[0]}:1`);
+            permitted = callerList ? ["flux"] : [requested];
+            const second = await request();
+            expect(await consumeAndWait(second)).toBe(`${permitted[0]}:2`);
+            expect(second.response.headers.get("X-Cache")).toBe("MISS");
+            if (!callerList) {
+                const shared = await request("key-2");
+                expect(await consumeAndWait(shared)).toBe(`${permitted[0]}:2`);
+                expect(shared.response.headers.get("X-Cache")).toBe("HIT");
+            }
         },
     );
 

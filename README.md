@@ -21,16 +21,16 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
-| [📚 Voice Gym](https://danieljbinns.github.io/voice-gym) | Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
-| [📚 Mechanism Lens](https://knu-acc3.github.io/mechanism-lens) | Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations. | [@knu-acc3](https://github.com/knu-acc3) |
-| [💬 LensLearn](https://ericbatistasilva.github.io/lenslearn-camera) | Point your phone or laptop camera at plants, rocks, landmarks, gadgets, or text to learn what you see with Pollinations vision AI, 5 learning lenses, voice readout, and a local journal. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
-| [📚 Point & Ask](https://danieljbinns.github.io/point-and-ask) | Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
-| [🎬 AudioArc](https://audioarc.pollinations.app) | Pre-production & animatic studio for music videos and films: audio beat analysis, multi-track animatic timeline, Master Production Bible PDFs, and AI storyboards powered by Pollinations. | [@lordgriefo](https://github.com/lordgriefo) |
-| [🎮 DiLab Game Forge](https://creategames027.github.io/dilab-game-forge) | Create playable games and FLUX textures with Pollinations Pay. Generate retro music and sound effects locally in your browser, then revise, repair and share games. | [@creategames027](https://github.com/creategames027) |
-| [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
-| [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
-| [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
-| [🎬 Repo anthem](https://github.com/tomdacatto/pollinations-repo-anthem) | Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files. | [@tomdacatto](https://github.com/tomdacatto) |
+| [✍️ Stretch — stretchtext for any web page](https://github.com/agapovpavel387-code/stretchtext-web) | Stretchtext for any web page: click a sentence and a Pollinations model grows it in place, click again to go deeper, click the minus chip to collapse. Readers pay with their own Pollen. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
+| [🖼️ Design Darbaar](https://izanastfu.github.io/design-darbaar) | Design Darbaar creates AI menu covers, restaurant posters, logos and social creatives with Pollinations image models. Sign in with Pollinations and generate on your own Pollen balance. | [@IzanaStfu](https://github.com/IzanaStfu) |
+| [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
+| [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
+| [🎬 Pollen Mixtape](https://github.com/rekty/pollen-mixtape) | Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model. | [@rekty](https://github.com/rekty) |
+| [🎮 Doodle Dungeon](https://polli-doodle-dungeon.surge.sh) | Draw a level on screen, or photograph one on paper, and play it. A pixel reader builds the level and a solver checks it can be won. Optional AI names it and paints a backdrop using your balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
+| [🖼️ epoch-lens](https://github.com/nicohoshi/epoch-lens) | An Agent Skills skill that locks one camera on a scene and chains image edits across eras (1920 to 2126), vector-verifies the framing, and builds an offline curtain-slider comparison page. | [@nicohoshi](https://github.com/nicohoshi) |
+| [🖼️ pollinations-comic](https://github.com/yoshikuro0625-ship-it/pollinations-comic-skill) | One sentence in, a finished 4-panel comic strip out. A text model writes the script and an image model draws the panels via the polli CLI. About $0.01 per strip. | [@kycodeclaude](https://github.com/kycodeclaude) |
+| [🎮 Hide in Plain Sight](https://benjaminkincses.github.io/hide-in-plain-sight) | Hide a secret word in an ordinary picture, then read it back with a fresh model call. Type a word, a Pollinations model draws a scene spelling it, and Reveal asks a new model what it finds. | [@benjaminkincses](https://github.com/benjaminkincses) |
+| [🎮 Pocket Arcade](https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site) | Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game. | [@MrBRolz](https://github.com/MrBRolz) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->
@@ -39,16 +39,16 @@
 
 <!-- Updated daily by .github/workflows/repo-update-readme.yml from the news index. -->
 <!-- news:start -->
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Mention Polli in Discord**](https://discord.gg/k9F7SyTgqn) <sub>Nov 30</sub><br>Mention Polli in any server channel it can read to start a thread. Bot and @Polli role mentions both work, and Polli can answer in threads too. Each person can get up to 10 answers per rolling hour.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Search the Pollinations repo**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Nov 29</sub><br>The Repo MCP can search Pollinations code, docs, and config, then read files from main. Its tools work with a Pollinations key even at zero balance; search is limited to 30 calls per minute per account.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Render charts and diagrams**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Nov 29</sub><br>The alpha Visuals MCP renders Vega-Lite charts, Mermaid diagrams, and tables as hosted PNGs. Tables can have up to 60 rows and 12 columns; rendering is charged by time and can use a Quest balance.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **LTX 2.5 Fast video**](https://enter.pollinations.ai/models?q=LTX%202.5%20Fast) <sub>Nov 28</sub><br>Generate paid videos from text or start and end frames, with optional synchronized audio; durations are even numbers from 6 to 20 seconds, and videos over 10 seconds require 720p or 1080p at 24 or 25 FPS.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Recraft vector illustrations**](https://enter.pollinations.ai/models?q=recraft%2Frecraft-v4.1-pro-vector) <sub>Nov 28</sub><br>Generate editable SVG illustrations from text with paid-only `recraft/recraft-v4.1-pro-vector`; reference images are not supported.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Gemma 4 Turbo**](https://enter.pollinations.ai/models?q=google%2Fgemma-4-31b-it%3Aturbo) <sub>Nov 28</sub><br>Use paid-only `google/gemma-4-31b-it:turbo` for text, tools, and reasoning, with up to 10 input images and a 262,144-token context window.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Ling 3.2 Flash**](https://enter.pollinations.ai/models?q=inclusionai%2Fling-3.2-flash) <sub>Nov 28</sub><br>Use paid-only `inclusionai/ling-3.2-flash` with text or image input, tools, reasoning, and a 1,048,576-token context window.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Mistral Large 4 on Quests**](https://enter.pollinations.ai/models) <sub>Nov 28</sub><br>Use Quest or Paid balance with Mistral Large 4, which retains its 524,288-token context window.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Hy4 Flash on Quests**](https://enter.pollinations.ai/models?q=tencent%2Fhy4-flash) <sub>Nov 28</sub><br>Use Quest balance with `tencent/hy4-flash` instead of needing Paid balance; its advertised context window is now 524,288 tokens.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Classic gets longer replies**](https://gen.pollinations.ai/text/{prompt}) <sub>Nov 27</sub><br>Classic text now uses GPT-6 Luna, with replies up to 1,500 tokens. Existing caller model names still work, and reasoning tokens no longer take up the reply cap.
+- <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **A home for media** <sub>Dec 13</sub><br>A media library and dashboard page were added for working with generated media.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **More Playground controls**](https://pollinations.ai/play) <sub>Dec 13</sub><br>The Playground gained more generation controls.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Realtime SDK support**](https://www.npmjs.com/package/@pollinations/sdk) <sub>Dec 13</sub><br>SDK realtime support was added alongside the broader platform update.
+- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Gemini Live routes**](https://gen.pollinations.ai/docs) <sub>Dec 13</sub><br>Gemini Live routes were added to the API.
+- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Transcription routes added**](https://gen.pollinations.ai/docs) <sub>Dec 13</sub><br>The API gained transcription routes for audio input.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Cloudflare Clef 2**](https://enter.pollinations.ai/models) <sub>Dec 13</sub><br>Use the paid-only Clef 2 decision model to score typed questions against text, structured JSON, or images and get probabilities for each option. It accepts text and image input with a 65,536-token context.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Crumb joins Polli**](https://www.npmjs.com/package/@pollinations/cli) <sub>Dec 13</sub><br>Connect Crumb 1.7.1+ with `polli harness crumb on`. The adapter leaves Crumb's model packs alone; Crumb selects models with `/model`.
+- <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Security report Quest** <sub>Dec 13</sub><br>Send security reports through GitHub private vulnerability reporting. A confirmed and fixed report can earn Quest credit once its severity-rated advisory is published and you accept reporter credit: $2 for low, $10 for medium, or $25 for high or critical.
+- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Identify text notices**](https://gen.pollinations.ai/docs) <sub>Dec 13</sub><br>Text-route 402 and 403 notices returned as chat replies now include `X-Pollinations-Notice`, so apps can tell them from model answers. JSON, audio, and notice-disabled paths still return plain HTTP errors without that header.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **GPT-6.3 Astra added**](https://enter.pollinations.ai/models?q=openai/gpt-6.3-astra) <sub>Dec 11</sub><br>Use `openai/gpt-6.3-astra` with text, up to 10 reference images, tool calls, and reasoning. It has a 1,050,000-token context window and requires paid credit; Quest-only wallets cannot use it.
 <!-- news:end -->
 
 [More news on enter.pollinations.ai →](https://enter.pollinations.ai/news)
@@ -61,25 +61,25 @@ Try a model in the [playground](https://pollinations.ai/play), build it into an 
 | --- | --- |
 | [Models](https://enter.pollinations.ai/models) | Create text, images, video, audio, and 3D assets. Use embeddings for search or realtime models for live conversations. |
 | [Community models](#-community-models) | Bring a model you host to the catalog and set its price. |
-| [Community agents](#-community-agents) and [MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers) | Give an agent instructions and tools, then call it from your app by name. |
-| [Sandboxes](https://gen.pollinations.ai/docs#tag/sandboxes) | Run code on a Linux machine. Connect over SSH or VS Code to install packages, test, and preview your app. |
-| [Sites](https://gen.pollinations.ai/docs#tag/sites) and [media storage](APIDOCS.md#media-storage) | Publish a static site at `your-name.pollinations.app` and upload media to share by URL. |
-| [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) | Let people set a spending limit and use their own balance in your app. |
+| [Community agents](#-community-agents) and [MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers) | Give an agent instructions and tools, then call it from your app by name. |
+| [Sandboxes](https://gen.pollinations.ai/docs/tag/sandboxes) | Run code on a Linux machine. Connect over SSH or VS Code to install packages, test, and preview your app. |
+| [Sites](https://gen.pollinations.ai/docs/tag/sites) and [media storage](APIDOCS.md#media-storage) | Publish a static site at `your-name.pollinations.app` and upload media to share by URL. |
+| [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay) | Let people set a spending limit and use their own balance in your app. |
 | [SDK](./packages/sdk), [CLI](./packages/polli-cli/README.md#first-result), and [coding assistants](./CODING_HARNESSES.md) | Work from your app, terminal, or editor with the same models. |
-| [Safety checks](https://gen.pollinations.ai/docs#tag/safety) | Choose which checks run before a prompt reaches the model. |
+| [Safety checks](https://gen.pollinations.ai/docs/tag/safety) | Choose which checks run before a prompt reaches the model. |
 
 ## Guides
 
 | Guide | Purpose |
 | --- | --- |
-| [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) | Let users pay from their own balance |
-| [Publish an Agent](https://gen.pollinations.ai/docs#tag/publish-an-agent) | Publish a hosted agent |
-| [Publish a Model](https://gen.pollinations.ai/docs#tag/publish-a-model) | Connect your model endpoint |
-| [Sandboxes](https://gen.pollinations.ai/docs#tag/sandboxes) | Run code in a virtual machine |
-| [Sites](https://gen.pollinations.ai/docs#tag/sites) | Host a static site at <name>.pollinations.app |
-| [Coding Harnesses](https://gen.pollinations.ai/docs#tag/coding-harnesses) | Connect a coding assistant |
-| [MCP Servers](https://gen.pollinations.ai/docs#tag/mcp-servers) | Give agents access to tools |
-| [CLI](https://gen.pollinations.ai/docs#tag/cli) | Use Pollinations from a terminal |
+| [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay) | Let users pay from their own balance |
+| [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) | Publish a hosted agent |
+| [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model) | Connect your model endpoint |
+| [Sandboxes](https://gen.pollinations.ai/docs/tag/sandboxes) | Run code in a virtual machine |
+| [Sites](https://gen.pollinations.ai/docs/tag/sites) | Host a static site at <name>.pollinations.app |
+| [Coding Harnesses](https://gen.pollinations.ai/docs/tag/coding-harnesses) | Connect a coding assistant |
+| [MCP Servers](https://gen.pollinations.ai/docs/tag/mcp-servers) | Give agents access to tools |
+| [CLI](https://gen.pollinations.ai/docs/tag/cli) | Use Pollinations from a terminal |
 
 ## Get involved
 
@@ -89,8 +89,8 @@ Try a model in the [playground](https://pollinations.ai/play), build it into an 
 
 ### Earnings and Quests
 
-- **Model publishers** set a price for a public model and receive 75% of what others spend on it as account balance. [Model pricing](https://gen.pollinations.ai/docs#tag/publish-a-model)
-- **App developers** can enable earnings on an app key. A request with a $1.00 base cost then costs the user $1.25 and adds $0.25 to the developer’s balance. [App earnings](https://gen.pollinations.ai/docs#tag/pollinations-pay)
+- **Model publishers** set a price for a public model and receive 75% of what others spend on it as account balance. [Model pricing](https://gen.pollinations.ai/docs/tag/publish-a-model)
+- **App developers** can enable earnings on an app key. A request with a $1.00 base cost then costs the user $1.25 and adds $0.25 to the developer’s balance. [App earnings](https://gen.pollinations.ai/docs/tag/pollinations-pay)
 - **Contributors** can claim Quest balance for completing a listed task. For a coding Quest, link your PR to the issue. Once maintainers select and merge it, claim the reward in the [Quests dashboard](https://enter.pollinations.ai/quests).
 
 ## 🧩 Community Models
@@ -126,7 +126,7 @@ Keep your `sk_` key on your server or in your shell. A public `pk_` key identifi
 
 **More examples:** [Text](APIDOCS.md#text) · [Video](APIDOCS.md#video) · [Speech](APIDOCS.md#audio) · [Transcription](APIDOCS.md#-multipart-uploads-in-depth) · [3D](APIDOCS.md#3d) · [Embeddings](APIDOCS.md#embeddings) · [Realtime](APIDOCS.md#realtime)
 
-**Client guides:** [Python and Node.js](APIDOCS.md#-use-any-openai-sdk) · [Vercel AI SDK](APIDOCS.md#-vercel-ai-sdk) · [MCP servers](https://gen.pollinations.ai/docs#tag/mcp-servers) · [Index for agents](https://gen.pollinations.ai/llms.txt)
+**Client guides:** [Python and Node.js](APIDOCS.md#-use-any-openai-sdk) · [Vercel AI SDK](APIDOCS.md#-vercel-ai-sdk) · [MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers) · [Index for agents](https://gen.pollinations.ai/llms.txt)
 
 ## 🗂️ Project Structure
 

@@ -80,7 +80,7 @@ jobs:
 
       - name: Setup SOPS
         if: inputs.push_secrets
-        uses: nhedger/setup-sops@v3
+        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
 
       # Deploy first so the secret push edits the deployed version (see the
       # production workflow for why).
@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [pollinations, calculators, network, packages, news, research, repo, visuals]
+        app: [pollinations, code-mode, calculators, network, packages, news, research, repo, visuals]
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -116,7 +116,7 @@ jobs:
         working-directory: ./apps/mcp/${{ matrix.app }}
         run: |
           npm ci --workspaces=false
-          if [ "${{ matrix.app }}" = "pollinations" ]; then
+          if [[ "${{ matrix.app }}" = "pollinations" || "${{ matrix.app }}" = "code-mode" ]]; then
             npm ci --prefix ../../../packages/mcp --workspaces=false
           fi
 
@@ -156,7 +156,7 @@ jobs:
 
       - name: Setup SOPS
         if: inputs.push_secrets
-        uses: nhedger/setup-sops@v3
+        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
 
       - name: Push generation secrets
         if: inputs.push_secrets

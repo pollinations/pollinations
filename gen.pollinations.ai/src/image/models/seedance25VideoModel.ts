@@ -102,12 +102,11 @@ export async function callSeedance25API(
             });
         }
         logOps("prediction succeeded", {
-            id: result.id,
             predictTimeSeconds: result.predictTimeSeconds,
             videoOutputDurationSeconds: actualDurationSeconds,
         });
     } catch (error) {
-        logError("prediction failed", error);
+        logError("prediction failed");
         throw toReplicateUpstreamError(error, "Seedance 2.5 generation failed");
     }
 

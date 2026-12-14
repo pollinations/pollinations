@@ -16,7 +16,7 @@ export type LabelResolution =
 
 export type LabelQualifiers = {
     // Ledger resource_sku and resource_name, when a provider bills one label
-    // under several line items that map to different Pollen models.
+    // under several line items that map to different metered models.
     sku?: string;
     name?: string;
     // Ledger month (YYYY-MM), for labels whose meaning changed over time.
@@ -25,7 +25,7 @@ export type LabelQualifiers = {
     observedModel?: string;
 };
 
-// A dated rule pins a label to the Pollen id it billed during a period. Both
+// A dated rule pins a label to the metered model ID it billed during a period. Both
 // bounds are inclusive months; a missing bound is open. Months no rule covers
 // stay unmapped rather than guessed.
 export type DatedLabelRule = {
@@ -60,7 +60,7 @@ const MODEL_IDS = new Set<string>([
 ]);
 
 // Resolves a provider ledger label through that provider's reviewed label
-// table, or as itself when it is a registry model id. Pollen model ids are
+// table, or as itself when it is a registry model id. Metered model ids are
 // accounting identities as recorded. A qualified key ("label | sku" or
 // "label | line item") wins over the bare label, and the table wins over
 // the id so a reviewed split or shared upstream can override identity.

@@ -47,7 +47,7 @@ export const onThisDayTools = [
                 month,
                 day,
                 type,
-                total: sliced.length,
+                total: Array.isArray(list) ? list.length : 0,
                 items: sliced.map((item) => ({
                     text: item.text,
                     year: item.year ?? null,

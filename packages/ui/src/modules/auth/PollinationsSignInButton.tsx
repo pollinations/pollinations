@@ -4,7 +4,7 @@ import { ProviderSignInButton } from "./ProviderSignInButton.tsx";
 
 export type PollinationsSignInButtonProps = Omit<
     ButtonProps<"button">,
-    "as"
+    "as" | "loading"
 > & {
     isPending?: boolean;
 };
@@ -22,8 +22,8 @@ export function PollinationsSignInButton({
         <ProviderSignInButton
             type={type}
             {...props}
-            disabled={disabled || isPending}
-            aria-busy={isPending}
+            disabled={disabled}
+            loading={isPending}
             className={className}
             icon={<BrandMark className="polli:h-5 polli:w-5" />}
         >

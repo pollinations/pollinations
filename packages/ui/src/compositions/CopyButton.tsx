@@ -7,7 +7,11 @@ import {
     useState,
 } from "react";
 import { cn } from "../lib/cn.ts";
-import { Button, type ButtonProps } from "../primitives/Button.tsx";
+import {
+    Button,
+    type ButtonProps,
+    type NoRawBusyProps,
+} from "../primitives/Button.tsx";
 import { CheckIcon, ClipboardIcon } from "../primitives/icons/index.tsx";
 import type { IconProps } from "../primitives/icons/types.ts";
 import { Tooltip } from "../primitives/Tooltip.tsx";
@@ -37,24 +41,31 @@ const COPIED_MS = 1500;
 
 export type CopyButtonProps = Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
-    "children" | "className" | "onClick" | "type" | "value"
-> & {
-    value: CopyValue;
-    children: ReactNode | ((copied: boolean) => ReactNode);
-    /** Extra hover content, e.g. the full value behind a short label. Copy
-     * buttons don't need one to say "copy": the icon does. */
-    tooltip?: ReactNode;
-    tooltipAlign?: "start" | "center";
-    tooltipClampToViewport?: boolean;
-    tooltipMaxWidth?: number;
-    tooltipClassName?: string;
-    className?: string | ((copied: boolean) => string);
-    variant?: "plain" | "button";
-    /** Button intent, used with `variant="button"`. */
-    intent?: ButtonProps<"button">["intent"];
-    onCopied?: () => void;
-    onCopyError?: (error: unknown) => void;
-};
+    | "children"
+    | "className"
+    | "onClick"
+    | "type"
+    | "value"
+    | "aria-busy"
+    | "aria-disabled"
+> &
+    NoRawBusyProps & {
+        value: CopyValue;
+        children: ReactNode | ((copied: boolean) => ReactNode);
+        /** Extra hover content, e.g. the full value behind a short label. Copy
+         * buttons don't need one to say "copy": the icon does. */
+        tooltip?: ReactNode;
+        tooltipAlign?: "start" | "center";
+        tooltipClampToViewport?: boolean;
+        tooltipMaxWidth?: number;
+        tooltipClassName?: string;
+        className?: string | ((copied: boolean) => string);
+        variant?: "plain" | "button";
+        /** Button intent, used with `variant="button"`. */
+        intent?: ButtonProps<"button">["intent"];
+        onCopied?: () => void;
+        onCopyError?: (error: unknown) => void;
+    };
 
 export function CopyButton({
     value,
@@ -84,8 +95,38 @@ export function CopyButton({
     async function handleCopy(event: MouseEvent<HTMLButtonElement>) {
         event.stopPropagation();
         try {
-            const text = typeof value === "function" ? await value() : value;
-            await navigator.clipboard.writeText(text);
+            const text = typeof value === "function" ? value() : value;
+            const clipboard = navigator.clipboard;
+            if (typeof text === "string") {
+                await clipboard.writeText(text);
+            } else if (
+                typeof ClipboardItem === "function" &&
+                typeof clipboard.write === "function"
+            ) {
+                // Begin the write within the click. Waiting for a network
+                // response first can lose the user gesture on Safari.
+                const blob = text.then(
+                    (content) => new Blob([content], { type: "text/plain" }),
+                );
+                // Observe rejection even if constructing or writing the item
+                // throws before Promise.all can attach its handlers.
+                void blob.catch(() => {});
+                try {
+                    await Promise.all([
+                        blob,
+                        clipboard.write([
+                            new ClipboardItem({ "text/plain": blob }),
+                        ]),
+                    ]);
+                } catch {
+                    // Some browsers expose write but reject a promised
+                    // representation. Try text when the payload is available;
+                    // the browser still decides whether to allow the write.
+                    await clipboard.writeText(await text);
+                }
+            } else {
+                await clipboard.writeText(await text);
+            }
             setCopied(true);
             onCopied?.();
             if (timeoutRef.current) clearTimeout(timeoutRef.current);

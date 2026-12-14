@@ -2,9 +2,12 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { cidrTools } from "./tools/cidr.js";
 import { dnsTools } from "./tools/dns.js";
+import { emailTools } from "./tools/email.js";
 import { httpTools } from "./tools/http.js";
 import { macTools } from "./tools/mac.js";
 import { rdapTools } from "./tools/rdap.js";
+import { reverseDnsTools } from "./tools/reverse-dns.js";
+import { subnetTools } from "./tools/subnet.js";
 
 const handler = createMcpHandler(
     () => {
@@ -14,10 +17,13 @@ const handler = createMcpHandler(
         );
         for (const [name, description, shape, run] of [
             ...dnsTools,
+            ...emailTools,
             ...httpTools,
             ...cidrTools,
             ...rdapTools,
             ...macTools,
+            ...reverseDnsTools,
+            ...subnetTools,
         ]) {
             server.registerTool(
                 name,
@@ -29,6 +35,7 @@ const handler = createMcpHandler(
                         openWorldHint: ![
                             "inspect_cidr",
                             "inspect_mac",
+                            "subnet_ops",
                         ].includes(name),
                     },
                 },

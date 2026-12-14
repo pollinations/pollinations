@@ -5,6 +5,7 @@ import { publicAgentSyncRoutes } from "./routes/agents.ts";
 import { appLookupRoutes } from "./routes/app-lookup.ts";
 import { deviceRoutes } from "./routes/device.ts";
 import { integrationsRoutes } from "./routes/integrations.ts";
+import { mediaLibraryRoutes } from "./routes/media-library.ts";
 import { oauthRoutes } from "./routes/oauth.ts";
 import { productAnalyticsRoutes } from "./routes/product-analytics.ts";
 import { questsRoutes } from "./routes/quests.ts";
@@ -19,6 +20,7 @@ export const frontendApi = new Hono<Env>()
     .route("/stripe", stripeRoutes)
     .route("/x402/keys", x402KeysRoutes)
     .route("/app-lookup", appLookupRoutes)
+    .route("/account/media", mediaLibraryRoutes)
     .route("/account/integrations", integrationsRoutes)
     .route("/account/agents", publicAgentSyncRoutes)
     .route("/account", accountRoutes)

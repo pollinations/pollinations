@@ -5,7 +5,7 @@ const hex = z
     .string()
     .regex(/^#(?:[\da-f]{3}|[\da-f]{6})$/i)
     .describe("sRGB #RGB or #RRGGBB color");
-function parseHex(value) {
+export function parseHex(value) {
     const digits = value.slice(1);
     return `#${(digits.length === 3 ? [...digits].map((d) => d.repeat(2)).join("") : digits).toLowerCase()}`;
 }

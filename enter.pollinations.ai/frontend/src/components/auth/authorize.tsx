@@ -579,8 +579,8 @@ export function Authorize() {
                         form="authorize-permissions"
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={!canAuthorize || isAuthorizing}
-                        aria-busy={isAuthorizing && !isDone}
+                        disabled={!canAuthorize}
+                        loading={isAuthorizing && !isDone}
                         done={isDone}
                     >
                         {isDone

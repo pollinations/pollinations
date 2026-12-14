@@ -4,10 +4,15 @@ import {
     CheckIcon,
     Collapsible,
     formatCount,
+    InlineLink,
     LoadingStatus,
     XIcon,
 } from "@pollinations/ui";
-import { isModelReliable } from "@shared/model-health.ts";
+import {
+    isModelReliable,
+    LISTING_PERCENT,
+    RELIST_PERCENT,
+} from "@shared/model-health.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { InferResponseType } from "hono/client";
 import { useEffect, useState } from "react";
@@ -230,7 +235,10 @@ function HealthSummary({
     const listingRate = listing?.success_rate ?? null;
     const rate =
         listingRate ?? (calls ? (sum("succeeded") / calls) * 100 : null);
-    const reliable = isModelReliable(rate);
+    const requests = listingRate !== null ? (listing?.requests ?? null) : calls;
+    // The catalog's verdict when there is one: a hidden model needs more
+    // than RELIST_PERCENT to return, so the rate alone cannot tell.
+    const reliable = listing?.listed ?? isModelReliable(rate, requests);
     const Icon = reliable ? CheckIcon : XIcon;
     return (
         <>
@@ -248,7 +256,7 @@ function HealthSummary({
                         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                         {percent.format(rate)}% success
                         {listingRate !== null &&
-                            ` · ${reliable ? "listed" : "hidden"} (listing needs over 80%)`}
+                            ` · ${reliable ? "listed" : "hidden"} (listing needs over ${LISTING_PERCENT}%; once hidden, it returns above ${RELIST_PERCENT}%)`}
                     </span>
                     <span className="text-xs text-theme-text-muted">
                         {listingRate !== null
@@ -332,6 +340,19 @@ function FailureRow({ failure }: { failure: Health["failures"][number] }) {
             {failure.message && (
                 <p className="font-mono text-xs text-theme-text-base [overflow-wrap:anywhere]">
                     {failure.message}
+                </p>
+            )}
+            {failure.code === "usage_missing" && (
+                <p className="text-xs text-theme-text-base">
+                    Your endpoint ended the answer without valid token usage.
+                    Report <code>usage</code> at the end of every answer, also
+                    when streaming, or register the model without streaming.{" "}
+                    <InlineLink
+                        href="https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md#fallbacks-and-health"
+                        size="sm"
+                    >
+                        How to fix it
+                    </InlineLink>
                 </p>
             )}
             <p className="text-xs text-theme-text-muted">

@@ -44,7 +44,7 @@ test("manages connected apps through the authenticated account", async ({
     });
 
     const connectResponse = await SELF.fetch(
-        "http://localhost:3000/api/account/integrations",
+        "https://gen.pollinations.ai/api/account/integrations",
         {
             method: "POST",
             headers: {
@@ -56,7 +56,7 @@ test("manages connected apps through the authenticated account", async ({
     );
     expect(connectResponse.status).toBe(200);
     expect(await connectResponse.json()).toEqual({
-        redirectUrl: "https://connect.composio.test/link",
+        redirectUrl: "http://localhost:3000/account#connectors",
     });
 
     const deleteResponse = await SELF.fetch(
@@ -74,4 +74,25 @@ test("requires authentication for connected apps", async () => {
         "http://localhost:3000/api/account/integrations",
     );
     expect(response.status).toBe(401);
+});
+
+test("documents the auth errors of every connected-app route", async () => {
+    const response = await SELF.fetch(
+        "http://localhost:3000/api/docs/open-api/generate-schema",
+    );
+    const spec = (await response.json()) as {
+        paths: Record<string, Record<string, { responses: object }>>;
+    };
+    const operations = Object.entries(spec.paths)
+        .filter(([path]) => path.includes("/account/integrations"))
+        .flatMap(([path, methods]) =>
+            Object.entries(methods).map(([method, operation]) => ({
+                route: `${method} ${path}`,
+                statuses: Object.keys(operation.responses),
+            })),
+        );
+    expect(operations).toHaveLength(4);
+    for (const { route, statuses } of operations) {
+        expect(statuses, route).toEqual(expect.arrayContaining(["401", "403"]));
+    }
 });

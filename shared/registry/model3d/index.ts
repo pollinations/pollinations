@@ -1,4 +1,3 @@
-/// <reference types="vite/client" />
 import { z } from "zod";
 import {
     type FallbackDefinition,
@@ -7,12 +6,12 @@ import {
 } from "../merge-fallbacks";
 import { FallbackFileSchema, ModelFileSchema } from "../model-file-schema";
 import type { ModelDefinition } from "../registry";
+import { modelModules, routeModules } from "./modules";
 
 // Loads the model3d catalog from one-model-per-file declarations. Order is
 // file-name (canonical id) order — deterministic and conflict-free; the
 // legacy table's curated order carried no behavior.
 type ModelModule = { default: unknown; id: unknown };
-type RouteModule = ModelModule & { parent: unknown; order: unknown };
 
 function parseModules<Mods extends Record<string, ModelModule>>(
     modules: Mods,
@@ -42,17 +41,8 @@ function parseModules<Mods extends Record<string, ModelModule>>(
     return out;
 }
 
-const base = parseModules(
-    import.meta.glob("./models/*.ts", { eager: true }) as Record<
-        string,
-        ModelModule
-    >,
-    ModelFileSchema,
-);
+const base = parseModules(modelModules, ModelFileSchema);
 
-const routeModules = import.meta.glob("./routes/*.ts", {
-    eager: true,
-}) as Record<string, RouteModule>;
 // Routes keep the source declaration order — the order mergeFallbacks tries
 // them in — which file names do not reproduce.
 const pending: Record<

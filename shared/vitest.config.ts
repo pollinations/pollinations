@@ -18,6 +18,7 @@ export default defineConfig({
             "shared/response-bytes.test.ts",
             "shared/mcp-usage.test.ts",
             "shared/registry/model-info.test.ts",
+            "shared/registry/modules.test.ts",
             "shared/model-health.test.ts",
             "shared/video-mime.test.ts",
         ],

@@ -118,7 +118,7 @@ type SchemaMatchesDefinition<
     TDef = ModelDefinition,
 > = [TSchema] extends [TDef] ? true : never;
 // biome-ignore lint/correctness/noUnusedVariables: compile-time assertion
-const schemaMatchesDefinition: SchemaMatchesDefinition = true;
+export const schemaMatchesDefinition: SchemaMatchesDefinition = true;
 
 // A fallback route is the difference from the model it serves: provider
 // required (never inherited), every other field an optional override, and the

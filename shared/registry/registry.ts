@@ -110,8 +110,8 @@ export type CostVariantMetadata = {
 };
 
 /**
- * Model names are `string` at the type level. The per-model files load through
- * `import.meta.glob`, whose keys TypeScript cannot narrow to literals, so
+ * Model names are `string` at the type level. Each per-model file exports its
+ * own id, and the catalogs assemble them through a generated module map, so
  * `keyof typeof <catalog>` is `string` rather than a literal-id union.
  *
  * What load-time validation still protects: every id a *catalog declaration*

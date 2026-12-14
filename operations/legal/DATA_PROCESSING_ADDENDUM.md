@@ -1,12 +1,12 @@
 # Data Processing Addendum
 
-**Version: 2026-10-15 — Internal draft; not part of the customer Terms.**
+**Version: 2026-12-13 — Internal draft; not part of the customer Terms.**
 
 This working document is excluded from the website. It is not offered to customers or incorporated into the Terms. Supplier coverage and operational measures have not been established; the public provider disclosure is an inventory, not an approved contractual annex.
 
 Before offering this agreement, establish applicable supplier processing terms and transfer safeguards, a deletion process covering provider-held data, and the security/retention measures below. Standard electronic supplier terms may suffice; separate signed paperwork is not inherently required.
 
-Before deploying the revised public Terms and Privacy Policy, prepare the material-change notice required by those documents and record its delivery and effective date. The Terms already promise termination deletion within 30 days; account deletion now deletes uploaded media, including large inline chat inputs. This repository change is not a customer notice or a website deployment.
+Before deploying the revised public Terms and Privacy Policy, prepare the material-change notice required by those documents and record its delivery and effective date. The Terms refer to the Privacy Policy for retention after termination. The policy describes removal or de-identification from active systems within 30 days of account deletion, subject to exceptions. Account deletion queues owned uploads for removal, including large inline chat inputs stored as uploads. This repository change is not a customer notice or a website deployment.
 
 ## 1) Parties, acceptance, and scope
 
@@ -82,7 +82,7 @@ Pollinations will make available all information necessary to demonstrate compli
 
 ### Retention and delivery
 
-The following reflects the published Privacy Policy and must be reconciled with operational and provider evidence before publication of this DPA:
+The following reflects the published Privacy Policy and must be reconciled with operational and provider evidence before publication of this DPA. Before publication, verify the 24-month expiry rule on both current and historical request records in production and check retention separately for derived reports. Website analytics use a separate expiry rule.
 
 - Generated response caches: **typically up to 30 days**. This is not a universal maximum for provider logs or downstream public/browser caches.
 - Uploaded media: a **30-day lifecycle from upload or latest refresh**. A body retrieval refreshes it when the upload is at least 15 days old; actively accessed files can remain longer.
@@ -90,7 +90,8 @@ The following reflects the published Privacy Policy and must be reconciled with 
 - Images, videos and PDFs inline in chat requests over 32 MiB are stored as uploads of the requesting account, listed in its library and deleted with it. Inputs stored before this change have no account index and expire through the lifecycle above.
 - Provider prompt, output, safety-review, and request-log retention: **route-specific; verification pending**. No blanket 30-day limit is established.
 - API usage metadata retained for Pollinations' controller purposes: **typically 24 months**; billing, wallet, and tax records: **up to 7 years where required**. These are not inference-content retention promises.
-- Restricted backups: published policy states a **30–90-day rotation**; coverage and enforcement must be confirmed.
+- Account analytics: Tinybird’s `d1_user` snapshot contains names, email addresses, GitHub IDs and usernames, and account and balance information. The sync runs every four hours. A deleted account drops out on the next successful full replacement based on a post-deletion export. This does not erase historical usage events or provider backups.
+- Account database recovery: Cloudflare D1 encrypts stored data and provides a **30-day** recovery window. Confirm backup coverage and expiry for other systems and verify how deletion instructions are reapplied after restoration before offering this DPA.
 
 Image requests may use **POST /v1/images/generations** with a JSON body instead of placing the prompt in the caller's URL. POST does not guarantee that internal routing, provider systems, image metadata, telemetry, or caches contain no prompt-derived data. The standard service offers no verified zero-logging or private-cache guarantee in this draft.
 

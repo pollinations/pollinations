@@ -18,7 +18,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
         const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         // Top-level appendices are headed "Appendix A.  Title".
         const headingPattern = new RegExp(
-            `^(?:(?:Section|Appendix)\\s+)?${escaped}\\.?\\s+\\S`,
+            `^(?:(?:Section|Appendix)\\s+)?${escaped}[.:]?\\s+\\S`,
             "i",
         );
         const topLevelDepth = normalized.split(".").length;
@@ -38,7 +38,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
         for (let i = matchIndex + 1; i <= endIndex && i < lines.length; i++) {
             // "Appendix B" may lack the period that bare "A.1" headings need.
             const m = lines[i].match(
-                /^(?:Appendix\s+([A-Z])\b|((?:\d+|[A-Z](?=\.))(?:\.\d+)*)\.?\s+\S)/,
+                /^(?:Appendix\s+([A-Z](?:\.\d+)*)(?=[.:]?\s|$)|((?:\d+|[A-Z](?=\.))(?:\.\d+)*)\.?\s+\S)/,
             );
             if (
                 m &&

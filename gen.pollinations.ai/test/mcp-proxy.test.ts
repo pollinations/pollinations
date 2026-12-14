@@ -106,10 +106,7 @@ test("requires a funded direct key and shares the code execution limit across an
         await waitOnExecutionContext(ctx);
         return res;
     };
-    const session = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId: funded.userId,
-    });
+    const session = await signSessionToken(production, funded.userId);
     const agent = await signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: funded.id,
@@ -914,10 +911,7 @@ test.for(["composio", "computer"])(
         const { userId } = await createTestApiKey({
             user: { packBalance: 1 },
         });
-        const token = await signSessionToken({
-            secret: env.BETTER_AUTH_SECRET,
-            userId,
-        });
+        const token = await signSessionToken(env, userId);
         const response = await SELF.fetch(
             `https://gen.pollinations.ai/mcp/${serverId}`,
             {

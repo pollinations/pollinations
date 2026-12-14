@@ -186,7 +186,7 @@ test("creates a sandbox, runs node --version, pauses it, runs another command in
     const events = [];
     let state = "none";
 
-    t.t.mock.method(globalThis, "fetch", async (input, init) => {
+    t.mock.method(globalThis, "fetch", async (input, init) => {
         const req = new Request(input, init);
         const url = new URL(req.url);
 
@@ -657,7 +657,7 @@ test("readBoundedTextStream stops pulling and cancels oversized streams", async 
 
 test("run_command rejects timeoutMs=0 and values above MAX_COMMAND_TIMEOUT_MS", async (t) => {
     let fetchCalls = 0;
-    mock.method(globalThis, "fetch", async () => {
+    t.mock.method(globalThis, "fetch", async () => {
         fetchCalls += 1;
         return new Response("unexpected", { status: 500 });
     });

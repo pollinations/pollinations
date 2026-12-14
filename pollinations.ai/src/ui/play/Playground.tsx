@@ -73,6 +73,7 @@ import {
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
+import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
 import { API_BASE_URL, ENTER_URL } from "../../config";
 import {
     type AudioCatalogMetadata,
@@ -2445,7 +2446,9 @@ export function Playground({
                                         }
                                         detail={
                                             cost === "Free"
-                                                ? "This model is free to use."
+                                                ? freeModelAccess(
+                                                      currentModel.paidOnly,
+                                                  )
                                                 : "Median cost of a successful paid request over the last 7 days. Your settings can change the price."
                                         }
                                         href={`${ENTER_URL}/models?${new URLSearchParams({ category: currentModel.category, q: currentModel.id })}`}

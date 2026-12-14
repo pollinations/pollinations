@@ -123,7 +123,7 @@ async function responsesClientForAttempt(
         secret: c.env.BETTER_AUTH_SECRET,
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
-        parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
+        parentRun: c.var.auth?.agentRun,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;

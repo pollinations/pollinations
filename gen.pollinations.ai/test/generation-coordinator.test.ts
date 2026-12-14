@@ -635,7 +635,7 @@ describe("GenerationCoordinator", () => {
                         route_path: expect.stringMatching(
                             /^\/internal\/generation\//,
                         ),
-                        message: "put: Service unavailable (10043)",
+                        message: "put: R2 error (10043)",
                         status: 500,
                     }),
                 );

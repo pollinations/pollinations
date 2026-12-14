@@ -27,6 +27,7 @@ export type CreateTestApiKeyOptions = {
     user?: CreateTestUserOptions;
     name?: string;
     type?: ApiKeyType;
+    createdVia?: string;
     expiresIn?: number;
     allowedModels?: string[] | null;
     pollenBudget?: number | null;
@@ -77,7 +78,7 @@ export async function createTestApiKey(opts: CreateTestApiKeyOptions = {}) {
         accountPermissions: opts.accountPermissions,
         questPollenOnly: opts.questPollenOnly,
         metadata: opts.metadata,
-        defaultCreatedVia: "test",
+        defaultCreatedVia: opts.createdVia ?? "test",
     });
 
     if (type === "publishable" && testPollenBudget != null) {

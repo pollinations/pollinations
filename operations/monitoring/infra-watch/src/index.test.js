@@ -85,6 +85,8 @@ async function fake(input, init = {}) {
         return new Response(null, { status: world.enter });
     }
     if (url.pathname === "/models/status") {
+        if (world.statusDown)
+            return new Response("unavailable", { status: 503 });
         const regular = url.searchParams.get("traffic") === "regular";
         return Response.json({ data: regular ? world.regular : world.rows });
     }
@@ -130,6 +132,22 @@ async function fake(input, init = {}) {
         return world.early
             ? Response.json({ data: world.early })
             : new Response("unavailable", { status: 503 });
+    if (url.pathname.endsWith("/infra_watch_request_limit.json"))
+        return world.refused
+            ? Response.json({ data: world.refused })
+            : new Response("unavailable", { status: 503 });
+    // Cloudflare's Workers invocation analytics.
+    if (url.hostname === "api.cloudflare.com") {
+        world.memoryQuery = JSON.parse(init.body).query;
+        if (!world.memory) return new Response("unavailable", { status: 503 });
+        return Response.json({
+            data: {
+                viewer: {
+                    accounts: [{ workersInvocationsAdaptive: world.memory }],
+                },
+            },
+        });
+    }
     if (url.pathname.endsWith("/infra_watch_signups.json"))
         return world.signups
             ? Response.json({ data: world.signups })
@@ -202,6 +220,8 @@ beforeEach(async () => {
         signIn: { returned: 40, completed: 38 },
         early: [],
         d1: [],
+        memory: [],
+        refused: [],
         enter: 200,
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
@@ -298,6 +318,59 @@ it("shows configured fallback routes even when they receive no eligible attempts
     expect(card.text).toContain(
         `Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
     );
+});
+
+it("posts the day before from one 24-hour read, and no card for a primary-weak model", async () => {
+    const stub = watch();
+    const route = (provider, ok, total, fallback_used) => ({
+        ...row(ok, total),
+        is_rollup: 0,
+        provider,
+        fallback_used,
+    });
+    world.rows = [
+        { ...row(64, 64), fallback_rescues: 38 },
+        route("openrouter", 26, 102, false),
+        route("deepinfra", 38, 38, true),
+    ];
+    // A new Watch only starts its day.
+    await checks(stub, 3);
+    expect(posted()).toHaveLength(0);
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await stored(stub, "daily")).toEqual({ day: today });
+    // The first check of the next UTC day posts the day before.
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", { day: "2026-12-10" }),
+    );
+    // Discord refuses it first: the card waits, with the numbers it read.
+    world.fails = () => true;
+    await stub.check();
+    expect((await stored(stub, "daily")).card).toBeTruthy();
+    world.rows = [row(64, 64)];
+    world.fails = () => false;
+    await stub.check();
+    const [daily] = posted();
+    expect(posted()).toHaveLength(1);
+    expect(daily.text).toContain("DAILY · 10 Dec");
+    expect(daily.text).toContain("FALLBACK SAVED IT");
+    expect(daily.text).toMatch(/a\/model +38 +59%/);
+    expect(await stored(stub, "daily")).toEqual({ day: today });
+    // A card Discord still refused at the next midnight goes out first.
+    world.rows = [{ ...row(64, 64), fallback_rescues: 38 }];
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", {
+            day: "2026-12-11",
+            card: { text: "waiting card", color: 0 },
+        }),
+    );
+    await stub.check();
+    expect(
+        posted()
+            .slice(1)
+            .map((p) => p.text.slice(0, 30)),
+    ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
+    expect(posted()[2].text).toContain("DAILY · 11 Dec");
+    expect(await stored(stub, "daily")).toEqual({ day: today });
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
@@ -2113,5 +2186,166 @@ it.each(["gen", "analytics"])(
         expect(open[source]).toBeDefined();
         expect(open["gpu:flux"]).toBeUndefined();
         await settle(stub);
+    },
+);
+
+it("opens a memory card on the first kill Cloudflare reports, keeps it while Cloudflare can't say, turns it red on repeats, and closes it once the window is clean", async () => {
+    const stub = watch();
+    const KEY = "memory:pollinations-gen-production";
+    const card = async () => (await stored(stub, "state")).open?.[KEY];
+    const kill = (minute) => ({
+        sum: { requests: 1 },
+        dimensions: {
+            datetimeMinute: `2026-12-11T16:${minute}:00Z`,
+            scriptName: "pollinations-gen-production",
+            scriptVersion: "0a1b2c3d",
+        },
+    });
+    await stub.check();
+    expect(await card()).toBeUndefined();
+    expect(world.memoryQuery).toContain('status: "exceededMemory"');
+    expect(world.memoryQuery).toContain(
+        '["pollinations-gen-production","pollinations-enter-production"]',
+    );
+    world.memory = [kill("06")];
+    await stub.check();
+    const { messageId } = await card();
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.color).toBe(0xd85a30);
+    expect(post.text).toContain("OUT OF MEMORY: gen Worker");
+    expect(post.text).toContain("pollinations-gen-production");
+    expect(post.text).toContain("0a1b2c3d");
+    world.memory = null;
+    await stub.check();
+    expect((await card()).messageId).toBe(messageId);
+    // Two more within 10 minutes: the same card, now red.
+    world.memory = [kill("06"), kill("09"), kill("11")];
+    await stub.check();
+    expect(posts(INFRA)).toHaveLength(1);
+    const red = edits(messageId).at(-1);
+    expect(red.color).toBe(0xe24b4a);
+    expect(red.text).toContain("3 invocations in 30 min");
+    world.memory = [];
+    await stub.check();
+    await settle(stub);
+    expect(await card()).toBeUndefined();
+    expect(edits(messageId).at(-1).color).toBe(GREEN);
+    expect(edits(messageId).at(-1).text).toMatch(
+        /3 invocations.*Detected.*Escalated.*Recovered.*No memory failures/s,
+    );
+    expect(posts(INFRA)).toHaveLength(1);
+});
+
+it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {
+    const stub = watch();
+    const lockout = async () => (await stored(stub, "state")).open?.lockout;
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('stuck', 'stuck', 's@test.example', 1, 1), ('busy', 'busy', 'b@test.example', 1, 1)",
+    ).run();
+    // Requests still running, one long one among them, and holds past the hour.
+    const hold = (user, i, age) =>
+        env.DB.prepare(
+            "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+        )
+            .bind(`${user}-${age}-${i}`, user, now - age)
+            .run();
+    for (let i = 0; i < 4; i++) await hold("busy", i, 30);
+    await hold("busy", 4, 20 * 60);
+    for (let i = 0; i < 5; i++) await hold("busy", i, 2 * 60 * 60);
+    world.refused = [
+        { user_id: "busy", refusals: 80 },
+        { user_id: "stuck", refusals: 12 },
+    ];
+    await stub.check();
+    expect(await lockout()).toBeUndefined();
+    // A killed Worker's holds, 20 minutes on.
+    for (let i = 0; i < 5; i++) await hold("stuck", i, 20 * 60);
+    await stub.check();
+    const card = await lockout();
+    expect(card.info.accounts.map((a) => a.user_id)).toEqual(["stuck"]);
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.color).toBe(0xd85a30);
+    expect(post.text).toContain("POSSIBLE LOCKOUT: paid request limit");
+    expect(post.text).toContain("12 refusals in 30 min");
+    world.refused = null;
+    await stub.check();
+    expect(await lockout()).toBeDefined();
+    // The 30-minute refusal window ends while the holds still block the account.
+    world.refused = [];
+    await stub.check();
+    expect((await lockout()).messageId).toBe(card.messageId);
+    expect(edits(card.messageId).at(-1).text).toContain("holds still active");
+    await env.DB.prepare(
+        "DELETE FROM wallet_hold WHERE user_id = 'stuck'",
+    ).run();
+    await stub.check();
+    await settle(stub);
+    expect(await lockout()).toBeUndefined();
+    expect(edits(card.messageId).at(-1).color).toBe(GREEN);
+
+    const recovered = edits(card.messageId).at(-1).text;
+    expect(recovered).toMatch(
+        /RECOVERED.*POSSIBLE LOCKOUT.*stuck.*12 refusals.*Incident updates.*Detected.*Updated.*🟢 .*Recovered.*Lasted/s,
+    );
+    expect(posts(INFRA)).toHaveLength(1);
+});
+
+it("alerts on sustained loss of either feed and recovers them independently", async () => {
+    const stub = watch();
+    world.memory = null;
+    world.refused = null;
+    await checks(stub, 2);
+    expect(posts(INFRA)).toHaveLength(0);
+    await checks(stub, 2);
+    expect(posts(INFRA)).toHaveLength(2);
+    const { memoryFeed, holdsFeed } = (await stored(stub, "state")).open;
+    for (const post of posts(INFRA)) {
+        expect(post.content).toBe(MAINTAINERS);
+        expect(post.text).toContain("MONITOR BLIND");
+    }
+    world.memory = [];
+    await stub.check();
+    expect(edits(memoryFeed.messageId).at(-1).text).toContain(
+        "Data access restored",
+    );
+    expect((await stored(stub, "state")).open.holdsFeed).toBeDefined();
+    world.refused = [];
+    await stub.check();
+    expect(edits(holdsFeed.messageId).at(-1).color).toBe(GREEN);
+    expect(posts(INFRA)).toHaveLength(2);
+});
+
+it.each([true, false])(
+    "pings once during a shared Tinybird outage (lockout pipe recovers with analytics: %s)",
+    async (recovers) => {
+        const stub = watch();
+        world.statusDown = true;
+        world.refused = null;
+        await checks(stub, 4);
+        await settle(stub);
+        const { open } = await stored(stub, "state");
+        expect(open.analytics).toBeDefined();
+        expect(open.holdsFeed).toBeUndefined();
+        expect(posts(INFRA)).toHaveLength(1);
+        expect(posts(INFRA)[0].content).toBe(MAINTAINERS);
+        expect(posts(INFRA)[0].text).toContain("lockout checks");
+        world.statusDown = false;
+        if (recovers) world.refused = [];
+        await stub.check();
+        await settle(stub);
+        const current = (await stored(stub, "state")).open;
+        expect(current.analytics).toBeUndefined();
+        if (recovers) {
+            expect(current.holdsFeed).toBeUndefined();
+            expect(posts(INFRA)).toHaveLength(1);
+            return;
+        }
+        expect(current.holdsFeed).toBeDefined();
+        expect(posts(INFRA)).toHaveLength(2);
+        expect(posts(INFRA)[1].content).toBe(MAINTAINERS);
+        expect(posts(INFRA)[1].text).toContain("MONITOR BLIND: lockout checks");
     },
 );

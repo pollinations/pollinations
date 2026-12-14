@@ -2,6 +2,7 @@ import type { WorkspaceClient } from "@cloudflare/computer";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { truncate } from "./truncate.ts";
 
 const SERVER_INSTRUCTIONS =
     "A private, persistent computer with two tools: bash and javascript. " +
@@ -37,7 +38,6 @@ export const HOME = "/workspace";
 export const JAVASCRIPT_BACKEND = "javascript";
 
 const TMP_DIR = "/tmp";
-const MAX_OUTPUT_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT_MS = 60_000;
 
 /** `onExec` runs once per call whose command started: the billable fact. */
@@ -159,9 +159,4 @@ function formatOutput(result: {
     }
     if (result.exitCode !== 0) parts.push(`[exit code ${result.exitCode}]`);
     return parts.join("\n");
-}
-
-function truncate(text: string): string {
-    if (text.length <= MAX_OUTPUT_BYTES) return text;
-    return `${text.slice(0, MAX_OUTPUT_BYTES)}\n[output truncated]`;
 }

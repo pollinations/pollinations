@@ -89,6 +89,7 @@ export async function stagingRequest(
         ...config,
         clientId: STAGING_GATE.clientId,
         allowTeam: true,
+        prompt: "select_account",
         additionalLogoutOrigin: STAGING_WORKERS.enter,
     });
     const response = await auth.handle(request);

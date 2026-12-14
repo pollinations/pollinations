@@ -82,6 +82,7 @@ describe("Pollinations OAuth", () => {
             "https://kpi.pollinations.ai/auth/callback",
         );
         expect(location.searchParams.get("scope")).toBe("openid profile email");
+        expect(location.searchParams.has("prompt")).toBe(false);
         expect(location.searchParams.has("budget")).toBe(false);
         expect(location.searchParams.has("expiry")).toBe(false);
         expect(location.searchParams.has("models")).toBe(false);

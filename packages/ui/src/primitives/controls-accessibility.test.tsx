@@ -39,22 +39,8 @@ describe("shared control accessibility", () => {
         expect(gate).toContain("Team access");
         expect(gate).toContain("Continue with Google");
         expect(gate).not.toContain("Sign in with GitHub");
-        const issuer = { cancelHref: "https://pollinations.dev" };
-        const google = renderToStaticMarkup(
-            <DashboardSignIn {...props} issuer={issuer} />,
-        );
-        expect(google).toContain("Sign in with Google");
-        expect(google).not.toContain("Open staging");
-        const confirm = renderToStaticMarkup(
-            <DashboardSignIn
-                {...props}
-                issuer={{ ...issuer, email: "team@example.com" }}
-            />,
-        );
-        expect(confirm).toContain("team@example.com");
-        expect(confirm).toContain("Open staging");
-        expect(confirm).toContain('href="https://pollinations.dev"');
-        expect(confirm).not.toContain("Sign in with Google");
+        expect(gate).not.toContain("Open staging");
+        expect(gate.match(/<button /g)).toHaveLength(1);
         const admin = renderToStaticMarkup(
             <DashboardSignIn appName="Economics" onSignIn={vi.fn()} />,
         );

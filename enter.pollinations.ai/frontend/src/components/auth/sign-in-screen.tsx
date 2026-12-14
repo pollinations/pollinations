@@ -1,9 +1,5 @@
 import { Button, OutageNotice, XIcon } from "@pollinations/ui";
-import {
-    DashboardSignIn,
-    GitHubSignInButton,
-    GoogleSignInButton,
-} from "@pollinations/ui/auth";
+import { GitHubSignInButton, GoogleSignInButton } from "@pollinations/ui/auth";
 import type { ReactNode } from "react";
 import { authClient } from "../../auth.ts";
 import { useSocialSignIn } from "../../hooks/use-social-sign-in.ts";
@@ -18,7 +14,6 @@ export function SignInScreen({
     children,
     onCancel,
     googleOnly = false,
-    stagingOrigin,
     callbackURL,
 }: {
     title: string;
@@ -27,7 +22,6 @@ export function SignInScreen({
     children?: ReactNode;
     onCancel?: () => void;
     googleOnly?: boolean;
-    stagingOrigin?: string;
     callbackURL?: string;
 }) {
     const { signIn, signingInWith, error } = useSocialSignIn(callbackURL);
@@ -42,20 +36,6 @@ export function SignInScreen({
             <AuthFlowScreen title={title} subject={subject} footnote="help">
                 <OutageNotice retrying />
             </AuthFlowScreen>
-        );
-    }
-    if (stagingOrigin) {
-        return (
-            <DashboardSignIn
-                appName="Staging"
-                audience="team"
-                onSignIn={() => void signIn("google")}
-                isPending={signingInWith === "google"}
-                issuer={{
-                    cancelHref: stagingOrigin,
-                    error: error ?? undefined,
-                }}
-            />
         );
     }
     return (

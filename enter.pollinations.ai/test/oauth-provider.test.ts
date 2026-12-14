@@ -430,15 +430,98 @@ test("requires a team session for Enter and restricts renewal to its exact origi
     expect((await gate("/auth/enter/check")).status).toBe(403);
 });
 
+test("only the registered staging callback can request direct Google sign-in", async () => {
+    const start = await gate("/auth/login");
+    const url = new URL(start.headers.get("Location") || "");
+    const request = () =>
+        SELF.fetch(url, {
+            headers: { Accept: "text/html" },
+            redirect: "manual",
+        });
+    url.searchParams.set("redirect_uri", REDIRECT_URI);
+    const invalid = await request();
+    expect(invalid.headers.get("Location")).not.toContain(
+        "accounts.google.com",
+    );
+    url.searchParams.set("client_id", CLIENT_ID);
+    const dashboard = await request();
+    expect(
+        new URL(dashboard.headers.get("Location") || "", BASE).pathname,
+    ).toBe("/app/sign-in");
+});
+
+test.for(["cancelled", "unverified"] as const)(
+    "a %s Google sign-in returns to staging without a team session",
+    async (reason, { googleSessionToken: _google, mocks }) => {
+        await mocks.enable("google", "tinybird");
+        const start = await gate("/auth/login");
+        const authorization = await SELF.fetch(
+            start.headers.get("Location") || "",
+            {
+                headers: {
+                    Accept: "text/html",
+                    "Sec-Fetch-Mode": "navigate",
+                    "Sec-Fetch-Site": "cross-site",
+                },
+                redirect: "manual",
+            },
+        );
+        expect(authorization.status).toBe(302);
+        const google = new URL(
+            authorization.headers.get("Location") || "",
+            BASE,
+        );
+        expect(google.origin).toBe("https://accounts.google.com");
+        const callback = new URL(google.searchParams.get("redirect_uri") || "");
+        callback.searchParams.set(
+            "state",
+            google.searchParams.get("state") || "",
+        );
+        if (reason === "cancelled")
+            callback.searchParams.set("error", "access_denied");
+        else {
+            mocks.google.state.user.emailVerified = false;
+            callback.searchParams.set("code", "test-code");
+        }
+        const denied = await SELF.fetch(callback, {
+            headers: {
+                Cookie: authorization.headers.get("Set-Cookie") || "",
+                Accept: "text/html",
+            },
+            redirect: "manual",
+        });
+        const target = new URL(denied.headers.get("Location") || "", BASE);
+        expect(target.origin + target.pathname).toBe(
+            `${stagingOrigin}/auth/callback`,
+        );
+        const result = await gate(target.href, {
+            headers: {
+                Cookie: start.headers.get("Set-Cookie")?.split(";")[0] ?? "",
+            },
+        });
+        expect(result.headers.get("Location")).toBe(
+            reason === "cancelled"
+                ? `${stagingOrigin}/?auth_error=cancelled`
+                : `${stagingOrigin}/?auth_error=team_required`,
+        );
+        expect(result.headers.get("Set-Cookie")).not.toContain(
+            "pollinations_session=",
+        );
+    },
+);
+
 test.for(["admin", "team", "user,team", "user"])(
     "checks %s through the staging gate and keeps dashboard privileges separate",
-    async (role, { googleSessionToken: sessionToken }) => {
+    async (role, { googleSessionToken: sessionToken, mocks }) => {
+        await mocks.enable("google", "tinybird");
         const db = drizzle(env.DB);
         await db
             .update(schema.user)
             .set({ role })
             .where(eq(schema.user.email, "test@example.com"));
-        const start = await gate("/auth/login");
+        const start = await gate(
+            "/auth/login?return_to=%2Fauth%2Fenter%3Fnext%3Dkeys",
+        );
         const flow = start.headers.get("Set-Cookie")?.split(";")[0];
         if (!flow) throw new Error("Missing staging OAuth flow");
         const url = new URL(start.headers.get("Location") || "");
@@ -448,13 +531,42 @@ test.for(["admin", "team", "user,team", "user"])(
         expect(url.searchParams.get("scope")).toBe("openid profile email");
         expect(url.searchParams.get("code_challenge_method")).toBe("S256");
         const enterCookie = `better-auth.session_token=${sessionToken}`;
+        expect(url.searchParams.get("prompt")).toBe("select_account");
         const authorization = await SELF.fetch(url, {
-            headers: { Cookie: enterCookie, Accept: "text/html" },
+            headers: {
+                ...(role === "admin" ? {} : { Cookie: enterCookie }),
+                Accept: "text/html",
+            },
             redirect: "manual",
         });
-        const callback = await confirmDashboardAccount(
-            authorization,
-            enterCookie,
+        expect(authorization.status).toBe(302);
+        const google = new URL(
+            authorization.headers.get("Location") || "",
+            BASE,
+        );
+        expect(google.origin).toBe("https://accounts.google.com");
+        expect(google.searchParams.get("prompt")).toBe("select_account");
+        const googleCallback = new URL(
+            google.searchParams.get("redirect_uri") || "",
+        );
+        expect(googleCallback.href).toBe(`${BASE}/api/auth/callback/google`);
+        googleCallback.searchParams.set(
+            "state",
+            google.searchParams.get("state") || "",
+        );
+        googleCallback.searchParams.set("code", "test-code");
+        const complete = await SELF.fetch(googleCallback, {
+            headers: {
+                Cookie: authorization.headers.get("Set-Cookie") || "",
+                Accept: "text/html",
+            },
+            redirect: "manual",
+        });
+        expect(complete.status).toBe(302);
+        const callback = new URL(complete.headers.get("Location") || "", BASE);
+        expect(callback.pathname).toBe("/auth/callback");
+        expect(callback.searchParams.get("state")).toBe(
+            url.searchParams.get("state"),
         );
         expect(callback.origin).toBe(stagingOrigin);
         const result = await gate(callback.href, { headers: { Cookie: flow } });
@@ -469,6 +581,9 @@ test.for(["admin", "team", "user,team", "user"])(
             );
             return;
         }
+        expect(result.headers.get("Location")).toBe(
+            `${stagingOrigin}/auth/enter?next=keys`,
+        );
         if (!session) throw new Error("Missing staging session");
         const headers = { Cookie: session };
         const enter = await gate("/auth/enter?next=keys", { headers });

@@ -65,6 +65,7 @@ export type PollinationsAuthConfig = {
     clientId: string;
     sessionSecret: string;
     allowTeam?: boolean;
+    prompt?: "select_account";
     additionalLogoutOrigin?: string;
     baseUrl?: string;
     fetch?: typeof fetch;
@@ -291,6 +292,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         );
         loginUrl.searchParams.set("code_challenge_method", "S256");
         loginUrl.searchParams.set("scope", "openid profile email");
+        if (config.prompt) loginUrl.searchParams.set("prompt", config.prompt);
 
         return redirect(loginUrl.toString(), [
             cookie(
@@ -326,6 +328,8 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             return authError("invalid_state");
         }
         if (error) {
+            if (config.allowTeam && error === "login_required")
+                return authError("team_required");
             return authError(
                 error === "access_denied" ? "cancelled" : "invalid_state",
             );

@@ -4,8 +4,6 @@ import { useColorMode } from "../../primitives/ColorModeToggle.tsx";
 import { Eyebrow } from "../../primitives/Eyebrow.tsx";
 import { InlineLink } from "../../primitives/InlineLink.tsx";
 import {
-    ArrowRightIcon,
-    CheckIcon,
     GoogleIcon,
     LockIcon,
     RefreshIcon,
@@ -47,7 +45,6 @@ export function DashboardSignIn({
     audience = "admin",
     isPending = false,
     sessionError,
-    issuer,
 }: {
     appName: string;
     /** Presentation only. The Worker enforces access. */
@@ -55,13 +52,11 @@ export function DashboardSignIn({
     onSignIn: () => void;
     isPending?: boolean;
     sessionError?: string | null;
-    /** Only Enter supplies a verified Google email. Team membership is checked on return. */
-    issuer?: { email?: string; cancelHref: string; error?: string };
 }) {
     // Auth modals carry no theme switch; they follow the saved or system mode.
     useColorMode();
     const code =
-        issuer || typeof window === "undefined"
+        typeof window === "undefined"
             ? null
             : new URLSearchParams(window.location.search).get("auth_error");
     const error = sessionError
@@ -71,10 +66,6 @@ export function DashboardSignIn({
           : null;
     const shownError = isPending ? null : error;
     if (audience === "team") {
-        const verified = issuer?.email;
-        const heading =
-            shownError?.title ??
-            (verified ? "Open staging?" : issuer ? "Team sign-in" : appName);
         const blocked = shownError === signInErrors.team_required;
         return (
             <Surface
@@ -115,49 +106,26 @@ export function DashboardSignIn({
                         size="page"
                         className="polli:text-brand-dark polli:sm:text-lg"
                     >
-                        {verified
-                            ? "Google account verified"
-                            : "Private environment"}
+                        Private environment
                     </Eyebrow>
                     <Heading
                         as="h1"
                         size="display"
                         className={
-                            shownError || issuer
+                            shownError
                                 ? "polli:mt-4 polli:font-body polli:text-[clamp(2rem,12vw,6.5rem)] polli:leading-none polli:font-bold polli:tracking-tight polli:text-brand-dark"
                                 : "polli:mt-3 polli:font-body polli:text-[clamp(3rem,20vw,10rem)] polli:leading-none polli:font-bold polli:tracking-tight polli:text-brand-dark"
                         }
                     >
-                        {heading}
+                        {shownError?.title ?? appName}
                     </Heading>
-                    {verified && (
-                        <Text
-                            weight="medium"
-                            className="polli:mt-6 polli:max-w-full polli:text-brand-dark polli:break-all polli:sm:text-2xl"
-                        >
-                            <CheckIcon className="polli:mr-2 polli:inline-block polli:size-[1.15em] polli:rounded-full polli:border-2 polli:border-current polli:align-[-0.18em]" />
-                            {verified}
-                        </Text>
-                    )}
                     <Text
                         role={shownError ? "alert" : undefined}
                         className="polli:mt-6 polli:max-w-xl polli:text-balance polli:text-brand-dark polli:sm:text-xl"
                     >
                         {shownError?.message ??
-                            (verified
-                                ? "You can choose a test account once inside."
-                                : issuer
-                                  ? "Choose your team Google account to continue to staging."
-                                  : "Use your team Google account to access staging.")}
+                            "Use your team Google account to access staging."}
                     </Text>
-                    {issuer?.error && (
-                        <Text
-                            role="alert"
-                            className="polli:mt-3 polli:text-brand-dark"
-                        >
-                            {issuer.error}
-                        </Text>
-                    )}
                     <Button
                         size="lg"
                         className="polli:mt-9 polli:self-start polli:whitespace-nowrap polli:gap-3 polli:bg-brand-dark polli:font-bold polli:text-ink-50 polli:hover:bg-brand-dark/90 polli:sm:px-8 polli:sm:py-4 polli:sm:text-xl polli:[.dark_&]:text-ink-950"
@@ -174,37 +142,26 @@ export function DashboardSignIn({
                             <>
                                 <RefreshIcon className="polli:size-5" /> Reload
                             </>
-                        ) : verified ? (
-                            <>
-                                Open staging{" "}
-                                <ArrowRightIcon className="polli:size-6" />
-                            </>
                         ) : (
                             <>
                                 <GoogleIcon className="polli:size-6 polli:rounded-full polli:bg-ink-50 polli:p-1 polli:[.dark_&]:bg-ink-950" />
                                 {shownError
                                     ? "Try again"
-                                    : issuer
-                                      ? "Sign in with Google"
-                                      : "Continue with Google"}
+                                    : "Continue with Google"}
                             </>
                         )}
                     </Button>
                     <InlineLink
                         className="polli:mt-6 polli:text-brand-dark! polli:sm:text-lg"
                         href={
-                            issuer?.cancelHref ??
-                            (blocked
+                            blocked
                                 ? "https://enter.pollinations.ai/account"
-                                : "https://pollinations.ai")
+                                : "https://pollinations.ai"
                         }
-                        external={!issuer}
                     >
-                        {issuer
-                            ? "Cancel"
-                            : blocked
-                              ? "Open Pollinations Account"
-                              : "Go to pollinations.ai"}
+                        {blocked
+                            ? "Open Pollinations Account"
+                            : "Go to pollinations.ai"}
                     </InlineLink>
                 </Surface>
             </Surface>

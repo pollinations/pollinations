@@ -141,15 +141,16 @@ describe("gen video duration", () => {
         );
     });
 
-    it("refuses a duration outside the model's allowed values", async () => {
+    it("--estimate refuses a duration outside the model's allowed values", async () => {
         setKeyOverride("sk_test");
         const errors = captureErrors();
         const requests = stubCatalog([veo]);
 
         await expect(
-            createVideoCommand().parseAsync(["waves", "--duration", "5"], {
-                from: "user",
-            }),
+            createVideoCommand().parseAsync(
+                ["waves", "--duration", "5", "--estimate"],
+                { from: "user" },
+            ),
         ).rejects.toThrow();
 
         expect(requests).toHaveLength(1);
@@ -159,14 +160,21 @@ describe("gen video duration", () => {
         );
     });
 
-    it("refuses a duration below the model's minimum", async () => {
+    it("--estimate refuses a duration below the model's minimum", async () => {
         setKeyOverride("sk_test");
         const errors = captureErrors();
         stubCatalog([happywan]);
 
         await expect(
             createVideoCommand().parseAsync(
-                ["waves", "--model", "alibaba/happywan", "--duration", "1"],
+                [
+                    "waves",
+                    "--model",
+                    "alibaba/happywan",
+                    "--duration",
+                    "1",
+                    "--estimate",
+                ],
                 { from: "user" },
             ),
         ).rejects.toThrow();
@@ -202,7 +210,7 @@ describe("gen video duration", () => {
         );
     });
 
-    it("sends a duration the model accepts", async () => {
+    it("sends a duration the model accepts without a catalog lookup", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-video-duration-"));
         process.chdir(folder);
         setKeyOverride("sk_test");
@@ -212,11 +220,34 @@ describe("gen video duration", () => {
                 ["waves", "--duration", "6"],
                 { from: "user" },
             );
-            const generation = requests.find((url) => url.includes("/video/"));
-            expect(generation).toBeDefined();
+            // One request, straight to generation: no per-model check in CLI.
+            expect(requests).toHaveLength(1);
+            expect(requests[0]).toContain("/video/");
             expect(
-                new URLSearchParams(generation?.split("?")[1]).get("duration"),
+                new URLSearchParams(requests[0].split("?")[1]).get("duration"),
             ).toBe("6");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
+    it("leaves per-model duration validation to the API on generation", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-video-duration-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        const requests = stubCatalog([veo]);
+        try {
+            // 5 s is outside veo's allowed set; the CLI sends it unchanged.
+            await createVideoCommand().parseAsync(
+                ["waves", "--duration", "5"],
+                { from: "user" },
+            );
+            expect(requests).toHaveLength(1);
+            expect(requests[0]).toContain("/video/");
+            expect(
+                new URLSearchParams(requests[0].split("?")[1]).get("duration"),
+            ).toBe("5");
         } finally {
             process.chdir(originalCwd);
             rmSync(folder, { recursive: true });

@@ -16,22 +16,33 @@ export const FIRST_PARTY_APP_KEY_IDS: readonly string[] = [
     "S43dqgKr3939Is9pr2Vroe9RGohvpn9i",
 ];
 
-// A key a user gave another app at sign-in, or a key that key created
-// (it inherits the app as originAppKeyId).
-export function isThirdPartyAppKey(
-    apiKey:
-        | {
-              byopClientKeyId?: string | null;
-              metadata?: Record<string, unknown>;
-          }
-        | undefined,
-): boolean {
-    const appKeyId =
-        apiKey?.byopClientKeyId ?? apiKey?.metadata?.originAppKeyId;
-    if (typeof appKeyId === "string") {
-        return !FIRST_PARTY_APP_KEY_IDS.includes(appKeyId);
-    }
-    return apiKey?.metadata?.createdVia === "redirect-auth";
+const isOurApp = (id: unknown) =>
+    typeof id === "string" && FIRST_PARTY_APP_KEY_IDS.includes(id);
+
+type AppBoundKey =
+    | { byopClientKeyId?: string | null; metadata?: Record<string, unknown> }
+    | undefined;
+
+// The app a key was given to. A key created by another key names its own
+// client id, so only the app it inherited counts.
+export function appKeyIdOf(apiKey: AppBoundKey): string | undefined {
+    const app = apiKey?.metadata?.createdByApiKeyId
+        ? apiKey.metadata.originAppKeyId
+        : apiKey?.byopClientKeyId;
+    return typeof app === "string" ? app : undefined;
+}
+
+// A key a user gave another app at sign-in, or a key such a key created.
+export function isThirdPartyAppKey(apiKey: AppBoundKey): boolean {
+    const byop = apiKey?.byopClientKeyId;
+    const meta = apiKey?.metadata ?? {};
+    const fromApp =
+        byop ||
+        meta.originAppKeyId ||
+        meta.createdVia === "redirect-auth" ||
+        meta.originCreatedVia === "redirect-auth";
+    if (!fromApp) return false;
+    return !isOurApp(appKeyIdOf(apiKey)) || (byop != null && !isOurApp(byop));
 }
 
 /** Connectors and Computer act on the user's own accounts and files. */

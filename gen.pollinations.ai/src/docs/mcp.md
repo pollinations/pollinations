@@ -301,8 +301,9 @@ needs a positive balance and returns 402 otherwise; `initialize` and
 `tools/list` stay free.
 
 An MCP server can only use models and account features allowed by the caller's
-key. A key an app received when a user signed in to it can't use Connectors or
-Computer; only Pollinations' own apps can. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
+key. Keys an app received when a user signed in to it, and keys those keys
+create, can't use Connectors or Computer; your own keys, the polli CLI and
+Open WebUI can. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
 [API key settings](https://enter.pollinations.ai/keys). See
 [Authentication](https://gen.pollinations.ai/docs/tag/authentication) for key
 types and security guidance.

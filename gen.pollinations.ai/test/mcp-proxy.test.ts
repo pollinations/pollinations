@@ -7,7 +7,6 @@ import {
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import {
     APP_KEY_ACCOUNT_REFUSAL,
-    FIRST_PARTY_APP_KEY_IDS,
     PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
@@ -935,27 +934,32 @@ test.for(["composio", "computer"])(
     },
 );
 
-// A key the user gave an app at sign-in, or a key it created, binds the key
-// to that app. Mark one as the consent screen and key creation would.
-async function bindKeyToApp(
-    created: { id: string; metadata: Record<string, unknown> },
-    appKeyId: string,
-    asChild = false,
+const POLLI_CLI = "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0";
+const OPEN_WEBUI = "S43dqgKr3939Is9pr2Vroe9RGohvpn9i";
+
+// A key as the consent screen or another key would create it: the app it
+// was given to, and the protected metadata Enter sets.
+async function createAppKey(
+    byopClientKeyId: string | null,
+    metadata: Record<string, unknown>,
 ) {
+    const created = await createTestApiKey({ user: { packBalance: 1 } });
     await drizzle(env.DB)
         .update(apikeyTable)
-        .set(
-            asChild
-                ? {
-                      metadata: JSON.stringify({
-                          ...created.metadata,
-                          originAppKeyId: appKeyId,
-                      }),
-                  }
-                : { byopClientKeyId: appKeyId },
-        )
+        .set({
+            byopClientKeyId,
+            metadata: JSON.stringify({ ...created.metadata, ...metadata }),
+        })
         .where(eq(apikeyTable.id, created.id));
+    return created;
 }
+
+const signIn = { createdVia: "redirect-auth" };
+const childOf = (parent: Record<string, unknown>) => ({
+    createdVia: "api",
+    createdByApiKeyId: "parent-key",
+    ...parent,
+});
 
 function callMcp(serverId: string, authorization: string) {
     return SELF.fetch(`https://gen.pollinations.ai/mcp/${serverId}`, {
@@ -969,24 +973,25 @@ function callMcp(serverId: string, authorization: string) {
 }
 
 test.for(["composio", "computer"])(
-    "refuses %s to keys an app got at sign-in",
+    "refuses %s to keys an app got at sign-in and the keys they create",
     async (serverId) => {
-        const keyless = await createTestApiKey({
-            createdVia: "redirect-auth",
-            user: { packBalance: 1 },
-        });
-        const app = await createTestApiKey({
-            createdVia: "redirect-auth",
-            user: { packBalance: 1 },
-        });
-        await bindKeyToApp(app, "third-party-app");
-        const child = await createTestApiKey({
-            createdVia: "api",
-            user: { packBalance: 1 },
-        });
-        await bindKeyToApp(child, "third-party-app", true);
+        const keys = await Promise.all([
+            createAppKey(null, signIn),
+            createAppKey("third-party-app", signIn),
+            createAppKey(null, childOf({ originAppKeyId: "third-party-app" })),
+            createAppKey(null, childOf({ originCreatedVia: "redirect-auth" })),
+            // A child naming our app as its own client still isn't ours.
+            createAppKey(POLLI_CLI, {
+                ...childOf({ originAppKeyId: "third-party-app" }),
+                createdVia: "redirect-auth",
+            }),
+            createAppKey(POLLI_CLI, {
+                ...childOf({ originCreatedVia: "redirect-auth" }),
+                createdVia: "redirect-auth",
+            }),
+        ]);
 
-        for (const { key, userId } of [keyless, app, child]) {
+        for (const { key, userId } of keys) {
             const response = await callMcp(serverId, key);
             expect(response.status).toBe(403);
             const text = await response.text();
@@ -1001,20 +1006,17 @@ test.for(["composio", "computer"])(
 );
 
 test("lets Pollinations' own apps and an app key's agents use Computer", async () => {
-    const ours = await createTestApiKey({
-        createdVia: "redirect-auth",
-        user: { packBalance: 1 },
-    });
-    await bindKeyToApp(ours, FIRST_PARTY_APP_KEY_IDS[1]);
-    const response = await callMcp("computer", ours.key);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain(`computer:${ours.userId}:`);
+    for (const { userId, key } of await Promise.all([
+        createAppKey(POLLI_CLI, signIn),
+        createAppKey(OPEN_WEBUI, signIn),
+        createAppKey(null, childOf({ originAppKeyId: POLLI_CLI })),
+    ])) {
+        const response = await callMcp("computer", key);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain(`computer:${userId}:`);
+    }
 
-    const theirs = await createTestApiKey({
-        createdVia: "redirect-auth",
-        user: { packBalance: 1 },
-    });
-    await bindKeyToApp(theirs, "third-party-app");
+    const theirs = await createAppKey("third-party-app", signIn);
     const run = await signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: theirs.id,

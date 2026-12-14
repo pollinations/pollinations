@@ -28,6 +28,20 @@ export function multipartUploadError(status: 400 | 413, message: string) {
     return Object.assign(new Error(message), { status });
 }
 
+/** A response body's chunks; stopping early or failing cancels the stream. */
+export async function* readChunks(body: ReadableStream<Uint8Array>) {
+    const reader = body.getReader();
+    try {
+        while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) return;
+            yield chunk.value;
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+}
+
 /**
  * Streams one file into R2 in 8 MiB parts, hashing it on the way. A
  * `destination` writes generated media straight to its own key.

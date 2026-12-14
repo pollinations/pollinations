@@ -20,6 +20,7 @@ import { rewriteJsonDataUrls } from "./json-inputs.ts";
 import {
     multipartUploadError,
     putStagedMultipartUpload,
+    readChunks,
     readMultipart,
     stageFile,
 } from "./multipart-upload.ts";
@@ -723,7 +724,7 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         if (!response.body)
             throw new Error("Refusing to store empty generated media");
         const { bytes } = await stageFile(
-            response.body as unknown as AsyncIterable<Uint8Array>,
+            readChunks(response.body),
             this.env.MEDIA_BUCKET,
             Infinity,
             { key: id, options },

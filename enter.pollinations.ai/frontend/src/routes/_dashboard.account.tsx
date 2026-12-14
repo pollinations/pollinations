@@ -28,7 +28,6 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
-import { config } from "../config.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -74,9 +73,7 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
-            window.location.href = config.isolatedStaging
-                ? "/account"
-                : "/news";
+            window.location.href = "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
             setSignOutError("Couldn’t sign out. Please try again.");
@@ -84,15 +81,11 @@ function AccountPage() {
         }
     }
 
-    const identity = (
+    return (
         <>
-            <Section
-                title={
-                    config.isolatedStaging ? "Staging test account" : "Profile"
-                }
-            >
+            <Section title="Profile">
                 <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-center gap-4">
+                    <div className="flex items-center gap-4">
                         {user.image ? (
                             <img
                                 src={user.image}
@@ -104,11 +97,7 @@ function AccountPage() {
                                 className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-theme-bg-subtle text-theme-text-muted"
                                 aria-hidden="true"
                             >
-                                {config.isolatedStaging ? (
-                                    <GoogleIcon className="h-7 w-7" />
-                                ) : (
-                                    <GitHubIcon className="h-7 w-7" />
-                                )}
+                                <GitHubIcon className="h-7 w-7" />
                             </div>
                         )}
                         <div className="min-w-0">
@@ -131,28 +120,13 @@ function AccountPage() {
                         className="shrink-0 self-start sm:self-center"
                         onClick={() => void handleSignOut()}
                     >
-                        {isSigningOut
-                            ? "Signing out…"
-                            : config.isolatedStaging
-                              ? "Sign out of test account"
-                              : "Sign out"}
+                        {isSigningOut ? "Signing out…" : "Sign out"}
                     </Button>
                 </Surface>
-                {config.isolatedStaging && (
-                    <Text size="sm" tone="muted">
-                        You’ll keep your team access to staging.
-                    </Text>
-                )}
             </Section>
 
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}
-        </>
-    );
-    if (config.isolatedStaging) return identity;
 
-    return (
-        <>
-            {identity}
             <Await
                 promise={profile}
                 fallback={

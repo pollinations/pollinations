@@ -1,7 +1,5 @@
 import { AuthModalLoading } from "@pollinations/ui/auth";
-import { StagingBar } from "@shared/staging-bar.tsx";
 import { useRouterState } from "@tanstack/react-router";
-import { config } from "../../config.ts";
 import { PageLoading } from "./dashboard-loading.tsx";
 import { DashboardShell } from "./dashboard-shell.tsx";
 
@@ -45,17 +43,6 @@ export function DashboardPending() {
             ),
         }),
     });
-    if (config.isolatedStaging) {
-        return dashboardReady ? (
-            <PageLoading titles={[pathname === "/keys" ? "Keys" : "Account"]} />
-        ) : (
-            <AuthModalLoading
-                title="Pollinations"
-                subject={<StagingBar />}
-                message="Checking your session…"
-            />
-        );
-    }
     const titles = pageTitles[pathname];
     if (!titles) {
         const title = authTitles[pathname];

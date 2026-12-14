@@ -3,8 +3,6 @@ import { isBannedLoginError } from "@shared/auth/ban.ts";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { authClient } from "../auth.ts";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
-import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
-import { config } from "../config.ts";
 import { pageTitle } from "../page-meta.ts";
 
 export const Route = createFileRoute("/error")({
@@ -41,16 +39,6 @@ function ErrorPage() {
     // a reused link); account-state errors still apply to the signed-in user.
     if (session?.user && !isBanned && !isStagingInviteOnly && !linkError)
         return <Navigate to="/" replace />;
-
-    if (config.isolatedStaging && !isBanned) {
-        return (
-            <SignInScreen
-                title="Sign-in interrupted"
-                description="Please try signing in again."
-                callbackURL={`${config.baseUrl}/account`}
-            />
-        );
-    }
 
     // "Sign in to Pollinations" opens the sentence; the error line finishes it.
     const message = isBanned

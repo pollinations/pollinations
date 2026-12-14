@@ -109,8 +109,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     useScrollLock(isDrawerOpen);
 
     useEffect(() => {
-        // The root keeps the staging title across sign-in and dashboard loads.
-        if (config.isolatedStaging) return;
         const meta = pageMeta(location.pathname);
         if (!meta) return;
         document.title = meta.title;

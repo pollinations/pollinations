@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
+import { enterPages } from "./staging-pages.mjs";
 
 // Explicit opt-in live checks. Never follow redirects to a different account.
 async function check(url, status = 200, options = {}) {
@@ -17,8 +18,14 @@ async function check(url, status = 200, options = {}) {
 
 const { enter, gen, media } = STAGING_WORKERS;
 const gate = "https://pollinations.dev/auth/enter";
-const page = await check(enter, 302);
-assert.equal(page.headers.get("location"), `${gate}?next=account`);
+for (const path of enterPages) {
+    const signedOut = await check(enter + path, 302);
+    assert.equal(
+        signedOut.headers.get("location"),
+        `${gate}?next=${path.slice(1)}`,
+    );
+    assert.match(signedOut.headers.get("cache-control") ?? "", /no-store/);
+}
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });
 await check(login, 403, { method: "POST", headers: { Origin: "null" } });
@@ -58,6 +65,8 @@ if (process.argv.includes("--login")) {
     }
     for (const [next, path] of [
         ["/keys", "/keys"],
+        ["/activity", "/activity"],
+        ["/api/auth/sign-out", "/account"],
         ["//example.org", "/account"],
     ]) {
         const reload = await check(
@@ -65,11 +74,6 @@ if (process.argv.includes("--login")) {
             302,
         );
         assert.equal(reload.headers.get("location"), enter + path);
-    }
-    for (const path of ["account", "keys"]) {
-        const signedOut = await check(`${enter}/${path}`, 302);
-        assert.equal(signedOut.headers.get("location"), `${gate}?next=${path}`);
-        assert.match(signedOut.headers.get("cache-control") ?? "", /no-store/);
     }
     assert.match(
         await (await check(gate)).text(),

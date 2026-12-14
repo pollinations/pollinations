@@ -6,6 +6,7 @@ import {
 import { parseSigned, serialize, serializeSigned } from "hono/utils/cookie";
 import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
 import { STAGING_WORKERS } from "../../../shared/public-urls";
+import { enterPages } from "../deployment/staging-pages.mjs";
 
 // Only this short-lived proof crosses hosts. Both Better Auth sessions stay host-only.
 const passName = "__Secure-staging_enter";
@@ -151,7 +152,7 @@ export async function stagingRequest(
             const path =
                 page === "invite"
                     ? "error?error=staging_is_invite-only"
-                    : page === "keys" || page === "error"
+                    : page !== null && enterPages.includes(`/${page}`)
                       ? page
                       : "account";
             headers.set("Location", `${STAGING_WORKERS.enter}/${path}`);

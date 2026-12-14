@@ -210,10 +210,9 @@ function deployApi(name) {
             ],
         }),
     };
-    copyFileSync(
-        resolve(import.meta.dirname, "preview.mjs"),
-        resolve(dist, "preview.mjs"),
-    );
+    for (const file of ["preview.mjs", "staging-pages.mjs"]) {
+        copyFileSync(resolve(import.meta.dirname, file), resolve(dist, file));
+    }
     deploy(dist, config);
 }
 

@@ -1,6 +1,7 @@
 // Copied beside the Vite entry point. Keep payments, provider
 // linking, and account deletion closed while testing the account dashboard.
 import worker from "./index.js";
+import { dashboardPaths, enterPages } from "./staging-pages.mjs";
 
 export * from "./index.js";
 
@@ -75,10 +76,9 @@ async function dashboard(request, env, ctx, pass) {
     const url = new URL(request.url);
     if (url.origin !== env.BETTER_AUTH_URL) return;
     const { pathname, search } = url;
-    // Keep direct sign-in links on the same two destinations as OAuth callbacks.
     if (request.method === "GET" && pathname === "/sign-in") {
-        const target =
-            url.searchParams.get("next") === "/keys" ? "/keys" : "/account";
+        const next = url.searchParams.get("next");
+        const target = dashboardPaths.includes(next) ? next : "/account";
         return Response.redirect(new URL(target, url), 302);
     }
     const headers = {
@@ -88,10 +88,11 @@ async function dashboard(request, env, ctx, pass) {
     };
     if (pathname === "/auth/logout" && !search && request.method === "POST")
         return signOutOfStaging(request, env, ctx, headers);
-    const page = ["/", "/account", "/keys", "/error"].includes(pathname);
+    const page = enterPages.includes(pathname);
     if (request.method === "GET") {
         if (
             pathname.startsWith("/assets/") ||
+            /^\/(?:payment-icons|brand-logos)\/[\w.-]+\.svg$/.test(pathname) ||
             /^\/(?:favicon[\w.-]*|apple-touch-icon[\w.-]*|manifest\.webmanifest)$/.test(
                 pathname,
             )
@@ -151,26 +152,20 @@ async function dashboard(request, env, ctx, pass) {
         const invite =
             pathname === "/error" &&
             url.searchParams.get("error") === "staging_is_invite-only";
-        const next = invite
-            ? "invite"
-            : pathname === "/keys" || pathname === "/error"
-              ? pathname.slice(1)
-              : "account";
+        const next = invite ? "invite" : pathname.slice(1);
         return new Response(null, {
             status: 302,
             headers: { ...headers, Location: `${gate}?next=${next}` },
         });
     }
     if (page) {
-        if (pathname === "/")
-            return Response.redirect(new URL("/account", url), 302);
         const asset = await env.DASHBOARD.fetch(request);
         const response = new Response(asset.body, asset);
         for (const [name, value] of Object.entries(headers))
             response.headers.set(name, value);
         response.headers.set(
             "Content-Security-Policy",
-            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} ${gate}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} ${gate} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
         );
         return response;
     }
@@ -181,15 +176,17 @@ async function dashboard(request, env, ctx, pass) {
     const input = await request.json().catch(() => null);
     if (input?.provider !== "google" && input?.provider !== "github")
         return new Response(null, { status: 403, headers });
-    // Enter's normal login returns to /sign-in?next=… . Only forward
-    // the two known dashboard destinations, never a caller-supplied URL.
+    // Only return to a known dashboard page on this Enter origin.
     const target = URL.parse(input.callbackURL);
-    const keys =
-        target?.origin === url.origin &&
-        (target.pathname === "/keys" ||
-            (target.pathname === "/sign-in" &&
-                target.searchParams.get("next") === "/keys"));
-    const callbackURL = url.origin + (keys ? "/keys" : "/account");
+    const next =
+        target?.pathname === "/sign-in"
+            ? target.searchParams.get("next")
+            : target?.pathname;
+    const callbackURL =
+        url.origin +
+        (target?.origin === url.origin && dashboardPaths.includes(next)
+            ? next
+            : "/account");
     const post = new Request(request, {
         body: JSON.stringify({ provider: input.provider, callbackURL }),
     });

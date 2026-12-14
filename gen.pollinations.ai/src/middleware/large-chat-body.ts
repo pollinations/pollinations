@@ -1,8 +1,9 @@
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
     getRegistryModelDefinition,
     resolveModelName,
 } from "@shared/registry/registry.ts";
+import { inputIdKey, storedInputId } from "@shared/stored-input.ts";
 import { JSONParser } from "@streamparser/json";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -204,18 +205,12 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
 
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
         const user = c.var.auth.requireUser();
-        // An app's key keeps its inputs apart from the account's other apps.
-        const appKeyId = c.var.auth.apiKey?.byopClientKeyId ?? null;
         const match =
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
             );
-        if (!match) {
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
-        }
         if (
+            !match ||
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
             (type === "video_url" && !match[1].startsWith("video/"))
@@ -225,30 +220,25 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             });
         }
         const bytes = Buffer.from(match[2], "base64");
-        const id = createHmac("sha256", c.env.BETTER_AUTH_SECRET)
-            .update("chat-input\0")
-            .update(user.id)
-            .update("\0")
-            .update(appKeyId ?? "")
-            .update("\0")
-            .update(match[1])
-            .update("\0")
-            .update(bytes)
-            .digest("hex");
-        // Media skips the bytes of a file it already has, and records it in
-        // the library again in case an earlier attempt stopped before that.
-        const upload = await c.env.MEDIA.upload(new Blob([bytes]).stream(), {
+        if (!bytes.byteLength)
+            throw new HTTPException(400, {
+                message: "Invalid inline media data URL",
+            });
+        const id = storedInputId(
+            inputIdKey(
+                c.env.BETTER_AUTH_SECRET,
+                user.id,
+                c.var.auth.apiKey?.byopClientKeyId ?? null,
+            ),
+            match[1],
+            createHash("sha256").update(bytes).digest("hex"),
+        );
+        return c.env.MEDIA.storeInput(
             id,
-            contentType: match[1],
-            size: bytes.byteLength,
-            uploadedBy: user.id,
-            keyType: "chat-input",
-            // Lists the input in the account's library, so the owner can
-            // delete it and account deletion removes it.
-            userId: user.id,
-            appKeyId,
-        });
-        return upload.url;
+            new Blob([bytes]).stream(),
+            bytes.byteLength,
+            match[1],
+        );
     });
 
     const headers = new Headers(c.req.raw.headers);

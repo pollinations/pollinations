@@ -32,10 +32,8 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -75,7 +73,11 @@ import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
-import type { SimpleAudioQuery } from "./generation-handlers.ts";
+import {
+    mediaBodyLimit,
+    type SimpleAudioQuery,
+    urlOnlyBodyLimit,
+} from "./generation-handlers.ts";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -4567,6 +4569,14 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
+    // resolveModel parses the body before auth, so cap it first: JSON speech
+    // requests at the URL-only limit, uploads at the media limit.
+    .use("*", (c, next) =>
+        (c.req.path.includes("/speech") ? urlOnlyBodyLimit : mediaBodyLimit)(
+            c,
+            next,
+        ),
+    )
     .use("*", auth(), balance)
     .post(
         "/voice-changer",
@@ -5109,17 +5119,6 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
-            },
-        }),
-        // resolveModel parses the multipart body into memory, so the cap
-        // comes first. 50 MB of audio, like the voice changer and isolator
-        // uploads, plus room for the multipart fields.
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Transcription audio must be 50 MB or smaller.",
-                });
             },
         }),
         resolveModel("generate.audio", {

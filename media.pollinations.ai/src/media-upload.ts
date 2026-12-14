@@ -11,11 +11,19 @@ import {
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
+import { storedInputId } from "@shared/stored-input.ts";
 import {
     deferUploadRecord,
     dropUploadMarker,
     recordUpload,
 } from "./catalog-maintenance.ts";
+import { rewriteJsonDataUrls } from "./json-inputs.ts";
+import {
+    multipartUploadError,
+    putStagedMultipartUpload,
+    readMultipart,
+    stageFile,
+} from "./multipart-upload.ts";
 
 const DEFAULT_MAX_SIZE = 100 * 1024 * 1024;
 
@@ -40,6 +48,7 @@ type MediaStorageEnv = {
     MEDIA_ORIGIN?: string;
     MEDIA_BUCKET: R2Bucket;
     MAX_FILE_SIZE: string;
+    UPLOAD_RATE_LIMITER?: RateLimit;
 };
 
 export type UnlistedMediaUpload = {
@@ -56,6 +65,63 @@ export type UnlistedMediaUpload = {
     /** Defaults to immutable: only an owner's upload can be deleted. */
     cacheControl?: string;
 };
+
+export type StoredInput = { url: string; sha256: string; contentType: string };
+
+export type IngestedPart =
+    | { kind: "field"; name: string; value: string }
+    | ({ kind: "file"; field: string } & StoredInput);
+
+type IngestError = {
+    error: { status: 400 | 413 | 429; message: string; model?: string };
+};
+
+/**
+ * The per-account cap of /upload, so uploads sent through Gen count toward
+ * it too. Checked before the body is read.
+ */
+async function uploadLimited(
+    env: MediaStorageEnv,
+    userId: string,
+    body: ReadableStream | null,
+): Promise<IngestError | undefined> {
+    if (
+        !env.UPLOAD_RATE_LIMITER ||
+        (await env.UPLOAD_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return;
+    // A body that already failed cannot turn the 429 into a 500.
+    await body?.cancel().catch(() => {});
+    return {
+        error: { status: 429, message: "Too many requests. Please slow down." },
+    };
+}
+
+/** A refused request part becomes its status; any other error propagates. */
+function ingestError(error: unknown): IngestError {
+    if (!(error instanceof Error && "status" in error)) throw error;
+    // Gen attributes the refusal to the requested model.
+    const { model } = error as { model?: string };
+    return {
+        error: {
+            status: error.status as 400 | 413,
+            message: error.message,
+            ...(model && { model }),
+        },
+    };
+}
+
+// JSON edit fields other than images: a 32,000-character prompt with room.
+const MAX_JSON_TEXT = 1024 * 1024;
+
+const INPUT_FIELDS = 50;
+// Room for a 32,000-character prompt in any script, and for an image sent
+// as a data URI string, as before uploads were stored.
+const inputFieldSize = (maxFileSize: number) =>
+    Math.max(128 * 1024, Math.ceil(maxFileSize / 3) * 4 + 1024);
+// The parts return to Gen over RPC, which carries at most 32 MiB.
+const INPUT_FIELDS_SIZE = 30 * 1024 * 1024;
+const HOUR_MS = 60 * 60 * 1000;
 
 export type UnlistedMediaUploadResult = {
     id: string;
@@ -180,6 +246,9 @@ export async function readMedia(
     // Only public file IDs are addressable. Slash-separated keys are internal storage.
     if (id.includes("/")) return null;
     const isHead = method === "HEAD";
+    // Inputs live only for their request (r2-lifecycle.json): lifecycle
+    // deletion can lag, so a read must never renew one.
+    const renew = !download && !id.startsWith("i_");
 
     // Range requests need the full size before fetching bytes, so read the
     // metadata first and ask R2 for only the wanted slice. Plain GETs keep
@@ -206,7 +275,7 @@ export async function readMedia(
             if (!ranged) return null;
             // Refresh retention when playback starts, not on every seek.
             if (
-                !download &&
+                renew &&
                 range.offset === 0 &&
                 Date.now() - meta.uploaded.getTime() >=
                     DEFAULT_R2_TTL_REFRESH_AGE_MS
@@ -228,7 +297,7 @@ export async function readMedia(
         return new Response(null, { headers });
     }
     const stored = object as R2ObjectBody;
-    if (download) return new Response(stored.body, { headers });
+    if (!renew) return new Response(stored.body, { headers });
     const body = refreshR2ObjectTtl(
         env.MEDIA_BUCKET,
         id,
@@ -390,6 +459,34 @@ async function refreshAgedMedia(
     ]);
 }
 
+/**
+ * Writes a request's input file unless a copy from the last hour exists.
+ * Each write restarts the 2-day lifecycle of the `i_` prefix, so a kept copy
+ * has at least 47 hours left. Inputs stay out of the library.
+ */
+async function storeInput(
+    env: MediaStorageEnv,
+    id: string,
+    contentType: string,
+    write: (options: R2PutOptions) => Promise<unknown>,
+): Promise<string> {
+    if (!/^i_[a-f0-9]{64}$/.test(id)) throw new Error("Invalid input ID");
+    const recent = new Date(Date.now() - HOUR_MS);
+    try {
+        await write({
+            httpMetadata: { contentType, cacheControl: "no-store" },
+            onlyIf: { uploadedBefore: recent },
+        });
+    } catch (error) {
+        // R2 takes one write a second per key: a simultaneous identical
+        // upload can fail while the other one stores the file.
+        await scheduler.wait(1000);
+        const stored = await env.MEDIA_BUCKET.head(id);
+        if (!stored || stored.uploaded < recent) throw error;
+    }
+    return mediaUrl(id, env.MEDIA_ORIGIN);
+}
+
 function generationMediaOptions(id: string, headers: Headers) {
     if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Invalid generation ID");
     const customMetadata: Record<string, string> = {
@@ -407,6 +504,35 @@ function generationMediaOptions(id: string, headers: Headers) {
         },
         customMetadata,
     };
+}
+
+/** Stages one input file while hashing it, then stores it under its `i_` id. */
+async function ingestInput(
+    env: MediaStorageEnv,
+    idKey: string,
+    file: AsyncIterable<Uint8Array>,
+    maxFileSize: number,
+    declaredType: string,
+): Promise<StoredInput> {
+    const bucket = env.MEDIA_BUCKET;
+    const staged = await stageFile(file, bucket, maxFileSize);
+    // Untyped parts reach busboy as text/plain (RFC 7578) or octet-stream;
+    // an image says what it is in its first bytes.
+    const contentType = /^(text\/plain|application\/octet-stream)?$/.test(
+        declaredType,
+    )
+        ? (detectImageMimeType(staged.head) ?? "application/octet-stream")
+        : declaredType;
+    const id = storedInputId(idKey, contentType, staged.sha256);
+    try {
+        const url = await storeInput(env, id, contentType, (options) =>
+            putStagedMultipartUpload(bucket, id, staged, options),
+        );
+        return { url, sha256: staged.sha256, contentType };
+    } finally {
+        if (staged.temporaryKey)
+            await bucket.delete(staged.temporaryKey).catch(() => {});
+    }
 }
 
 export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
@@ -461,6 +587,114 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         if (storedAt) await recordUpload(this.env, { ...params, storedAt });
         await dropUploadMarker(this.env, marker);
         return result;
+    }
+
+    /**
+     * Stores each file of a multipart generation request as it streams in,
+     * and returns the form in order with files replaced by their URLs.
+     * Nothing holds a whole file in memory.
+     */
+    async ingestMultipart(
+        body: ReadableStream<Uint8Array> | null,
+        contentType: string,
+        idKey: string,
+        userId: string,
+        limits: { fileFields: string[]; maxFiles: number; maxFileSize: number },
+    ): Promise<{ parts: IngestedPart[] } | IngestError> {
+        const limited = await uploadLimited(this.env, userId, body);
+        if (limited) return limited;
+        try {
+            const parts = await readMultipart(
+                body,
+                contentType,
+                {
+                    fieldSize: inputFieldSize(limits.maxFileSize),
+                    fields: INPUT_FIELDS,
+                    fieldsSize: INPUT_FIELDS_SIZE,
+                    files: limits.maxFiles,
+                },
+                async (field, file, info) => {
+                    if (!limits.fileFields.includes(field))
+                        throw multipartUploadError(
+                            400,
+                            `Field ${field} cannot be a file`,
+                        );
+                    return {
+                        field,
+                        ...(await ingestInput(
+                            this.env,
+                            idKey,
+                            file,
+                            limits.maxFileSize,
+                            info.mimeType,
+                        )),
+                    };
+                },
+            );
+            return {
+                parts: parts.map((part) =>
+                    part.kind === "field"
+                        ? part
+                        : { kind: "file" as const, ...part.file },
+                ),
+            };
+        } catch (error) {
+            return ingestError(error);
+        }
+    }
+
+    /**
+     * Stores each base64 data URL in a JSON request's image fields as it
+     * streams in, and returns the JSON with each one replaced by its URL.
+     * Nothing holds a whole image in memory.
+     */
+    async ingestJson(
+        body: ReadableStream<Uint8Array> | null,
+        idKey: string,
+        userId: string,
+        limits: { keys: string[]; maxFiles: number; maxFileSize: number },
+    ): Promise<{ json: string; inputs: StoredInput[] } | IngestError> {
+        if (!body)
+            return { error: { status: 400, message: "Missing JSON body" } };
+        const limited = await uploadLimited(this.env, userId, body);
+        if (limited) return limited;
+        const inputs: StoredInput[] = [];
+        try {
+            const json = await rewriteJsonDataUrls(
+                body as unknown as AsyncIterable<Uint8Array>,
+                { ...limits, maxText: MAX_JSON_TEXT },
+                async (contentType, bytes) => {
+                    const input = await ingestInput(
+                        this.env,
+                        idKey,
+                        bytes,
+                        limits.maxFileSize,
+                        contentType,
+                    );
+                    inputs.push(input);
+                    return input.url;
+                },
+            );
+            return { json, inputs };
+        } catch (error) {
+            return ingestError(error);
+        }
+    }
+
+    /** Stores a request's inline input, such as media in a large chat body. */
+    storeInput(
+        id: string,
+        body: ReadableStream<Uint8Array>,
+        size: number,
+        contentType: string,
+    ): Promise<string> {
+        return storeInput(this.env, id, contentType, async (options) => {
+            const upload = new FixedLengthStream(size);
+            await Promise.all([
+                this.env.MEDIA_BUCKET.put(id, upload.readable, options),
+                body.pipeTo(upload.writable),
+            ]);
+        });
     }
 
     get(

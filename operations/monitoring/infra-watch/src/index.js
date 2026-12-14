@@ -51,6 +51,7 @@ import {
     GEN_HEARTBEATS,
     GPU_POOLS,
     gpuPoolsMissing,
+    HOLD_TTL_SECONDS,
     jobsStale,
     lasted,
     legacyDown,
@@ -98,11 +99,12 @@ const LISTINGS_DAY_STARTS_MS = 12 * 60 * 60 * 1000;
 const CLOUDFLARE_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql";
 const CLOUDFLARE_ACCOUNT = "b6ec751c0862027ba269faf7029b2501";
 const MEMORY_WINDOW_MS = 30 * 60 * 1000;
-// One account's holds past any normal request and still counting towards
-// its limit (HOLD_TTL_SECONDS): a lookup on wallet_hold_user_created.
+// One account's holds aged 10 to 20 minutes (STRANDED_HOLD_SECONDS to
+// HOLD_TTL_SECONDS), still counting towards its limit: a lookup on
+// wallet_hold_user_created.
 const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest
     FROM wallet_hold
-    WHERE user_id = ? AND created_at > unixepoch() - 3600
+    WHERE user_id = ? AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
         AND created_at <= unixepoch() - ${STRANDED_HOLD_SECONDS}`;
 
 const getJson = (url) =>
@@ -811,8 +813,9 @@ export class Watch extends DurableObject {
     }
 
     // The accounts refused at the paid request limit in the last 30 minutes,
-    // plus accounts on the open card. A refusal ages out before a hold
-    // expires. Check D1 before declaring a quiet account recovered.
+    // plus accounts on the open card. An account can drop out of Tinybird's
+    // top results while its holds still count, so check D1 before declaring a
+    // quiet account recovered.
     async lockouts(previous = []) {
         const refused = await this.tinybird("infra_watch_request_limit");
         if (!refused) return { rows: null, source: "Tinybird" };

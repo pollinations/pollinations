@@ -71,6 +71,31 @@ const VIDEO_FRAME_LIMITS = [
 ] as const satisfies readonly (readonly [ImageModelName, number, number?])[];
 
 describe("video frame capabilities", () => {
+    it.each([
+        ["bytedance/seedance-2.0", 3],
+        ["bytedance/seedance-2.5", 10],
+        ["alibaba/wan-3.0", 5],
+        ["minimax/minimax-h3-max", 3],
+    ] as const)("limits %s to %i reference audio clips", (model, limit) => {
+        const clips = Array.from(
+            { length: limit },
+            (_, i) => `https://example.com/${i}.mp3`,
+        );
+        const params = {
+            model,
+            reference_images: ["https://example.com/photo.jpg"],
+        };
+        expect(
+            ImageParamsSchema.parse({ ...params, reference_audios: clips })
+                .reference_audios,
+        ).toEqual(clips);
+        const result = ImageParamsSchema.safeParse({
+            ...params,
+            reference_audios: [...clips, "https://example.com/extra.mp3"],
+        });
+        expect(result.error?.issues[0]?.path).toEqual(["reference_audios"]);
+    });
+
     it.each(["reference_images", "reference_videos", "reference_audios"])(
         "rejects Seedance Flash frames combined with %s before dispatch",
         (field) => {
@@ -105,20 +130,37 @@ describe("video frame capabilities", () => {
         expect(parse("black-forest-labs/flux-3-max").success).toBe(false);
     });
 
-    // The ratios each model accepted before the registry held these lists:
-    // params.ts checks for MiniMax and Gemini Omni, adapter checks for the
-    // rest. Every other model accepts all ratios except 2:1.
-    const H3_MAX = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+    it.each([
+        "kwaivgi/kling-v3.0-std",
+        "kwaivgi/kling-v3.0-pro",
+        "kwaivgi/kling-v3.0-pro:azure",
+        "kwaivgi/kling-v4.0-flash",
+    ])("%s keeps accepting ignored ratios with a start frame", (model) => {
+        for (const aspectRatio of ASPECT_RATIOS) {
+            const result = ImageParamsSchema.safeParse({
+                model,
+                image: ["https://example.com/start.png"],
+                aspectRatio,
+            });
+            expect(result.success, aspectRatio).toBe(aspectRatio !== "2:1");
+        }
+    });
+
+    // The ratios accepted without a start frame before the registry held these lists.
+    const WIDESCREEN = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
     const RECRAFT = ["1:1", "4:3", "3:4", "16:9", "9:16", "adaptive"];
     it.each([
+        ["kwaivgi/kling-v3.0-std", ["16:9", "9:16", "1:1"]],
+        ["kwaivgi/kling-v3.0-pro", ["16:9", "9:16", "1:1"]],
+        ["kwaivgi/kling-v4.0-flash", WIDESCREEN],
+        ["prunaai/p-video-2-pro-replace", []],
+        ["prunaai/p-video-2-pro-lipsync", []],
+        ["prunaai/p-video-upscale", []],
         ["minimax/minimax-h3", ["16:9"]],
-        ["minimax/minimax-h3-max", H3_MAX],
-        ["minimax/minimax-h3-max-turbo", H3_MAX],
+        ["minimax/minimax-h3-max", WIDESCREEN],
+        ["minimax/minimax-h3-max-turbo", WIDESCREEN],
         ["google/gemini-omni-1.2-flash", ["16:9", "9:16"]],
-        [
-            "black-forest-labs/flux-3-max",
-            ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
-        ],
+        ["black-forest-labs/flux-3-max", WIDESCREEN],
         [
             "black-forest-labs/flux-3.1-video",
             ["21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"],

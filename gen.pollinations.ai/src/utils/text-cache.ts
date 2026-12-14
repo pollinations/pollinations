@@ -257,8 +257,7 @@ export async function getCachedResponse<TEnv extends TextCacheEnv>(
     });
 }
 
-// A stream is relayed as it arrives; only its cache copy grows with its length
-// and chunk count, so an outsized stream is relayed but not cached.
+// Relay oversized SSE responses without caching them.
 const MAX_CACHED_STREAM_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_STREAM_CHUNKS = 32_768;
 

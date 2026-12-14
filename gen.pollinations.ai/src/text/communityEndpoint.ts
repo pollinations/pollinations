@@ -39,9 +39,8 @@ export const communityEndpointFetch: typeof fetch = async (input, init) => {
     }
 };
 
-// A community answer or error is read whole, and JSON.parse can need ~20x a
-// hostile body's size, so it stays small: 2 MiB is twice the largest billable
-// answer (200k completion tokens). A successful stream is parsed per event.
+// Whole JSON answers and errors get a smaller cap: JSON.parse can need ~20x a
+// hostile body's size in memory.
 const MAX_COMMUNITY_JSON_BYTES = 2 * 1024 * 1024;
 
 export function limitCommunityBody(

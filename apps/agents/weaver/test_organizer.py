@@ -433,7 +433,8 @@ class RewardFieldTest(unittest.TestCase):
         issue = {"closed": False, "labels": {"nodes": []}}
         for response, is_pr in (({}, True), ({"node": None}, True), ({"node": {"fieldValueByName": None, "content": None}}, True),
                                 ({"node": {"content": issue}}, False), ({"node": {"fieldValueByName": None, "content": {}}}, True),
-                                ({"node": {"fieldValueByName": None, "content": {"closed": False}}}, False)):
+                                ({"node": {"fieldValueByName": None, "content": {"closed": False}}}, False),
+                                ({"node": {"fieldValueByName": {}, "content": {"closed": False}}}, True)):
             with self.subTest(response=response), patch.multiple(manager, IS_PULL_REQUEST=is_pr, DRY_RUN=False), \
                  patch.object(manager, "graphql_request", return_value=response) as gql, self.assertRaises(SystemExit):
                 manager.reward_on_board("item", {"id": "Reward"}, "major")

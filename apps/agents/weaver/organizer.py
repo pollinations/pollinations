@@ -412,7 +412,10 @@ def reward_on_board(item_id: str, field: dict, tier: str) -> Optional[float]:
     labels = {label["name"].upper() for label in content.get("labels", {}).get("nodes", [])}
     if content["closed"] or labels & (UNPAID_ISSUE_LABELS | {"QUEST"}):
         return None
-    if (node["fieldValueByName"] or {}).get("number") is not None:
+    # Only an explicit null is an empty Reward.
+    if node["fieldValueByName"] is not None:
+        if node["fieldValueByName"].get("number") is None:
+            fail(f"Unreadable Reward on #{ISSUE_NUMBER}")
         return node["fieldValueByName"]["number"]
     amount = TIER_REWARDS[item_kind()][tier]
     mutation = """

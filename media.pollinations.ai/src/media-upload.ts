@@ -48,6 +48,7 @@ type MediaStorageEnv = {
     MEDIA_ORIGIN?: string;
     MEDIA_BUCKET: R2Bucket;
     MAX_FILE_SIZE: string;
+    UPLOAD_RATE_LIMITER?: RateLimit;
 };
 
 export type UnlistedMediaUpload = {
@@ -72,8 +73,29 @@ export type IngestedPart =
     | ({ kind: "file"; field: string } & StoredInput);
 
 type IngestError = {
-    error: { status: 400 | 413; message: string; model?: string };
+    error: { status: 400 | 413 | 429; message: string; model?: string };
 };
+
+/**
+ * The per-account cap of /upload, so uploads sent through Gen count toward
+ * it too. Checked before the body is read.
+ */
+async function uploadLimited(
+    env: MediaStorageEnv,
+    userId: string,
+    body: ReadableStream | null,
+): Promise<IngestError | undefined> {
+    if (
+        !env.UPLOAD_RATE_LIMITER ||
+        (await env.UPLOAD_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return;
+    // A body that already failed cannot turn the 429 into a 500.
+    await body?.cancel().catch(() => {});
+    return {
+        error: { status: 429, message: "Too many requests. Please slow down." },
+    };
+}
 
 /** A refused request part becomes its status; any other error propagates. */
 function ingestError(error: unknown): IngestError {
@@ -576,8 +598,11 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         body: ReadableStream<Uint8Array> | null,
         contentType: string,
         idKey: string,
+        userId: string,
         limits: { fileFields: string[]; maxFiles: number; maxFileSize: number },
     ): Promise<{ parts: IngestedPart[] } | IngestError> {
+        const limited = await uploadLimited(this.env, userId, body);
+        if (limited) return limited;
         try {
             const parts = await readMultipart(
                 body,
@@ -626,10 +651,13 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
     async ingestJson(
         body: ReadableStream<Uint8Array> | null,
         idKey: string,
+        userId: string,
         limits: { keys: string[]; maxFiles: number; maxFileSize: number },
     ): Promise<{ json: string; inputs: StoredInput[] } | IngestError> {
         if (!body)
             return { error: { status: 400, message: "Missing JSON body" } };
+        const limited = await uploadLimited(this.env, userId, body);
+        if (limited) return limited;
         const inputs: StoredInput[] = [];
         try {
             const json = await rewriteJsonDataUrls(

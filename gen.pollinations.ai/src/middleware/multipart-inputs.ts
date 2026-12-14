@@ -38,6 +38,7 @@ export function ingestInputs(limits: {
             const result = await c.env.MEDIA.ingestJson(
                 c.req.raw.body,
                 idKey(c),
+                c.var.auth.requireUser().id,
                 {
                     keys: jsonFields,
                     maxFiles: limits.maxFiles,
@@ -69,6 +70,7 @@ export function ingestInputs(limits: {
             c.req.raw.body,
             contentType,
             idKey(c),
+            c.var.auth.requireUser().id,
             multipartLimits,
         );
         // The route raises it after tracking starts, so the refusal is

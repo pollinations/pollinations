@@ -4044,6 +4044,7 @@ describe("media.pollinations.ai", () => {
                 request.body as ReadableStream<Uint8Array>,
                 type ?? request.headers.get("content-type") ?? "",
                 idKey,
+                "user_alice",
                 limits,
             );
         }
@@ -4329,6 +4330,7 @@ describe("media.pollinations.ai", () => {
                     body,
                     rawType,
                     idKey,
+                    "user_alice",
                     limits,
                 ),
                 new Promise((resolve) => setTimeout(resolve, 2000, "hung")),
@@ -4385,7 +4387,7 @@ describe("media.pollinations.ai", () => {
             const split = await new MediaUpload(
                 createExecutionContext(),
                 env,
-            ).ingestMultipart(trickle, type, idKey, limits);
+            ).ingestMultipart(trickle, type, idKey, "user_alice", limits);
             expect(whole).toMatchObject({
                 parts: [{ contentType: "image/png" }],
             });
@@ -4550,9 +4552,46 @@ describe("media.pollinations.ai", () => {
             return new MediaUpload(createExecutionContext(), env).ingestJson(
                 body,
                 idKey,
+                "user_alice",
                 limits,
             );
         }
+
+        it("refuses an account over the upload limit before reading the body", async () => {
+            const keys: string[] = [];
+            const upload = new MediaUpload(createExecutionContext(), {
+                ...env,
+                UPLOAD_RATE_LIMITER: {
+                    async limit({ key }: { key: string }) {
+                        keys.push(key);
+                        return { success: false };
+                    },
+                },
+            });
+            let cancelled = 0;
+            const body = () =>
+                new ReadableStream<Uint8Array>({
+                    cancel() {
+                        cancelled++;
+                    },
+                });
+            const refused = { error: { status: 429 } };
+            expect(
+                await upload.ingestJson(body(), idKey, "user_alice", limits),
+            ).toMatchObject(refused);
+            expect(
+                await upload.ingestMultipart(
+                    body(),
+                    "multipart/form-data; boundary=x",
+                    idKey,
+                    "user_alice",
+                    { fileFields: ["image"], maxFiles: 4, maxFileSize: 1024 },
+                ),
+            ).toMatchObject(refused);
+            // The same bucket as /upload: one per account, whatever the key.
+            expect(keys).toEqual(["user_alice", "user_alice"]);
+            expect(cancelled).toBe(2);
+        });
 
         it("returns the top-level model with a refusal", async () => {
             const json = JSON.stringify({

@@ -6,6 +6,18 @@ const API_ROOT = "https://api.crossref.org/works";
 const MAILTO = "mailto=hello@pollinations.ai";
 const ABSTRACT_LIMIT = 8_000;
 
+function normalizeDoi(input) {
+    const doi = input.trim();
+    const resolver = /^https?:\/\/(?:dx\.)?doi\.org\/([^?#]*)/i.exec(doi);
+    if (!resolver) return doi;
+    // Only links are already URL-encoded; a bare DOI may contain a literal %.
+    try {
+        return decodeURIComponent(resolver[1]);
+    } catch {
+        throw new Error("The DOI URL contains invalid percent encoding.");
+    }
+}
+
 function cleanString(val) {
     if (!val) return "";
     return decodeEntities(stripMarkupTags(val)).replace(/\s+/g, " ").trim();
@@ -103,13 +115,11 @@ export const crossRefTools = [
                 .min(1)
                 .max(200)
                 .describe(
-                    "Digital Object Identifier (e.g. '10.1038/s41586-020-2649-2')",
+                    "Bare DOI or doi.org URL (e.g. '10.1038/s41586-020-2649-2')",
                 ),
         },
         async ({ doi }, fetchJson) => {
-            const normalizedDoi = doi
-                .trim()
-                .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+            const normalizedDoi = normalizeDoi(doi);
             const url = `${API_ROOT}/${encodeURIComponent(normalizedDoi)}?${MAILTO}`;
             const data = await fetchJson(url);
             return {

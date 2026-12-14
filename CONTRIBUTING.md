@@ -33,21 +33,16 @@ Help readers understand and use Pollinations. You can contribute by:
 
 Want to build something cool? Browse the [community apps](https://pollinations.ai/apps) or [submit your own](https://github.com/pollinations/pollinations/issues/new?template=app-submission.yml).
 
-**How it works:**
-
-1. **Propose your app idea** by creating a GitHub issue using the "SubmitApp" template
-2. Describe what you want to build and which pollinations.ai APIs you'll use
-3. Get feedback from maintainers
-4. Build your app and submit a PR
-
-Create apps using pollinations.ai APIs and get them featured. Each app lives in its own folder with clear docs. Perfect for:
+Build your app using the Pollinations APIs in your own repository or host it at a public URL. Apps can include:
 
 - Creative tools (meme generators, art tools)
 - Productivity apps (thumbnail creators, content generators)
 - Fun projects (games, quizzes)
 - Developer tools (API playgrounds, dashboards)
 
-Use the repository's app submission issue form when your app is ready for review.
+When your app is ready, submit it with the [app submission form](https://github.com/pollinations/pollinations/issues/new?template=app-submission.yml). Include a public app URL, a public repository, or both, along with a screenshot and the required Pollinations credit. The form lists the current requirements.
+
+Submissions go through automated pre-review and maintainer review. After approval, the publication workflow opens the catalog PR; you do not need to add your app to this repository or open a catalog PR yourself.
 
 ### 5. Code Contributions
 
@@ -107,8 +102,7 @@ Once your pull request is merged, you will automatically be issued the badge!
 Follow the Coding Style: Write your code using the same style and rules that the project already uses. This helps keep the code consistent and easy to read for everyone.
 
 **Code Formatting**: We use [Biome](https://biomejs.dev/) for code formatting and linting. Before submitting your PR:
-- Run `npm run format` to auto-format your code
-- Run `npm run lint` to check for issues
+- Run `npx @biomejs/biome check --write <file>` to auto-format and lint a changed file (or `npm run format:changed` for all changed files)
 - Our CI will automatically check formatting on changed files
 
 Write Clear Commit Messages: When saving your changes (committing), write messages that clearly and simply explain what you did and why.

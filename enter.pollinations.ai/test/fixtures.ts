@@ -248,12 +248,7 @@ export const test = base.extend<Fixtures>({
             .from(userTable)
             .get();
         if (!user) throw new Error("Missing fixture user");
-        await use(
-            await signSessionToken({
-                secret: env.BETTER_AUTH_SECRET,
-                userId: user.id,
-            }),
-        );
+        await use(await signSessionToken(env, user.id));
     },
     apiKey: async ({ accountToken }, use) => {
         const created = await createApiKeyViaApi(accountToken, {

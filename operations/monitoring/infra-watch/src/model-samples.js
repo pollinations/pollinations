@@ -186,7 +186,8 @@ export async function measureModel(incident, model, now, tinybird) {
         }
         timeline.push(sample);
         if (timeline.length > MAX_SAMPLES) {
-            timeline.shift();
+            const oldest = timeline.shift();
+            incident.firstSample ??= oldest;
             incident.timelineTruncated = true;
         }
         if (sample.requests == null) break;

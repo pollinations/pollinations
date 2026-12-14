@@ -327,7 +327,7 @@ export function signInFailing([{ returned, completed } = {}]) {
 // bursts of seconds, and per-model health never sees them: the first bad
 // minute opens the card, and the 30-minute window keeps that one card open
 // across bursts. `minutes` are the infra_watch_early_errors rows.
-const EARLY_MIN_FAILURES = 25;
+export const EARLY_MIN_FAILURES = 25;
 // The card is red and pings once the bursts are sustained (this many bad
 // minutes in the window) or the worst minute lost this share of its
 // requests; a lone small burst is orange and pings nobody. Of the last
@@ -372,14 +372,15 @@ export function earlyErrors(minutes) {
 // errors. The highest mean in the 330 quiet minutes on Dec 4 was 148 ms.
 // Explicit D1 overloads count on the first observation. Three completed minutes
 // allow a check to see a pair after delayed telemetry arrives.
+export const D1_SLOW_MS = 250;
 export function d1Health(minutes) {
     if (!minutes) return null;
     const overloads = total(minutes, "overloads");
     const slow = minutes.some(
         (row, i) =>
             i > 0 &&
-            row.mean_ms >= 250 &&
-            minutes[i - 1].mean_ms >= 250 &&
+            row.mean_ms >= D1_SLOW_MS &&
+            minutes[i - 1].mean_ms >= D1_SLOW_MS &&
             minuteMs(row.minute) - minuteMs(minutes[i - 1].minute) === 60_000,
     );
     if (overloads || slow)
@@ -996,7 +997,7 @@ function openRows(incident) {
             ["WINDOW", "last 3 completed minutes"],
             ["OVERLOADS", `${info.overloads} D1 calls`],
             ...(info.slow
-                ? [["LATENCY", "mean 250+ ms in consecutive minutes"]]
+                ? [["LATENCY", `mean ${D1_SLOW_MS}+ ms in consecutive minutes`]]
                 : []),
         ];
     if (kind === "SIGN_IN_FAILING")

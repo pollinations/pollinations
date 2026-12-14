@@ -102,7 +102,7 @@ function mention(owners, ids) {
 // maintainers; a community card its `owners`. parse: [] blocks @everyone,
 // roles and any user not listed.
 export function payload(
-    { text, ping, color, owners = [] },
+    { title, text, ping, color, owners = [] },
     maintainers,
     ids = {},
 ) {
@@ -114,7 +114,7 @@ export function payload(
         : mention(owners, ids);
     return {
         content,
-        embeds: [{ description: text, color }],
+        embeds: [{ ...(title && { title }), description: text, color }],
         allowed_mentions: { parse: [], users },
     };
 }

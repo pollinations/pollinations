@@ -1,0 +1,285 @@
+import {
+    COLOR,
+    D1_SLOW_MS,
+    duration,
+    EARLY_MIN_FAILURES,
+    earlyErrors,
+    MEMORY_WORKERS,
+    modelOf,
+    NO_PROVIDER,
+    pings,
+    renderCard,
+    STALE_JOBS,
+} from "./rules.js";
+
+const time = (ms) => `<t:${Math.floor(ms / 1000)}:t>`;
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const inline = (value) => `\`${String(value).replace(/[`\r\n]/g, " ")}\``;
+
+// Compare actual bad minutes, not the two overlapping lookback windows.
+// Remember covered minutes so a cleared D1 incident cannot reappear as
+// a new 30-minute burst. Never hide a separate non-database burst.
+export function groupDatabase(found, open, rows, covered = [], errors) {
+    const { d1 } = found;
+    if (d1 && open.d1?.info.burst) d1.burst = open.d1.info.burst;
+    if (!errors) return covered;
+    const previous = new Set(covered);
+    const matched = [];
+    const remaining = [];
+    for (const row of errors) {
+        const pressure = d1 && rows?.find((r) => r.minute === row.minute);
+        const underPressure =
+            pressure &&
+            (pressure.overloads > 0 ||
+                (d1.slow && pressure.mean_ms >= D1_SLOW_MS));
+        const database = row.d1_failures ?? 0;
+        const matches =
+            underPressure &&
+            database * 2 >= row.failures &&
+            row.failures >= EARLY_MIN_FAILURES;
+        if (!matches && !previous.has(row.minute)) {
+            remaining.push(row);
+            continue;
+        }
+        // A separate R2 or API burst can happen in the very same minute.
+        const other = {
+            ...row,
+            failures: row.failures - database,
+            d1_failures: 0,
+        };
+        if (other.failures >= EARLY_MIN_FAILURES) remaining.push(other);
+        if (underPressure && database) {
+            matched.push(
+                other.failures >= EARLY_MIN_FAILURES
+                    ? {
+                          ...row,
+                          failures: database,
+                          r2_failures: 0,
+                          top_route: null,
+                      }
+                    : row,
+            );
+            previous.add(row.minute);
+        }
+    }
+    const standalone = earlyErrors(remaining).early;
+    if (standalone) found.early = standalone;
+    else delete found.early;
+    if (!matched.length) return covered;
+    // Keep an earlier request alert's receipt when D1 telemetry comes in late.
+    const prior = open.early;
+    if (
+        prior?.pinged &&
+        !open.d1 &&
+        !standalone &&
+        prior.info.d1 * 2 >= prior.info.failures
+    ) {
+        open.d1 = { ...prior, kind: d1.kind, start: d1 };
+        delete open.early;
+    }
+    // Include quiet minutes for the window totals only when this is
+    // the only burst. Another alert owns any independent bad minutes.
+    const burst = earlyErrors(
+        standalone
+            ? matched
+            : errors.filter(
+                  (row) =>
+                      row.failures < EARLY_MIN_FAILURES ||
+                      matched.includes(row),
+              ),
+    ).early;
+    if (burst && (!d1.burst || burst.worst >= d1.burst.worst)) d1.burst = burst;
+    return [...previous].slice(-30);
+}
+
+export function mismatchCard({ model, declared, served }, at) {
+    return {
+        title: "Community",
+        color: 0x5796ee,
+        text: [
+            "🔵 **Review** · Model name mismatch",
+            inline(model),
+            `Requested ${inline(declared)} · Reported ${inline(served)}`,
+            "Check the model fingerprint before contacting the publisher.",
+            `Observed ${time(at)}`,
+        ].join("\n"),
+    };
+}
+
+// Only final responses count toward the failure rate. Provider attempts
+// can include retries of the same request.
+function historyLine({ at, from, state, failures, requests }) {
+    const when =
+        from != null && at - from < 300_000
+            ? `${time(from)}–${time(at)}`
+            : time(at);
+    if (requests == null) return `${when} · Data unavailable`;
+    if (!requests) return `${when} · No final requests`;
+    const rate = Math.round((100 * failures) / requests);
+    return `${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
+}
+
+export function compactCard(key, incident, options) {
+    const {
+        kind,
+        info,
+        openedAt,
+        closedAt,
+        peak,
+        timeline = [],
+        affectedAccounts,
+    } = incident;
+    const closed = closedAt != null;
+    const model = modelOf(key);
+    const data = closed ? (peak ?? info) : info;
+    let title;
+    let issue;
+    let severe = info.severe;
+    let timing = closed
+        ? `${time(openedAt)} → ${time(closedAt)} · ${duration(closedAt - openedAt)}`
+        : `Detected ${time(openedAt)}`;
+    const details = [];
+    if (model) {
+        title = "Model";
+        issue = inline(model);
+        const sample = closed
+            ? (timeline.findLast((s) => s.failures > 0) ?? timeline.at(-1))
+            : timeline.at(-1);
+        severe = sample?.failures > 0;
+        const impact = [];
+        if (
+            closed &&
+            !incident.timelineTruncated &&
+            timeline.every((s) => s.requests != null)
+        ) {
+            const total = timeline.reduce((n, s) => n + s.requests, 0);
+            const failures = timeline.reduce((n, s) => n + s.failures, 0);
+            if (total) impact.push(`**${failures}/${total} requests failed**`);
+        }
+        if (affectedAccounts)
+            impact.push(
+                `${timeline.at(-1)?.requests == null ? "At least " : ""}${count(affectedAccounts, "account")} affected`,
+            );
+        if (impact.length) details.push(impact.join(" · "));
+        const failed = sample?.routes?.filter((r) => r.failures > 0) ?? [];
+        for (const route of failed.slice(0, 3)) {
+            const name =
+                route.provider === NO_PROVIDER
+                    ? "Before provider call"
+                    : `${route.fallback ? "Fallback" : "Primary"} · ${inline(route.provider)}`;
+            details.push(
+                failed.length === 1 &&
+                    route.attempts === sample.requests &&
+                    route.failures === sample.failures
+                    ? name
+                    : `${name} · ${route.failures}/${route.attempts} attempts failed at ${time(sample.at)}`,
+            );
+        }
+        if (failed.length > 3)
+            details.push(`+${failed.length - 3} more routes`);
+        if (timeline.length) {
+            details.push("", "**Failure rate · 5-minute samples**");
+            if (incident.timelineTruncated) {
+                if (incident.firstSample)
+                    details.push(historyLine(incident.firstSample));
+                if (incident.firstSample?.at !== timeline[0].from)
+                    details.push("_Earlier samples omitted_");
+            }
+            details.push(...timeline.map(historyLine));
+        } else details.push("Waiting for the first sample");
+        if (closed) timing = `Duration · ${duration(closedAt - openedAt)}`;
+    } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
+        const burst = kind === "EARLY_ERRORS" ? info : info.burst;
+        const database =
+            kind === "D1_PRESSURE" || burst.d1 * 2 >= burst.failures;
+        const cause = info.overloads
+            ? "Overload"
+            : info.slow
+              ? "High latency"
+              : "Request failures";
+        const storage = !database && burst.r2 * 2 >= burst.failures;
+        title = database ? "Database" : storage ? "Storage" : "API";
+        issue = database
+            ? `D1 · ${cause}`
+            : storage
+              ? "R2 write failures"
+              : "Error burst";
+        severe = burst?.severe;
+        if (burst) {
+            details.push(
+                `**${count(burst.worst, "failure")} in the worst minute**`,
+            );
+            const other = burst.failures - burst.d1 - burst.r2;
+            const causes = [
+                burst.d1 && `${burst.d1} database`,
+                burst.r2 && `${burst.r2} storage`,
+                other && `${other} other`,
+            ].filter(Boolean);
+            details.push(`30 min · ${causes.join(" · ")}`);
+            if (burst.route && burst.route !== "/*")
+                details.push(`Top route · ${inline(burst.route)}`);
+            if (kind === "EARLY_ERRORS")
+                timing = `Last bad minute ${time(burst.lastAt)} · ${count(burst.bursts, "bad minute")}`;
+        }
+        if (!burst || !closed) {
+            if (info.overloads)
+                details.push(
+                    `${count(info.overloads, "overloaded D1 call")} in 3 min`,
+                );
+            if (info.slow)
+                details.push(
+                    `Mean latency ≥${D1_SLOW_MS} ms for consecutive minutes`,
+                );
+        }
+    } else if (kind === "MEMORY_EXCEEDED") {
+        title = MEMORY_WORKERS[data.worker].replace(/^./, (c) =>
+            c.toUpperCase(),
+        );
+        issue = "Out of memory";
+        details.push(
+            `**${closed ? "Peak · " : ""}${count(data.kills, "invocation")} killed in 30 min**`,
+        );
+        details.push(`128 MB limit · Last failure ${time(info.lastAt)}`);
+        if (closed)
+            timing = `${time(openedAt)} → ${time(closedAt)} · 30 min clear`;
+    } else if (kind === "LOCKOUT") {
+        title = "Paid requests";
+        issue = "Possible lockout";
+        const { accounts } = data;
+        const refusals = accounts.every((a) => a.refusals != null)
+            ? `${count(
+                  accounts.reduce((sum, a) => sum + a.refusals, 0),
+                  "refusal",
+              )} in 30 min`
+            : "Holds still active at last observation";
+        details.push(
+            `**${closed ? "Peak · " : ""}${count(accounts.length, "account")} · ${refusals}**`,
+        );
+        details.push(
+            `${count(
+                accounts.reduce((sum, a) => sum + a.holds, 0),
+                "hold",
+            )} at least 15 min old`,
+        );
+    } else if (kind === "JOB_STALE") {
+        const job = STALE_JOBS[info.job];
+        title = `Job · ${job.name}`;
+        issue = "Missing updates";
+        details.push(
+            closed
+                ? "Fresh update received"
+                : `Last update ${duration(info.ageSeconds * 1000)} ago · ${job.effect}`,
+        );
+    } else return renderCard(key, incident, options);
+    const label = closed
+        ? "🟢 **Recovered**"
+        : severe
+          ? "🔴 **Failing**"
+          : "🟠 **Degraded**";
+    return {
+        title,
+        text: [`${label} · ${issue}`, ...details, timing].join("\n"),
+        color: closed ? 0x639922 : severe ? COLOR.EARLY_ERRORS : COLOR.DEGRADED,
+        ping: incident.pinged ?? pings(incident),
+    };
+}

@@ -14,6 +14,7 @@ import {
     servedStreaks,
     WINDOW_MINUTES,
 } from "./community.js";
+import { compactCard, groupDatabase, mismatchCard } from "./compact.js";
 import {
     discordIds,
     edit,
@@ -209,6 +210,14 @@ export class Watch extends DurableObject {
     // The community cycle in flight, if any: a check never waits for it.
     cycle = null;
 
+    get compact() {
+        return this.env.COMPACT_CARDS === "1";
+    }
+
+    get drawCard() {
+        return this.compact ? compactCard : renderCard;
+    }
+
     async lastCheck() {
         return (await this.ctx.storage.get("checkedAt")) ?? null;
     }
@@ -343,7 +352,7 @@ export class Watch extends DurableObject {
         if (enter) found.enter = enter;
         const database = d1Health(d1);
         if (database) Object.assign(found, database);
-        if (early) Object.assign(found, earlyErrors(early));
+        if (early && !this.compact) Object.assign(found, earlyErrors(early));
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
@@ -462,6 +471,9 @@ export class Watch extends DurableObject {
                 }
             }
         }
+        const covered = this.compact
+            ? groupDatabase(found, open, d1, saved.coveredD1, early)
+            : null;
         const next = step({ ...saved, open }, found, now);
         const paymentClose = next.actions.find(
             (a) => a.key === "payments" && a.type === "close",
@@ -490,6 +502,11 @@ export class Watch extends DurableObject {
             }
         }
         let ai = await this.ctx.storage.get("ai");
+        // Compact database and job cards only present measured facts.
+        const needsNote = (key, kind) =>
+            investigates(key, kind) &&
+            (!this.compact ||
+                !["D1_PRESSURE", "EARLY_ERRORS", "JOB_STALE"].includes(kind));
         const reserve = () => {
             const reserved = allow(ai, now);
             if (!reserved) console.error("investigator: daily limit reached");
@@ -554,7 +571,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigates(key, incident.kind) && reserve();
+                const closing = needsNote(key, incident.kind) && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -566,7 +583,7 @@ export class Watch extends DurableObject {
                         closed: { key, incident },
                     });
                     if (!closing) return this.finish(id);
-                    const card = renderCard(key, incident, {
+                    const card = this.drawCard(key, incident, {
                         lines,
                         checking: true,
                     });
@@ -579,8 +596,8 @@ export class Watch extends DurableObject {
 
             if (action.type === "open") {
                 incident.pinged = pings(incident, next.state.open);
-                const checking = investigates(key, incident.kind) && reserve();
-                const card = renderCard(key, incident, { checking, now });
+                const checking = needsNote(key, incident.kind) && reserve();
+                const card = this.drawCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
                     // Not posted, or no readable receipt to edit it by: the
@@ -614,7 +631,7 @@ export class Watch extends DurableObject {
             }
 
             if (model) {
-                const card = renderCard(key, incident, { now });
+                const card = this.drawCard(key, incident, { now });
                 if (card.text !== incident.text) {
                     if (
                         await this.writes(() =>
@@ -640,7 +657,7 @@ export class Watch extends DurableObject {
             const due =
                 wanted &&
                 !pending &&
-                investigates(key, incident.kind) &&
+                needsNote(key, incident.kind) &&
                 reserve();
             if (due) {
                 Object.assign(incident, { noted: current, notedAt: now });
@@ -657,7 +674,7 @@ export class Watch extends DurableObject {
                     info: incident.info,
                 });
             }
-            const card = renderCard(key, incident, {
+            const card = this.drawCard(key, incident, {
                 lines: record.lines,
                 checking: pending || due,
                 now,
@@ -669,6 +686,12 @@ export class Watch extends DurableObject {
             }
         }
 
+        // A failed post must leave the matching burst eligible for retry.
+        if (covered)
+            next.state.coveredD1 =
+                found.d1 && !next.state.open.d1
+                    ? (saved.coveredD1 ?? [])
+                    : covered;
         if (notes.length) await this.ctx.storage.put("ai", ai);
         await this.ctx.storage.put("state", {
             ...next.state,
@@ -1039,11 +1062,13 @@ export class Watch extends DurableObject {
             ],
         ])
             for (const message of messages) {
+                const [incident] = message.incidents;
+                if (this.compact && incident.kind === "mismatch")
+                    Object.assign(message, mismatchCard(incident, now));
                 if (!(await post(this.env, message, webhook, linked))) {
                     rejected.add(channel);
                     continue;
                 }
-                const [incident] = message.incidents;
                 for (const k of incident.quiet) state.quiet[k] = now;
                 if (incident.kind === "listings")
                     await this.ctx.storage.put("listings", listings.saved);
@@ -1149,7 +1174,7 @@ export class Watch extends DurableObject {
         const record = await this.record(id);
         if (!record.closed) return true;
         const { key, incident } = record.closed;
-        const card = renderCard(key, incident, { lines: record.lines });
+        const card = this.drawCard(key, incident, { lines: record.lines });
         if (!(await update(this.env, id, card))) return false;
         await this.ctx.storage.put(`lines:${id}`, { ...record, done: true });
         return true;
@@ -1214,7 +1239,7 @@ export class Watch extends DurableObject {
                 lines,
                 pending: false,
             });
-            const card = renderCard(key, latest, { lines, now: Date.now() });
+            const card = this.drawCard(key, latest, { lines, now: Date.now() });
             return update(this.env, id, card);
         });
         if (!done) console.error("investigator: edit failed");

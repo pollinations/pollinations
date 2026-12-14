@@ -2355,3 +2355,111 @@ it.each([true, false])(
         expect(posts(INFRA)[1].text).toContain("MONITOR BLIND: lockout checks");
     },
 );
+
+it("compact mode groups the same D1 minute, closes on health and keeps unrelated bursts visible", async () => {
+    const stub = watch();
+    await runInDurableObject(stub, (instance) => {
+        instance.env.COMPACT_CARDS = "1";
+    });
+    const minute = "2026-12-13 16:20:00";
+    world.d1 = [{ minute, overloads: 1, mean_ms: 310 }];
+    world.early = [
+        { minute, failures: 118, d1_failures: 118, top_route: "/v1/models" },
+    ];
+    await stub.check();
+    await settle(stub);
+    expect(posted()).toHaveLength(1);
+    expect(posted()[0].text).toContain("D1 · Overload");
+    expect(posted()[0].text).toContain("118 failures");
+    expect(posted()[0].content).toBe(MAINTAINERS);
+    world.d1 = null;
+    await stub.check();
+    expect((await stored(stub, "state")).open.d1).toBeDefined();
+    world.d1 = [21, 22, 23].map((m) => ({
+        minute: `2026-12-13 16:${m}:00`,
+        mean_ms: 50,
+        overloads: 0,
+    }));
+    await checks(stub, 2);
+    await settle(stub);
+    expect(edits("m1").at(-1).text).toContain("Recovered");
+    expect(edits("m1").at(-1).text).toContain("118 failures");
+    expect(posted()).toHaveLength(1);
+    world.early.push({
+        minute: "2026-12-13 16:25:00",
+        failures: 32,
+        r2_failures: 32,
+        d1_failures: 0,
+    });
+    await stub.check();
+    expect(posted()).toHaveLength(2);
+    expect(posted()[1].text).toContain("R2 write failures");
+});
+
+it("compact model recovery keeps the sequence of observed failure rates in the same post", async () => {
+    const stub = watch();
+    await runInDurableObject(stub, (instance) => {
+        instance.env.COMPACT_CARDS = "1";
+    });
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const time = vi.spyOn(Date, "now");
+    world.rows = BAD;
+    for (const [i, n] of [60, 20, 30, 0].entries()) {
+        time.mockReturnValue(start + i * 5 * MINUTE);
+        await healthyGpuPools();
+        world.modelSample = [sample(n, n ? 1 : 0, 1), routeSample(n)];
+        await stub.check();
+    }
+    expect(posted()).toHaveLength(1);
+    const card = edits("m1").at(-1);
+    expect(card.color).toBe(GREEN);
+    expect(card.text).toMatch(
+        /110\/400 requests failed.*60%.*Detected.*20%.*Improving.*30%.*Worsening.*0%.*Recovered/s,
+    );
+    expect(card.text).not.toContain("No attempts");
+});
+
+it("compact mode preserves the first model measurement when the recent history fills up", async () => {
+    const stub = watch();
+    await runInDurableObject(stub, (instance) => {
+        instance.env.COMPACT_CARDS = "1";
+    });
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const time = vi.spyOn(Date, "now");
+    world.rows = BAD;
+    for (let i = 0; i < 15; i++) {
+        time.mockReturnValue(start + i * 5 * MINUTE);
+        await healthyGpuPools();
+        const n = i === 0 ? 99 : i === 14 ? 0 : 20;
+        world.modelSample = [sample(n, n ? 1 : 0, 1), routeSample(n)];
+        await stub.check();
+    }
+    const card = edits("m1").at(-1);
+    expect(card.text).toMatch(
+        /99%.*Detected.*samples omitted.*20%.*0%.*Recovered/s,
+    );
+    expect(card.text).not.toContain("requests failed");
+    expect(card.text.length).toBeLessThan(4096);
+});
+
+it("compact mode reuses a burst message when D1 telemetry is late and separates simultaneous storage errors", async () => {
+    const stub = watch();
+    await runInDurableObject(stub, (instance) => {
+        instance.env.COMPACT_CARDS = "1";
+    });
+    const minute = "2026-12-13 16:20:00";
+    world.early = [{ minute, failures: 100, d1_failures: 100 }];
+    await stub.check();
+    expect(posted()[0].text).toContain("Request failures");
+    world.d1 = [{ minute, overloads: 1, mean_ms: 300 }];
+    await stub.check();
+    expect(posted()).toHaveLength(1);
+    expect(edits("m1").at(-1).text).toContain("D1 · Overload");
+    world.early = [
+        { minute, failures: 140, d1_failures: 110, r2_failures: 30 },
+    ];
+    await stub.check();
+    expect(edits("m1").at(-1).text).toContain("110 failures");
+    expect(posted()).toHaveLength(2);
+    expect(posted()[1].text).toMatch(/R2 write failures.*30 failures/s);
+});

@@ -2798,6 +2798,57 @@ describe("async media jobs", () => {
     });
 });
 
+describe("stored media URL response cleanup", () => {
+    const cases = (["imageUrl", "videoUrl"] as const).flatMap((method) =>
+        [true, false].flatMap((hasLink) =>
+            [true, false].map((rejectCleanup) => ({
+                method,
+                hasLink,
+                rejectCleanup,
+            })),
+        ),
+    );
+    it.each(cases)(
+        "$method skips media bytes (link: $hasLink, failed cleanup: $rejectCleanup)",
+        async ({ method, hasLink, rejectCleanup }) => {
+            const url = "https://media.example/asset";
+            const cancel = vi.fn(async () => {
+                if (rejectCleanup) throw new Error("failed cleanup");
+            });
+            const response = new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(Uint8Array.of(1));
+                    },
+                    cancel,
+                }),
+                {
+                    headers: hasLink
+                        ? { link: `<${url}>; rel="enclosure"` }
+                        : {},
+                },
+            );
+            const read = vi
+                .spyOn(response, "arrayBuffer")
+                .mockResolvedValue(new ArrayBuffer(1));
+            fetchMock.mockResolvedValueOnce(response);
+            const result = newClient()[method]("test");
+            if (hasLink) {
+                await expect(result).resolves.toBe(url);
+            } else {
+                await expect(result).rejects.toMatchObject({
+                    code:
+                        method === "imageUrl" ? "NO_IMAGE_URL" : "NO_VIDEO_URL",
+                    message: `${method === "imageUrl" ? "Image" : "Video"} response did not include a stored media URL (rel="enclosure" Link header)`,
+                });
+            }
+            expect(fetchMock).toHaveBeenCalledOnce();
+            expect(read).not.toHaveBeenCalled();
+            expect(cancel).toHaveBeenCalledOnce();
+        },
+    );
+});
+
 describe("stored image URL", () => {
     it("returns the enclosure URL from imageUrl", async () => {
         fetchMock.mockResolvedValueOnce(

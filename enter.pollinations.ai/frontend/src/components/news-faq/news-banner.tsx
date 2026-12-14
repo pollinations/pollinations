@@ -251,14 +251,26 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
             <ul className="grid gap-3 sm:grid-cols-2">
                 {updates.map((item) => {
                     const { text, link } = itemLink(item.text);
+                    // Announced changes lead, each on its own row, until they start.
+                    const upcoming = item.date > today;
                     return (
                         <Surface
                             as="li"
                             key={`${item.date}-${item.title}`}
-                            // Announced changes lead across the row, highlighted until they start.
-                            className={`flex flex-col gap-2 ${item.date > today ? "bg-theme-bg-active sm:col-span-2" : ""}`}
+                            variant={upcoming ? "card-themed" : "card"}
+                            className={`flex flex-col gap-2 ${upcoming ? "sm:col-span-2" : ""}`}
                         >
-                            <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
+                            {upcoming ? (
+                                <Chip
+                                    size="sm"
+                                    intent="news"
+                                    className="self-start"
+                                >
+                                    {dayLabel(item.date, today)}
+                                </Chip>
+                            ) : (
+                                <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
+                            )}
                             <strong className="text-sm text-theme-text-strong">
                                 {item.emoji} {item.title}
                             </strong>

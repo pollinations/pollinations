@@ -1304,3 +1304,82 @@ test("compact paid requests distinguish the hold, detection, refusal window and 
         /<t:1920:t> · Peak of 44 refusals in 30 min\n<t:3720:t> · Lockout alert cleared$/,
     );
 });
+
+test("compact model cards retain the successful fallback and the earlier severity after recovery", () => {
+    const route = (provider, attempts, failures) => ({
+        provider,
+        attempts,
+        failures,
+        fallback: provider !== "a",
+    });
+    const recovered = {
+        at: 10 * MIN,
+        requests: 20,
+        failures: 0,
+        state: "Recovered",
+        routes: [route("a", 20, 0)],
+    };
+    const card = (routes, failures = 0) =>
+        compactCard(
+            "model:a/model",
+            opened({
+                closedAt: recovered.at,
+                openedAt: 5 * MIN,
+                timeline: [
+                    {
+                        at: 5 * MIN,
+                        requests: 20,
+                        failures,
+                        state: "Detected",
+                        routes,
+                    },
+                    recovered,
+                ],
+            }),
+        ).text;
+    const saved = card([route("a", 20, 8), route("b", 8, 0), route("c", 0, 0)]);
+    assert.match(
+        saved,
+        /🟢 Recovered.*🟡 Primary .*8\/20 failed.*🟢 Fallback 1 .*8\/8 succeeded.*🟡 .*Primary failed.*🟢 .*Recovered/s,
+    );
+    assert.doesNotMatch(saved, /🔴|Fallback 2/);
+    const retried = card([
+        route("a", 20, 8),
+        route("b", 8, 3),
+        route("c", 3, 0),
+    ]);
+    assert.match(
+        retried,
+        /0\/40 requests failed.*🔴 Fallback 1 .*3\/8 failed.*🟢 Fallback 2 .*3\/3 succeeded.*🔴 .*Fallback failed.*0\/20 customer errors/s,
+    );
+    const failed = card(
+        [route("a", 20, 8), route("b", 8, 3), route("c", 3, 2)],
+        2,
+    );
+    assert.match(
+        failed,
+        /2\/40 requests failed.*🔴 Fallback 2 .*2\/3 failed.*🔴 .*10%.*🟢 .*Recovered/s,
+    );
+});
+
+test("compact cards keep fallback numbering when the first fallback is unused", () => {
+    const incident = opened({
+        timeline: [
+            {
+                ...sample,
+                failures: 0,
+                routes: [
+                    sample.routes[0],
+                    { ...sample.routes[1], attempts: 0, failures: 0 },
+                    { ...sample.routes[2], attempts: 15, failures: 0 },
+                ],
+            },
+        ],
+    });
+    const card = compactCard("model:a/model", incident);
+    assert.match(
+        card.text,
+        /🟡 Primary errors.*🟢 Fallback 2 .*15\/15 succeeded/s,
+    );
+    assert.doesNotMatch(card.text, /Fallback 1/);
+});

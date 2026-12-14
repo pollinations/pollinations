@@ -1143,6 +1143,28 @@ function impactBadge(finalFailures, providerFailed, attempts) {
     return "⚪";
 }
 
+// A failed fallback is red even if the next fallback succeeded. Keep
+// final request counts separate from the health of individual attempts.
+function sampleSeverity(sample) {
+    if (sample?.requests == null) return 0;
+    if (sample.failures > 0) return 4;
+    if (sample.routes?.some((r) => r.fallback && r.failures > 0)) return 3;
+    if (sample.routes?.some((r) => r.failures > 0)) return 2;
+    return sample.requests > 0 ? 1 : 0;
+}
+
+export function routeBadge(sample) {
+    return ["⚪", "🟢", "🟡", "🔴", "🔴"][sampleSeverity(sample)];
+}
+
+// Keep the most severe sample even when it leaves the rolling history.
+export function worseSample(previous, sample) {
+    if (!previous) return sample;
+    const change = sampleSeverity(sample) - sampleSeverity(previous);
+    if (change) return change > 0 ? sample : previous;
+    return sample.failures > previous.failures ? sample : previous;
+}
+
 function sampleBlock(sample) {
     const {
         at,

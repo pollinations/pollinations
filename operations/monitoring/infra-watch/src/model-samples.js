@@ -3,7 +3,7 @@ import {
     getRegistryModelDefinition,
 } from "../../../../shared/registry/registry.ts";
 import { pipe } from "./investigate.js";
-import { modelCondition, NO_PROVIDER } from "./rules.js";
+import { modelCondition, NO_PROVIDER, worseSample } from "./rules.js";
 
 const MINUTE = 60_000;
 const SAMPLE_MS = 5 * MINUTE;
@@ -188,6 +188,7 @@ export async function measureModel(incident, model, now, tinybird) {
         if (timeline.length > MAX_SAMPLES) {
             const oldest = timeline.shift();
             incident.firstSample ??= oldest;
+            incident.earlierPeak = worseSample(incident.earlierPeak, oldest);
             incident.timelineTruncated = true;
         }
         if (sample.requests == null) break;

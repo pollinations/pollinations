@@ -1,4 +1,5 @@
 import {
+    AMBER,
     COLOR,
     D1_SLOW_MS,
     duration,
@@ -9,7 +10,9 @@ import {
     NO_PROVIDER,
     pings,
     renderCard,
+    routeBadge,
     STALE_JOBS,
+    worseSample,
 } from "./rules.js";
 
 const time = (ms) => `<t:${Math.floor(ms / 1000)}:t>`;
@@ -112,15 +115,21 @@ export function mismatchCard({ model, declared, served }, at) {
 
 // Only final responses count toward the failure rate. Provider attempts
 // can include retries of the same request.
-function historyLine({ at, from, state, failures, requests }) {
+function historyLine(sample) {
+    const { at, from, state, failures, requests } = sample;
+    const badge = routeBadge(sample);
     const when =
         from != null && at - from < 300_000
             ? `${time(from)}–${time(at)}`
             : time(at);
-    if (requests == null) return `${when} · Data unavailable`;
-    if (!requests) return `${when} · No final requests`;
+    if (requests == null) return `⚪ ${when} · Data unavailable`;
+    if (!requests) return `${badge} ${when} · No final requests`;
     const rate = Math.round((100 * failures) / requests);
-    return `${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
+    if (!failures && (badge === "🔴" || badge === "🟡")) {
+        const problem = badge === "🔴" ? "Fallback failed" : "Primary failed";
+        return `${badge} ${when} · ${problem} · 0/${requests} customer errors`;
+    }
+    return `${badge} ${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
 }
 
 export function compactCard(key, incident, options) {
@@ -139,6 +148,7 @@ export function compactCard(key, incident, options) {
     let title;
     let issue;
     let severe = info.severe;
+    let modelStatus;
     let timing = closed
         ? duration(closedAt - openedAt)
         : `Detected ${time(openedAt)}`;
@@ -146,10 +156,10 @@ export function compactCard(key, incident, options) {
     if (model) {
         title = "Model";
         issue = model;
-        const sample = closed
-            ? (timeline.findLast((s) => s.failures > 0) ?? timeline.at(-1))
-            : timeline.at(-1);
-        severe = sample?.failures > 0;
+        const latest = timeline.at(-1);
+        const sample = timeline.reduce(worseSample, incident.earlierPeak);
+        modelStatus = routeBadge(latest);
+        severe = modelStatus === "🔴";
         const impact = [];
         if (
             closed &&
@@ -165,27 +175,45 @@ export function compactCard(key, incident, options) {
                 `${timeline.at(-1)?.requests == null ? "At least " : ""}${count(affectedAccounts, "account")} affected`,
             );
         if (impact.length) details.push(impact.join(" · "));
-        const failed = sample?.routes?.filter((r) => r.failures > 0) ?? [];
-        for (const route of failed.slice(0, 3)) {
-            const name =
-                route.provider === NO_PROVIDER
-                    ? "Before provider call"
-                    : `${route.fallback ? "Fallback" : "Primary"} · ${inline(route.provider)}`;
-            details.push(
-                failed.length === 1 &&
-                    route.attempts === sample.requests &&
-                    route.failures === sample.failures
-                    ? name
-                    : `${name} · ${route.failures}/${route.attempts} attempts failed at ${time(sample.at)}`,
-            );
+        const routes = sample?.routes ?? [];
+        let fallback = 0;
+        const attempts = [];
+        for (const route of routes) {
+            const internal = route.provider === NO_PROVIDER;
+            const role = internal
+                ? "Before provider call"
+                : route.fallback
+                  ? `Fallback ${++fallback}`
+                  : "Primary";
+            if (!route.attempts) continue;
+            const name = internal
+                ? role
+                : `${role} · ${inline(route.provider)}`;
+            const badge = route.failures ? routeBadge(sample) : "🟢";
+            const result = route.failures
+                ? `${route.failures}/${route.attempts} failed`
+                : `${route.attempts}/${route.attempts} succeeded`;
+            attempts.push(`${badge} ${name} · ${result}`);
         }
-        if (failed.length > 3)
-            details.push(`+${failed.length - 3} more routes`);
+        if (attempts.length) {
+            details.push(
+                "",
+                `**Worst sample** · ${time(sample.at)}`,
+                ...attempts.slice(0, 4),
+            );
+            if (attempts.length > 4)
+                details.push(`+${attempts.length - 4} more routes`);
+        }
         if (timeline.length) {
-            details.push("", "**Failure rate · 5-minute samples**");
+            details.push("", "**Customer errors · 5-minute history**");
             if (incident.timelineTruncated) {
                 if (incident.firstSample)
                     details.push(historyLine(incident.firstSample));
+                if (
+                    incident.earlierPeak &&
+                    incident.earlierPeak.at !== incident.firstSample?.at
+                )
+                    details.push(historyLine(incident.earlierPeak));
                 if (incident.firstSample?.at !== timeline[0].from)
                     details.push("_Earlier samples omitted_");
             }
@@ -279,15 +307,25 @@ export function compactCard(key, incident, options) {
     } else return renderCard(key, incident, options);
     const label = closed
         ? "🟢 Recovered"
-        : severe
-          ? "🔴 Failing"
-          : "🟠 Degraded";
+        : modelStatus === "🟡"
+          ? "🟡 Primary errors"
+          : modelStatus === "⚪"
+            ? "⚪ Awaiting data"
+            : severe
+              ? "🔴 Failing"
+              : "🟠 Degraded";
     return {
         title,
         text: [boldName(issue), `${label} · ${timing}`, "", ...details].join(
             "\n",
         ),
-        color: closed ? 0x639922 : severe ? COLOR.EARLY_ERRORS : COLOR.DEGRADED,
+        color: closed
+            ? 0x639922
+            : severe
+              ? COLOR.EARLY_ERRORS
+              : modelStatus === "🟡"
+                ? AMBER
+                : COLOR.DEGRADED,
         ping: incident.pinged ?? pings(incident),
     };
 }

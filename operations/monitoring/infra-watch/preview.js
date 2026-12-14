@@ -28,31 +28,50 @@ const lockout = (refusals) =>
     lockedOut([{ holds: 5, oldest: at("09:07") / 1000, refusals }]);
 const detected = step({}, lockout(23), at("09:26"));
 const current = step(detected.state, lockout(44), at("09:38"));
-const cards = [
-    compactCard("d1", recovery.actions[0].incident),
-    compactCard("model:openai/gpt-6.3-astra", {
-        kind: "DEGRADED",
-        info: { model: "openai/gpt-6.3-astra" },
-        openedAt: at("06:14"),
-        closedAt: at("06:49"),
-        affectedAccounts: 1,
-        timeline: [
-            ["06:14", 15, 15, "Detected"],
-            ["06:19", 18, 31, "Improving"],
-            ["06:24", 1, 2, "Improving"],
-            ["06:29", 1, 2, "Still failing"],
-            ["06:34", 2, 5, "Improving"],
-            ["06:44", 2, 4, "Worsening"],
-            ["06:49", 0, 3, "Recovered"],
-        ].map(([end, failures, requests, state]) => ({
-            at: at(end),
-            from: end === "06:14" ? at("06:13") : at(end) - 300_000,
-            state,
-            requests,
+// These synthetic examples use exactly one attempt per route before
+// moving to the next one. Only the last result reaches the caller.
+function modelExample(model, samples, affectedAccounts = 0) {
+    const timeline = samples.map(([end, state, ...counts]) => ({
+        at: at(end),
+        state,
+        requests: counts[0],
+        failures: counts.at(-1),
+        routes: counts.slice(1).map((failures, index) => ({
+            provider: ["Azure", "OpenAI", "OpenRouter"][index],
+            fallback: index > 0,
+            attempts: counts[index],
             failures,
-            routes: [{ provider: "openai", attempts: requests, failures }],
         })),
-    }),
+    }));
+    return compactCard(`model:${model}`, {
+        kind: "DEGRADED",
+        info: { model },
+        affectedAccounts,
+        timeline,
+        openedAt: timeline[0].at,
+        closedAt: timeline.at(-1).at,
+    });
+}
+const cards = [
+    modelExample("example/first-fallback", [
+        ["10:00", "Detected", 20, 8, 0],
+        ["10:05", "Recovered", 20, 0],
+    ]),
+    modelExample("example/second-fallback", [
+        ["10:10", "Detected", 20, 8, 3, 0],
+        ["10:15", "Recovered", 20, 0],
+    ]),
+    modelExample(
+        "example/customer-errors",
+        [
+            ["10:20", "Detected", 20, 8, 5, 4],
+            ["10:25", "Improving", 20, 5, 2, 1],
+            ["10:30", "No customers hit", 20, 3, 0],
+            ["10:35", "Recovered", 20, 0],
+        ],
+        2,
+    ),
+    compactCard("d1", recovery.actions[0].incident),
     compactCard("lockout", current.state.open.lockout, { now: at("09:38") }),
     compactCard(
         "memory:pollinations-gen-production",

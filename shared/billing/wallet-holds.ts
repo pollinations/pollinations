@@ -16,7 +16,7 @@ export type HoldBucket = "tier" | "pack";
  * money and request slots come back on their own. A request that runs longer
  * still settles its hold.
  */
-export const HOLD_TTL_SECONDS = 600;
+export const HOLD_TTL_SECONDS = 1200;
 
 /**
  * Requests an account that has never bought a pack can run at once, across

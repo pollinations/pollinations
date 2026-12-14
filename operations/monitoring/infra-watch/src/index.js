@@ -99,7 +99,7 @@ const LISTINGS_DAY_STARTS_MS = 12 * 60 * 60 * 1000;
 const CLOUDFLARE_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql";
 const CLOUDFLARE_ACCOUNT = "b6ec751c0862027ba269faf7029b2501";
 const MEMORY_WINDOW_MS = 30 * 60 * 1000;
-// One account's holds aged five to ten minutes (STRANDED_HOLD_SECONDS to
+// One account's holds aged 10 to 20 minutes (STRANDED_HOLD_SECONDS to
 // HOLD_TTL_SECONDS), still counting towards its limit: a lookup on
 // wallet_hold_user_created.
 const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest

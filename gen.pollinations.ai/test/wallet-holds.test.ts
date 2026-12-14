@@ -143,7 +143,7 @@ describe("wallet hold ledger", () => {
         );
     });
 
-    it("stops counting a hold after 10 minutes but still settles it once", async () => {
+    it("stops counting a hold after 20 minutes but still settles it once", async () => {
         const { userId } = await account({ tier: 0.25 });
         const stale = hold(userId, "tier", 0.25);
         expect(await reserveWalletHold(db, stale)).toBe(true);
@@ -151,13 +151,13 @@ describe("wallet hold ledger", () => {
             false,
         );
         await db.run(sql`
-            UPDATE wallet_hold SET created_at = unixepoch() - 601
+            UPDATE wallet_hold SET created_at = unixepoch() - 1201
             WHERE id = ${stale.id}`);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
 
-        // A request slower than 10 minutes still pays from its own hold, once.
+        // A request slower than 20 minutes still pays from its own hold, once.
         expect(await settleWalletHold(db, userId, stale.id, 0.1)).toMatchObject(
             {
                 bucket: "tier",
@@ -235,10 +235,10 @@ describe("requests at once before the first top-up", () => {
             (userId: string, id: string) => releaseWalletHold(db, userId, id),
         ],
         [
-            "a request's hold is 10 minutes old",
+            "a request's hold is 20 minutes old",
             (_: string, id: string) =>
                 db.run(sql`
-                    UPDATE wallet_hold SET created_at = unixepoch() - 601
+                    UPDATE wallet_hold SET created_at = unixepoch() - 1201
                     WHERE id = ${id}`),
         ],
     ])("frees a slot when %s", async (_, stopCounting) => {

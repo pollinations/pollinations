@@ -2258,15 +2258,15 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
             .bind(`${user}-${i}`, user, now - age)
             .run();
     for (let i = 0; i < 4; i++) await hold("busy", i, 30);
-    await hold("busy", 4, 7 * 60);
+    await hold("busy", 4, 15 * 60);
     world.refused = [
         { user_id: "busy", refusals: 80 },
         { user_id: "stuck", refusals: 12 },
     ];
     await stub.check();
     expect(await lockout()).toBeUndefined();
-    // A killed Worker's holds, 7 minutes on.
-    for (let i = 0; i < 5; i++) await hold("stuck", i, 7 * 60);
+    // A killed Worker's holds, 15 minutes on.
+    for (let i = 0; i < 5; i++) await hold("stuck", i, 15 * 60);
     await stub.check();
     const card = await lockout();
     expect(card.info.accounts.map((a) => a.user_id)).toEqual(["stuck"]);
@@ -2283,11 +2283,11 @@ it("opens a lockout card for a refused account whose 5 holds are all old, never 
     await stub.check();
     expect((await lockout()).messageId).toBe(card.messageId);
     expect(edits(card.messageId).at(-1).text).toContain("holds still active");
-    // Past 10 minutes the holds stop counting and the account recovers.
+    // Past 20 minutes the holds stop counting and the account recovers.
     await env.DB.prepare(
         "UPDATE wallet_hold SET created_at = ? WHERE user_id = 'stuck'",
     )
-        .bind(now - 11 * 60)
+        .bind(now - 21 * 60)
         .run();
     await stub.check();
     await settle(stub);

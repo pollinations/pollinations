@@ -427,12 +427,12 @@ export function memoryKills(rows) {
 // `rows` are the accounts refused at that limit in the last 30 minutes, plus
 // accounts already alerted on, each with its `holds` older than
 // STRANDED_HOLD_SECONDS. Of 6.6 million billed
-// requests in the week to 14 Dec 2026, 1,340 ran longer than 5 minutes, so
+// requests in the week to 14 Dec 2026, 165 ran longer than 10 minutes, so
 // HOLD_LIMIT holds that old are rarely requests still running. Red at
 // LOCKOUT_SEVERE_ACCOUNTS accounts at once: the platform, not one account.
 export const HOLD_LIMIT = 5;
-export const HOLD_TTL_SECONDS = 10 * 60;
-export const STRANDED_HOLD_SECONDS = 5 * 60;
+export const HOLD_TTL_SECONDS = 20 * 60;
+export const STRANDED_HOLD_SECONDS = 10 * 60;
 const LOCKOUT_SEVERE_ACCOUNTS = 3;
 export function lockedOut(rows) {
     const accounts = rows.filter((r) => r.holds >= HOLD_LIMIT);

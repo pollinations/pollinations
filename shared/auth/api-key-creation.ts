@@ -73,10 +73,13 @@ type VerifiedClientAttribution = {
     clientId: string;
 };
 
+const INVALID_REDIRECT_URI_MESSAGE =
+    "Must be a valid URL with a scheme (e.g. https://...)";
+
 export function validateRedirectUriFormat(redirectUri: string): void {
     if (!/^[a-z][a-z0-9+\-.]*:\/\/.+/.test(redirectUri)) {
         throw new HTTPException(400, {
-            message: "Must be a valid URL with a scheme (e.g. https://...)",
+            message: INVALID_REDIRECT_URI_MESSAGE,
         });
     }
     let parsed: URL;
@@ -84,7 +87,7 @@ export function validateRedirectUriFormat(redirectUri: string): void {
         parsed = new URL(redirectUri);
     } catch {
         throw new HTTPException(400, {
-            message: "Must be a valid URL with a scheme (e.g. https://...)",
+            message: INVALID_REDIRECT_URI_MESSAGE,
         });
     }
     if (parsed.hash) {

@@ -23,9 +23,10 @@ import {
     apiKeyBudgetReservation,
     generationAccess,
 } from "../utils/generation-access.ts";
+import { mediaBodyLimit } from "./generation-handlers.ts";
 
 export const stemSeparationRoutes = new Hono<Env>()
-    .use("/alpha/audio/stem-separation", edgeRateLimit)
+    .use("/alpha/audio/stem-separation", edgeRateLimit, mediaBodyLimit)
     .use("/alpha/audio/stem-separation", auth(), balance)
     .post(
         "/alpha/audio/stem-separation",

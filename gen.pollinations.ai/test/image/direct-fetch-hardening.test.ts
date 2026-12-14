@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 
-function setImageEnv(vars: Record<string, string>) {
+function setImageEnv(vars: Partial<CloudflareBindings>) {
     syncImageEnv(vars as never, Object.keys(vars) as never);
 }
 

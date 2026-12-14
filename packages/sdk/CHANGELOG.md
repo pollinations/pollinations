@@ -10,6 +10,12 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
   matching what the API takes (#22349 by @patbing).
 - `ImageReasoningMode`, `ModelCapability` and `AuthorizeRequest` are exported
   (#22338 by @patbing).
+- `imageEdit()` accepts local files: pass a `Blob` or `File` (or a mix with
+  URLs) as `image` and the SDK sends a multipart request (#22334 by @Suraj7450).
+- `audioSpeech()` takes `responseFormat` (mp3, opus, aac, flac, wav or pcm)
+  (#22326 by @Suraj7450).
+- Transcription supports `diarized_json` with a `speakersExpected` hint
+  (#22356 by @Suraj7450).
 
 ### Fixed
 
@@ -18,6 +24,12 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
 - `embeddings()`, `decision()` and `upload()` reject a response body that is
   not an object with the typed invalid-response error (#22285, #22422 and
   #22457 by @kreggscode).
+- `model3d()` returns the stored media link from the response, like `video()`
+  (#22250 by @Suraj7450).
+- A React `rerun()` uses a fresh abort signal instead of one that was already
+  aborted, so it no longer cancels at once (#22257 by @Suraj7450).
+- Media methods share one input check, so sync and async calls reject a
+  non-string URL the same way (#22272 by @Suraj7450).
 - A JSON GET response whose body is `null` gets the typed invalid-response
   error instead of failing later on a property read (#22168 by @kreggscode).
 - Device login stops polling once the device code expires and stops at once

@@ -494,7 +494,7 @@ describe("Account Key Management API", () => {
             };
             expect(createdPub.key.startsWith("pk_")).toBe(true);
 
-            // Set account:keys permission
+            // App keys take no scopes; an old row may still carry one.
             const updateResponse = await SELF.fetch(
                 `http://localhost:3000/api/account/keys/${createdPub.id}`,
                 {
@@ -508,7 +508,11 @@ describe("Account Key Management API", () => {
                     }),
                 },
             );
-            expect(updateResponse.status).toBe(200);
+            expect(updateResponse.status).toBe(400);
+            await drizzle(env.DB)
+                .update(schema.apikey)
+                .set({ permissions: JSON.stringify({ account: ["keys"] }) })
+                .where(eq(schema.apikey.id, createdPub.id));
 
             const response = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
@@ -1125,6 +1129,47 @@ describe("Account Key Management API", () => {
                 "DELETE",
             );
             expect(response.status).toBe(200);
+        });
+
+        test("a scoped key manages an app key whatever scopes an old row stores", async ({
+            accountToken,
+        }) => {
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "scoped",
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+                pollenBudget: 5,
+            });
+            const app = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "app",
+                    type: "publishable",
+                })
+            ).json();
+            // Rows from before pk_ stopped authenticating still carry scopes
+            // and budgets that their app key never uses.
+            await drizzle(env.DB)
+                .update(schema.apikey)
+                .set({
+                    permissions: JSON.stringify({
+                        account: ["usage"],
+                        models: ["image"],
+                    }),
+                    pollenBalance: 100,
+                })
+                .where(eq(schema.apikey.id, app.id));
+            const url = `/keys/${app.id}`;
+
+            const renamed = await call(caller.key, url, "PATCH", {
+                name: "renamed",
+            });
+            expect(renamed.status).toBe(200);
+            expect(await budgetOf(caller.key)).toBe(5);
+            const scoped = await call(caller.key, url, "PATCH", {
+                allowedModels: ["text"],
+            });
+            expect(scoped.status).toBe(400);
+            expect((await call(caller.key, url, "DELETE")).status).toBe(200);
         });
 
         test("only the account owner changes an app key's redirect URLs", async ({

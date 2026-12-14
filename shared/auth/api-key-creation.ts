@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import * as schema from "../db/better-auth.ts";
 import { toModelPermissions } from "../registry/model-permissions.ts";
+import { findUsableApiKey } from "./api-key.ts";
 import { getRedirectUris, parseMetadata } from "./api-key-metadata.ts";
 import { sanitizeAuthorizeAccountPermissions } from "./authorize-config.ts";
 import { isUserBanned } from "./ban.ts";
@@ -59,10 +60,6 @@ type CreateApiKeyAuthClient = {
             name?: string | null;
             start?: string | null;
             expiresAt?: Date | null;
-        }>;
-        verifyApiKey: (args: { body: { key: string } }) => Promise<{
-            valid: boolean;
-            key?: { id?: string | null } | null;
         }>;
     };
 };
@@ -145,23 +142,17 @@ type ApiKeyDb = ReturnType<typeof drizzle<typeof schema>>;
 /**
  * Resolve a publishable app key that may act as an OAuth client_id. Rejects
  * keys that are unknown, revoked, not publishable, or owned by a banned user.
+ * A read-only lookup: an app ID is not a credential, so a login must not
+ * record it as a used key (Better Auth's verifyApiKey writes last_request).
  */
 export async function findPublishableClientKey(
-    authClient: CreateApiKeyAuthClient,
+    dbBinding: D1Database,
     db: ApiKeyDb,
     clientId: string,
 ): Promise<typeof schema.apikey.$inferSelect | null> {
     if (!clientId.startsWith("pk_")) return null;
 
-    const result = await authClient.api.verifyApiKey({
-        body: { key: clientId },
-    });
-    const keyId = result.valid ? result.key?.id : null;
-    if (!keyId) return null;
-
-    const clientKey = await db.query.apikey.findFirst({
-        where: eq(schema.apikey.id, keyId),
-    });
+    const clientKey = await findUsableApiKey({ DB: dbBinding }, clientId);
     if (!clientKey || clientKey.prefix !== "pk") return null;
     const owner = await db.query.user.findFirst({
         where: eq(schema.user.id, clientKey.referenceId),
@@ -171,7 +162,7 @@ export async function findPublishableClientKey(
 }
 
 async function validateClientRedirectBinding(
-    authClient: CreateApiKeyAuthClient,
+    dbBinding: D1Database,
     db: ApiKeyDb,
     metadata: CallerMetadata | undefined,
 ): Promise<VerifiedClientAttribution | null> {
@@ -182,7 +173,7 @@ async function validateClientRedirectBinding(
     }
 
     const clientKey = await findPublishableClientKey(
-        authClient,
+        dbBinding,
         db,
         requestedClientId,
     );
@@ -248,7 +239,7 @@ export async function createApiKeyForUser({
 }: CreateApiKeyForUserInput) {
     const db = drizzle(dbBinding, { schema });
     const attribution = await validateClientRedirectBinding(
-        authClient,
+        dbBinding,
         db,
         metadata,
     );
@@ -326,7 +317,7 @@ export async function createApiKeyForUser({
         d1Updates.pollenBalance = effectivePollenBudget;
     }
     if (expiresAt) d1Updates.expiresAt = expiresAt;
-    if (questPollenOnly) d1Updates.questPollenOnly = true;
+    if (questPollenOnly && !isPublishable) d1Updates.questPollenOnly = true;
     if (!isPublishable && attribution) {
         d1Updates.byopClientKeyId = attribution.clientId;
     }

@@ -465,13 +465,16 @@ export class Pollinations {
         );
     }
 
-    private async fetchMediaUrl(
+    private async fetchMedia<T>(
         prompt: string,
         buildUrl: () => string,
         timeout: number,
         signal: AbortSignal | undefined,
-        kind: "Image" | "Video",
-    ): Promise<string> {
+        read: (
+            response: Response,
+            storedUrl: string | undefined,
+        ) => T | Promise<T>,
+    ): Promise<T> {
         if (!prompt || typeof prompt !== "string") {
             throw new PollinationsError(
                 "Prompt is required and must be a string",
@@ -479,6 +482,7 @@ export class Pollinations {
                 400,
             );
         }
+
         return fetchWithTimeout(
             buildUrl(),
             { headers: this.getHeaders() },
@@ -489,6 +493,24 @@ export class Pollinations {
                 const storedUrl = response.headers
                     .get("link")
                     ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
+                return read(response, storedUrl);
+            },
+        );
+    }
+
+    private async fetchMediaUrl(
+        prompt: string,
+        buildUrl: () => string,
+        timeout: number,
+        signal: AbortSignal | undefined,
+        kind: "Image" | "Video",
+    ): Promise<string> {
+        return this.fetchMedia(
+            prompt,
+            buildUrl,
+            timeout,
+            signal,
+            (response, storedUrl) => {
                 void response.body?.cancel().catch(() => undefined);
                 if (!storedUrl) {
                     throw new PollinationsError(
@@ -515,32 +537,15 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<ImageResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
-        const url = this.buildImageUrl(prompt, options);
-        return fetchWithTimeout(
-            url,
-            { headers: this.getHeaders() },
+        return this.fetchMedia(
+            prompt,
+            () => this.buildImageUrl(prompt, options),
             this.imageTimeout,
             options.signal,
-            async (response) => {
-                if (!response.ok) {
-                    await this.handleErrorResponse(response);
-                }
-
+            async (response, storedUrl) => {
                 const buffer = await response.arrayBuffer();
                 const contentType =
                     response.headers.get("content-type") || "image/jpeg";
-                const storedUrl = response.headers
-                    .get("link")
-                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
-
                 return { buffer, contentType, url: storedUrl ?? "" };
             },
         );
@@ -805,33 +810,15 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<VideoResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
-        const url = this.buildVideoUrl(prompt, options);
-        return fetchWithTimeout(
-            url,
-            { headers: this.getHeaders() },
+        return this.fetchMedia(
+            prompt,
+            () => this.buildVideoUrl(prompt, options),
             this.videoTimeout,
             options.signal,
-            async (response) => {
-                if (!response.ok) {
-                    await this.handleErrorResponse(response);
-                }
-
+            async (response, storedUrl) => {
                 const buffer = await response.arrayBuffer();
                 const contentType =
                     response.headers.get("content-type") || "video/mp4";
-
-                const storedUrl = response.headers
-                    .get("link")
-                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
-
                 return { buffer, contentType, url: storedUrl };
             },
         );

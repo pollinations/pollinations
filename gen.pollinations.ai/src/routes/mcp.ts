@@ -6,7 +6,6 @@ import {
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
-import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -44,10 +43,12 @@ import { auth } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    type AccountFundsHold,
+    releaseAccountFunds,
     requireAccountFunds,
     requiresPaidBalance,
+    takeAccountKeyReservation,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
 
 function requestForMcp(
     request: Request,
@@ -127,7 +128,7 @@ async function settleUsage(
     usage: McpUsageReceipt,
     cost: number,
     startedAt: Date,
-    hold?: WalletHold,
+    hold?: AccountFundsHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
@@ -144,9 +145,7 @@ async function settleUsage(
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // Tool cost is known only after execution. Reconcile the final
-            // receipt directly instead of inventing a maximum-cost preflight.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: takeAccountKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -351,7 +350,7 @@ export const mcpRoutes = new Hono<Env>()
         // A tool call reserves its fixed price (cost × multiplier) up front;
         // a cost known only from the receipt needs a positive paid balance.
         // Free servers and tools, initialization and discovery need nothing.
-        let hold: WalletHold | undefined;
+        let hold: AccountFundsHold | undefined;
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
@@ -372,10 +371,7 @@ export const mcpRoutes = new Hono<Env>()
         const binding = c.env[server.binding] as Fetcher;
 
         const startedAt = new Date();
-        const releaseHold = async () => {
-            if (hold)
-                await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
-        };
+        const releaseHold = () => releaseAccountFunds(c, hold);
         const mcpUser = mcpUserId(
             user.id,
             c.var.auth.apiKey,

@@ -31,7 +31,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
-import { requireAccountFunds } from "../src/utils/generation-access.ts";
+import {
+    releaseAccountFunds,
+    requireAccountFunds,
+    takeAccountKeyReservation,
+} from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
@@ -1724,5 +1728,76 @@ describe("priced media and tools", () => {
             const { tierBalance } = await getUserBalance(db, userId);
             expect(tierBalance).toBeCloseTo(tier - price, 8);
         });
+    });
+});
+
+describe("fixed-price account funds", () => {
+    it("reserves the key budget and releases an unused reservation once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = {
+            env,
+            var: {
+                auth: {
+                    user: { id: userId },
+                    requireUser: () => ({ id: userId }),
+                    apiKey: { id, pollenBalance: 1 },
+                },
+            },
+        } as unknown as Parameters<typeof requireAccountFunds>[0];
+        const remaining = async () =>
+            (
+                await db.get<{ remaining: number }>(sql`
+                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
+            `)
+            )?.remaining;
+        const reserved = await requireAccountFunds(ctx, 0.5);
+        expect(reserved?.keyReservation?.amount).toBe(0.5);
+        expect(await remaining()).toBe(0.5);
+        await releaseAccountFunds(ctx, reserved);
+        await releaseAccountFunds(ctx, reserved);
+        expect(await remaining()).toBe(1);
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
+    it("transfers the reservation to settlement exactly once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = {
+            env,
+            var: {
+                auth: {
+                    user: { id: userId },
+                    requireUser: () => ({ id: userId }),
+                    apiKey: { id, pollenBalance: 1 },
+                },
+            },
+        } as unknown as Parameters<typeof requireAccountFunds>[0];
+        const reserved = await requireAccountFunds(ctx, 0.5);
+        expect(reserved).toBeDefined();
+        const result = await billing.handleBalanceDeduction({
+            db: db as unknown as Parameters<
+                typeof billing.handleBalanceDeduction
+            >[0]["db"],
+            isBilledUsage: true,
+            totalPrice: 0.5,
+            userId,
+            apiKeyId: id,
+            apiKeyPollenBalance: 1,
+            apiKeyReservedAmount: takeAccountKeyReservation(reserved),
+            walletHoldId: reserved?.id,
+        });
+        expect(result.billedPrice).toBe(0.5);
+        expect(takeAccountKeyReservation(reserved)).toBe(0);
+        await releaseAccountFunds(ctx, reserved);
+        const budget = await db.get<{ remaining: number }>(sql`
+            SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
+        `);
+        expect(budget?.remaining).toBe(0.5);
+        expect(await heldTotal(userId)).toBe(0);
     });
 });

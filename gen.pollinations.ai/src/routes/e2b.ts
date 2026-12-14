@@ -13,7 +13,6 @@ import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
-import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
@@ -58,10 +57,12 @@ import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    type AccountFundsHold,
+    releaseAccountFunds,
     requireAccountFunds,
     requiresPaidBalance,
+    takeAccountKeyReservation,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
 import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
 import {
     azureConfigured,
@@ -322,7 +323,7 @@ const capacity = (c: E2bContext) =>
 async function rollbackUnpaidSandbox(
     c: E2bContext,
     id: string,
-    hold: WalletHold | undefined,
+    hold: AccountFundsHold | undefined,
     operation: "create" | "resume",
 ) {
     // Cleanup failures belong in the logs. The caller receives the original error.
@@ -408,12 +409,8 @@ async function startWithCapacity(
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
-function releaseHold(c: E2bContext, hold: WalletHold) {
-    return releaseWalletHold(
-        drizzle(c.env.DB),
-        c.var.auth.requireUser().id,
-        hold.id,
-    );
+function releaseHold(c: E2bContext, hold: AccountFundsHold) {
+    return releaseAccountFunds(c, hold);
 }
 
 // What `seconds` of this sandbox costs us at its provider's rates, and what
@@ -434,7 +431,7 @@ async function charge(
     c: E2bContext,
     { cost, price, provider }: Lease,
     startTime: Date,
-    hold: WalletHold | undefined,
+    hold: AccountFundsHold | undefined,
 ) {
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -448,8 +445,7 @@ async function charge(
             userId: c.var.auth.requireUser().id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // requireAccountFunds checked the key budget; nothing was reserved.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: takeAccountKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -848,7 +844,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
 
             // The template sets the size, so the price is known only now.
             let bill: Lease;
-            let hold: WalletHold | undefined;
+            let hold: AccountFundsHold | undefined;
             try {
                 const sandbox = await getSandbox(c.env, created.sandboxID);
                 if (!sandbox) {

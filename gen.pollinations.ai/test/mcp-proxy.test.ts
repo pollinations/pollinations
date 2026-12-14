@@ -672,6 +672,45 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
+test("concurrent fixed-price MCP calls share a finite key budget", async () => {
+    const { key, id, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+        pollenBudget: 0.007,
+    });
+    const search = () =>
+        SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: {
+                    name: "web_search_exa",
+                    arguments: { query: "test" },
+                },
+            }),
+        });
+    const results = await Promise.all([search(), search()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        packBalance: 0.993,
+    });
+    expect(
+        await env.DB.prepare("SELECT pollen_balance FROM apikey WHERE id = ?")
+            .bind(id)
+            .first<number>("pollen_balance"),
+    ).toBe(0);
+    expect(
+        await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(userId)
+            .first<number>("n"),
+    ).toBe(0);
+});
+
 test("fails with 502 and charges nothing when a receipt is malformed", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 1 },

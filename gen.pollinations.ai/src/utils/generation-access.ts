@@ -140,27 +140,90 @@ export async function checkBalance(
     }
 }
 
+export type AccountFundsHold = WalletHold & {
+    keyReservation?: { apiKeyId: string; amount: number };
+};
+
 /**
  * Wallet and key budget preflight for charges known before execution
  * (sandbox leases, fixed-price tools), or `undefined` when the cost is known
- * only from a receipt. Money is set aside either way, and the hold is
- * returned for the charge to settle.
+ * only from a receipt. A known price also reserves the key's budget
+ * atomically, so concurrent charges cannot overspend it.
  */
 export async function requireAccountFunds(
     c: Context<Env>,
     price: number | undefined,
-): Promise<WalletHold | undefined> {
+): Promise<AccountFundsHold | undefined> {
     const userId = c.var.auth.requireUser().id;
+    const db = drizzle(c.env.DB);
+    const key = c.var.auth.apiKey;
     const balances = await requireFunds(
         c,
-        withByopMarkup(
-            price ?? 0,
-            Boolean(c.var.auth.apiKey?.byopMarkupApplies),
-        ),
-        () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
+        withByopMarkup(price ?? 0, Boolean(key?.byopMarkupApplies)),
+        () => getFundedUserBalance(db, c.env.DB, userId),
         { paidOnly: requiresPaidBalance(false, true) },
     );
-    return reserveFunds(c, false, price, balances);
+    const hold: AccountFundsHold | undefined = await reserveFunds(
+        c,
+        false,
+        price,
+        balances,
+    );
+    if (
+        !hold ||
+        price === undefined ||
+        !key ||
+        typeof key.pollenBalance !== "number"
+    ) {
+        return hold;
+    }
+    try {
+        const reservation = await atomicReserveApiKeyBalance(
+            db,
+            key.id,
+            hold.amount,
+        );
+        if (!reservation.ok) throw keyReservationFailed(c, hold.amount);
+        hold.keyReservation = {
+            apiKeyId: key.id,
+            amount: reservation.reserved,
+        };
+        return hold;
+    } catch (error) {
+        await releaseWalletHold(db, userId, hold.id);
+        throw error;
+    }
+}
+
+/** Hands the key reservation to handleBalanceDeduction, which reconciles it. */
+export function takeAccountKeyReservation(hold?: AccountFundsHold): number {
+    const amount = hold?.keyReservation?.amount ?? 0;
+    if (hold) delete hold.keyReservation;
+    return amount;
+}
+
+/** Releases whatever settlement did not take: the key reservation and the hold. */
+export async function releaseAccountFunds(
+    c: Context<Env>,
+    hold?: AccountFundsHold,
+): Promise<void> {
+    if (!hold) return;
+    const db = drizzle(c.env.DB);
+    const reservation = hold.keyReservation;
+    delete hold.keyReservation;
+    try {
+        if (reservation) {
+            const { ok } = await atomicAdjustApiKeyBalance(
+                db,
+                reservation.apiKeyId,
+                -reservation.amount,
+            );
+            if (!ok)
+                throw new Error("Failed to release account key reservation");
+        }
+    } finally {
+        await releaseWalletHold(db, c.var.auth.requireUser().id, hold.id);
+    }
 }
 
 export async function reserveApiKeyBudget(

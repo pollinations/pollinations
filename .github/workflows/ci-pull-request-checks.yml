@@ -90,6 +90,14 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: python3 operations/infrastructure/gpu/flux/test_threads.py
 
+      - name: Test Z-Image backend sizing
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/zimage/test_dimensions.py
+
+      - name: Test Z-Image Config D schedule
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/zimage/test_schedule.py
+
   lint:
     name: Lint and build
     runs-on: ubuntu-latest

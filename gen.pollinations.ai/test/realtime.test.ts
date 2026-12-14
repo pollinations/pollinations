@@ -5,6 +5,7 @@ import {
 } from "cloudflare:test";
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
+import { HOLD_TTL_SECONDS } from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
     user as userTable,
@@ -721,8 +722,8 @@ test("refuses publishable keys, which only identify an app", async () => {
     await waitOnExecutionContext(ctx);
 });
 
-// Realtime bills as it runs with no hold to stop it, so an x402 prepaid
-// account could overdraw far past its credit.
+// The final usage report can overrun a session's hold, so an x402 prepaid
+// account could overdraw past its credit.
 test("refuses prepaid keys before calling the provider", async () => {
     const { key } = await createTestApiKey({
         name: "prepaid-realtime-key",
@@ -1666,6 +1667,45 @@ test("ends a realtime session when its key budget runs out, like an empty wallet
         0.6 - 0.624,
         8,
     );
+});
+
+test("renews a realtime session's hold before it stops counting", async () => {
+    // A key reservation above the usage, so only the hold's age renews it.
+    const session = await openPaidRealtimeSession({
+        name: "realtime-renewed-hold-key",
+        estimatedCost: 0.2,
+    });
+    const { userId } = session;
+    const hold = () =>
+        env.DB.prepare(
+            "SELECT amount, created_at FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(userId)
+            .first<{ amount: number; created_at: number }>();
+    // In D1 the session's one hold is a second from expiring.
+    const { results } = await env.DB.prepare(
+        "UPDATE wallet_hold SET created_at = unixepoch() - ? WHERE user_id = ? RETURNING amount, created_at",
+    )
+        .bind(HOLD_TTL_SECONDS - 1, userId)
+        .all<{ amount: number; created_at: number }>();
+    expect(results.map(({ amount }) => amount)).toEqual([0.25]);
+    const aged = results[0].created_at;
+
+    // Usage below the hold renews it once half its lifetime has passed.
+    vi.spyOn(Date, "now").mockReturnValue(
+        Date.now() + (HOLD_TTL_SECONDS / 2) * 1000,
+    );
+    session.upstream.server.send(cachedModalityUsageEvent);
+    await vi.waitFor(async () => {
+        const renewed = await hold();
+        expect(renewed?.amount).toBeCloseTo(0.25 + 0.0023975 * 0.75, 7);
+        expect(renewed?.created_at).toBeGreaterThan(
+            aged + HOLD_TTL_SECONDS / 2,
+        );
+    });
+
+    await closeRealtimeSession(session);
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
 });
 
 test("releases a realtime API key reservation when the session has no usage", async () => {

@@ -14,6 +14,7 @@ import { encryptSecret } from "@shared/secret-encryption.ts";
 import { describe, expect, it, vi } from "vitest";
 import { callCommunityTranscriptionEndpoint } from "../src/audio/communityEndpoint.ts";
 import { generateCommunityEmbeddings } from "../src/embeddings/communityEndpoint.ts";
+import { callCommunityImageEndpoint } from "../src/image/communityEndpoint.ts";
 
 const SECRET = "audit-test-secret";
 const MB = 1024 * 1024;
@@ -141,6 +142,47 @@ describe("community endpoint response caps", () => {
 
         expect(error).toBeInstanceOf(UpstreamError);
         expect((error as Error).message).toContain("too large");
+    });
+
+    it("reads only a bounded prefix of an oversized error body", async () => {
+        const ep = {
+            ...endpoint(),
+            modality: "image" as const,
+            bearerTokenCiphertext: await encryptSecret(
+                "upstream-token",
+                SECRET,
+            ),
+        };
+        let pulled = 0;
+        const filler = new Uint8Array(MB);
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (pulled >= 30 * MB) return controller.close();
+                pulled += filler.byteLength;
+                controller.enqueue(filler);
+            },
+        });
+        const error = await withStubbedFetch(
+            () => new Response(body, { status: 500 }),
+            () =>
+                callCommunityImageEndpoint(
+                    ep,
+                    "a cat",
+                    {
+                        width: 1024,
+                        height: 1024,
+                        image: [],
+                        quality: "medium",
+                    } as never,
+                    SECRET,
+                ),
+        ).then(
+            () => null,
+            (thrown: unknown) => thrown,
+        );
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(pulled).toBeLessThanOrEqual(2 * MB);
     });
 
     it("still parses a small valid transcription response", async () => {

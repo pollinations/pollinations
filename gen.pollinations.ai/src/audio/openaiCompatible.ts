@@ -10,6 +10,15 @@ import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import { buildTranscriptionResponse } from "../routes/transcription-response.ts";
 import { postUpstream, readUpstreamJson } from "../utils/upstream-response.ts";
 
+const SPEECH_MIME_TYPES: Record<string, string> = {
+    mp3: "audio/mpeg",
+    opus: "audio/ogg",
+    aac: "audio/aac",
+    flac: "audio/flac",
+    wav: "audio/wav",
+    pcm: "audio/pcm",
+};
+
 /**
  * One `/v1/audio/speech` call for first-party providers and community rows.
  * Billing meters the input text in code points, the count every first-party
@@ -37,15 +46,15 @@ export async function openAICompatibleSpeech(opts: {
         "Speech endpoint",
     );
 
-    // An unlabelled body is taken as mp3, the OpenAI default; anything else
-    // that is not audio (an error page, JSON) must not be served as audio.
+    // OpenAI documents application/octet-stream, so any binary body is audio;
+    // only an error-shaped body (JSON, text, HTML) is refused. An unlabelled
+    // or octet-stream body is labelled from the requested format.
     const contentType =
-        response.headers.get("content-type")?.split(";")[0]?.trim() ||
-        "audio/mpeg";
-    if (!contentType.startsWith("audio/")) {
+        response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    if (/json|^text\//i.test(contentType)) {
         await response.body?.cancel().catch(() => undefined);
         throw new UpstreamError(502, {
-            message: `Speech endpoint '${modelId}' did not return binary audio (expected audio/*, got ${contentType})`,
+            message: `Speech endpoint '${modelId}' did not return binary audio (got ${contentType})`,
             requestUrl: new URL(url),
         });
     }
@@ -53,7 +62,10 @@ export async function openAICompatibleSpeech(opts: {
     return new Response(response.body, {
         status: 200,
         headers: {
-            "Content-Type": contentType,
+            "Content-Type":
+                contentType && contentType !== "application/octet-stream"
+                    ? contentType
+                    : (SPEECH_MIME_TYPES[body.response_format] ?? "audio/mpeg"),
             ...buildUsageHeaders(
                 modelId,
                 createAudioTokenUsage([...body.input].length),

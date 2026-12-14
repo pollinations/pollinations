@@ -14,6 +14,7 @@ export function SignInScreen({
     description,
     children,
     onCancel,
+    googleOnly = false,
     callbackURL,
 }: {
     title: string;
@@ -21,6 +22,7 @@ export function SignInScreen({
     description?: string;
     children?: ReactNode;
     onCancel?: () => void;
+    googleOnly?: boolean;
     callbackURL?: string;
 }) {
     const { signIn, signingInWith, error } = useSocialSignIn(callbackURL);
@@ -47,7 +49,7 @@ export function SignInScreen({
             onClose={onCancel}
             actions={
                 <>
-                    {!config.isolatedStaging && (
+                    {!googleOnly && !config.isolatedStaging && (
                         <GitHubSignInButton
                             className="w-full"
                             onClick={() => void signIn("github")}

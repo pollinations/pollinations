@@ -126,7 +126,13 @@ export type MultipartPart<File> =
 export async function readMultipart<File>(
     body: ReadableStream<Uint8Array> | null,
     contentType: string,
-    limits: { fieldSize: number; fields: number; files: number },
+    limits: {
+        fieldSize: number;
+        fields: number;
+        files: number;
+        /** Text of all fields together, e.g. to fit an RPC result. */
+        fieldsSize?: number;
+    },
     onFile: (
         field: string,
         file: Readable,
@@ -178,8 +184,16 @@ export async function readMultipart<File>(
     // Busboy drops a part without a form-data disposition silently; counting
     // the delimiters ourselves notices it, so no input goes missing.
     let partsSeen = 0;
+    let fieldsSize = 0;
+    // RFC 7578 requires a name on every part; without one, an input is lost.
+    const unnamed = () =>
+        multipartUploadError(400, "Multipart part has no field name");
     parser.on("field", (name, value, info) => {
         partsSeen++;
+        if (!name) {
+            fail(unnamed());
+            return;
+        }
         if (info.nameTruncated || info.valueTruncated) {
             fail(multipartUploadError(400, "Multipart field is too large"));
             return;
@@ -194,10 +208,20 @@ export async function readMultipart<File>(
             );
             return;
         }
+        fieldsSize += Buffer.byteLength(value);
+        if (fieldsSize > (limits.fieldsSize ?? Number.POSITIVE_INFINITY)) {
+            fail(multipartUploadError(413, "Multipart fields are too large"));
+            return;
+        }
         parts.push({ kind: "field", name, value });
     });
     parser.on("file", (field, file, info) => {
         partsSeen++;
+        if (!field) {
+            file.resume();
+            fail(unnamed());
+            return;
+        }
         const index = parts.push(undefined) - 1;
         let started = false;
         let streamError: unknown;

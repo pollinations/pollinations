@@ -4508,13 +4508,13 @@ test("malformed image edit multipart bodies return tracked 400", async ({
         body: malformedMultipart,
     });
 
-    // The unnamed part carries no prompt.
+    // RFC 7578 requires a name on every part.
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
         success: false,
         error: {
             code: "BAD_REQUEST",
-            message: "Missing required field: prompt",
+            message: "Multipart part has no field name",
         },
     });
     await wait();

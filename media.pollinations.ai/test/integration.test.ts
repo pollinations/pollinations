@@ -4232,6 +4232,37 @@ describe("media.pollinations.ai", () => {
             expect(result).toMatchObject({ error: { status: 400 } });
         });
 
+        it("refuses a part without a field name", async () => {
+            const result = await ingest(
+                rawForm(
+                    promptPart,
+                    'Content-Disposition: form-data; name="image"; filename="a.png"\r\nContent-Type: image/png\r\n\r\nfirst',
+                    "Content-Disposition: form-data\r\n\r\nsecond",
+                ),
+                rawType,
+            );
+            expect(result).toEqual({
+                error: {
+                    status: 400,
+                    message: "Multipart part has no field name",
+                },
+            });
+        });
+
+        it("refuses fields too large to return over RPC", async () => {
+            const image = `data:image/png;base64,${"A".repeat(17 * 1024 * 1024)}`;
+            const form = new FormData();
+            form.append("prompt", "make it blue");
+            form.append("image", image);
+            form.append("image", image);
+            expect(await ingest(form)).toEqual({
+                error: {
+                    status: 413,
+                    message: "Multipart fields are too large",
+                },
+            });
+        });
+
         it("refuses a field in a charset it cannot decode", async () => {
             const result = await ingest(
                 rawForm(

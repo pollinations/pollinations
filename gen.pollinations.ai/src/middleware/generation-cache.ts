@@ -72,6 +72,8 @@ export type GenerationCacheVariables = {
     formData?: FormData;
     /** Uploaded files Media stored for this request, by URL. */
     storedInputs?: Map<string, StoredInput>;
+    /** Media's refusal of the inputs, raised once the request is tracked. */
+    inputError?: { status: 400 | 413; message: string };
     /** Content type for a normalized multipart body. */
     generationRequestContentType?: string;
     /** Canonical body identity used by body-aware cache adapters. */

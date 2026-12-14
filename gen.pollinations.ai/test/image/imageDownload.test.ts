@@ -165,6 +165,12 @@ describe("downloadUserImage", () => {
         const failed = await downloadUserImage(imageUrl).catch((e) => e);
         expect(failed).toMatchObject({ status: 502 });
         expect(failed.message).not.toContain("i_");
+        fetchMock.mockRejectedValueOnce(
+            new TypeError("Network connection lost"),
+        );
+        const unreachable = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(unreachable).toMatchObject({ status: 502 });
+        expect(unreachable.message).not.toContain("i_");
     });
 
     it("stops reading an image that streams past the size cap", async () => {

@@ -1,6 +1,5 @@
 import { inputIdKey } from "@shared/stored-input.ts";
 import { createMiddleware } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 
 /**
@@ -26,10 +25,12 @@ export function ingestMultipartInputs(limits: {
             ),
             limits,
         );
-        if ("error" in result)
-            throw new HTTPException(result.error.status, {
-                message: result.error.message,
-            });
+        // The route raises it after tracking starts, so the refusal is
+        // recorded like any other invalid request.
+        if ("error" in result) {
+            c.set("inputError", result.error);
+            return next();
+        }
         const form = new FormData();
         const storedInputs = new Map<string, StoredInput>();
         for (const part of result.parts) {

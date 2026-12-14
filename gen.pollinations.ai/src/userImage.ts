@@ -230,6 +230,11 @@ export async function fetchUserImage(
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
+        // Our storage failing is not the caller's error: keep it retryable.
+        if (storedInput && !signal?.aborted)
+            throw new UpstreamError(502, {
+                message: "An uploaded image is temporarily unavailable",
+            });
         throw new UserImageError(
             transportMessage(shownUrl, error),
             "failed_to_download_image",

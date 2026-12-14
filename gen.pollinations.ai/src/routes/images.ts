@@ -172,6 +172,11 @@ async function parseEditInput(c: Context): Promise<{
 
     if (contentType.includes("multipart/form-data")) {
         // Media has already stored the uploaded files; their fields hold URLs.
+        const inputError = c.get("inputError");
+        if (inputError)
+            throw new UpstreamError(inputError.status, {
+                message: inputError.message,
+            });
         const formData = c.get("formData");
         if (!formData)
             throw new UpstreamError(400, {
@@ -291,8 +296,15 @@ type EditInput = Omit<
 function inlineImageIdentity(url: string) {
     const match = /^data:([\w.+-]+\/[\w.+-]+);base64,/i.exec(url);
     if (!match) return;
-    let data = url.slice(match[0].length);
-    if (/\s/.test(data)) data = data.replace(/\s+/g, "");
+    // Only what atob decodes may share a key: a hit skips decoding, so a
+    // malformed copy of an image must not reach the image's result.
+    const data = url.slice(match[0].length).replace(/[\t\n\f\r ]+/g, "");
+    if (
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(data) ||
+        data.length % 4 === 1 ||
+        (data.endsWith("=") && data.length % 4 !== 0)
+    )
+        return;
     const hash = createHash("sha256");
     // Whole 4-character groups decode alone, so the image is never copied whole.
     for (let at = 0; at < data.length; at += 64 * 1024)

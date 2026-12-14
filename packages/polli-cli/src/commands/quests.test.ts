@@ -12,7 +12,7 @@ afterEach(() => {
 
 function run(
     args: string[],
-    quests: unknown[],
+    quests: readonly unknown[],
     rewardResponse = () => Response.json({ rewards: [] }),
 ) {
     setKeyOverride("sk_test");
@@ -64,7 +64,7 @@ const QUESTS = [
         state: "completed",
         status: "completed",
     },
-];
+] as const;
 
 describe("quests claim state", () => {
     it("reports quests closed by others as closed, not claimed", async () => {
@@ -180,22 +180,26 @@ describe("repeat quest reward history", () => {
         ]);
     });
 
-    it("falls back to the catalog when the reward history request fails", async () => {
-        const warn = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    it("does not infer a claimable reward from the catalog", async () => {
         const available = { ...quest, reward: older[0] };
-        const out = await run(
-            ["--claimable"],
-            [available],
-            () =>
-                new Response("service temporarily unavailable", {
-                    status: 503,
-                }),
+        await expect(run(["--claimable"], [available])).resolves.toEqual([]);
+    });
+
+    it("reports a rewards endpoint failure instead of showing partial output", async () => {
+        const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+        await expect(
+            run(
+                ["--claimable"],
+                [{ ...quest, reward: older[0] }],
+                () =>
+                    new Response("service temporarily unavailable", {
+                        status: 503,
+                    }),
+            ),
+        ).rejects.toThrow("exit 1");
+        expect(stderr).toHaveBeenCalledWith(
+            expect.stringContaining("Failed to fetch quests"),
         );
-        expect(out).toEqual([
-            { ...available, status: "claimable", claimableRewards: [older[0]] },
-        ]);
-        expect(warn).toHaveBeenCalledWith(
-            expect.stringContaining("latest catalog rewards only"),
-        );
+        expect(process.stdout.write).not.toHaveBeenCalled();
     });
 });

@@ -8,7 +8,6 @@ import {
     printInfo,
     printResult,
     printTable,
-    printWarn,
 } from "../lib/output.js";
 
 type QuestStatus = "open" | "claimable" | "claimed" | "closed" | "coming";
@@ -44,15 +43,13 @@ interface QuestsResponse {
     quests: QuestEntry[];
 }
 
-// Unclaimed rewards in the history take priority over the latest catalog
-// reward. Without history, fall back to that reward and the quest's own state.
+// The rewards endpoint is authoritative for pending rewards.
 function questStatus(quest: DisplayQuest): QuestStatus {
     if (quest.state === "coming_soon" || quest.status === "coming_soon") {
         return "coming";
     }
     if (quest.claimableRewards.length > 0) return "claimable";
-    if (quest.reward)
-        return quest.reward.claimedAt === null ? "claimable" : "claimed";
+    if (quest.reward?.claimedAt) return "claimed";
     if (quest.state === "completed" || quest.status === "completed") {
         // Completed without a reward for this account: closed by someone else.
         return "closed";
@@ -146,22 +143,12 @@ export const questsCommand = new Command("quests")
                 gen<QuestsResponse>("/account/quests", { apiKey }),
                 gen<{ rewards: QuestReward[] }>("/account/quests/rewards", {
                     apiKey,
-                }).catch(() => null),
+                }),
             ]);
             const quests = data.quests ?? [];
-            const latestRewards = quests.flatMap(({ reward }) =>
-                reward ? [reward] : [],
+            const claimable = rewardHistory.rewards.filter(
+                (reward) => reward.claimedAt === null,
             );
-            if (!Array.isArray(rewardHistory?.rewards)) {
-                printWarn(
-                    "Quest reward history unavailable; showing latest catalog rewards only.",
-                );
-            }
-            const claimable = (
-                Array.isArray(rewardHistory?.rewards)
-                    ? rewardHistory.rewards
-                    : latestRewards
-            ).filter((reward) => reward.claimedAt === null);
             const pendingByQuest = new Map<string, QuestReward[]>();
             for (const reward of claimable) {
                 if (!reward.questId) continue;

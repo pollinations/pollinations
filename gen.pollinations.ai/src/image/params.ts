@@ -314,6 +314,17 @@ export const ImageParamsSchema = z
                 message: `${data.model} supports at most ${definition.maxReferenceImages} reference image${definition.maxReferenceImages === 1 ? "" : "s"}.`,
             });
         }
+        const audioLimit = definition.maxReferenceAudios;
+        if (
+            audioLimit !== undefined &&
+            (data.reference_audios?.length ?? 0) > audioLimit
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["reference_audios"],
+                message: `${data.model} supports at most ${audioLimit} reference audio clip${audioLimit === 1 ? "" : "s"}.`,
+            });
+        }
         const references = [
             {
                 field: "reference_images" as const,

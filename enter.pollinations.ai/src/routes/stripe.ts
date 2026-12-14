@@ -99,6 +99,8 @@ export const stripeRoutes = new Hono<Env>()
      */
     .get("/checkout/sessions/:sessionId", async (c) => {
         const user = await requireSessionUser(c);
+        const limited = await limitStripeRead(c, user.id);
+        if (limited) return limited;
         const sessionId = c.req.param("sessionId");
 
         const credit = await c.env.DB.prepare(
@@ -174,6 +176,8 @@ export const stripeRoutes = new Hono<Env>()
      */
     .get("/billing", async (c) => {
         const user = await requireSessionUser(c);
+        const limited = await limitStripeRead(c, user.id);
+        if (limited) return limited;
         return c.json({
             ...(await getBillingOverview(c.env, user.id)),
             ipCountry: c.req.header("cf-ipcountry") ?? null,
@@ -246,6 +250,8 @@ export const stripeRoutes = new Hono<Env>()
      */
     .patch("/auto-top-up", async (c) => {
         const user = await requireSessionUser(c);
+        const limited = await limitStripeRead(c, user.id);
+        if (limited) return limited;
         const body = (await c.req.json().catch(() => null)) as {
             enabled?: boolean;
             packAmountUsd?: number;
@@ -531,6 +537,28 @@ function walletReturnUrl(c: Context<Env>): URL {
     const appRedirect = c.req.query("redirect");
     if (appRedirect) url.searchParams.set("redirect", appRedirect);
     return url;
+}
+
+/** Session-authenticated reads (billing overview, purchase-status polling,
+ * auto-top-up settings) each fan out into live Stripe API calls: 3-5 reads on
+ * /billing, 1-2 on status polling, up to a write + 7 reads on the enable
+ * path. They claim a dedicated read allowance so a single cookie cannot
+ * burn the account's Stripe API quota at an unbounded rate — the same
+ * allowance is shared across all three routes. */
+async function limitStripeRead(c: Context<Env>, userId: string) {
+    const limiter = c.env.ACTION_RATE_LIMITER;
+    if (
+        limiter &&
+        !(await limiter.limit({ key: `stripe-read:user:${userId}` })).success
+    ) {
+        recordRateLimitRefusal(c, "ACTION_RATE_LIMITER");
+        return c.json(
+            { error: "Too many billing requests. Try again in a minute." },
+            429,
+            { "Retry-After": "60" },
+        );
+    }
+    return null;
 }
 
 /** All ways of opening Stripe share the buyer's session-creation allowance. */

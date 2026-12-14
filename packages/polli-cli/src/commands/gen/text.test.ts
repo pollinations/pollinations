@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -83,6 +89,24 @@ async function run(
 }
 
 describe("gen text output", () => {
+    it.each([{ choices: [] }, { choices: [{}] }, { choices: [null] }])(
+        "does not overwrite output for a malformed chat response ($choices)",
+        async (response) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-text-test-"));
+            folders.push(folder);
+            const file = join(folder, "reply.txt");
+            writeFileSync(file, "previous response");
+
+            await expect(
+                run(["--output", file], false, true, { completion: response }),
+            ).rejects.toThrow();
+            expect(process.stderr.write).toHaveBeenCalledWith(
+                expect.stringContaining("no usable first choice"),
+            );
+            expect(readFileSync(file, "utf-8")).toBe("previous response");
+        },
+    );
+
     it("buffers JSON by default when stdout is piped", async () => {
         const { request, output } = await run([], false);
         expect(request.stream).toBeUndefined();

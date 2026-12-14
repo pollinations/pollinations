@@ -16,16 +16,11 @@ import {
 } from "../../lib/output.js";
 import { prepareOutputPath } from "../../lib/output-file.js";
 import { readStdin } from "../../lib/stdin.js";
-import { streamSSE, throwIfFailed } from "../../lib/stream.js";
-
-interface ChatResponse {
-    choices: Array<{
-        message: { content: string | null; refusal?: string | null };
-        finish_reason?: string | null;
-    }>;
-    model: string;
-    usage?: { total_tokens: number };
-}
+import {
+    type BufferedChatCompletion,
+    readBufferedReply,
+    streamSSE,
+} from "../../lib/stream.js";
 
 export function createTextCommand() {
     return new Command("text")
@@ -216,11 +211,9 @@ export function createTextCommand() {
                     return;
                 }
 
-                const data = (await res.json()) as ChatResponse;
-                throwIfFailed(data);
-                const message = data.choices[0]?.message;
-                const content = message?.content || message?.refusal || "";
-                warnIfTruncated(data.choices[0]?.finish_reason);
+                const data = (await res.json()) as BufferedChatCompletion;
+                const { content, finishReason } = readBufferedReply(data);
+                warnIfTruncated(finishReason);
 
                 if (opts.output !== undefined) {
                     writeFileSync(opts.output, content, "utf-8");

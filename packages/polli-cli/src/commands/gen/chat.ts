@@ -8,20 +8,15 @@ import { BASE_URL } from "../../lib/config.js";
 import { numberOption } from "../../lib/number-option.js";
 import { getOutputMode, printError } from "../../lib/output.js";
 import { prepareOutputPath } from "../../lib/output-file.js";
-import { streamSSE, throwIfFailed } from "../../lib/stream.js";
+import {
+    type BufferedChatCompletion,
+    readBufferedReply,
+    streamSSE,
+} from "../../lib/stream.js";
 
 interface Message {
     role: "system" | "user" | "assistant";
     content: string;
-}
-
-interface ChatResponse {
-    choices: Array<{
-        message: { content: string | null; refusal?: string | null };
-        finish_reason?: string | null;
-    }>;
-    model: string;
-    usage?: { total_tokens: number };
 }
 
 export function createChatCommand() {
@@ -118,11 +113,9 @@ export function createChatCommand() {
                     }
 
                     if (isJson) {
-                        const data = (await res.json()) as ChatResponse;
-                        throwIfFailed(data);
-                        const message = data.choices[0]?.message;
-                        const content =
-                            message?.content || message?.refusal || "";
+                        const data =
+                            (await res.json()) as BufferedChatCompletion;
+                        const { content } = readBufferedReply(data);
                         messages.push({ role: "assistant", content });
                         if (data.usage) totalTokens += data.usage.total_tokens;
                         // One compact object per turn: the REPL is a stream, so

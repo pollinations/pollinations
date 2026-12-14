@@ -93,6 +93,38 @@ afterEach(() => {
 });
 
 describe("polli gen chat session lifecycle", () => {
+    it("keeps a malformed JSON turn out of the next request and output", async () => {
+        let requests = 0;
+        const fetchMock = prepare(async () =>
+            Response.json(
+                ++requests === 1
+                    ? { choices: [] }
+                    : { choices: [{ message: { content: "good reply" } }] },
+            ),
+        );
+        setOutputMode("json");
+
+        const line = await startSession();
+        await line("first");
+        await line("next");
+        await line("/exit");
+
+        expect(process.stderr.write).toHaveBeenCalledWith(
+            expect.stringContaining("no usable first choice"),
+        );
+        expect(process.stdout.write).toHaveBeenCalledTimes(1);
+        expect(process.stdout.write).toHaveBeenCalledWith(
+            expect.stringContaining("good reply"),
+        );
+        const secondRequest = fetchMock.mock.calls[1] as unknown as [
+            string,
+            RequestInit,
+        ];
+        expect(JSON.parse(String(secondRequest[1].body)).messages).toEqual([
+            { role: "user", content: "next" },
+        ]);
+    });
+
     it("totals provider-reported usage across streamed turns on exit", async () => {
         prepare(
             async () =>

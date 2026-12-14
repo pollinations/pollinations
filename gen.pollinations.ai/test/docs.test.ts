@@ -849,7 +849,7 @@ describe("docs routes", () => {
         expect(html).toContain(".scalar-app .markdown table");
         expect(html).toContain("overflow-x: auto");
         expect(html).toContain(
-            'property="og:title" content="API Docs: Image, Text, Video and Audio API | pollinations.ai"',
+            'property="og:title" content="AI API Docs for Images, Text, Video and Audio | pollinations.ai"',
         );
         expect(html).toContain(
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',

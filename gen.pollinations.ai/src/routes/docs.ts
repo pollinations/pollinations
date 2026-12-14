@@ -485,7 +485,7 @@ const SECTION_TITLES: Record<string, string> = {
     "Publish an Agent": "Publish an AI Agent as an API",
     Sites: "Free Static Site Hosting",
     "Pollinations Pay": "Let Users Pay for AI in Your App",
-    "Coding Harnesses": "Claude Code, Codex and OpenCode with Any Model",
+    "Coding Harnesses": "Connect Claude Code, Codex and OpenCode",
 };
 
 // First sentence-sized paragraph of a guide, as plain text, for search snippets.

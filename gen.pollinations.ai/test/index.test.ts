@@ -260,7 +260,7 @@ describe("gen worker routing", () => {
 
         const html = await response.text();
         expect(html).toContain(
-            "<title>API Docs: Image, Text, Video and Audio API | pollinations.ai</title>",
+            "<title>AI API Docs for Images, Text, Video and Audio | pollinations.ai</title>",
         );
         expect(html).toContain('http-equiv="refresh" content="0;url=/docs"');
         expect(html).toContain(
@@ -344,7 +344,7 @@ describe("gen worker routing", () => {
             icons: { src: string; purpose?: string }[];
         };
         expect(manifest).toMatchObject({
-            name: "API Docs: Image, Text, Video and Audio API | pollinations.ai",
+            name: "AI API Docs for Images, Text, Video and Audio | pollinations.ai",
             short_name: "Docs",
             start_url: "/docs",
         });

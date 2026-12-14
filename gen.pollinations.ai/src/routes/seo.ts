@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 
 export const SEO_TITLE =
-    "API Docs: Image, Text, Video and Audio API | pollinations.ai";
+    "AI API Docs for Images, Text, Video and Audio | pollinations.ai";
 export const SEO_SHORT_TITLE = "Docs";
 export const SEO_DESCRIPTION =
     "Pollinations.ai API docs: OpenAI-compatible image, text, video, audio and embedding models, plus agents, MCP servers, sandboxes and site hosting.";

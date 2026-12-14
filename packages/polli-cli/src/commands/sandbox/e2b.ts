@@ -45,10 +45,19 @@ export interface LogEntry {
 // E2B's largest timeout, about 68 years: polli's "never expires".
 export const KEEP_SECONDS = 2 ** 31 - 1;
 
-export const createSandbox = (templateID: string, timeout = LEASE_SECONDS) =>
+export const createSandbox = (
+    templateID: string,
+    timeout = LEASE_SECONDS,
+    autoResume = false,
+) =>
     gen<Connection>(`${E2B_PATH}/sandboxes`, {
         method: "POST",
-        body: { templateID, timeout, autoPause: true },
+        body: {
+            templateID,
+            timeout,
+            autoPause: true,
+            ...(autoResume && { autoResume: { enabled: true } }),
+        },
     });
 
 // Running and paused ones.

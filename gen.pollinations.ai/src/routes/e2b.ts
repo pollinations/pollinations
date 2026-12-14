@@ -13,7 +13,6 @@ import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
-import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
@@ -61,8 +60,13 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
 import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
+import {
+    releaseFunds,
+    settleAfterDisconnect,
+    takeKeyReservation,
+    type WalletHold,
+} from "../utils/wallet-hold.ts";
 import {
     azureConfigured,
     azureDomain,
@@ -117,6 +121,10 @@ const BUSY_CPU_PCT = 5;
 // A shared port's secret travels in this header unless the share names one,
 // such as Telegram's X-Telegram-Bot-Api-Secret-Token.
 const PORT_SECRET_HEADER = "X-Pollinations-Secret";
+// E2B's `autoResume`, which gen does itself rather than E2B, so each resume
+// is paid: the sandbox's metadata names the key that created it, or the
+// owner's ID when the dashboard did.
+const AUTO_RESUME_KEY = "pollinations_auto_resume";
 
 type SandboxDetail = {
     sandboxID: string;
@@ -127,6 +135,7 @@ type SandboxDetail = {
     state: "running" | "paused";
     idleTimeout?: number;
     metadata?: Record<string, string>;
+    lifecycle?: { onTimeout: string; autoResume: boolean };
 };
 
 type NewSandbox = {
@@ -134,6 +143,7 @@ type NewSandbox = {
     timeout?: number;
     metadata?: Record<string, string>;
     autoPause?: boolean;
+    autoPauseMemory?: boolean;
     autoResume?: { enabled?: boolean };
     // Not E2B's: see idleTimeoutOf.
     idleTimeout?: number;
@@ -269,7 +279,15 @@ async function showKeeps(env: CloudflareBindings, sandboxes: SandboxDetail[]) {
               )
         : [];
     const byId = new Map(keeps.map((keep) => [keep.sandboxId, keep]));
-    return sandboxes.map((sandbox) => {
+    return sandboxes.map((found) => {
+        // Gen resumes the sandbox, not E2B, which so reports it off.
+        const sandbox =
+            found.lifecycle && found.metadata?.[AUTO_RESUME_KEY]
+                ? {
+                      ...found,
+                      lifecycle: { ...found.lifecycle, autoResume: true },
+                  }
+                : found;
         const keep = byId.get(sandbox.sandboxID);
         if (!keep) return sandbox;
         return {
@@ -326,16 +344,7 @@ async function rollbackUnpaidSandbox(
     operation: "create" | "resume",
 ) {
     // Cleanup failures belong in the logs. The caller receives the original error.
-    if (hold) {
-        try {
-            await releaseHold(c, hold);
-        } catch {
-            c.var.log.error(
-                "Failed to release wallet hold {holdId} for sandbox {id}",
-                { holdId: hold.id, id },
-            );
-        }
-    }
+    await releaseFunds(c, hold);
     try {
         // A lost pause response can still mean the sandbox stopped.
         if (
@@ -408,14 +417,6 @@ async function startWithCapacity(
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
-function releaseHold(c: E2bContext, hold: WalletHold) {
-    return releaseWalletHold(
-        drizzle(c.env.DB),
-        c.var.auth.requireUser().id,
-        hold.id,
-    );
-}
-
 // What `seconds` of this sandbox costs us at its provider's rates, and what
 // the caller pays.
 function lease(sandbox: SandboxDetail, seconds: number): Lease {
@@ -448,8 +449,7 @@ async function charge(
             userId: c.var.auth.requireUser().id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // requireAccountFunds checked the key budget; nothing was reserved.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: takeKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -459,7 +459,7 @@ async function charge(
         c.var.log.error("Sandbox lease charge failed");
     }
     // Whatever the charge didn't settle goes back.
-    if (hold) await releaseHold(c, hold);
+    await releaseFunds(c, hold);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(
@@ -552,7 +552,7 @@ async function extendLease(
             ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
-        if (hold) await releaseHold(c, hold);
+        await releaseFunds(c, hold);
         throw error;
     });
     if (response.status === 201 && sandbox.state === "running") {
@@ -569,14 +569,14 @@ async function extendLease(
             await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
             throw error;
         }
-        if (hold) await releaseHold(c, hold);
+        await releaseFunds(c, hold);
         const paused = { ...sandbox, state: "paused" as const };
         return startWithCapacity(c, sandbox.sandboxID, () =>
             extendLease(c, paused, timeout, idleTimeout),
         );
     }
     if (response.ok && bill.price > 0) await charge(c, bill, startTime, hold);
-    else if (hold) await releaseHold(c, hold);
+    else await releaseFunds(c, hold);
     return relay(response);
 }
 
@@ -794,20 +794,21 @@ const sandboxBodyLimit = bodyLimit({
 // leave the keep as it is.
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
-        .use("*", ...authenticate, requireSandboxAccess, sandboxBodyLimit)
+        .use(
+            "*",
+            ...authenticate,
+            requireSandboxAccess,
+            sandboxBodyLimit,
+            settleAfterDisconnect,
+        )
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)
         .post("/v2/sandboxes", sandboxDocs.create)
         .on("POST", ["/sandboxes", "/v2/sandboxes"], async (c) => {
             const startTime = new Date();
-            const { idleTimeout, ...body } = await readJson<NewSandbox>(c);
-            if (body.autoResume?.enabled) {
-                throw new HTTPException(400, {
-                    message:
-                        "autoResume is not supported. Resume a paused sandbox with connect.",
-                });
-            }
+            const { idleTimeout, autoResume, ...body } =
+                await readJson<NewSandbox>(c);
             if (body.iam || body.volumeMounts?.length) {
                 throw new HTTPException(400, {
                     message: "iam and volumeMounts are not supported.",
@@ -815,6 +816,20 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             }
             const template = sandboxTemplate(body.templateID);
             const azure = template?.provider === "azure";
+            const resumes = autoResume?.enabled === true;
+            if (
+                resumes &&
+                (azure ||
+                    body.autoPause === false ||
+                    body.autoPauseMemory === false)
+            ) {
+                throw new HTTPException(400, {
+                    message:
+                        "autoResume needs an E2B template and auto-pause that keeps memory.",
+                });
+            }
+            const { [AUTO_RESUME_KEY]: _, ...metadata } = body.metadata ?? {};
+            const owner = c.var.auth.requireUser().id;
             const until = keepUntil(body.timeout);
             const idle = idleTimeoutOf(idleTimeout, until);
             // An empty wallet cannot pay for any lease.
@@ -837,8 +852,12 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         // commands and read files in it.
                         secure: true,
                         metadata: {
-                            ...body.metadata,
-                            [OWNER_KEY]: c.var.auth.requireUser().id,
+                            ...metadata,
+                            [OWNER_KEY]: owner,
+                            ...(resumes && {
+                                [AUTO_RESUME_KEY]:
+                                    c.var.auth.apiKey?.id ?? owner,
+                            }),
                         },
                     }),
                 }),
@@ -1176,7 +1195,7 @@ export const e2bRoutes = new Hono<Env>()
                     message: tooManyUnknownSandboxes,
                 });
             }
-            const ours = await madeByGen(c.env, id);
+            const ours = (await madeByGen(c.env, id)) !== null;
             if (ours) gate.served();
             else await gate.unknown();
             return ours;
@@ -1280,11 +1299,9 @@ export type SharedPort = typeof sandboxPort.$inferSelect;
 type WokenPort = { origin: string; token?: string; until: number };
 
 // ponytail: a per-isolate cache of paid leases, so requests inside one make no
-// enter or E2B call; the share itself is read from D1 on every request. A
-// wake costs nothing more while the lease runs, but simultaneous first
-// requests to a paused sandbox each prepay a lease (a webhook sender with one
-// connection sends none). Move it to a Durable Object per sandbox if that
-// matters.
+// enter or E2B call; the share itself is read from D1 on every request. Wakes
+// run one at a time in the sandbox's AzurePortWake Durable Object, so
+// simultaneous first requests to a paused sandbox buy one lease.
 const wokenPorts = new Map<string, WokenPort>();
 
 export function findSharedPort(
@@ -1379,24 +1396,35 @@ async function unknownSandboxGate(
     };
 }
 
-// ponytail: per isolate, whether gen made a sandbox, so its hosts serve only
-// gen's sandboxes and only an isolate's first request reads the provider. An
-// ID never changes hands, so a yes holds; a no is read again after a minute,
-// for a sandbox still being made. Cleared whole when it grows large.
-const gensSandboxes = new Map<string, { ours: boolean; until: number }>();
+type GensSandbox = { owner: string; autoResume?: string };
 
-async function madeByGen(env: CloudflareBindings, sandboxID: string) {
+// ponytail: per isolate, gen's sandboxes, with their owner and auto-resume
+// payer, so their hosts serve only gen's sandboxes and only an isolate's first
+// request reads the provider. Metadata never changes, so a sandbox found
+// holds; a no is read again after a minute, for a sandbox still being made.
+// Cleared whole when it grows large.
+const gensSandboxes = new Map<
+    string,
+    { sandbox: GensSandbox | null; until: number }
+>();
+
+async function madeByGen(
+    env: CloudflareBindings,
+    sandboxID: string,
+): Promise<GensSandbox | null> {
     const known = gensSandboxes.get(sandboxID);
-    if (known && known.until > Date.now()) return known.ours;
-    const ours = Boolean(
-        (await getSandbox(env, sandboxID))?.metadata?.[OWNER_KEY],
-    );
+    if (known && known.until > Date.now()) return known.sandbox;
+    const metadata = (await getSandbox(env, sandboxID))?.metadata;
+    const owner = metadata?.[OWNER_KEY];
+    const sandbox = owner
+        ? { owner, autoResume: metadata[AUTO_RESUME_KEY] }
+        : null;
     if (gensSandboxes.size > 10_000) gensSandboxes.clear();
     gensSandboxes.set(sandboxID, {
-        ours,
-        until: ours ? Number.POSITIVE_INFINITY : Date.now() + 60_000,
+        sandbox,
+        until: sandbox ? Number.POSITIVE_INFINITY : Date.now() + 60_000,
     });
-    return ours;
+    return sandbox;
 }
 
 const notGens = () => portRefusal(404, "No Pollinations sandbox has this ID.");
@@ -1420,12 +1448,15 @@ export function sandboxPortHost(env: Env["Bindings"], hostname: string) {
         : null;
 }
 
+// What a wake needs: the port, and the key that pays (null for the owner).
+export type PortWake = Pick<SharedPort, "sandboxId" | "port" | "apiKeyId">;
+
 // Wakes a shared port's sandbox with a connect as the port's payer, so the
 // lease is paid in advance and capped like the payer's own connect.
 export async function wakePort(
     env: CloudflareBindings,
     ctx: Pick<ExecutionContext, "waitUntil">,
-    { sandboxId: sandboxID, port, apiKeyId }: SharedPort,
+    { sandboxId: sandboxID, port, apiKeyId }: PortWake,
     coordinateWake?: () => PromiseLike<WokenPort | Response>,
 ): Promise<WokenPort | Response> {
     // A port of a sandbox that is gone, or whose payer is, stops being shared.
@@ -1479,16 +1510,12 @@ export async function wakePort(
         );
     }
     const connected = await response.json<CreatedSandbox>();
-    const woken = {
+    return {
         origin,
         token: connected.trafficAccessToken ?? undefined,
         // Connect never shortens a running sandbox's lease.
         until: Math.max(now + timeout * 1000, resumed ? 0 : paidUntil),
     };
-    if (!azure) {
-        wokenPorts.set(`${port}-${sandboxID}`, woken);
-    }
-    return woken;
 }
 
 /**
@@ -1496,9 +1523,9 @@ export async function wakePort(
  * that carry the share's secret: one to a paused sandbox resumes it first, and
  * one to a sandbox whose lease ends within a minute extends it, both paid by
  * the port's payer, and each is activity for an idle timeout. Any other port
- * is served as its provider's own host serves it: while the sandbox runs,
- * waking nothing. Everything, WebSocket upgrades and streamed bodies included,
- * passes through unchanged.
+ * is served as its provider's own host serves it, resuming the sandbox only
+ * if it was created with `autoResume` (sendResuming). Everything, WebSocket
+ * upgrades and streamed bodies included, passes through unchanged.
  */
 export const servePort = (
     request: Request,
@@ -1560,6 +1587,90 @@ function authenticatedEnvdActivity(request: Request, response: Response) {
     );
 }
 
+// A bodiless request, or a copy of a small body (a webhook's), to send again.
+function replayable(request: Request) {
+    if (request.body === null) return request;
+    const length = request.headers.get("content-length");
+    return length !== null && Number(length) <= 1_000_000
+        ? request.clone()
+        : null;
+}
+
+// Serves a port that isn't shared, as E2B's own host does. A request to a
+// paused sandbox created with `autoResume` resumes it, as E2B's auto-resume
+// does: paid by the key that created it, serialized so simultaneous visitors
+// buy one lease, and sent again. It never extends a running sandbox's lease
+// nor counts as activity, and never carries the wake's traffic token: a
+// private sandbox still needs the caller's own.
+async function sendResuming(
+    request: Request,
+    env: CloudflareBindings,
+    sandboxID: string,
+    port: number,
+    { owner, autoResume }: GensSandbox,
+) {
+    const origin = providerOrigin(env, sandboxID, port);
+    if (!autoResume) return send(request, origin);
+    const replay = replayable(request);
+    const response = await send(request, origin);
+    // E2B's edge answers a paused sandbox with its own 502 page, and so may
+    // an app: the provider says which.
+    if (response.status !== 502) return response;
+    const resumed = await resume(
+        env,
+        sandboxID,
+        port,
+        owner,
+        autoResume === owner ? null : autoResume,
+    );
+    if (resumed instanceof Response) return resumed;
+    // A sandbox already running was resumed by another visitor, or its app
+    // answered like that: only a request safe to repeat is sent again.
+    const repeat =
+        resumed === "resumed" || ["GET", "HEAD"].includes(request.method);
+    return replay && repeat
+        ? send(request, origin, undefined, replay.body)
+        : response;
+}
+
+// Resumes a paused sandbox for sendResuming, or says it runs, or refuses.
+async function resume(
+    env: CloudflareBindings,
+    sandboxID: string,
+    port: number,
+    owner: string,
+    apiKeyId: string | null,
+) {
+    // Only a paused sandbox resumes: not a killed one, nor a running one.
+    const sandbox = await getSandbox(env, sandboxID);
+    if (!sandbox) {
+        gensSandboxes.delete(sandboxID);
+        return notGens();
+    }
+    if (sandbox.state === "running") {
+        // Look again only after 30 seconds, so 502s from a running sandbox,
+        // as to a HEAD with nothing listening, cost no E2B call each.
+        gensSandboxes.set(sandboxID, {
+            sandbox: { owner },
+            until: Math.min(Date.parse(sandbox.endAt), Date.now() + 30_000),
+        });
+        return "running";
+    }
+    const woken = await env.AZURE_PORT_WAKE.getByName(sandboxID).wake({
+        sandboxId: sandboxID,
+        port,
+        apiKeyId,
+    });
+    if (!(woken instanceof Response)) return "resumed";
+    // A wake that failed, as for a payer that can't pay, is tried again here
+    // only after a minute.
+    gensSandboxes.set(sandboxID, {
+        sandbox: { owner },
+        until: Date.now() + 60_000,
+    });
+    return woken;
+}
+
 async function forwardPort(
     request: Request,
     env: CloudflareBindings,
@@ -1587,14 +1698,18 @@ async function forwardPort(
         return portRefusal(429, tooManyUnknownSandboxes);
     }
     if (port === ENVD_PORT) {
-        if (!(await madeByGen(env, sandboxID))) {
+        const gens = await madeByGen(env, sandboxID);
+        if (!gens) {
             await gate.unknown();
             return notGens();
         }
         gate.served();
-        const response = await send(
+        const response = await sendResuming(
             request,
-            providerOrigin(env, sandboxID, port),
+            env,
+            sandboxID,
+            port,
+            gens,
         );
         if (authenticatedEnvdActivity(request, response)) {
             noteRequestActivity(env, ctx, sandboxID);
@@ -1602,12 +1717,16 @@ async function forwardPort(
         return response;
     }
     const shared = await findSharedPort(env, sandboxID, port);
-    if (!shared && !(await madeByGen(env, sandboxID))) {
-        await gate.unknown();
-        return notGens();
+    if (!shared) {
+        const gens = await madeByGen(env, sandboxID);
+        if (!gens) {
+            await gate.unknown();
+            return notGens();
+        }
+        gate.served();
+        return sendResuming(request, env, sandboxID, port, gens);
     }
     gate.served();
-    if (!shared) return send(request, providerOrigin(env, sandboxID, port));
     if (shared.discordPublicKey) {
         return receiveDiscordInteraction(
             request,
@@ -1637,7 +1756,12 @@ async function forwardPort(
         return send(new Request(request, { headers }), woken.origin);
     }
     const key = `${port}-${sandboxID}`;
-    const wake = () => wakePort(env, ctx, shared);
+    const wake = async () => {
+        const woken =
+            await env.AZURE_PORT_WAKE.getByName(sandboxID).wake(shared);
+        if (!(woken instanceof Response)) wokenPorts.set(key, woken);
+        return woken;
+    };
     const cached = wokenPorts.get(key);
     let woken =
         cached && cached.until - Date.now() >= WAKE_MARGIN_MS
@@ -1645,16 +1769,7 @@ async function forwardPort(
             : await wake();
     if (woken instanceof Response) return woken;
     noteRequestActivity(env, ctx, sandboxID);
-    // A small body (a webhook's) is kept for sending again, should the
-    // sandbox have stopped inside the cached lease.
-    const length = request.headers.get("content-length");
-    const small = length !== null && Number(length) <= 1_000_000;
-    const replay =
-        request.body === null
-            ? request
-            : woken === cached && small
-              ? request.clone()
-              : null;
+    const replay = woken === cached ? replayable(request) : null;
     const response = await send(request, woken.origin, woken.token);
     // E2B answers 502 "The sandbox was not found" for a sandbox that stopped
     // inside the cached lease: paused idle or by its owner, or killed. A

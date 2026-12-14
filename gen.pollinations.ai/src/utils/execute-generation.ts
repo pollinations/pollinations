@@ -8,7 +8,6 @@ import { balance } from "@/middleware/balance.ts";
 import type {
     GenerationErrorSnapshot,
     GenerationJob,
-    GenerationJobHead,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import { logger } from "@/middleware/logger.ts";
@@ -88,7 +87,6 @@ function generationExecutor(
         .use("*", balance)
         .use("*", async (c, next) => {
             c.var.balance.balanceCheckResult = job.balanceCheckResult;
-            c.var.balance.apiKeyBudgetEstimate = job.apiKeyBudgetEstimate;
             await next();
         })
         .route("/", generationExecutorRoutes);
@@ -124,17 +122,14 @@ export function detachedContext() {
 /** Runs a provider handler for the coordinator alarm that owns the job. */
 export async function executeGeneration(
     job: GenerationJob,
+    body: ReadableStream<Uint8Array> | undefined,
     env: CloudflareBindings,
 ): Promise<DetachedGeneration> {
     let cacheWrite: Promise<void> | undefined;
     let chatMessage: string | undefined;
     const { ctx: executionCtx, settled } = detachedContext();
 
-    const request = new Request(job.request.url, {
-        method: job.request.method,
-        headers: job.request.headers,
-        body: job.request.body?.slice().buffer,
-    });
+    const request = new Request(job.request.url, { ...job.request, body });
     const response = await withD1Calls(
         "gen",
         env,
@@ -247,19 +242,17 @@ export const generationHandoffRoutes = new Hono<Env>().post(
             .get(id)
             .takeHandoff(
                 c.req.header(GENERATION_HANDOFF_HEADER) ?? "",
-            )) as GenerationJobHead | null;
+            )) as GenerationJob | null;
         if (!job) return c.notFound();
         // Correlate handoff errors with the verified job's billing event.
         c.set("requestId", job.requestId);
-        const body = new Uint8Array(await c.req.arrayBuffer());
+        // The coordinator's stored body streams straight into the route. A GET
+        // replay has none, and a Request rejects a GET with a body.
         const { result, settlement } = await executeGeneration(
-            {
-                ...job,
-                request: {
-                    ...job.request,
-                    ...(body.byteLength > 0 && { body }),
-                },
-            },
+            job,
+            job.request.method === "GET"
+                ? undefined
+                : (c.req.raw.body ?? undefined),
             c.env,
         );
         c.executionCtx.waitUntil(settlement);

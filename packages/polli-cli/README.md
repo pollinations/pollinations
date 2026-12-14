@@ -68,6 +68,7 @@ polli gen image "cyberpunk city at night" --model black-forest-labs/flux.1-schne
 polli gen image "enhance this" --image https://media.pollinations.ai/abc --model openai/gpt-image-1-mini
 
 polli gen audio "Hello world" --voice nova --output speech.mp3
+polli gen audio "Welcome!" --model google/gemini-3.8-flash-tts --instructions "Read warmly and slowly." --output welcome.wav
 polli gen audio "read it to me" --play                # plays back after saving (blocks until done)
 polli gen audio "Hello world" --timestamps            # also saves speech.mp3.json with character timings
 polli gen video "a waterfall in slow motion" --duration 4 --output clip.mp4

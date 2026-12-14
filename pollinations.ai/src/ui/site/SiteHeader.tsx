@@ -17,7 +17,6 @@ import {
     SocialCount,
     StarIcon,
     TabButton,
-    XIcon,
 } from "@pollinations/ui";
 import polliLockupBlack from "@pollinations/ui/brand/polli/polli-lockup-horizontal-black.png";
 import polliLockupWhite from "@pollinations/ui/brand/polli/polli-lockup-horizontal-white.png";
@@ -276,33 +275,26 @@ export function SiteHeader() {
                             contentClassName="w-[min(18.75rem,78vw)]"
                         >
                             <div className="flex min-h-0 flex-1 flex-col gap-3 p-3.5">
-                                <div className="flex shrink-0 items-center gap-1">
-                                    <Link
-                                        to="/"
-                                        onClick={() => setMobileMenuOpen(false)}
-                                        aria-label="pollinations.ai home"
-                                        className="flex min-w-0 flex-1 px-2"
-                                    >
-                                        <img
-                                            src={polliLockupBlack}
-                                            alt=""
-                                            className="h-auto w-full max-w-60 [.dark_&]:hidden"
-                                        />
-                                        <img
-                                            src={polliLockupWhite}
-                                            alt=""
-                                            className="hidden h-auto w-full max-w-60 [.dark_&]:block"
-                                        />
-                                    </Link>
-                                    <IconButton
-                                        variant="ghost"
-                                        size="md"
-                                        aria-label="Close menu"
-                                        onClick={() => setMobileMenuOpen(false)}
-                                    >
-                                        <XIcon />
-                                    </IconButton>
-                                </div>
+                                {/* Polli and the name, as on Enter. No close
+                                    button: tapping outside or Escape closes
+                                    the drawer. */}
+                                <Link
+                                    to="/"
+                                    onClick={() => setMobileMenuOpen(false)}
+                                    aria-label="pollinations.ai home"
+                                    className="flex shrink-0 px-2"
+                                >
+                                    <img
+                                        src={polliLockupBlack}
+                                        alt=""
+                                        className="h-auto w-full max-w-60 [.dark_&]:hidden"
+                                    />
+                                    <img
+                                        src={polliLockupWhite}
+                                        alt=""
+                                        className="hidden h-auto w-full max-w-60 [.dark_&]:block"
+                                    />
+                                </Link>
                                 <nav
                                     id="mobile-site-menu"
                                     className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto"

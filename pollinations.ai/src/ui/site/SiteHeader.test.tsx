@@ -1,4 +1,3 @@
-import { Children, isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SiteHeader } from "./SiteHeader";
 
@@ -30,25 +29,6 @@ vi.mock("./useHideOnScroll", () => ({
     useScrolled: () => true,
 }));
 
-type Control = {
-    "aria-label"?: string;
-    "aria-expanded"?: boolean;
-    onClick?: () => void;
-    children?: ReactNode;
-};
-
-function findControl(tree: ReactNode, label: string): Control | undefined {
-    let match: Control | undefined;
-    Children.forEach(tree, (child) => {
-        if (match || !isValidElement<Control>(child)) return;
-        match =
-            child.props["aria-label"] === label
-                ? child.props
-                : findControl(child.props.children, label);
-    });
-    return match;
-}
-
 const render = () => {
     hooks.position = 0;
     return SiteHeader();
@@ -76,22 +56,5 @@ describe("site navigation accessibility", () => {
             relatedTarget: null,
         });
         expect(render().props.className).toContain("-translate-y-full");
-    });
-
-    it("provides a named button to close the open mobile menu", () => {
-        expect(findControl(render(), "Open menu")?.["aria-expanded"]).toBe(
-            false,
-        );
-        findControl(render(), "Open menu")?.onClick?.();
-        expect(findControl(render(), "Open menu")?.["aria-expanded"]).toBe(
-            true,
-        );
-        expect(findControl(render(), "Close menu")?.onClick).toBeTypeOf(
-            "function",
-        );
-        findControl(render(), "Close menu")?.onClick?.();
-        expect(findControl(render(), "Open menu")?.["aria-expanded"]).toBe(
-            false,
-        );
     });
 });

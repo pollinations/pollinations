@@ -122,7 +122,7 @@ function historyLine(sample, current = false) {
         from != null && at - from < 300_000
             ? `${time(from)}–${time(at)}`
             : time(at);
-    // The embed border already carries the current status.
+    // The border shows the live status. Keep the final green marker on recovery.
     const when = current ? range : `${badge} ${range}`;
     if (requests == null) return `${when} · Data unavailable`;
     if (!requests) return `${when} · No final requests`;
@@ -144,6 +144,8 @@ export function compactCard(key, incident, options) {
     } = incident;
     const closed = closedAt != null;
     const model = modelOf(key);
+    const recoveredInHistory =
+        closed && model && timeline.at(-1)?.state === "Recovered";
     const data = closed ? (peak ?? info) : info;
     let title;
     let severe = info.severe;
@@ -153,7 +155,7 @@ export function compactCard(key, incident, options) {
         : `Detected ${time(openedAt)}`;
     const details = [];
     if (model) {
-        title = `Model · ${model}`;
+        title = model;
         const latest = timeline.at(-1);
         const sample = timeline.reduce(worseSample, incident.earlierPeak);
         modelStatus = sampleBadge(latest);
@@ -215,7 +217,7 @@ export function compactCard(key, incident, options) {
                     details.push("_Earlier samples omitted_");
             }
             for (const entry of timeline)
-                details.push(historyLine(entry, entry === latest));
+                details.push(historyLine(entry, !closed && entry === latest));
         } else details.push("Waiting for the first sample");
     } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
         const burst = kind === "EARLY_ERRORS" ? info : info.burst;
@@ -321,9 +323,11 @@ export function compactCard(key, incident, options) {
         title = "Model";
         details.unshift(boldName(model));
     }
+    if (recoveredInHistory) details[details.length - 1] += ` in ${timing}`;
+    else details.unshift(`${label} · ${timing}`, "");
     return {
         title,
-        text: [`${label} · ${timing}`, "", ...details].join("\n"),
+        text: details.join("\n").trimStart(),
         color,
         ping: incident.pinged ?? pings(incident),
     };

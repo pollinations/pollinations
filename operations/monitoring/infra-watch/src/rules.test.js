@@ -1337,7 +1337,7 @@ test("compact model cards retain the successful fallback and the earlier severit
     const saved = card([route("a", 20, 8), route("b", 8, 0), route("c", 0, 0)]);
     assert.match(
         saved,
-        /^Recovered.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*🟡 .*No customer errors.*Recovered/s,
+        /^\*\*0\/40 requests failed\*\*.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*🟡 .*No customer errors.*Recovered/s,
     );
     assert.doesNotMatch(saved, /🔴|Fallback 2/);
     const retried = card([
@@ -1359,8 +1359,11 @@ test("compact model cards retain the successful fallback and the earlier severit
         /2\/40 requests failed.*Fallback 2 .*2\/3 failed.*🔴 .*10%.*Recovered/s,
     );
     for (const text of [saved, retried, failed]) {
-        assert.doesNotMatch(text, /🟢/);
-        assert.match(text.split("\n").at(-1), /^<t:600:t> .*Recovered$/);
+        assert.equal(text.match(/Recovered/g).length, 1);
+        assert.match(
+            text.split("\n").at(-1),
+            /^🟢 <t:600:t> .*Recovered in 5 min$/,
+        );
         const routes = text
             .split("**Worst sample**")[1]
             .split("**Customer errors")[0];
@@ -1384,7 +1387,7 @@ test("compact cards keep fallback numbering when the first fallback is unused", 
         ],
     });
     const card = compactCard("model:a/model", incident);
-    assert.equal(card.title, "Model · a/model");
+    assert.equal(card.title, "a/model");
     assert.doesNotMatch(card.text, /🟡|a\/model/);
     assert.match(card.text, /^Degraded.*Fallback 2 .*15\/15 succeeded/s);
     assert.doesNotMatch(card.text, /Fallback 1/);

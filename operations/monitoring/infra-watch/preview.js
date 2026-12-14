@@ -37,7 +37,7 @@ function modelExample(model, samples, affectedAccounts = 0) {
         requests: counts[0],
         failures: counts.at(-1),
         routes: counts.slice(1).map((failures, index) => ({
-            provider: ["Azure", "OpenAI", "OpenRouter"][index],
+            provider: ["Azure", "AWS", "OpenAI"][index],
             fallback: index > 0,
             attempts: counts[index],
             failures,
@@ -53,16 +53,16 @@ function modelExample(model, samples, affectedAccounts = 0) {
     });
 }
 const cards = [
-    modelExample("example/first-fallback", [
+    modelExample("openai/gpt-5.5", [
         ["10:00", "Detected", 20, 8, 0],
         ["10:05", "Recovered", 20, 0],
     ]),
-    modelExample("example/second-fallback", [
+    modelExample("openai/gpt-6.1-terra", [
         ["10:10", "Detected", 20, 8, 3, 0],
         ["10:15", "Recovered", 20, 0],
     ]),
     modelExample(
-        "example/customer-errors",
+        "openai/gpt-6.2-astra",
         [
             ["10:20", "Detected", 20, 8, 5, 4],
             ["10:25", "Improving", 20, 5, 2, 1],

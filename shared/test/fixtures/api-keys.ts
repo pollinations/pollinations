@@ -34,6 +34,8 @@ export type CreateTestApiKeyOptions = {
     accountPermissions?: string[] | null;
     questPollenOnly?: boolean;
     metadata?: CallerMetadata;
+    /** As Enter sets on keys a sign-in key creates. */
+    signInApp?: string;
 };
 
 export async function createTestUser(opts: CreateTestUserOptions = {}) {
@@ -78,6 +80,7 @@ export async function createTestApiKey(opts: CreateTestApiKeyOptions = {}) {
         accountPermissions: opts.accountPermissions,
         questPollenOnly: opts.questPollenOnly,
         metadata: opts.metadata,
+        signInApp: opts.signInApp,
         defaultCreatedVia: opts.createdVia ?? "test",
     });
 

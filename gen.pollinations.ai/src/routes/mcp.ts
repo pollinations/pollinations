@@ -1,4 +1,3 @@
-import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import {
     isPrepaidKey,
@@ -29,6 +28,7 @@ import {
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
     type McpServerDefinition,
+    mcpUserId,
 } from "@shared/registry/mcp.ts";
 import {
     priceToEventParams,
@@ -53,7 +53,7 @@ function requestForMcp(
     request: Request,
     server: McpServerDefinition,
     user: AuthUser,
-    agentRun: AgentRunClaims | undefined,
+    mcpUser: string,
 ): Request {
     const headers = new Headers(request.headers);
     // Gen accepts the key as a Bearer token, X-API-Key or ?key=. Servers that
@@ -68,12 +68,7 @@ function requestForMcp(
     headers.delete(MCP_USER_ID_HEADER);
     headers.delete(MCP_USER_GITHUB_HEADER);
     if (server.userScoped) {
-        // Each agent gets its own state on the account, apart from the
-        // account owner's.
-        headers.set(
-            MCP_USER_ID_HEADER,
-            agentRun ? `${user.id}:agent:${agentRun.agentModelId}` : user.id,
-        );
+        headers.set(MCP_USER_ID_HEADER, mcpUser);
         if (user.githubId && user.githubUsername) {
             headers.set(
                 MCP_USER_GITHUB_HEADER,
@@ -381,8 +376,13 @@ export const mcpRoutes = new Hono<Env>()
             if (hold)
                 await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
         };
+        const mcpUser = mcpUserId(
+            user.id,
+            c.var.auth.apiKey,
+            c.var.auth.agentRun?.agentModelId,
+        );
         const response = await binding
-            .fetch(requestForMcp(c.req.raw, server, user, c.var.auth.agentRun))
+            .fetch(requestForMcp(c.req.raw, server, user, mcpUser))
             .catch(async (error) => {
                 await releaseHold();
                 throw error;

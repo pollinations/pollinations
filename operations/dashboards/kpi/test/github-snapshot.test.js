@@ -154,10 +154,10 @@ it("appends the day's first Discord member count and keeps it on a retry", async
         },
     ]);
     // The invite API needs no key; the Actions token stays on GitHub.
-    const [, invite] = fetch.mock.calls.find(([url]) =>
+    const inviteOptions = fetch.mock.calls.find(([url]) =>
         url.startsWith("https://discord.com/"),
-    );
-    expect(invite).toBeUndefined();
+    )?.[1];
+    expect(inviteOptions?.headers).toBeUndefined();
 
     vi.resetModules();
     const retry = await run("2026-12-10T04:00:00Z", {
@@ -167,4 +167,22 @@ it("appends the day's first Discord member count and keeps it on a retry", async
         discord: { approximate_member_count: 1, approximate_presence_count: 1 },
     });
     expect(puts(retry, "discord-members.json")).toEqual([]);
+});
+
+it("bounds every upstream fetch with a deadline and pinned redirects", async () => {
+    const fetch = await run("2026-09-29T00:17:00Z", {
+        stars: 98,
+        starsFile: file([{ date: "2026-09-29", stars: 98 }], "file"),
+    });
+    expect(fetch.mock.calls.length).toBeGreaterThan(0);
+    for (const [url, options] of fetch.mock.calls) {
+        expect(
+            options?.signal,
+            `fetch ${url} is missing its AbortSignal deadline`,
+        ).toBeInstanceOf(AbortSignal);
+        expect(
+            options?.redirect,
+            `fetch ${url} follows redirects and would repeat the token`,
+        ).toBe("manual");
+    }
 });

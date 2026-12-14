@@ -1,10 +1,10 @@
 import type { Logger } from "@logtape/logtape";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
 } from "@shared/registry/usage-headers.ts";
-import type { Usage } from "@shared/registry/registry.ts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
     assertTranscriptionResponseFormat,

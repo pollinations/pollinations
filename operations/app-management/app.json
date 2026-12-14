@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "Stretch — stretchtext for any web page",
+    "url": null,
+    "description": "Stretchtext for any web page: click a sentence and a Pollinations model grows it in place, click again to go deeper, click the minus chip to collapse. Readers pay with their own Pollen.",
+    "language": "en",
+    "category": "writing",
+    "platform": "browser-ext",
+    "githubUsername": "agapovpavel387-code",
+    "githubUserId": "268268460",
+    "repositoryUrl": "https://github.com/agapovpavel387-code/stretchtext-web",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-13",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22343",
+    "approvedDate": "2026-12-14",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/1e45bbff-4c32-4604-896b-144144830b2e"
+  },
+  {
     "emoji": "🖼️",
     "name": "Design Darbaar",
     "url": "https://izanastfu.github.io/design-darbaar",

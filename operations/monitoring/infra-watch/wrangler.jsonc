@@ -4,6 +4,7 @@
     "account_id": "b6ec751c0862027ba269faf7029b2501",
     "main": "src/index.js",
     "workers_dev": true,
+    "vars": { "COMPACT_CARDS": "1" },
     "compatibility_date": "2026-08-26",
     "observability": { "enabled": true },
     "triggers": { "crons": ["* * * * *"] },

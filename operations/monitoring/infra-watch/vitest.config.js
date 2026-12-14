@@ -10,6 +10,9 @@ export default defineConfig(async () => ({
             wrangler: { configPath: "./wrangler.jsonc" },
             miniflare: {
                 bindings: {
+                    // Run the detailed layout and investigator tests alongside
+                    // the compact Worker cases that enable the flag per instance.
+                    COMPACT_CARDS: "0",
                     TEST_MIGRATIONS: await readD1Migrations(
                         fileURLToPath(
                             new URL(

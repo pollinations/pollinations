@@ -115,21 +115,90 @@ export function mismatchCard({ model, declared, served }, at) {
 
 // Only final responses count toward the failure rate. Provider attempts
 // can include retries of the same request.
-function historyLine(sample, current = false) {
-    const { at, from, state, failures, requests } = sample;
+function historyBlock(sample, current, worst) {
+    const { at, from, state, failures, requests, routes = [] } = sample;
     const badge = sampleBadge(sample);
     const range =
         from != null && at - from < 300_000
             ? `${time(from)}–${time(at)}`
             : time(at);
-    // The border shows the live status. Keep the final green marker on recovery.
     const when = current ? range : `${badge} ${range}`;
     if (requests == null) return `${when} · Data unavailable`;
-    if (!requests) return `${when} · No final requests`;
-    const rate = Math.round((100 * failures) / requests);
-    if (badge === "🟡")
-        return `${when} · **0%** (0/${requests}) · No customer errors`;
-    return `${when} · **${rate}%** (${failures}/${requests}) · ${state}`;
+    let line = `${when} · No final requests`;
+    if (requests) {
+        const rounded = Math.round((100 * failures) / requests);
+        const rate = failures && !rounded ? "<1" : rounded;
+        let label = state;
+        if (badge === "🟡")
+            label = routes.some((r) => r.fallback && r.attempts > r.failures)
+                ? "Fallback succeeded"
+                : "No customer errors";
+        else if (failures && worst) label = "Worst";
+        line = `${when} · **${rate}% failed** (${failures}/${requests}) · ${label}`;
+    }
+    if (state === "Recovered" || badge === "🟢") return line;
+    let fallback = 0;
+    for (const route of routes) {
+        const internal = route.provider === NO_PROVIDER;
+        const role = internal
+            ? "Before provider call"
+            : route.fallback
+              ? `Fallback ${++fallback}`
+              : "Primary";
+        if (!route.attempts) continue;
+        const name = internal ? role : `${role} · ${inline(route.provider)}`;
+        const result = route.failures
+            ? `${route.failures}/${route.attempts} failed`
+            : `${route.attempts}/${route.attempts} succeeded`;
+        const row = `\n　${name} · ${result}`;
+        // Leave room for both the peak and the latest sample even with many routes.
+        if (line.length + row.length > 1500)
+            return `${line}\n　_More routes omitted_`;
+        line += row;
+    }
+    return line;
+}
+
+function modelHistory(incident) {
+    const { timeline, firstSample, earlierPeak, closedAt } = incident;
+    const worst = timeline.reduce(worseSample, earlierPeak);
+    const latest = timeline.at(-1);
+    const samples = [];
+    if (firstSample) samples.push(firstSample);
+    if (earlierPeak && earlierPeak.at !== firstSample?.at)
+        samples.push(earlierPeak);
+    samples.push(...timeline);
+    const blocks = samples.map((sample) => ({
+        sample,
+        text: historyBlock(
+            sample,
+            closedAt == null && sample === latest,
+            closedAt != null && sample.at === worst.at,
+        ),
+    }));
+    // Drop whole windows, keeping the worst customer impact and current status.
+    let omitted = incident.timelineTruncated;
+    while (blocks.reduce((n, block) => n + block.text.length + 2, 0) > 3500) {
+        const index = blocks.findIndex(
+            ({ sample }, i) =>
+                i > 0 && sample.at !== worst.at && sample !== latest,
+        );
+        blocks.splice(Math.max(0, index), 1);
+        omitted = true;
+    }
+    const lines = blocks.map((block) => block.text);
+    if (omitted) {
+        // Put the marker before the continuous tail of recent samples.
+        let recent = blocks.length - 1;
+        while (
+            recent > 0 &&
+            blocks[recent - 1].sample ===
+                timeline.at(recent - blocks.length - 1)
+        )
+            recent--;
+        lines.splice(recent, 0, "_Earlier samples omitted_");
+    }
+    return lines.join("\n\n");
 }
 
 export function compactCard(key, incident, options) {
@@ -157,7 +226,6 @@ export function compactCard(key, incident, options) {
     if (model) {
         title = model;
         const latest = timeline.at(-1);
-        const sample = timeline.reduce(worseSample, incident.earlierPeak);
         modelStatus = sampleBadge(latest);
         severe = modelStatus === "🔴";
         const impact = [];
@@ -175,50 +243,9 @@ export function compactCard(key, incident, options) {
                 `${timeline.at(-1)?.requests == null ? "At least " : ""}${count(affectedAccounts, "account")} affected`,
             );
         if (impact.length) details.push(impact.join(" · "));
-        const routes = sample?.routes ?? [];
-        let fallback = 0;
-        const attempts = [];
-        for (const route of routes) {
-            const internal = route.provider === NO_PROVIDER;
-            const role = internal
-                ? "Before provider call"
-                : route.fallback
-                  ? `Fallback ${++fallback}`
-                  : "Primary";
-            if (!route.attempts) continue;
-            const name = internal
-                ? role
-                : `${role} · ${inline(route.provider)}`;
-            const result = route.failures
-                ? `${route.failures}/${route.attempts} failed`
-                : `${route.attempts}/${route.attempts} succeeded`;
-            attempts.push(`${name} · ${result}`);
-        }
-        if (attempts.length) {
-            details.push(
-                "",
-                `**Worst sample** · ${time(sample.at)}`,
-                ...attempts.slice(0, 4),
-            );
-            if (attempts.length > 4)
-                details.push(`+${attempts.length - 4} more routes`);
-        }
-        if (timeline.length) {
-            details.push("", "**Customer errors · 5-minute history**");
-            if (incident.timelineTruncated) {
-                if (incident.firstSample)
-                    details.push(historyLine(incident.firstSample));
-                if (
-                    incident.earlierPeak &&
-                    incident.earlierPeak.at !== incident.firstSample?.at
-                )
-                    details.push(historyLine(incident.earlierPeak));
-                if (incident.firstSample?.at !== timeline[0].from)
-                    details.push("_Earlier samples omitted_");
-            }
-            for (const entry of timeline)
-                details.push(historyLine(entry, !closed && entry === latest));
-        } else details.push("Waiting for the first sample");
+        if (timeline.length)
+            details.push("", "**5-minute history**", modelHistory(incident));
+        else details.push("Waiting for the first sample");
     } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
         const burst = kind === "EARLY_ERRORS" ? info : info.burst;
         const database =

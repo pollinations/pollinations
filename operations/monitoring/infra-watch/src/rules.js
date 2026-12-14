@@ -1152,6 +1152,10 @@ export function worseSample(previous, sample) {
     if (!previous) return sample;
     const change = sampleSeverity(sample) - sampleSeverity(previous);
     if (change) return change > 0 ? sample : previous;
+    const rateChange =
+        sample.failures * previous.requests -
+        previous.failures * sample.requests;
+    if (rateChange) return rateChange > 0 ? sample : previous;
     return sample.failures > previous.failures ? sample : previous;
 }
 

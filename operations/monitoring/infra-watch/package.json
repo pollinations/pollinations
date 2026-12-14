@@ -3,7 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "dev": "wrangler dev --test-scheduled --var DRY_RUN:1 --var COMPACT_CARDS:1",
+        "dev": "wrangler dev --test-scheduled --var DRY_RUN:1",
         "preview": "node preview.js",
         "test": "node --test src/rules.test.js src/delivery.test.js src/investigate.test.js src/heartbeat.test.js src/probes.test.js src/community.test.js && vitest run",
         "deploy": "sops exec-file --no-fifo secrets/secrets.vars.json 'wrangler deploy --secrets-file {}'"

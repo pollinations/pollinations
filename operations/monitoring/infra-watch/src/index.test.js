@@ -2357,11 +2357,16 @@ it.each([true, false])(
     },
 );
 
-it("compact mode groups the same D1 minute, closes on health and keeps unrelated bursts visible", async () => {
+async function compactWatch() {
     const stub = watch();
     await runInDurableObject(stub, (instance) => {
         instance.env.COMPACT_CARDS = "1";
     });
+    return stub;
+}
+
+it("compact mode groups the same D1 minute, closes on health and keeps unrelated bursts visible", async () => {
+    const stub = await compactWatch();
     const minute = "2026-12-13 16:20:00";
     world.d1 = [{ minute, overloads: 1, mean_ms: 310 }];
     world.early = [
@@ -2398,10 +2403,7 @@ it("compact mode groups the same D1 minute, closes on health and keeps unrelated
 });
 
 it("compact model recovery keeps the sequence of observed failure rates in the same post", async () => {
-    const stub = watch();
-    await runInDurableObject(stub, (instance) => {
-        instance.env.COMPACT_CARDS = "1";
-    });
+    const stub = await compactWatch();
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;
     const time = vi.spyOn(Date, "now");
     world.rows = BAD;
@@ -2415,16 +2417,13 @@ it("compact model recovery keeps the sequence of observed failure rates in the s
     const card = edits("m1").at(-1);
     expect(card.color).toBe(GREEN);
     expect(card.text).toMatch(
-        /110\/400 requests failed.*60%.*Detected.*20%.*Improving.*30%.*Worsening.*0%.*Recovered/s,
+        /110\/400 requests failed.*60%.*Worst.*20%.*Improving.*30%.*Worsening.*0%.*Recovered/s,
     );
     expect(card.text).not.toContain("No attempts");
 });
 
 it("compact mode preserves the first model measurement when the recent history fills up", async () => {
-    const stub = watch();
-    await runInDurableObject(stub, (instance) => {
-        instance.env.COMPACT_CARDS = "1";
-    });
+    const stub = await compactWatch();
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;
     const time = vi.spyOn(Date, "now");
     world.rows = BAD;
@@ -2437,17 +2436,14 @@ it("compact mode preserves the first model measurement when the recent history f
     }
     const card = edits("m1").at(-1);
     expect(card.text).toMatch(
-        /99%.*Detected.*samples omitted.*20%.*0%.*Recovered/s,
+        /99%.*Worst.*samples omitted.*20%.*0%.*Recovered/s,
     );
     expect(card.text).not.toContain("requests failed");
     expect(card.text.length).toBeLessThan(4096);
 });
 
 it("compact mode reuses a burst message when D1 telemetry is late and separates simultaneous storage errors", async () => {
-    const stub = watch();
-    await runInDurableObject(stub, (instance) => {
-        instance.env.COMPACT_CARDS = "1";
-    });
+    const stub = await compactWatch();
     const minute = "2026-12-13 16:20:00";
     world.early = [{ minute, failures: 100, d1_failures: 100 }];
     await stub.check();
@@ -2464,4 +2460,30 @@ it("compact mode reuses a burst message when D1 telemetry is late and separates 
     expect(posted()).toHaveLength(2);
     expect(posted()[1].title).toBe("Storage · R2 write failures");
     expect(posted()[1].text).toContain("30 failures");
+});
+
+it("retries a grouped D1 alert without a receipt and retries its recovery edit", async () => {
+    const stub = await compactWatch();
+    const minute = "2026-12-13 16:20:00";
+    world.d1 = [{ minute, overloads: 1, mean_ms: 300 }];
+    world.early = [{ minute, failures: 100, d1_failures: 100 }];
+    world.failStatus = 400;
+    world.fails = () => true;
+    expect((await stub.check()).failed).toBe(1);
+    expect((await stored(stub, "state")).coveredD1).toEqual([]);
+    world.fails = () => false;
+    await stub.check();
+    expect((await stored(stub, "state")).open.d1.messageId).toBe("m1");
+    world.d1 = [21, 22, 23].map((m) => ({
+        minute: `2026-12-13 16:${m}:00`,
+        mean_ms: 50,
+        overloads: 0,
+    }));
+    world.fails = (w) => w.method === "PATCH";
+    expect((await stub.check()).failed).toBe(1);
+    world.fails = () => false;
+    await stub.check();
+    expect(edits("m1").at(-1).color).toBe(GREEN);
+    expect(edits("m1").at(-1).text).toContain("100 failures");
+    expect(world.posts).toBe(1);
 });

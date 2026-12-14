@@ -1337,7 +1337,7 @@ test("compact model cards retain the successful fallback and the earlier severit
     const saved = card([route("a", 20, 8), route("b", 8, 0), route("c", 0, 0)]);
     assert.match(
         saved,
-        /^\*\*0\/40 requests failed\*\*.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*🟡 .*No customer errors.*Recovered/s,
+        /^\*\*0\/40 requests failed\*\*.*🟡 .*Fallback succeeded.*Primary .*8\/20 failed.*Fallback 1 .*8\/8 succeeded.*Recovered/s,
     );
     assert.doesNotMatch(saved, /🔴|Fallback 2/);
     const retried = card([
@@ -1347,7 +1347,7 @@ test("compact model cards retain the successful fallback and the earlier severit
     ]);
     assert.match(
         retried,
-        /0\/40 requests failed.*Fallback 1 .*3\/8 failed.*Fallback 2 .*3\/3 succeeded.*🟡 .*No customer errors/s,
+        /0\/40 requests failed.*🟡 .*Fallback succeeded.*Fallback 1 .*3\/8 failed.*Fallback 2 .*3\/3 succeeded/s,
     );
     assert.doesNotMatch(retried, /🔴/);
     const failed = card(
@@ -1356,7 +1356,7 @@ test("compact model cards retain the successful fallback and the earlier severit
     );
     assert.match(
         failed,
-        /2\/40 requests failed.*Fallback 2 .*2\/3 failed.*🔴 .*10%.*Recovered/s,
+        /2\/40 requests failed.*🔴 .*10% failed.*Worst.*Fallback 2 .*2\/3 failed.*Recovered/s,
     );
     for (const text of [saved, retried, failed]) {
         assert.equal(text.match(/Recovered/g).length, 1);
@@ -1364,10 +1364,8 @@ test("compact model cards retain the successful fallback and the earlier severit
             text.split("\n").at(-1),
             /^🟢 <t:600:t> .*Recovered in 5 min$/,
         );
-        const routes = text
-            .split("**Worst sample**")[1]
-            .split("**Customer errors")[0];
-        assert.doesNotMatch(routes, /🔴|🟡|🟢/);
+        assert.doesNotMatch(text, /Worst sample|Customer errors/);
+        assert.equal(text.match(/Primary/g).length, 1);
     }
     assert.equal(failed.match(/🔴/g).length, 1);
 });
@@ -1391,4 +1389,89 @@ test("compact cards keep fallback numbering when the first fallback is unused", 
     assert.doesNotMatch(card.text, /🟡|a\/model/);
     assert.match(card.text, /^Degraded.*Fallback 2 .*15\/15 succeeded/s);
     assert.doesNotMatch(card.text, /Fallback 1/);
+});
+
+test("every failing window has its own routes, including successful fallback attempts", () => {
+    const timeline = [
+        sample,
+        {
+            ...sample,
+            at: 65 * MIN,
+            state: "Improving",
+            failures: 1,
+            routes: [
+                { provider: "b", attempts: 40, failures: 3 },
+                { provider: "c", attempts: 3, failures: 1, fallback: true },
+            ],
+        },
+        {
+            ...sample,
+            at: 70 * MIN,
+            failures: 0,
+            routes: [
+                { provider: "d", attempts: 40, failures: 2 },
+                { provider: "e", attempts: 2, failures: 0, fallback: true },
+            ],
+        },
+        {
+            ...sample,
+            at: 75 * MIN,
+            state: "Recovered",
+            failures: 0,
+            routes: [{ provider: "f", attempts: 40, failures: 0 }],
+        },
+    ];
+    const { text } = compactCard(
+        "model:a/model",
+        opened({ timeline, closedAt: 75 * MIN }),
+    );
+    assert.match(text, /6\/160 requests failed/);
+    const [, first, second, rescued, recovered] = text.split("\n\n");
+    assert.match(
+        first,
+        /🔴 .*Worst\n　Primary .*azure.*15\/40 failed\n　Fallback 1 .*aws.*5\/15 failed/,
+    );
+    assert.match(
+        second,
+        /^🔴 .*Improving\n　Primary .*3\/40 failed\n　Fallback 1 .*1\/3 failed/,
+    );
+    assert.match(
+        rescued,
+        /^🟡 .*Fallback succeeded\n　Primary .*2\/40 failed\n　Fallback 1 .*2\/2 succeeded/,
+    );
+    assert.match(recovered, /^🟢 [^\n]*Recovered in 15 min$/);
+});
+
+test("long route histories keep the worst window and recovery within one Discord description", () => {
+    const timeline = Array.from({ length: 12 }, (_, i) => ({
+        ...sample,
+        at: (60 + 5 * i) * MIN,
+        failures: i === 4 ? 15 : 1,
+        routes: sample.routes.map((r) => ({
+            ...r,
+            provider: r.provider.repeat(60),
+        })),
+    }));
+    timeline.push({
+        at: 120 * MIN,
+        state: "Recovered",
+        failures: 0,
+        requests: 40,
+    });
+    const { text } = compactCard(
+        "model:a/model",
+        opened({ timeline, closedAt: 120 * MIN }),
+    );
+    assert.ok(text.length <= 4096);
+    assert.match(text, /samples omitted/);
+    assert.match(text, /🔴 .*15\/40.*Worst.*🟢 .*Recovered in 1 h 00 min$/s);
+});
+
+test("a real customer failure never rounds to zero percent", () => {
+    const incident = opened({
+        timeline: [{ ...sample, requests: 500, failures: 1 }],
+    });
+    const card = compactCard("model:a/model", incident);
+    assert.match(card.text, /<1% failed.*1\/500/);
+    assert.equal(card.color, 0xe24b4a);
 });

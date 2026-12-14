@@ -23,8 +23,28 @@ BADGE_SNIPPET = (
 )
 
 
+MAX_GITHUB_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_GITHUB_PAGES = 20
+ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
+
+
+def _read_bounded_response(response, max_bytes=MAX_GITHUB_RESPONSE_BYTES):
+    chunks = []
+    total = 0
+    for chunk in response.iter_content(chunk_size=16384):
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"GitHub API response exceeded {max_bytes} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def github_api(path, method="GET", payload=None):
-    response = requests.request(
+    if not path.startswith("/") or "://" in path or ".." in path.split("/"):
+        raise ValueError(f"Invalid GitHub API path: {path!r}")
+    with requests.request(
         method,
         f"https://api.github.com{path}",
         headers={
@@ -34,9 +54,16 @@ def github_api(path, method="GET", payload=None):
         },
         json=payload,
         timeout=20,
-    )
-    response.raise_for_status()
-    return response.json() if response.content else None
+        allow_redirects=False,
+        stream=True,
+    ) as response:
+        if 300 <= response.status_code < 400:
+            raise RuntimeError(
+                f"GitHub API returned unexpected redirect ({response.status_code})"
+            )
+        response.raise_for_status()
+        raw = _read_bounded_response(response)
+        return json.loads(raw.decode("utf-8")) if raw else None
 
 
 def parse_review(text):
@@ -77,14 +104,15 @@ def get_issue_author():
 
 def github_api_all(path):
     items = []
-    page = 1
-    while True:
+    for page in range(1, MAX_GITHUB_PAGES + 1):
         separator = "&" if "?" in path else "?"
         batch = github_api(f"{path}{separator}per_page=100&page={page}")
+        if not isinstance(batch, list):
+            raise ValueError("GitHub API pagination response was not a list")
         items.extend(batch)
         if len(batch) < 100:
             return items
-        page += 1
+    raise RuntimeError(f"GitHub API pagination exceeded {MAX_GITHUB_PAGES} pages")
 
 
 def replace_review_comment(body):
@@ -123,7 +151,11 @@ def set_status_label(label=None):
 
 
 def main():
-    if not all((ISSUE_NUMBER.isdigit(), GH_TOKEN, GH_BOT_ID.isdigit())):
+    if not all((
+        bool(ASCII_DIGITS_RE.fullmatch(ISSUE_NUMBER)),
+        bool(GH_TOKEN),
+        bool(ASCII_DIGITS_RE.fullmatch(GH_BOT_ID)),
+    )):
         raise ValueError("ISSUE_NUMBER, GH_TOKEN and numeric GH_BOT_ID are required")
     validation = json.loads(VALIDATION_RESULT)
     set_status_label()

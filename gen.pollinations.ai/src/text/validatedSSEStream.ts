@@ -3,15 +3,15 @@ type StreamValidator = {
     finish(): void;
 };
 
-/** Maximum buffered size of a single incomplete SSE event before aborting. */
-export const MAX_SSE_EVENT_CHARS = 4 * 1024 * 1024;
+// One event may not grow past this before its separator arrives, so a stream
+// without separators cannot fill the Worker's memory.
+const MAX_EVENT_CHARS = 4 * 1024 * 1024;
 
 /** Validate whole SSE events before forwarding them, never half a JSON value. */
 export function validatedSSEStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
     validator: StreamValidator,
     errorEvent: (error: unknown) => Uint8Array<ArrayBuffer>,
-    maxEventChars: number = MAX_SSE_EVENT_CHARS,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     const encoder = new TextEncoder();
@@ -34,12 +34,8 @@ export function validatedSSEStream(
                             search,
                         );
                         if (!boundary) {
-                            if (pending.length > maxEventChars) {
-                                pending = "";
-                                searchTail = undefined;
-                                throw new Error(
-                                    `SSE event exceeded maximum buffer size (${maxEventChars} chars)`,
-                                );
+                            if (pending.length > MAX_EVENT_CHARS) {
+                                throw new Error("SSE event is too large");
                             }
                             // A separator is at most four code units. Rescan
                             // only the tail that could cross the next chunk.
@@ -76,13 +72,7 @@ export function validatedSSEStream(
             },
             flush(controller) {
                 try {
-                    const remaining = pending + decoder.decode();
-                    if (remaining.length > maxEventChars) {
-                        throw new Error(
-                            `SSE event exceeded maximum buffer size (${maxEventChars} chars)`,
-                        );
-                    }
-                    const tail = encoder.encode(remaining);
+                    const tail = encoder.encode(pending + decoder.decode());
                     validator.feed(tail);
                     validator.finish();
                     if (tail.length) controller.enqueue(tail);

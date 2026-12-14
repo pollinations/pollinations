@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { Command, Option } from "commander";
+import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import {
     ExitSignal,
@@ -85,11 +85,7 @@ export function createAudioCommand() {
         )
         .argument("[text]", "Text to speak (or pipe via stdin)")
         .option("--voice <voice>", "Voice name (default: the model's own)")
-        .addOption(
-            new Option("--format <fmt>", "Audio output format")
-                .choices(["mp3", "opus", "aac", "flac", "wav", "pcm"])
-                .default("mp3"),
-        )
+        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm", "mp3")
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
@@ -104,13 +100,6 @@ export function createAudioCommand() {
             if (opts.timestamps && (opts.duration || opts.instrumental)) {
                 printError(
                     "--timestamps cannot be combined with --duration or --instrumental (timestamps are only available for speech models)",
-                );
-                throw new ExitSignal(1);
-            }
-
-            if (opts.timestamps && opts.format === "flac") {
-                printError(
-                    "--timestamps does not support FLAC. Use mp3, opus, aac, wav, or pcm.",
                 );
                 throw new ExitSignal(1);
             }

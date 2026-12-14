@@ -961,6 +961,9 @@ const TEXT_BASE_SERVICES = {
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         hidden: true,
+        // Off: the Legacy Text API is switched off while Azure reviews this
+        // deployment's traffic. Remove to serve the Classic API again.
+        fallbackOnly: true,
         // polli@pollinations.ai, which owns the Classic API's key
         ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
         provider: "azure",

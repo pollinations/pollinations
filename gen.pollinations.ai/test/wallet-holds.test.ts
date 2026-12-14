@@ -623,7 +623,9 @@ describe("text requests through the gateway", () => {
         return { dispatched, events };
     }
 
-    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -689,7 +691,9 @@ describe("text requests through the gateway", () => {
         expect(budget?.left).toBe(0);
     });
 
-    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -759,7 +763,9 @@ describe("text requests through the gateway", () => {
         });
     });
 
-    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)

@@ -65,6 +65,7 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 async function fetchKlingRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
+    deadline: number,
 ) {
     for (let attempt = 0; ; attempt++) {
         try {
@@ -125,10 +126,14 @@ async function generateFalKling(
                 message: "Kling generation timed out",
             });
         }
-        const statusResponse = await fetchKlingRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: "Kling status check failed",
-        });
+        const statusResponse = await fetchKlingRead(
+            submission.status_url,
+            {
+                headers: authorization,
+                errorLabel: "Kling status check failed",
+            },
+            deadline,
+        );
         const status = await readJson<FalQueueStatus>(
             statusResponse,
             "Kling returned an invalid status",
@@ -147,10 +152,14 @@ async function generateFalKling(
         await sleep(KLING_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchKlingRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: "Kling result fetch failed",
-    });
+    const resultResponse = await fetchKlingRead(
+        submission.response_url,
+        {
+            headers: authorization,
+            errorLabel: "Kling result fetch failed",
+        },
+        deadline,
+    );
     return resultResponse;
 }
 

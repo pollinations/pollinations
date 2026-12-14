@@ -213,6 +213,19 @@ describe("billing deduction", () => {
         await expect(
             requireFunds(c, 0, funded, { free: true }),
         ).resolves.toEqual(await funded());
+        const paidOnly = { free: true, paidOnly: true, reservesFunds: true };
+        await expect(
+            requireFunds(c, 0, funded, paidOnly),
+        ).rejects.toMatchObject({
+            errorCode: "INSUFFICIENT_BALANCE",
+            message: expect.stringContaining(
+                "Free requests need a positive paid balance.",
+            ),
+        });
+        const paid = { tierBalance: 0, packBalance: 0.001 };
+        await expect(
+            requireFunds(c, 0, async () => paid, paidOnly),
+        ).resolves.toEqual(paid);
         await expect(
             requireFunds(
                 c,

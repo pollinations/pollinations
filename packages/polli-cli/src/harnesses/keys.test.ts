@@ -30,6 +30,10 @@ const requests: string[] = [];
 const createdNames: string[] = [];
 const createdBodies: Record<string, unknown>[] = [];
 const revoked: string[] = [];
+// Key id -> authorization header that minted it. The server scopes key
+// lookups to the caller's account (eq(apikeyTable.referenceId, user.id)),
+// so a DELETE under a different login gets 404 while the key stays live.
+const keyOwners = new Map<string, string>();
 const previousBaseUrl = process.env.POLLINATIONS_BASE_URL;
 
 beforeAll(async () => {
@@ -112,10 +116,12 @@ beforeAll(async () => {
                 const parsed = JSON.parse(body);
                 createdNames.push(parsed.name);
                 createdBodies.push(parsed);
+                const id = `key-${createdNames.length}`;
+                keyOwners.set(id, request.headers.authorization ?? "");
                 response.writeHead(200, { "Content-Type": "application/json" });
                 response.end(
                     JSON.stringify({
-                        id: `key-${createdNames.length}`,
+                        id,
                         key: "sk_harness",
                         expiresAt: parsed.expiresIn
                             ? new Date(
@@ -132,7 +138,10 @@ beforeAll(async () => {
             request.url?.startsWith("/account/keys/")
         ) {
             const id = request.url.split("/").pop() ?? "";
-            if (revoked.includes(id)) {
+            if (
+                revoked.includes(id) ||
+                keyOwners.get(id) !== (request.headers.authorization ?? "")
+            ) {
                 response.writeHead(404, { "Content-Type": "application/json" });
                 response.end('{"error":"not found"}');
                 return;
@@ -235,6 +244,7 @@ describe("harness keys", () => {
         createdNames.length = 0;
         createdBodies.length = 0;
         revoked.length = 0;
+        keyOwners.clear();
         setKeyOverride("sk_mac_login");
     });
     afterEach(() => {
@@ -300,6 +310,15 @@ describe("harness keys", () => {
         expect(harnessKeyIds(ctx, "pi")).toEqual(["key-2"]);
 
         await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(1);
+        expect(harnessKeyIds(ctx, "pi")).toEqual([]);
+    });
+
+    it("does not count a foreign-account key as revoked on a scoped 404", async () => {
+        await resolve({ expiresIn: "600" }); // minted under sk_mac_login
+        setKeyOverride("sk_other_login"); // then the user switches accounts
+
+        await expect(revokeHarnessKeys(ctx, "pi", ["key-1"])).resolves.toBe(0);
+        expect(revoked).toEqual([]); // the server never deleted it
         expect(harnessKeyIds(ctx, "pi")).toEqual([]);
     });
 

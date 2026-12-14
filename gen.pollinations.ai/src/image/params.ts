@@ -271,7 +271,10 @@ export const ImageParamsSchema = z
             });
         }
         // Models without a list accept every ratio except 2:1.
-        const ratios = definition.aspectRatios;
+        // Kling ignores aspectRatio when the start frame determines the shape.
+        const followsStartFrame =
+            data.image.length > 0 && data.model.startsWith("kwaivgi/kling-");
+        const ratios = followsStartFrame ? undefined : definition.aspectRatios;
         if (
             data.aspectRatio !== undefined &&
             (ratios
@@ -281,9 +284,9 @@ export const ImageParamsSchema = z
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ["aspectRatio"],
-                message: ratios
+                message: ratios?.length
                     ? `${data.model} supports aspectRatio ${ratios.join(", ")}.`
-                    : `${data.model} does not support aspectRatio 2:1.`,
+                    : `${data.model} does not support aspectRatio ${data.aspectRatio}.`,
             });
         }
         if (definition.category !== "video") {

@@ -2,6 +2,14 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.52] - 2026-12-14
+
+### Added
+
+- `responses()` and `responsesStream()` call the stateless Responses API from
+  Node and the browser, with typed input and output items, native streaming
+  events and cancellation through `signal` (#22482).
+
 ## [5.1.0-alpha.51] - 2026-12-12
 
 ### Fixed

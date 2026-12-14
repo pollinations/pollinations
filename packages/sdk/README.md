@@ -539,6 +539,21 @@ for await (const chunk of chatStream([{ role: 'user', content: 'Write a poem' }]
 }
 ```
 
+## Responses API
+
+`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event carries the final response with its `usage`; a failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
+
+```javascript
+import { responsesStream } from '@pollinations/sdk';
+
+for await (const event of responsesStream({ input: 'Write a haiku' })) {
+  if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+  if (event.type === 'response.completed') console.log(event.response.usage);
+}
+```
+
+The API keeps no state: for a function call, send the conversation back with the `output` items and one `function_call_output` per `call_id`. See the runnable [two-turn example](https://github.com/pollinations/pollinations/blob/main/packages/sdk/examples/responses.mjs).
+
 ## Video Generation
 
 ```javascript
@@ -922,6 +937,8 @@ import type {
 | `generateTextStream(prompt, options?)` | Stream text |
 | `chat(messages, options?)` | Chat completion |
 | `chatStream(messages, options?)` | Stream chat |
+| `responses(options)` | Responses API |
+| `responsesStream(options)` | Stream native Responses events |
 | `generateVideo(prompt, options?)` | Generate a video |
 | `videoUrl(prompt, options?)` | Get video URL |
 | `generateAudio(text, options?)` | Text-to-speech / music |

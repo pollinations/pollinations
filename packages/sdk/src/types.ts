@@ -785,6 +785,162 @@ export interface UploadResponse {
 }
 
 // ============================================================================
+// Responses (POST /v1/responses)
+// ============================================================================
+
+/** A function the model may call; you run it and send its output back. */
+export interface ResponsesFunctionTool {
+    type: "function";
+    name: string;
+    description?: string;
+    /** JSON Schema of the arguments */
+    parameters?: Record<string, unknown>;
+    strict?: boolean | null;
+}
+
+export interface ResponsesFunctionCall {
+    type: "function_call";
+    id?: string;
+    /** Send this back in the matching `function_call_output` */
+    call_id: string;
+    name: string;
+    /** JSON-encoded arguments */
+    arguments: string;
+    status?: string;
+}
+
+export interface ResponsesFunctionCallOutput {
+    type: "function_call_output";
+    call_id: string;
+    output: string | unknown[];
+}
+
+export interface ResponsesOutputMessage {
+    type: "message";
+    id?: string;
+    role: "assistant";
+    status?: string;
+    content: (
+        | { type: "output_text"; text: string; annotations?: unknown[] }
+        | { type: "refusal"; refusal: string }
+    )[];
+}
+
+export interface ResponsesReasoning {
+    type: "reasoning";
+    id?: string;
+    summary?: unknown[];
+    content?: unknown[];
+    /** Returned with `include: ["reasoning.encrypted_content"]` */
+    encrypted_content?: string | null;
+}
+
+export type ResponsesOutputItem =
+    | ResponsesOutputMessage
+    | ResponsesFunctionCall
+    | ResponsesFunctionCallOutput
+    | ResponsesReasoning;
+
+export interface ResponsesInputMessage {
+    type?: "message";
+    role: "user" | "assistant" | "system" | "developer";
+    content:
+        | string
+        | (
+              | { type: "input_text"; text: string }
+              | { type: "input_image"; image_url: string; detail?: string }
+          )[];
+}
+
+/** An input message, or an item from an earlier `output` */
+export type ResponsesInputItem = ResponsesInputMessage | ResponsesOutputItem;
+
+/** Options for the Responses API (POST /v1/responses) */
+export interface ResponsesOptions extends RequestOptions {
+    /** Text model or agent */
+    model?: string;
+    /** The prompt, or the whole conversation: the API keeps no state */
+    input: string | ResponsesInputItem[];
+    instructions?: string;
+    tools?: ResponsesFunctionTool[];
+    toolChoice?:
+        | "auto"
+        | "none"
+        | "required"
+        | { type: "function"; name: string };
+    parallelToolCalls?: boolean;
+    reasoning?: {
+        effort?: ChatOptions["reasoningEffort"];
+        summary?: "auto" | "concise" | "detailed";
+    };
+    /** `["reasoning.encrypted_content"]` keeps reasoning across turns */
+    include?: string[];
+    /** Output format, for example `{ format: { type: "json_object" } }` */
+    text?: Record<string, unknown>;
+    /** Maximum generated tokens, including reasoning */
+    maxOutputTokens?: number;
+    temperature?: number;
+    topP?: number;
+}
+
+export interface ResponsesUsage {
+    input_tokens: number;
+    input_tokens_details?: { cached_tokens?: number | null } | null;
+    output_tokens: number;
+    output_tokens_details?: { reasoning_tokens?: number | null } | null;
+    total_tokens: number;
+}
+
+/** Response object of the Responses API */
+export interface ResponsesResult {
+    id: string;
+    object: "response";
+    created_at?: number;
+    model: string;
+    status: "completed" | "incomplete" | "failed" | "in_progress" | "queued";
+    output: ResponsesOutputItem[];
+    usage: ResponsesUsage | null;
+    error?: { code?: string | null; message?: string } | null;
+    incomplete_details?: { reason?: string } | null;
+}
+
+/** Native streaming events. Providers may send event types not listed here. */
+export type ResponsesEvent =
+    | {
+          type:
+              | "response.created"
+              | "response.in_progress"
+              | "response.completed"
+              | "response.incomplete"
+              | "response.failed";
+          response: ResponsesResult;
+      }
+    | {
+          type: "response.output_item.added" | "response.output_item.done";
+          output_index: number;
+          item: ResponsesOutputItem;
+      }
+    | {
+          type:
+              | "response.output_text.delta"
+              | "response.refusal.delta"
+              | "response.reasoning.delta"
+              | "response.reasoning_text.delta"
+              | "response.reasoning_summary_text.delta"
+              | "response.function_call_arguments.delta";
+          item_id: string;
+          output_index: number;
+          delta: string;
+      }
+    | {
+          type: "error";
+          code?: string | null;
+          message?: string;
+          /** Some providers nest the code and message here */
+          error?: { code?: string | null; message?: string };
+      };
+
+// ============================================================================
 // Decisions (TypeSafe / Jev)
 // ============================================================================
 

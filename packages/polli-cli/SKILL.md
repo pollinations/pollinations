@@ -41,6 +41,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Generate video | `polli gen video "<prompt>" --output out.mp4` |
 | Generate a 3D model | `polli gen 3d "<prompt>" --output out.glb` (or `--image <url>` for image-only models) |
 | Embed text | `polli gen embeddings "<text>" ["<text2>" ...]` (one vector per line; also reads stdin) |
+| Typed decision | `polli --json gen decide request.json` (`{"state": ..., "questions": {"team": {"type": "choice", "instructions": "...", "criteria": {"billing": null, "support": null}}}}`; types `choice`, `score`, `noul`; also reads stdin) |
 | Change a voice | `polli gen audio-voice-change talk.mp3 --voice nova` |
 | Isolate speech | `polli gen audio-isolate interview.mp4` (strips music/noise) |
 | Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |

@@ -188,7 +188,7 @@ for (const modern of [false, true])
             assert.equal(init.headers.Authorization, undefined);
             assert.equal(init.headers.Cookie, undefined);
             assert.match(init.headers["User-Agent"], /hello@pollinations.ai/);
-            assert.equal(init.redirect, "follow");
+            assert.equal(init.redirect, "manual");
             assert.ok(init.signal instanceof AbortSignal);
             return Response.json(expected);
         });
@@ -1158,7 +1158,7 @@ test("product_lifecycle accepts an upstream alias with underscores", async (t) =
             url,
             "https://endoflife.date/api/v1/products/apache_hbase",
         );
-        assert.equal(init.redirect, "follow");
+        assert.equal(init.redirect, "manual");
         return Response.json({
             result: {
                 name: "hbase",

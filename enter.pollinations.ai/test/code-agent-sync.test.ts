@@ -39,7 +39,9 @@ describe("code agent sync", () => {
             const id = crypto.randomUUID();
             const commit = "a".repeat(40);
             const repository = "https://github.com/example/agent";
-            const { key, userId } = await createTestApiKey();
+            const { key, userId } = await createTestApiKey({
+                accountPermissions: ["keys"],
+            });
             await drizzle(env.DB)
                 .insert(communityEndpoint)
                 .values({
@@ -115,7 +117,9 @@ describe("code agent sync", () => {
     it("deploys once when one agent is synced concurrently", async () => {
         const id = crypto.randomUUID();
         const commit = "c".repeat(40);
-        const { key, userId } = await createTestApiKey();
+        const { key, userId } = await createTestApiKey({
+            accountPermissions: ["keys"],
+        });
         await drizzle(env.DB)
             .insert(communityEndpoint)
             .values({
@@ -165,15 +169,16 @@ describe("code agent sync", () => {
 });
 
 describe("code agent sync access", () => {
-    it("syncs only for the agent's owner", async () => {
+    it("syncs only with the owner's account:keys key and counts only claimed syncs toward the total", async () => {
         const id = crypto.randomUUID();
-        const { id: keyId, userId } = await createTestApiKey();
-        const other = await createTestApiKey();
+        const owner = await createTestApiKey({ accountPermissions: ["keys"] });
+        const unscoped = await createTestApiKey({ userId: owner.userId });
+        const other = await createTestApiKey({ accountPermissions: ["keys"] });
         await drizzle(env.DB)
             .insert(communityEndpoint)
             .values({
                 id,
-                ownerUserId: userId,
+                ownerUserId: owner.userId,
                 name: "agent",
                 title: "agent",
                 type: "code_agent",
@@ -185,34 +190,28 @@ describe("code agent sync access", () => {
                 }),
                 updatedAt: new Date(Date.now() - 60_000),
             });
-        const upstream = vi.fn();
-        vi.stubGlobal("fetch", upstream);
-
-        expect((await sync(id)).status).toBe(401);
-        expect((await sync(id, other.key)).status).toBe(404);
         // An agent the owner calls gets a run token for the owner's key.
         const runToken = await signAgentRunToken({
             secret: env.BETTER_AUTH_SECRET,
-            parentApiKeyId: keyId,
+            parentApiKeyId: owner.id,
             parentRequestId: crypto.randomUUID(),
         });
-        expect((await sync(id, runToken)).status).toBe(403);
-        expect(upstream).not.toHaveBeenCalled();
-    });
-
-    it("counts only signed-in syncs toward the total for all agents", async () => {
-        const { key } = await createTestApiKey();
         const limit = vi.fn(async ({ key }: { key: string }) => ({
             success: key !== "agent-sync:all",
         }));
         const flooded = { ...bindings, ACTION_RATE_LIMITER: { limit } };
-        const id = crypto.randomUUID();
+        const upstream = vi.fn();
+        vi.stubGlobal("fetch", upstream);
 
         expect((await sync(id, undefined, flooded)).status).toBe(401);
+        expect((await sync(id, unscoped.key, flooded)).status).toBe(403);
+        expect((await sync(id, runToken, flooded)).status).toBe(403);
+        expect((await sync(id, other.key, flooded)).status).toBe(404);
         expect(limit).not.toHaveBeenCalledWith({ key: "agent-sync:all" });
-        const response = await sync(id, key, flooded);
+        const response = await sync(id, owner.key, flooded);
         expect(response.status).toBe(429);
         expect(response.headers.get("Retry-After")).toBe("60");
+        expect(upstream).not.toHaveBeenCalled();
     });
 });
 

@@ -285,6 +285,9 @@ async function syncCodeAgent(
             message: "Agent sync is limited to once every 30 seconds",
         });
     }
+    // Every deploy spends the shared GitHub installation's quota, so all
+    // accounts together get one total, counted only for claimed syncs.
+    await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
 
     const repository = await resolveCodeAgentRepository(
         c.env,
@@ -715,7 +718,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Sync Code Agent",
             description:
-                "Deploy the latest `agent.ts` revision of an owned code agent and refresh the bundled runtime, even when the source commit is unchanged. Any API key of the owner works, so a GitHub Action can sync after each push. Limited to once every 30 seconds per agent.",
+                "Deploy the latest `agent.ts` revision of an owned code agent and refresh the bundled runtime, even when the source commit is unchanged. API keys need `account:keys`. Limited to once every 30 seconds per agent.",
             responses: {
                 200: {
                     description: "Agent synchronized",
@@ -726,25 +729,14 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     },
                 },
                 401: { description: "Unauthorized" },
-                403: { description: "Agent runs can't sync code agents" },
+                403: { description: "Permission denied" },
                 404: { description: "Code agent not found" },
                 429: { description: "Sync rate limited" },
             },
         }),
-        // No account permission: syncing only redeploys the owner's own
-        // repository, so a generation-only key kept in CI is enough. An agent
-        // run carries its caller's identity into someone else's code, so it
-        // can't sync.
         async (c) => {
             const user = c.var.auth.requireUser();
-            if (c.var.auth.agentRun) {
-                throw new HTTPException(403, {
-                    message: "Agent runs can't sync code agents.",
-                });
-            }
-            // Every sync spends the shared GitHub installation's quota, so
-            // all accounts together get one total, before D1.
-            await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
+            requireAccountPermission(c, "keys");
             return c.json(await syncCodeAgent(c, c.req.param("id"), user.id));
         },
     );

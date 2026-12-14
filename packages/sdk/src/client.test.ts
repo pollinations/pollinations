@@ -206,6 +206,18 @@ describe("Convenience helpers", () => {
         },
     );
 
+    it("types the result of generateText by the raw option", async () => {
+        vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+            makeResponse({ choices: [{ message: { content: "ok" } }] }),
+        );
+
+        // No casts: `npm run typecheck` fails if either type is a union.
+        const text = await generateText("hello");
+        expect(text.toUpperCase()).toBe("OK");
+        const full = await generateText("hello", { raw: true });
+        expect(full.text).toBe("ok");
+    });
+
     it("makes one request per text helper without inventing a seed", async () => {
         const response = {
             id: "chatcmpl-test",
@@ -1019,6 +1031,20 @@ describe("Pollinations.embeddings", () => {
         expect(result).toEqual(response);
         expect(result.usage.total_tokens).toBe(2);
     });
+
+    it.each([null, [], "text", 42])(
+        "rejects a non-object embeddings body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+
+            await expect(
+                newClient().embeddings("Hello world"),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
 
     it("accepts a batch of strings and omits unset options", async () => {
         fetchMock.mockResolvedValue(makeResponse(EMBEDDINGS_RESPONSE));

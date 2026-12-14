@@ -248,17 +248,40 @@ describe("catalog-driven audio requests", () => {
         }
     });
 
-    it("uses preview metadata only for fields the catalog omits", () => {
+    it.each(["elevenlabs/music-v2", "elevenlabs/music-v2.5"])(
+        "checks reference length independently of output length for %s",
+        (id) => {
+            const model = getAudioModelsInfo().find(
+                (entry) => entry.name === id,
+            );
+            const rules = playgroundAudioMetadata(
+                id,
+                model ?? {},
+            ).audioInputConstraints;
+            const error = (seconds: number) =>
+                audioConstraintError(
+                    rules,
+                    [file],
+                    new Map([[file, seconds]]),
+                    false,
+                );
+            expect(error(9)).toContain("at least 10 seconds");
+            expect(error(10)).toBeNull();
+            expect(error(600)).toBeNull();
+            expect(error(601)).toContain("at most 600 seconds");
+        },
+    );
+
+    it("keeps the Voice Changer hint only when the catalog omits it", () => {
+        const id = "elevenlabs/eleven-multilingual-sts-v2";
         expect(
-            playgroundAudioMetadata("elevenlabs/music-v2", {
-                max_reference_audios: 2,
-            }),
+            playgroundAudioMetadata(id, { max_reference_audios: 2 }),
         ).toMatchObject({
             maxReferenceAudios: 2,
-            audioInputConstraints: { min_seconds: 10, max_seconds: 600 },
+            audioInputConstraints: { max_seconds: 300 },
         });
         expect(
-            playgroundAudioMetadata("elevenlabs/music-v2", {
+            playgroundAudioMetadata(id, {
                 audio_input_constraints: { max_seconds: 8 },
             }).audioInputConstraints,
         ).toEqual({ max_seconds: 8 });

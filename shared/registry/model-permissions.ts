@@ -159,7 +159,11 @@ async function resolveModelPermissions(
             );
         }
     }
-    const community = await communityModels(dbBinding, communityIds, ownerUserId);
+    const community = await communityModels(
+        dbBinding,
+        communityIds,
+        ownerUserId,
+    );
     const unknown = communityIds.find((id) => !community.has(id));
     if (unknown !== undefined && strict) {
         throw new HTTPException(400, {

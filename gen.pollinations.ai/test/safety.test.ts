@@ -27,7 +27,6 @@ import {
     vi,
 } from "vitest";
 import type { Env } from "@/env.ts";
-import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import { imageCache, imageExecutionCache } from "@/middleware/media-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
@@ -599,7 +598,6 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                     operation === "edits"
                         ? prepareOpenAIImageEdit
                         : prepareOpenAIImageGeneration,
-                    prepareGenerationRequest,
                     (c, next) => {
                         const cache = (originalKey
                             ? imageExecutionCache

@@ -18,7 +18,6 @@ import type { Env } from "@/env.ts";
 import {
     hashGenerationCacheIdentity,
     normalizedJsonBody,
-    prepareGenerationRequest,
 } from "@/middleware/generation-cache.ts";
 import { imageCache } from "@/middleware/media-cache.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
@@ -322,7 +321,6 @@ describe("OpenAI image cache", () => {
                 "/v1/images/edits",
                 ...ingestAs(),
                 prepareOpenAIImageEdit,
-                prepareGenerationRequest,
                 (c) => c.json({ identity: c.var.generationCacheBody }),
             );
         const form = new FormData();
@@ -417,7 +415,6 @@ describe("OpenAI image cache", () => {
                 "/v1/images/edits",
                 ...ingestAs(2 * 1024 * 1024),
                 prepareOpenAIImageEdit,
-                prepareGenerationRequest,
                 (c) =>
                     c.json({
                         body: c.var.generationRequestBody,
@@ -635,7 +632,6 @@ describe("OpenAI image cache", () => {
                     "/v1/images/edits",
                     ...ingestAs(),
                     prepareOpenAIImageEdit,
-                    prepareGenerationRequest,
                     (c) =>
                         c.json({
                             body: c.var.generationRequestBody,
@@ -647,12 +643,7 @@ describe("OpenAI image cache", () => {
                 .post(
                     "/generation-executor/v1/images/edits",
                     prepareOpenAIImageEditReplay,
-                    prepareGenerationRequest,
-                    (c) =>
-                        c.json({
-                            identity: c.var.generationCacheBody,
-                            input: c.req.valid("json" as never),
-                        }),
+                    (c) => c.json({ input: c.req.valid("json" as never) }),
                 );
             const results = [];
             for (const [response_format, user] of [
@@ -748,15 +739,12 @@ describe("OpenAI image cache", () => {
                     env,
                 );
                 expect(replay.status).toBe(200);
+                // The executor runs under the entry's cache key and replays
+                // the caller's inputs.
                 const replayed = await replay.json<{
-                    identity: string;
                     input: { image: string[] };
                 }>();
                 expect(replayed.input.image).toEqual(result.input.image);
-                // The executor reuses the entry's cache key, so only a JSON
-                // replay must rebuild the same identity.
-                if (encoding === "json")
-                    expect(replayed.identity).toBe(result.identity);
                 results.push(result);
             }
             expect(results[0].identity).toBe(results[1].identity);

@@ -455,6 +455,8 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
             model: c.var.model.requested,
             prompt: safePrompt,
         });
+        // The executor already runs under its caller's cache identity.
+        if (c.var.generationExecution) return next();
         c.set("generationRequestBody", JSON.stringify(body));
         // Only the prompt, the model and the generation parameters change the
         // bytes. Response formatting and caller metadata are left out so they

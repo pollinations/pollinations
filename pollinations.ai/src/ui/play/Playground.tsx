@@ -1951,12 +1951,7 @@ export function Playground({
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.set({
-            running: activeCategory,
-            error: null,
-            result: null,
-            notice: null,
-        });
+        runStore.start(activeCategory);
         // Resending the identical request joins the generation still running
         // or returns its cached file, so a reconnect is billed once.
         const reconnecting = async <T,>(send: () => Promise<T>) => {
@@ -3029,14 +3024,24 @@ export function Playground({
                             {busyVisual === activeCategory && (
                                 <BusyPlaceholder category={busyVisual} />
                             )}
-                            {result?.type === "image" && result.notice && (
-                                <Alert intent="advisory">{result.notice}</Alert>
-                            )}
-                            {result && (
-                                <ResultPanel
-                                    key={activeCategory}
-                                    result={result}
-                                />
+                            {!isGenerating && result && (
+                                <>
+                                    {error && (
+                                        <Text size="sm" tone="muted">
+                                            Last successful result
+                                        </Text>
+                                    )}
+                                    {result.type === "image" &&
+                                        result.notice && (
+                                            <Alert intent="advisory">
+                                                {result.notice}
+                                            </Alert>
+                                        )}
+                                    <ResultPanel
+                                        key={activeCategory}
+                                        result={result}
+                                    />
+                                </>
                             )}
                         </div>
                     )}

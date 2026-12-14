@@ -4,7 +4,9 @@ import {
     type PollinationsAuthConfig,
 } from "@pollinations/auth/server";
 import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
+import { STAGING_WORKERS } from "../../../shared/public-urls";
 
+const imageId = /^[a-f0-9]{64}$/;
 type Service = { fetch(request: Request): Promise<Response> };
 
 const login = `<!doctype html>
@@ -32,6 +34,17 @@ export async function stagingRequest(
         "Content-Security-Policy":
             "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
+    // Keep the team session host-only. A redirect never grants access to Media.
+    if (url.origin === STAGING_WORKERS.media) {
+        const id = url.pathname.slice(1);
+        if (
+            (request.method !== "GET" && request.method !== "HEAD") ||
+            !imageId.test(id)
+        )
+            return new Response(null, { status: 404, headers });
+        headers.set("Location", `${STAGING_GATE.origin}/media/${id}`);
+        return new Response(null, { status: 302, headers });
+    }
     if (url.origin !== STAGING_GATE.origin)
         return new Response(null, { status: 404, headers });
     // Allow crawling so search engines see X-Robots-Tag: noindex.
@@ -79,7 +92,7 @@ export async function stagingRequest(
         // serve arbitrary uploads and active document types on the login origin.
         if (url.pathname.startsWith("/media/")) {
             const id = url.pathname.slice("/media/".length);
-            if (!/^[a-f0-9]{64}$/.test(id))
+            if (!imageId.test(id))
                 return new Response(null, { status: 404, headers });
             const file = await media.fetch(
                 new Request(new URL(`/${id}`, url), { method: request.method }),

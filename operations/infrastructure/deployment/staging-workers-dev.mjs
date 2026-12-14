@@ -12,7 +12,7 @@ import { parseLogLevel } from "@logtape/logtape";
 import { experimental_readRawConfig } from "wrangler";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
 
-// Separate from deploy:staging until the custom domains move. Never deploy
+// Keep isolated staging separate from the legacy account. Never deploy
 // Vite's original config here: it targets the account containing production.
 const { values } = parseArgs({
     options: {
@@ -65,7 +65,7 @@ if (values.media) {
         compatibility_date,
         compatibility_flags,
         ratelimits,
-        vars: { ...vars, MEDIA_ORIGIN: "https://pollinations.dev/media" },
+        vars: { ...vars, MEDIA_ORIGIN: STAGING_WORKERS.media },
         d1_databases: databases,
         r2_buckets: [
             {
@@ -87,7 +87,7 @@ if (values.media) {
         resolve(dist, "client/_headers"),
         `
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' ${STAGING_WORKERS.media} data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
 `,
     );
     deploy(dist, {
@@ -121,6 +121,12 @@ function deployApi(name) {
     const config = {
         name,
         main: "preview.mjs",
+        routes: [
+            {
+                pattern: new URL(STAGING_WORKERS[name]).hostname,
+                custom_domain: true,
+            },
+        ],
         no_bundle: true,
         rules,
         compatibility_date,
@@ -221,7 +227,7 @@ function deploy(dist, config) {
                 ...config,
                 account_id: account,
                 // Website and Media are reachable only through service bindings.
-                workers_dev: config.name === "gen" || config.name === "enter",
+                workers_dev: false,
                 preview_urls: false,
             },
             null,

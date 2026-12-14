@@ -4,107 +4,46 @@ import {
     byopRequests24h,
     compareAppUsage,
     type DirectoryApp,
-    fetchAppDirectory,
     isBuzz,
+    loadWeeklyApps,
     selectWeeklyApps,
     type WeeklyAppUsage,
 } from "./publicStats";
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("loading the public app directory", () => {
-    it("fetches past the endpoint page size and deduplicates across pages", async () => {
-        const firstPage = Array.from({ length: 1_000 }, (_, index) => ({
+it("finds a weekly app beyond the first 1000 directory entries", async () => {
+    const owner = "catalog-owner";
+    const app = {
+        name: "Beyond the first 1000",
+        web_url: "https://extra.example",
+        language: "en",
+        github_username: owner,
+    };
+    const rows = [
+        ...Array.from({ length: 1_000 }, (_, index) => ({
             name: `App ${index}`,
             web_url: `https://app-${index}.example`,
-            github_repository_url: "",
-        }));
-        const extra = { ...firstPage[0], name: "Windows Walker" };
-        const rows = [...firstPage, firstPage[999], extra];
-        const fetch = vi.fn(async (url: string) => {
-            const params = new URL(url).searchParams;
-            const offset = Number(params.get("offset") ?? "0");
-            const limit = Number(params.get("limit") ?? "1000");
-            return {
-                ok: true,
-                json: async () => ({
-                    data: rows.slice(offset, offset + limit),
-                }),
-            };
-        });
-        vi.stubGlobal("fetch", fetch);
-
-        const catalog = await fetchAppDirectory();
-        expect(catalog).toHaveLength(1_001);
-        expect(catalog[catalog.length - 1]).toEqual(extra);
-        expect(fetch).toHaveBeenCalledTimes(2);
-    });
-
-    it("skips rows without a valid name before reading their identity", async () => {
-        const app = { name: "Listed app", web_url: "https://listed.example" };
-        vi.stubGlobal(
-            "fetch",
-            vi.fn(async () =>
-                Response.json({
-                    data: [null, { name: null }, {}, { name: 42 }, app],
-                }),
-            ),
-        );
-
-        await expect(fetchAppDirectory()).resolves.toEqual([app]);
-    });
-
-    it("stops when a later full page repeats in a different order", async () => {
-        const page = (prefix: string) =>
-            Array.from({ length: 1_000 }, (_, index) => ({
-                name: `${prefix} ${index}`,
-                web_url: `https://${prefix}-${index}.example`,
-            }));
-        const first = page("first");
-        const second = page("second");
-        const fetch = vi.fn(async (url: string) => {
-            const offset = Number(new URL(url).searchParams.get("offset"));
-            const pages = [first, second, [...second].reverse()];
-            return Response.json({ data: pages[offset / 1_000] ?? [] });
-        });
-        vi.stubGlobal("fetch", fetch);
-
-        await expect(fetchAppDirectory()).resolves.toEqual([
-            ...first,
-            ...second,
-        ]);
-        expect(fetch).toHaveBeenCalledTimes(3);
-    });
-
-    it("reports a failure rather than serving a partial directory at the page cap", async () => {
-        const fetch = vi.fn(async (url: string) => {
-            const offset = Number(new URL(url).searchParams.get("offset"));
-            const app = { name: `App at ${offset}` };
+        })),
+        app,
+    ];
+    const fetch = vi.fn(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        if (pathname.endsWith("/app_directory_public.json")) {
+            expect(searchParams.has("offset")).toBe(false);
             return Response.json({
-                data: offset < 100_000 ? Array(1_000).fill(app) : [],
+                data: rows.slice(0, Number(searchParams.get("limit"))),
             });
+        }
+        expect(pathname.endsWith("/app_top_weekly.json")).toBe(true);
+        return Response.json({
+            data: [{ app_name: app.name, app_url: app.web_url, owner }],
         });
-        vi.stubGlobal("fetch", fetch);
-
-        await expect(fetchAppDirectory()).rejects.toThrow("page limit");
-        expect(fetch).toHaveBeenCalledTimes(100);
     });
+    vi.stubGlobal("fetch", fetch);
 
-    it("terminates if an older endpoint ignores the requested offset", async () => {
-        const data = Array.from({ length: 1_000 }, (_, index) => ({
-            name: `App ${index}`,
-            web_url: `https://app-${index}.example`,
-            github_repository_url: "",
-        }));
-        const fetch = vi.fn(async () => ({
-            ok: true,
-            json: async () => ({ data }),
-        }));
-        vi.stubGlobal("fetch", fetch);
-
-        await expect(fetchAppDirectory()).resolves.toEqual(data);
-        expect(fetch).toHaveBeenCalledTimes(2);
-    });
+    await expect(loadWeeklyApps()).resolves.toEqual([app]);
+    expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 describe("app identity", () => {

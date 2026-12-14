@@ -105,44 +105,21 @@ export const isEnglish = (app: DirectoryApp) =>
 export const newestFirst = (a: DirectoryApp, b: DirectoryApp) =>
     (b.approved_date || "").localeCompare(a.approved_date || "");
 
-const DIRECTORY_PAGE_SIZE = 1_000;
-const DIRECTORY_MAX_PAGES = 100;
-
 /** The community app directory; exact duplicates collapse, same-named apps stay. */
-export async function fetchAppDirectory(): Promise<DirectoryApp[]> {
-    const catalog = new Map<string, DirectoryApp>();
-    const seenPages = new Set<string>();
-
-    for (let page = 0; page < DIRECTORY_MAX_PAGES; page++) {
-        const rows = await tinybird<DirectoryApp>(
-            "app_directory_public",
-            `&limit=${DIRECTORY_PAGE_SIZE}&offset=${page * DIRECTORY_PAGE_SIZE}`,
-        );
-        const entries = rows.flatMap((app) =>
-            typeof app?.name === "string" && app.name
-                ? [[appIdentity(app), app] as const]
-                : [],
-        );
-        // Older pipes may ignore offset; compare full pages in any order, even
-        // when a repeated page is not the first one.
-        if (rows.length >= DIRECTORY_PAGE_SIZE && entries.length > 0) {
-            const signature = JSON.stringify(
-                entries.map(([key]) => key).sort(),
-            );
-            if (seenPages.has(signature)) return [...catalog.values()];
-            seenPages.add(signature);
-        }
-        for (const [key, app] of entries) {
-            if (!catalog.has(key)) catalog.set(key, app);
-        }
-        if (rows.length < DIRECTORY_PAGE_SIZE) return [...catalog.values()];
-    }
-
-    // Don't report a truncated catalog as complete when every page is full.
-    throw new Error("App directory exceeded its pagination page limit");
-}
-
-const loadDirectory = cachePublic(fetchAppDirectory);
+const loadDirectory = cachePublic(async () => {
+    const rows = await tinybird<DirectoryApp>(
+        "app_directory_public",
+        "&limit=2000",
+    );
+    const seen = new Set<string>();
+    return rows.filter((app) => {
+        if (!app.name) return false;
+        const key = appIdentity(app);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+});
 
 export function useAppDirectory() {
     return useAsync<DirectoryApp[]>(loadDirectory, []);

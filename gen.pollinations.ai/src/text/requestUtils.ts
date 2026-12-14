@@ -48,7 +48,7 @@ export function withoutCallerMetadata<T extends Record<string, unknown>>(
  * unknown part types) reach Claude verbatim, where `ttl: "1h"` costs 2x input
  * but bills as 1.25x.
  */
-function withoutCacheTtl<T>(value: T): T {
+export function withoutCacheTtl<T>(value: T): T {
     if (Array.isArray(value)) return value.map(withoutCacheTtl) as T;
     if (!isPlainObject(value)) return value;
     return Object.fromEntries(

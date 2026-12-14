@@ -72,7 +72,7 @@ describe("fetchUpstream", () => {
 
         expect(fetcher).toHaveBeenCalledWith(
             "http://127.0.0.1:8000/health",
-            {},
+            expect.objectContaining({ signal: expect.any(AbortSignal) }),
         );
         expect(await response.text()).toBe("vpc");
     });

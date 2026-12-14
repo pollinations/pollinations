@@ -48,6 +48,7 @@ import {
 } from "@/utils/generation-access.ts";
 import {
     releaseFunds,
+    settleAfterDisconnect,
     takeKeyReservation,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
@@ -298,7 +299,7 @@ export const mcpRoutes = new Hono<Env>()
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
-    .all("/mcp/:serverId", async (c) => {
+    .all("/mcp/:serverId", settleAfterDisconnect, async (c) => {
         const user = c.var.auth.requireUser();
         // Prepaid keys share one holding account, which every MCP server
         // would act on for all buyers alike.

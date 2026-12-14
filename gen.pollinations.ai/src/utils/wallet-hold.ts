@@ -25,6 +25,7 @@ import {
 } from "@shared/registry/registry.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import type { Env } from "../env.ts";
 import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
@@ -372,6 +373,17 @@ export async function releaseFunds(
         });
     }
 }
+
+/**
+ * Keeps a route that sets funds aside running when its caller disconnects,
+ * so the hold and key reservation are settled or released, not cancelled
+ * midway.
+ */
+export const settleAfterDisconnect = createMiddleware<Env>(async (c, next) => {
+    const done = next();
+    c.executionCtx.waitUntil(done.catch(() => {}));
+    await done;
+});
 
 /** Runs before every provider attempt, on every route that tries models. */
 export async function reserveAttemptFunds(

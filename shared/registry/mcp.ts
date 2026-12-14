@@ -318,6 +318,12 @@ export const MCP_SERVERS = [
         // Keeps the 0.0002 launch price, below the estimated cost.
         priceMultiplier: COMPOSIO_TOOL_CALL_PRICE / COMPOSIO_TOOL_CALL_COST,
         billing: "usage_receipt",
+        // Only multi-execute is billed; discovery holds nothing.
+        toolCallCosts: {
+            COMPOSIO_SEARCH_TOOLS: 0,
+            COMPOSIO_GET_TOOL_SCHEMAS: 0,
+            COMPOSIO_MANAGE_CONNECTIONS: 0,
+        },
         provider: "composio",
         userScoped: true,
         agents: false,

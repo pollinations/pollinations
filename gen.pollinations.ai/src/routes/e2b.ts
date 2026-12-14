@@ -63,6 +63,7 @@ import {
 import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
 import {
     releaseFunds,
+    settleAfterDisconnect,
     takeKeyReservation,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
@@ -779,7 +780,13 @@ const sandboxBodyLimit = bodyLimit({
 // leave the keep as it is.
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
-        .use("*", ...authenticate, requireSandboxAccess, sandboxBodyLimit)
+        .use(
+            "*",
+            ...authenticate,
+            requireSandboxAccess,
+            sandboxBodyLimit,
+            settleAfterDisconnect,
+        )
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)

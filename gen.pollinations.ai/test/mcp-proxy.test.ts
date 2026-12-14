@@ -768,6 +768,16 @@ test("Computer commands set aside only their price from a key budget", async () 
     expect(await walletHoldAmount(userId)).toBeNull();
 });
 
+test("Connectors discovery holds nothing, so it works from an empty wallet", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0 },
+        pollenBudget: 0.01,
+    });
+    const response = await toolCall("composio", key, "COMPOSIO_SEARCH_TOOLS");
+    expect(response.status).toBe(200);
+    expect(await walletHoldAmount(userId)).toBeNull();
+});
+
 test.each([
     { outcome: "rejected fetch", status: 503 },
     { outcome: "invalid receipt", status: 502 },

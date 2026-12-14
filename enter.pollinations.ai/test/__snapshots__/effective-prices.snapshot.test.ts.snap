@@ -3708,6 +3708,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000225,
     },
   },
+  "nace-ai/drex-max-v2": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 6.329999999999999e-8,
+      "promptImageTokens": 6.329999999999999e-8,
+      "promptTextTokens": 6.329999999999999e-8,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 6.329999999999999e-8,
+      "promptImageTokens": 6.329999999999999e-8,
+      "promptTextTokens": 6.329999999999999e-8,
+    },
+  },
   "nvidia/asset-harvester": {
     "cost": {
       "completionImageTokens": 0.07,

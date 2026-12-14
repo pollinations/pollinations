@@ -1,5 +1,5 @@
 import { ArrowRightIcon, Button, RefreshIcon } from "@pollinations/ui";
-import { AuthModalLoading } from "@pollinations/ui/auth";
+import { AuthModalLoading, DashboardSignIn } from "@pollinations/ui/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { STAGING_GATE } from "../../../src/staging-client.ts";
@@ -64,7 +64,17 @@ function AppSignIn() {
     const redirectHost = parsedRedirect ? new URL(parsedRedirect).host : "";
 
     if (!sessionChecked || client === "loading")
-        return <AuthModalLoading title={title} />;
+        return staging ? (
+            <DashboardSignIn
+                appName="Staging"
+                audience="team"
+                isPending
+                issuer={{ cancelHref: STAGING_GATE.origin }}
+                onSignIn={() => {}}
+            />
+        ) : (
+            <AuthModalLoading title={title} />
+        );
 
     if (client === "unreachable") {
         return (
@@ -133,16 +143,31 @@ function AppSignIn() {
     }
 
     if (user && session.session.googleVerified) {
+        const error =
+            continuation === "error"
+                ? "Couldn’t continue. Please try again."
+                : undefined;
+        if (staging) {
+            return (
+                <DashboardSignIn
+                    appName="Staging"
+                    audience="team"
+                    issuer={{
+                        email: user.email,
+                        cancelHref: STAGING_GATE.origin,
+                        error,
+                    }}
+                    isPending={continuation === "pending"}
+                    onSignIn={confirmAccount}
+                />
+            );
+        }
         return (
             <AuthFlowScreen
-                title={staging ? "Continue to Staging" : "Continue"}
+                title="Continue"
                 description={`Signed in as ${user.email}. Continue to ${redirectHost}?`}
                 accountHref="/account"
-                error={
-                    continuation === "error"
-                        ? "Couldn’t continue. Please try again."
-                        : undefined
-                }
+                error={error}
                 errorPaths={["/api/auth/oauth2/continue"]}
                 actions={
                     <Button
@@ -160,6 +185,7 @@ function AppSignIn() {
     return (
         <SignInScreen
             googleOnly
+            stagingOrigin={staging ? STAGING_GATE.origin : undefined}
             title={title}
             // No full stop: after a host it reads as part of the address.
             description={`Use the Google account that matches your Pollinations email to continue to ${redirectHost}`}

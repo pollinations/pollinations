@@ -31,7 +31,7 @@ function loginPage(headers: Headers, status = 200) {
 <title>Sign in to the staging site · Pollinations</title>
 <link rel="stylesheet" href="/_gate/login.css">
 <script type="module" src="/_gate/login.js"></script>
-</head><body class="bg-app-bg"><div id="root"${status === 503 ? " data-unavailable" : ""}></div>
+</head><body class="bg-brand-accent"><div id="root"${status === 503 ? " data-unavailable" : ""}></div>
 <noscript><a href="/auth/login">Sign in with Pollinations</a></noscript>
 </body></html>`,
         { status, headers },

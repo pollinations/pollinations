@@ -7,7 +7,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing sign-in root");
 createRoot(root).render(
     <DashboardSignIn
-        appName="the staging site"
+        appName="Staging"
         audience="team"
         sessionError={
             root.hasAttribute("data-unavailable")

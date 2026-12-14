@@ -15,6 +15,7 @@ import {
     AuthModal,
     ErrorBanner,
 } from "../modules/auth/AuthModal.tsx";
+import { DashboardSignIn } from "../modules/auth/DashboardSignIn.tsx";
 import { GitHubSignInButton } from "../modules/auth/GitHubSignInButton.tsx";
 import { GoogleSignInButton } from "../modules/auth/GoogleSignInButton.tsx";
 import { PollinationsSignInButton } from "../modules/auth/PollinationsSignInButton.tsx";
@@ -28,6 +29,39 @@ import { TableHeaderCell } from "./Table.tsx";
 import { Textarea } from "./Textarea.tsx";
 
 describe("shared control accessibility", () => {
+    it("keeps the team check separate from product and admin sign-in", () => {
+        const props = {
+            appName: "Staging",
+            onSignIn: vi.fn(),
+            audience: "team",
+        } as const;
+        const gate = renderToStaticMarkup(<DashboardSignIn {...props} />);
+        expect(gate).toContain("Team access");
+        expect(gate).toContain("Continue with Google");
+        expect(gate).not.toContain("Sign in with GitHub");
+        const issuer = { cancelHref: "https://pollinations.dev" };
+        const google = renderToStaticMarkup(
+            <DashboardSignIn {...props} issuer={issuer} />,
+        );
+        expect(google).toContain("Sign in with Google");
+        expect(google).not.toContain("Open staging");
+        const confirm = renderToStaticMarkup(
+            <DashboardSignIn
+                {...props}
+                issuer={{ ...issuer, email: "team@example.com" }}
+            />,
+        );
+        expect(confirm).toContain("team@example.com");
+        expect(confirm).toContain("Open staging");
+        expect(confirm).toContain('href="https://pollinations.dev"');
+        expect(confirm).not.toContain("Sign in with Google");
+        const admin = renderToStaticMarkup(
+            <DashboardSignIn appName="Economics" onSignIn={vi.fn()} />,
+        );
+        expect(admin).toContain("Sign in to Economics");
+        expect(admin).not.toContain("Team access");
+    });
+
     it.each([false, true])(
         "honors cancelDisabled=%s for dialog dismissal",
         (cancelDisabled) => {

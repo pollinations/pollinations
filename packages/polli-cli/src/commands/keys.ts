@@ -305,19 +305,25 @@ Examples:
 `,
     )
     .action(async (id, opts) => {
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+            fail(`Expected a key id, got "${id}"`);
+        }
         if (Boolean(opts.models) === Boolean(opts.allModels)) {
             fail("Pass exactly one of --models or --all-models");
         }
         const key = requireKey();
 
         try {
-            const updated = await gen<KeyInfo>(`/account/keys/${id}`, {
-                apiKey: key,
-                method: "PATCH",
-                body: {
-                    allowedModels: opts.allModels ? null : opts.models,
+            const updated = await gen<KeyInfo>(
+                `/account/keys/${encodeURIComponent(id)}`,
+                {
+                    apiKey: key,
+                    method: "PATCH",
+                    body: {
+                        allowedModels: opts.allModels ? null : opts.models,
+                    },
                 },
-            });
+            );
 
             printSuccess(`Key ${id} updated.`);
             printResult({
@@ -337,13 +343,19 @@ const revoke = new Command("revoke")
     .description("Revoke an API key by ID")
     .argument("<id>", "Key ID to revoke")
     .action(async (id) => {
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+            fail(`Expected a key id, got "${id}"`);
+        }
         const key = requireKey();
 
         try {
-            await gen<{ success: boolean }>(`/account/keys/${id}`, {
-                apiKey: key,
-                method: "DELETE",
-            });
+            await gen<{ success: boolean }>(
+                `/account/keys/${encodeURIComponent(id)}`,
+                {
+                    apiKey: key,
+                    method: "DELETE",
+                },
+            );
 
             printSuccess(`Key ${id} revoked.`);
             if (getOutputMode() === "json") printResult({ id });

@@ -52,8 +52,14 @@ export const revokeHarnessKeys = async (
     const failed: string[] = [];
     const absent: string[] = [];
     for (const id of ids) {
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+            failed.push(id);
+            continue;
+        }
         try {
-            await gen(`/account/keys/${id}`, { method: "DELETE" });
+            await gen(`/account/keys/${encodeURIComponent(id)}`, {
+                method: "DELETE",
+            });
         } catch (error) {
             // 404: the key is not visible to the current account. The server
             // scopes key lookups to the caller, so this covers "already

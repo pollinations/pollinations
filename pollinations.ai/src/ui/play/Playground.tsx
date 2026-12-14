@@ -76,11 +76,7 @@ import { isNewModel } from "../../../../shared/model-recency";
 import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { API_BASE_URL, ENTER_URL } from "../../config";
-import {
-    type AudioCatalogMetadata,
-    playgroundAudioMetadata,
-    playgroundModelOverride,
-} from "../../data/playground-model-overrides";
+import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
@@ -183,8 +179,8 @@ type PlaygroundModel = MediaModelMetadata & {
     publisher?: string;
     addedDate?: number;
     referenceOptions: ReturnType<typeof videoReferenceOptions>;
-    audioInputConstraints?: AudioCatalogMetadata["audio_input_constraints"];
-    transcriptionOptions?: AudioCatalogMetadata["transcription_options"];
+    audioInputConstraints?: ModelInfo["audio_input_constraints"];
+    transcriptionOptions?: ModelInfo["transcription_options"];
 };
 
 const WORKSPACES = [
@@ -224,12 +220,11 @@ const TASKS = WORKSPACES.flatMap((workspace) =>
 type Task = (typeof TASKS)[number];
 
 function playgroundModel(
-    model: ModelInfo & AudioCatalogMetadata & { added_date?: number },
+    model: ModelInfo & { added_date?: number },
 ): PlaygroundModel | null {
     const id = model.id ?? model.name;
     if (!id || !model.category) return null;
     const override = playgroundModelOverride(id);
-    const audio = playgroundAudioMetadata(id, model);
 
     return {
         id,
@@ -256,11 +251,9 @@ function playgroundModel(
         free: hasFreePricing(model),
         addedDate: model.added_date,
         publisher: model.publisher,
-        referenceOptions: videoReferenceOptions(
-            model,
-            audio.maxReferenceAudios,
-        ),
-        ...audio,
+        referenceOptions: videoReferenceOptions(model),
+        audioInputConstraints: model.audio_input_constraints,
+        transcriptionOptions: model.transcription_options,
     };
 }
 

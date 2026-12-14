@@ -1,7 +1,6 @@
 import { Pollinations } from "@pollinations/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAudioModelsInfo } from "../../../../shared/registry/model-info";
-import { playgroundAudioMetadata } from "../../data/playground-model-overrides";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
@@ -254,10 +253,7 @@ describe("catalog-driven audio requests", () => {
             const model = getAudioModelsInfo().find(
                 (entry) => entry.name === id,
             );
-            const rules = playgroundAudioMetadata(
-                id,
-                model ?? {},
-            ).audioInputConstraints;
+            const rules = model?.audio_input_constraints;
             const error = (seconds: number) =>
                 audioConstraintError(
                     rules,
@@ -272,24 +268,19 @@ describe("catalog-driven audio requests", () => {
         },
     );
 
-    it("keeps the Voice Changer hint only when the catalog omits it", () => {
-        const id = "elevenlabs/eleven-multilingual-sts-v2";
+    it("allows a 400-second Voice Changer clip when the catalog has no limit", () => {
+        const model = getAudioModelsInfo().find(
+            (entry) => entry.name === "elevenlabs/eleven-multilingual-sts-v2",
+        );
+        expect(model).toBeDefined();
         expect(
-            playgroundAudioMetadata(id, { max_reference_audios: 2 }),
-        ).toMatchObject({
-            maxReferenceAudios: 2,
-            audioInputConstraints: { max_seconds: 300 },
-        });
-        expect(
-            playgroundAudioMetadata(id, {
-                audio_input_constraints: { max_seconds: 8 },
-            }).audioInputConstraints,
-        ).toEqual({ max_seconds: 8 });
-        expect(
-            playgroundAudioMetadata("openai/gpt-transcribe", {
-                transcription_options: [],
-            }).transcriptionOptions,
-        ).toEqual([]);
+            audioConstraintError(
+                model?.audio_input_constraints,
+                [file],
+                new Map([[file, 400]]),
+                false,
+            ),
+        ).toBeNull();
     });
 
     it("hides transcription controls when the catalog lists no optional inputs", () => {

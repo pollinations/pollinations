@@ -184,14 +184,5 @@
         "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
         "defaultRatio": "16:9"
-    },
-    "elevenlabs/eleven-multilingual-sts-v2": {
-        "reason": "Keep the documented five-minute limit in Play. The API accepted a longer file.",
-        "source": "https://elevenlabs.io/docs/help-center/product/core-capabilities/voice-changer/what-is-the-max-input-length-when-using-voice-changer",
-        "audioCatalog": {
-            "audio_input_constraints": {
-                "max_seconds": 300
-            }
-        }
     }
 }

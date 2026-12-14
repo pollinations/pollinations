@@ -1696,7 +1696,15 @@ export class Pollinations {
                     await this.handleErrorResponse(response);
                 }
 
-                return response.json() as Promise<EmbeddingsResponse>;
+                const data = (await response.json()) as EmbeddingsResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid embeddings response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -1738,7 +1746,15 @@ export class Pollinations {
                 if (!response.ok) {
                     await this.handleErrorResponse(response);
                 }
-                return response.json() as Promise<DecisionResponse>;
+                const data = (await response.json()) as DecisionResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid decision response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -1805,7 +1821,15 @@ export class Pollinations {
                     await this.handleErrorResponse(response);
                 }
 
-                return response.json() as Promise<UploadResponse>;
+                const data = (await response.json()) as UploadResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid upload response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

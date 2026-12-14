@@ -30,7 +30,7 @@ export type ImageModel = string;
 export type VideoModel = string;
 
 /** Image quality options */
-export type ImageQuality = "low" | "medium" | "high" | "hd";
+export type ImageQuality = "low" | "medium" | "high" | "hd" | "auto";
 
 /** Reasoning depth for supported image models */
 export type ImageReasoningMode = "fast" | "balanced" | "pro";
@@ -362,7 +362,14 @@ export interface ChatOptions extends RequestOptions {
     /** Allow parallel tool calls (default: true) */
     parallelToolCalls?: boolean;
     /** Reasoning effort for thinking models */
-    reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+    reasoningEffort?:
+        | "none"
+        | "minimal"
+        | "low"
+        | "medium"
+        | "high"
+        | "xhigh"
+        | "max";
     /** Output modalities */
     modalities?: ("text" | "audio")[];
     /** Audio output options */

@@ -962,6 +962,49 @@ describe("withModelFallback", () => {
         expect(seen(attempts)).toEqual(["primary!"]);
     });
 
+    // Production 2026-12-14: Azure blocked GPT-6.1 Terra with a 403, Bedrock
+    // rejected the request with a 400, and direct OpenAI was never tried.
+    it("moves past a fallback route's 400 once the primary broke", async () => {
+        const attempts: FallbackAttempt[] = [];
+        const blocked = Object.assign(new Error("resource blocked"), {
+            status: 502,
+            upstreamStatus: 403,
+        });
+        const routeRejected = Object.assign(new Error("400 upstream"), {
+            status: 400,
+            upstreamStatus: 400,
+        });
+        const attempt = vi.fn(async (c: FallbackCandidate) => {
+            if (c.id === "primary") throw blocked;
+            if (c.id === "aws") throw routeRejected;
+            return c.id;
+        });
+
+        await expect(
+            withModelFallback(
+                [candidate("primary"), candidate("aws"), candidate("openai")],
+                attempt,
+                attempts,
+            ),
+        ).resolves.toMatchObject({ result: "openai", index: 2 });
+        expect(seen(attempts)).toEqual(["primary", "aws", "openai"]);
+
+        // A moderation refusal still ends the chain.
+        const refused = Object.assign(new Error("content_policy_violation"), {
+            status: 400,
+            upstreamStatus: 400,
+        });
+        await expect(
+            withModelFallback(
+                [candidate("primary"), candidate("aws"), candidate("openai")],
+                async (c) => {
+                    if (c.id === "primary") throw blocked;
+                    throw refused;
+                },
+            ),
+        ).rejects.toBe(refused);
+    });
+
     it("supports a route-specific fallback policy", async () => {
         const attempt = vi.fn(async () => "served");
         attempt.mockRejectedValueOnce(

@@ -227,6 +227,20 @@ export function isRetryableFallbackError(error: unknown): boolean {
 }
 
 /**
+ * A fallback route's 400 after an earlier route broke. The model the caller
+ * asked for never judged the request, so the 400 only says this route rejects
+ * it: routes differ in the parameters they accept, and the next may serve it.
+ */
+function isRouteRejection(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const failure = error as UpstreamFailure;
+    return (
+        upstreamStatus(failure) === 400 &&
+        !firstContentPolicyMessage(upstreamFailureText(failure))
+    );
+}
+
+/**
  * One model to generate with. The minimal shape every modality needs, so the
  * seam below does not depend on how any one handler reaches its provider.
  */
@@ -430,12 +444,16 @@ export async function withModelFallback<
             });
             return { result, candidate, index };
         } catch (error) {
+            // Only a model that broke before this one lets a 400 move on.
+            const afterBrokenRoute = failure !== undefined;
             failure = {
                 candidate,
                 error,
                 startedAt,
                 endedAt: new Date(),
-                settled: !shouldFallback(error, candidate),
+                settled:
+                    !shouldFallback(error, candidate) &&
+                    !(afterBrokenRoute && isRouteRejection(error)),
             };
             attempts?.push(failure);
             if (failure.settled) throw error;

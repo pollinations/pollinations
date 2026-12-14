@@ -42,10 +42,7 @@ describe("IPAI-3 vision input billing", () => {
     it.each(IPAI3_VISION_ROUTES)(
         "bills image input tokens at its input-text rate (%s)",
         ({ model, inputRate }) => {
-            const service =
-                TEXT_SERVICES[
-                    model as keyof (typeof TEXT_SERVICES)
-                ];
+            const service = TEXT_SERVICES[model as keyof typeof TEXT_SERVICES];
             // The route is a paid-only vision route.
             expect(service.inputModalities).toContain("image");
             expect(service.paidOnly).toBe(true);

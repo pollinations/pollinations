@@ -166,9 +166,7 @@ describe("code agent sync", () => {
         ]);
         expect(deploys).toBe(1);
     });
-});
 
-describe("code agent sync access", () => {
     it("syncs only with the owner's account:keys key and counts only claimed syncs toward the total", async () => {
         const id = crypto.randomUUID();
         const owner = await createTestApiKey({ accountPermissions: ["keys"] });

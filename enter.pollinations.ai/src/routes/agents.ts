@@ -246,13 +246,11 @@ function codeAgentListingFields(repository: {
     };
 }
 
-async function syncCodeAgent(
-    c: Context<Env & AuthEnv>,
-    id: string,
-    ownerUserId: string,
-) {
+async function syncCodeAgent(c: Context<Env & AuthEnv>, id: string) {
+    const user = c.var.auth.requireUser();
+    requireAccountPermission(c, "keys");
     const db = drizzle(c.env.DB, { schema });
-    const row = await requireOwnedAgent(db, id, ownerUserId);
+    const row = await requireOwnedAgent(db, id, user.id);
     if (row.type !== "code_agent")
         throw new HTTPException(404, { message: "Agent not found" });
     const config = parseListingPayload("code_agent", row.payload);
@@ -734,9 +732,5 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 429: { description: "Sync rate limited" },
             },
         }),
-        async (c) => {
-            const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "keys");
-            return c.json(await syncCodeAgent(c, c.req.param("id"), user.id));
-        },
+        async (c) => c.json(await syncCodeAgent(c, c.req.param("id"))),
     );

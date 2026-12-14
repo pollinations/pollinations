@@ -13,6 +13,7 @@ import time
 import requests
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 from pathlib import Path
@@ -25,7 +26,7 @@ POLLINATIONS_IMAGE_BASE = "https://gen.pollinations.ai/image"
 
 # Models - single source of truth for all social scripts
 MODEL = "openai/gpt-6-sol"  # Text generation model
-IMAGE_MODEL = "nanobanana-2-lite"  # Image generation model
+IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
 
 # Limits
 MAX_SEED = 2147483647
@@ -52,19 +53,20 @@ POSTS_REL_DIR = f"{NEWS_REL_DIR}/posts"
 
 # Image generation
 IMAGE_SIZE = 2048
+REFERENCE_BASE = "https://raw.githubusercontent.com/pollinations/pollinations/main/operations/news/prompts/brand"
 # Style suffix appended to every image prompt — ensures consistent pixel art style
 # regardless of what the text AI writes in image_prompt fields
 IMAGE_STYLE_SUFFIX = (
     "Cozy pixel art, 8-bit aesthetic, large visible chunky pixels, "
     "soft pastel gradients, warm ambient glow lighting, CRT glow effects. "
-    "Lime green #ecf874 used BOLDLY. "
+    "Use lime green #ecf874 for highlights against soft pastel colors. "
     "Tiny pixel sparkles and glowing particles floating in the air. Magical warm atmosphere. "
     "Lo-fi retro gaming vibes like Stardew Valley or A Short Hike. "
-    "The attached image is a CHARACTER REFERENCE SHEET only — use it for character design, "
-    "proportions, and art style consistency. Do NOT copy the layout or background from it. "
-    "Only draw the characters mentioned in the prompt above, not all characters from the sheet. "
-    "Polli (the bee), the monitor robot and Nomnom are each one unique individual: "
-    "each appears at most once, never twice in the same picture."
+    "Use the reference only for sprite design and proportions. Paint a new scene "
+    "edge to edge, including all four corners, without borders or blank bands. "
+    "Show each named character once, fully in frame. No other characters. "
+    "Use object icons or landscapes on screens and papers, never portraits. "
+    "Never invent specifications, numbers or labels."
 )
 
 # Discord-specific
@@ -375,35 +377,45 @@ def call_pollinations_api(
     return None
 
 
-def generate_image(prompt: str, token: str, width: int = 2048, height: int = 2048, index: int = 0, model: str = None) -> tuple[Optional[bytes], Optional[str]]:
+@cache
+def quest_image_model() -> str:
+    """Check once per run in case the model's billing policy changes."""
+    for model in fetch_all_snapshots()["image"]:
+        if model.get("name") == IMAGE_MODEL and model.get("paid_only") is False:
+            return IMAGE_MODEL
+    raise ValueError(f"{IMAGE_MODEL} is missing or unavailable with Quest Pollen")
+
+
+def generate_image(
+    prompt: str, token: str, width: int = IMAGE_SIZE, height: int = IMAGE_SIZE, index: int = 0,
+) -> tuple[Optional[bytes], Optional[str]]:
     """Generate a single image via the pollinations.ai image API."""
-    use_model = model or IMAGE_MODEL
+    model = quest_image_model()
+    # MAI edits follow the reference aspect ratio, even with explicit dimensions.
+    reference = "characters-square.jpg" if width == height else "characters-wide.jpg"
+    lettering = (
+        "Render each requested heading exactly once on its own sign in large pixel type. No other text."
+        if width == height
+        else "Wordless illustration. Use pictograms only. No letters, digits or captions anywhere."
+    )
+    prompt = f"{prompt} {load_shared('bee')} {IMAGE_STYLE_SUFFIX} {lettering}"
 
-    # Append character descriptions if not already present (loaded from prompt file)
-    if "bee mascot" not in prompt.lower():
-        bee_desc = load_shared("bee")
-        if bee_desc:
-            prompt = f"{prompt} {bee_desc}"
-
-    # Always append style suffix — forces consistent pixel art rendering
-    prompt = f"{prompt} {IMAGE_STYLE_SUFFIX}"
-
-    # Strip single quotes — they cause 400 errors from the image API even when URL-encoded
-    sanitized = prompt.replace("'", "")
+    # ASCII apostrophes can cause HTTP 400 even when encoded. Preserve punctuation in headings.
+    sanitized = prompt.replace("'", "’")
     encoded_prompt = quote(sanitized)
     base_url = f"{POLLINATIONS_IMAGE_BASE}/{encoded_prompt}"
 
-    print(f"\n  Generating image {index + 1} (model={use_model}): {prompt[:80]}...")
+    print(f"\n  Generating image {index + 1} (model={model}): {prompt[:80]}...")
 
     seed = random.randint(0, MAX_SEED)
     print(f"  Using seed: {seed}")
     params = {
-        "model": use_model,
+        "model": model,
         "width": width,
         "height": height,
         "quality": "hd",
         "seed": seed,
-        "image": "https://raw.githubusercontent.com/pollinations/pollinations/main/operations/news/prompts/brand/characters-ref.jpg",
+        "image": f"{REFERENCE_BASE}/{reference}",
     }
     # The key travels in the Authorization header, never in the URL: query
     # strings land in access logs and in transport-error messages.

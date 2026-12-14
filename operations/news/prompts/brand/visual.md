@@ -37,11 +37,11 @@ Each character is one unique individual: there is only one Polli, one Monitor Ro
 
 The pollinations.ai bee MUST appear in every image, interacting with the scene.
 
-**Visual description (paste into every image prompt):**
+**Character reference (the image generator adds this description automatically)**
 {bee_character}
 
 - She should be doing something relevant to the scene (coding, flying, celebrating, painting, watering plants, etc.)
-- Give her a fun thematic accessory in every image — a tiny scarf, a little hat, headphones, wizard glasses, a tool belt, a painter's beret, etc. Match the accessory to the scene's theme.
+- Keep Polli hovering with her oval outline clear. Use props that sit on a surface, such as a tray of tiles. Leave out clothing and wearable accessories.
 - Keep her proportions consistent — never elongated or insect-like
 - Personality: observant, slightly above-it-all but warm. The one who notices things.
 
@@ -56,7 +56,6 @@ The pollinations.ai bee MUST appear in every image, interacting with the scene.
 - Round, friendly, tan/brown spherical creature — like a pixel mochi ball
 - Tiny dot eyes, rosy cheeks, wide happy mouth
 - Eats things enthusiastically — documents, code, data, API responses, error logs, deprecated code snippets (strictly vegan — no real creatures, no insects)
-- Speech bubble: "NOMNOM" in chunky pixel font
 - Personality: hungry for knowledge (literally). processes information by consuming it
 
 ### Supporting Elements
@@ -84,11 +83,11 @@ The pollinations.ai bee MUST appear in every image, interacting with the scene.
 - Flat corporate vectors or sterile grids
 - Realistic photos
 
-## Image Model: nanobanana-2-lite
+## Image prompts
 
-- CONTEXTUAL UNDERSTANDING — it gets nuance
-- TEXT IN IMAGES — use simple pixel-style text sparingly
-- High quality output
+- Start by naming the whole cast for this scene, e.g. "Polli alone" or "Only Polli and Nomnom". Give each a distinct action. Leave their appearance to the reference.
+- Use pictures and icons for technical details. Keep numbers, limits, file types and specifications in the post copy.
+- Only weekly recaps need lettering. Put each required heading in double quotes in the scene prompt and place it on its own sign. Keep all other surfaces free of text.
 - Describe the STYLE explicitly in every prompt
 - Write prompts as flowing narrative scene descriptions, NOT keyword lists
 
@@ -96,19 +95,8 @@ The pollinations.ai bee MUST appear in every image, interacting with the scene.
 
 "[Scene description in pixel art style]. Cozy 8-bit pixel art aesthetic. Soft lime green (#ecf874) and pastel gradient background. [Pixel character/icon description] with chunky retro sprites. Warm lighting, lo-fi vibes like Stardew Valley or A Short Hike. [Any pixel-font text]. Nostalgic but beautiful, emotionally warm."
 
-### Example Prompts (these produced good results)
+### Example scenes
 
-**Bee-focused (classic):**
-1. "Cozy pixel art scene of the cute bee mascot watering a digital garden where code-plants sprout from lime green (#ecf874) flower pots. A retro computer monitor in the background shows clean code blocks. Soft warm lighting, wholesome vibes like Stardew Valley. Text in pixel font: 'OPEN SOURCE'. Cozy pixel art, 8-bit aesthetic, soft pastel gradients, warm lighting, retro gaming vibes."
-
-2. "Cozy pixel art scene of a tiny 8-bit bee character watering a small pixelated code plant. Soft lime green (#ecf874) and lavender gradient background. Chunky pixels, warm lighting, lo-fi aesthetic. Like Stardew Valley meets coding. Emotionally warm, nostalgic but beautiful."
-
-**Robot + bee (ensemble):**
-3. "Chunky pixel art of a cute robot with a CRT monitor head holding a small picture frame showing a generated landscape. The robot has stubby arms and square pixel eyes. Lime green (#ecf874) and sage gradient background. Speech bubble in pixel font: 'I CAN SEE!'. Large visible pixels, lo-fi 8-bit aesthetic, Stardew Valley vibes, warm lighting."
-
-4. "Cozy pixel art hackerspace. A cute chunky pixel robot with monitor head sits at a retro terminal, screen glowing lime green (#ecf874). The bee mascot hovers nearby with a tiny clipboard. Soft pastel gradient background. Warm lighting, lo-fi vibes like Stardew Valley. Cozy pixel art, 8-bit aesthetic, chunky sprites."
-
-**Nomnom + bee (ensemble):**
-5. "Chunky pixel art of a round tan mochi-ball creature with tiny dot eyes and wide happy mouth eating a stack of documents. Speech bubble: 'NOMNOM' in pixel font. Lime green (#ecf874) and lavender soft gradient background. Large visible pixels, lo-fi 8-bit aesthetic, warm lighting, cozy vibes like Stardew Valley."
-
-6. "Cozy pixel art scene of the round nomnom creature happily eating API responses while the bee mascot watches amused. Retro terminal nearby glows lime green (#ecf874). Soft pastel gradient. Chunky pixels, warm lighting, lo-fi aesthetic like A Short Hike."
+- Polli alone waters a digital garden where code-plants sprout from lime green flower pots. A retro monitor shows a leaf icon.
+- Only Polli and the Monitor Robot work at a glowing terminal. Polli slides a landscape tile into a slot while the robot holds the next tile.
+- Only Polli and Nomnom sit at a garden workbench. Polli hands over a paper receipt and Nomnom takes a bite.

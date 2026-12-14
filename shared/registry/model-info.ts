@@ -171,7 +171,7 @@ export const ModelInfoSchema = z.object({
         .array(z.enum(ASPECT_RATIOS))
         .optional()
         .describe(
-            "The only `aspectRatio` values the model accepts; others are rejected. Omitted when the model declares none.",
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. When a start frame determines the ratio, the model can ignore the selection.",
         ),
     sizes: z
         .array(z.string())

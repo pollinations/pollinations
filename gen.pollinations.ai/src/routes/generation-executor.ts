@@ -15,7 +15,6 @@ import { every } from "hono/combine";
 import { createFactory } from "hono/factory";
 import { z } from "zod";
 import type { Env } from "@/env.ts";
-import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import {
     audioExecutionCache,
     imageExecutionCache,
@@ -109,7 +108,6 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/alpha/audio/stem-separation",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
     every(stemRequestCost, apiKeyBudgetReservation),
     handleStemSeparation,
@@ -153,7 +151,6 @@ generationExecutorRoutes.post(
     validator("json", CreateEmbeddingRequestSchema),
     resolveModel("generate.embedding"),
     track("generate.embedding"),
-    prepareGenerationRequest,
     textExecutionCache,
     apiKeyBudgetReservation,
     generateEmbeddingsResponse,
@@ -191,12 +188,7 @@ generationExecutorRoutes.post(
         z.object({ key: z.string().optional(), safe: SafeSchema }).strict(),
     ),
     validator("json", Generate3dRequestBodySchema),
-    resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
-    track("generate.image"),
-    prepareGenerationRequest,
-    model3dExecutionCache,
-    every(model3dRequestCost, apiKeyBudgetReservation),
-    generateModel3d,
+    ...model3dHandlers,
 );
 
 generationExecutorRoutes.get(
@@ -241,7 +233,6 @@ generationExecutorRoutes.post(
     resolveModel("generate.image"),
     track("generate.image"),
     prepareOpenAIImageGeneration,
-    prepareGenerationRequest,
     imageExecutionCache,
     mediaRequestPrice,
     apiKeyBudgetReservation,
@@ -253,7 +244,6 @@ generationExecutorRoutes.post(
     resolveModel("generate.image", { defaultModel: "openai/gpt-image-1-mini" }),
     track("generate.image"),
     prepareOpenAIImageEditReplay,
-    prepareGenerationRequest,
     imageExecutionCache,
     mediaRequestPrice,
     apiKeyBudgetReservation,
@@ -267,7 +257,6 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/voice-changer",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
     apiKeyBudgetReservation,
     handleVoiceChanger,
@@ -280,7 +269,6 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/voice-isolator",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
     apiKeyBudgetReservation,
     handleVoiceIsolator,
@@ -292,7 +280,6 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/speech",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
     apiKeyBudgetReservation,
     handleSpeech,
@@ -305,7 +292,6 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/speech/with-timestamps",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     textExecutionCache,
     apiKeyBudgetReservation,
     handleSpeechWithTimestamps,
@@ -318,7 +304,6 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/transcriptions",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     textExecutionCache,
     apiKeyBudgetReservation,
     handleTranscription,

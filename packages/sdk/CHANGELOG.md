@@ -2,12 +2,18 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.54] - 2026-12-14
+## [5.1.0-alpha.55] - 2026-12-14
 
 ### Changed
 
 - The Responses chat transport reports every server-run tool call, not only `mcp__` ones, and emits `tool-input-start` as soon as a call begins. Calls to the caller's own `tools` are still ignored.
 - The Responses chat transport sends `file` parts with an image media type as `input_image` links, and other `file` parts as `input_file` links. Non-image files require public HTTPS URLs.
+
+## [5.1.0-alpha.54] - 2026-12-14
+
+### Changed
+
+- Video `aspect_ratios` now lists selectable shapes even when a model accepts other inputs. An empty list means the source determines the shape. Generation validation is unchanged.
 
 ## [5.1.0-alpha.53] - 2026-12-14
 

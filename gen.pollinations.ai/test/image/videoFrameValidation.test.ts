@@ -165,6 +165,28 @@ describe("video frame capabilities", () => {
         }
     });
 
+    it("keeps permissive routes open to ratios beyond the advertised fixed shapes", () => {
+        for (const model of getVideoModelIds()) {
+            const service: ModelDefinition =
+                IMAGE_SERVICES[model as ImageModelName];
+            if (!service.selectableAspectRatios) continue;
+            expect(service.aspectRatios, model).toBeUndefined();
+            for (const aspectRatio of ASPECT_RATIOS) {
+                const result = ImageParamsSchema.safeParse({
+                    model,
+                    aspectRatio,
+                    ...(model.startsWith("heygen/heygen-avatar-6") && {
+                        image: ["https://example.com/face.png"],
+                        reference_audios: ["https://example.com/voice.mp3"],
+                    }),
+                });
+                expect(result.success, `${model} ${aspectRatio}`).toBe(
+                    aspectRatio !== "2:1",
+                );
+            }
+        }
+    });
+
     it("accepts 2:1 only for FLUX 3.1 Video", () => {
         const parse = (model: string) =>
             ImageParamsSchema.safeParse({ model, aspectRatio: "2:1" });

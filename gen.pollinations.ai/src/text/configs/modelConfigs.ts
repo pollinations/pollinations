@@ -586,10 +586,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    // Own resource: abuse from anonymous Classic traffic can't suspend the
+    // paid models on myceli-prod-eastus (Azure notice 3ZFT-Q10)
     "gpt-6-luna-classic": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6-luna-classic/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY"),
+            "https://myceli-classic-eastus2.openai.azure.com/openai/deployments/gpt-6-luna-classic/chat/completions?api-version=2025-04-01-preview",
             // Flex: half price, no latency SLA; Azure answers 429 (unbilled)
             // when it has no Flex capacity, which Classic shows as busy
             { ...azureOpenAIParameters, serviceTier: "flex" },
@@ -691,25 +693,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         serviceTier: "default",
     }),
 
-    // -- Azure (Myceli Prod — DeepSeek, Moonshot) ----------------------------
-    // Azure DeepSeek reasons only when asked, unlike the Fireworks route it
-    // replaces, so this route asks by default.
-    "DeepSeek-V4-Flash-0731": () =>
-        createAzureModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_SWEDEN_API_KEY"),
-            "https://myceli-prod-swedencentral.cognitiveservices.azure.com/openai/deployments/DeepSeek-V4-Flash-0731/chat/completions?api-version=2024-12-01-preview",
-            { defaultOptions: { reasoning_effort: "high" } },
-        ),
-    // Azure DeepSeek V4.1 rejects remote image URLs.
-    "DeepSeek-V4.1-Flash": () =>
-        createAzureModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_SWEDEN_API_KEY"),
-            "https://myceli-prod-swedencentral.cognitiveservices.azure.com/openai/deployments/DeepSeek-V4.1-Flash/chat/completions?api-version=2024-12-01-preview",
-            {
-                defaultOptions: { reasoning_effort: "high" },
-                requiresBase64ImageUrls: true,
-            },
-        ),
+    // -- Azure (Myceli Prod — Moonshot) --------------------------------------
     // Azure Kimi rejects remote image URLs.
     "Kimi-K2.6": () =>
         createAzureModelConfig(
@@ -1072,14 +1056,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
 
     // -- Exact-checkpoint text fallbacks -------------------------------------
-    "deepseek-ai/DeepSeek-V4-Flash-0731": () =>
-        createDeepInfraModelConfig({
-            model: "deepseek-ai/DeepSeek-V4-Flash-0731",
-            // Reasons only when asked; keep the model's reasoning default.
-            defaultOptions: { reasoning_effort: "high" },
-        }),
-    // Maintainer-created Foundry deployment on the Sweden resource, which
-    // rejects remote image URLs like the V4.1 Flash deployment.
+    // Maintainer-created Foundry deployment on the Sweden resource. It
+    // rejects remote image URLs and reasons only when asked, so the route asks
+    // by default.
     "DeepSeek-V4.1-Flash-1017": () =>
         createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_SWEDEN_API_KEY"),
@@ -1281,12 +1260,6 @@ export const portkeyConfig: PortkeyConfigMap = {
     // -- Inception Labs -----------------------------------------------------
     "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
     "inception/mercury-3": () => createInceptionModelConfig("mercury-3"),
-
-    // -- Fireworks AI (DeepSeek) ---------------------------------------------
-    "accounts/fireworks/models/deepseek-v4p1-flash": () =>
-        createFireworksModelConfig({
-            model: "accounts/fireworks/models/deepseek-v4p1-flash",
-        }),
 
     // -- Fireworks AI (DeepSeek V4.1 Flash 1017) -----------------------------
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>

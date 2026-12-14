@@ -351,19 +351,19 @@ function closeSocket(socket: WebSocket, code?: number, reason?: string): void {
 function forwardMessage(
     source: WebSocket,
     target: WebSocket,
-    validate?: (data: unknown) => string | null,
-    onReject?: () => void,
+    validate: (data: unknown) => string | null,
+    onReject: (error: string) => void,
     transform?: (data: unknown) => unknown,
 ): void {
     source.addEventListener("message", (event) => {
-        const error = validate?.(event.data);
+        if (!isOpen(target)) return;
+        const error = validate(event.data);
         if (error) {
             closeSocket(source, 1008, error);
-            closeSocket(target, 1008, error);
-            onReject?.();
+            onReject(error);
             return;
         }
-        if (isOpen(target)) target.send(transform?.(event.data) ?? event.data);
+        target.send(transform?.(event.data) ?? event.data);
     });
 }
 
@@ -1066,6 +1066,7 @@ function collectBillingEvents(
     c: Context<Env>,
     upstream: WebSocket,
     billing: RealtimeBillingContext,
+    onEvent: (type: unknown) => void,
 ): void {
     const log = c.get("log").getChild("realtime");
     upstream.addEventListener("message", (event) => {
@@ -1087,11 +1088,11 @@ function collectBillingEvents(
                     { model: billing.resolvedModelRequested },
                 );
             }
-            return;
+        } else {
+            const usage = extractInputTranscriptionUsage(eventData);
+            if (usage) addSessionUsage(c, billing, usage);
         }
-
-        const transcriptionUsage = extractInputTranscriptionUsage(eventData);
-        if (transcriptionUsage) addSessionUsage(c, billing, transcriptionUsage);
+        onEvent(asRecord(eventData).type);
     });
 }
 
@@ -1142,29 +1143,25 @@ function scheduleRealtimeSettlement(
 }
 
 function wireClose(
-    c: Context<Env>,
     source: WebSocket,
-    target: WebSocket,
-    tracking: RealtimeBillingContext,
+    end: (code?: number, reason?: string) => void,
 ): void {
     source.addEventListener("close", (event) => {
         try {
-            closeSocket(target, event.code, event.reason);
             if (event.wasClean && source.readyState !== WebSocket.CLOSED) {
                 const closeCode = normalizeCloseCode(event.code);
                 if (closeCode) source.close(closeCode, event.reason);
                 else source.close();
             }
         } finally {
-            scheduleRealtimeSettlement(c, tracking);
+            end(event.code, event.reason);
         }
     });
     source.addEventListener("error", () => {
         try {
-            closeSocket(target, 1011, "Realtime proxy error");
             closeSocket(source, 1011, "Realtime proxy error");
         } finally {
-            scheduleRealtimeSettlement(c, tracking);
+            end(1011, "Realtime proxy error");
         }
     });
 }
@@ -1182,12 +1179,58 @@ function proxyRealtimeWebSockets(
 
     downstream.binaryType = "arraybuffer";
     tracking.stop = () => endUnfundedSession(c, tracking, downstream, upstream);
-    collectBillingEvents(c, upstream, tracking);
+    const settle = () => scheduleRealtimeSettlement(c, tracking);
+
+    // response.done (or the transcription's completion) is the only usage a
+    // response reports, so a client that leaves mid-response must not take
+    // the bill with it: cancel the response and wait, like Gemini Live, for
+    // its usage before closing upstream and settling.
+    const [start, ends]: [string, string[]] = allowTranscription
+        ? [
+              "input_audio_buffer.committed",
+              [
+                  "conversation.item.input_audio_transcription.completed",
+                  "conversation.item.input_audio_transcription.failed",
+              ],
+          ]
+        : ["response.created", ["response.done"]];
+    let inFlight = false;
+    let clientGone = false;
+    let drained = () => {};
+    const endClient = (code?: number, reason?: string) => {
+        if (clientGone) return;
+        clientGone = true;
+        const end = () => {
+            closeSocket(upstream, code, reason);
+            settle();
+        };
+        if (!inFlight) return end();
+        if (!allowTranscription) {
+            sendRealtimeEvent(upstream, { type: "response.cancel" });
+        }
+        c.executionCtx.waitUntil(
+            new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 15_000);
+                drained = () => {
+                    clearTimeout(timer);
+                    resolve();
+                };
+            }).then(end),
+        );
+    };
+
+    collectBillingEvents(c, upstream, tracking, (type) => {
+        if (type === start) inFlight = true;
+        else if (typeof type === "string" && ends.includes(type)) {
+            inFlight = false;
+            drained();
+        }
+    });
     forwardMessage(
         downstream,
         upstream,
         (data) => validateClientRealtimeEvent(data, allowTranscription),
-        () => scheduleRealtimeSettlement(c, tracking),
+        (error) => endClient(1008, error),
         allowTranscription
             ? (data) =>
                   rewriteLiveTranscriptionModel(
@@ -1201,7 +1244,10 @@ function proxyRealtimeWebSockets(
         upstream,
         downstream,
         (data) => validateUpstreamRealtimeEvent(data, allowTranscription),
-        () => scheduleRealtimeSettlement(c, tracking),
+        (error) => {
+            closeSocket(downstream, 1008, error);
+            settle();
+        },
         allowTranscription
             ? (data) =>
                   rewriteLiveTranscriptionModel(
@@ -1212,8 +1258,12 @@ function proxyRealtimeWebSockets(
             : (data) =>
                   rewriteSessionModel(data, deployment, c.var.model.resolved),
     );
-    wireClose(c, downstream, upstream, tracking);
-    wireClose(c, upstream, downstream, tracking);
+    wireClose(downstream, endClient);
+    wireClose(upstream, (code, reason) => {
+        drained();
+        closeSocket(downstream, code, reason);
+        settle();
+    });
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
     if (allowTranscription) {

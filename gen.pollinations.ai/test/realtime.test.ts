@@ -1741,6 +1741,140 @@ test("settles realtime usage against the API key reservation", async () => {
     );
 });
 
+const responseCreatedEvent = JSON.stringify({
+    type: "response.created",
+    response: { id: "resp_1", status: "in_progress" },
+});
+const cachedModalityCharge = 0.0023975 * 0.75;
+
+function nextUpstreamEvent(server: WebSocket): Promise<unknown> {
+    return Promise.race([
+        nextJsonMessage(server),
+        nextClose(server).then(() => "closed"),
+    ]);
+}
+
+async function expectBilledOnce(
+    session: Pick<PaidRealtimeSession, "ctx" | "upstream" | "userId">,
+    charge: number,
+) {
+    await waitOnExecutionContext(session.ctx);
+    await waitForTinybirdRequests(session.upstream);
+    expect(session.upstream.tinybirdRequests).toHaveLength(1);
+    const user = await waitForPackBalanceBelow(session.userId, 1);
+    expect(user?.packBalance).toBeCloseTo(1 - charge, 8);
+}
+
+test("cancels a response the client disconnects from and bills its usage", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-disconnect-drain-key",
+    });
+    const created = nextMessage(session.client);
+    session.upstream.server.send(responseCreatedEvent);
+    await created;
+
+    const cancel = nextUpstreamEvent(session.upstream.server);
+    session.client.close();
+    await expect(cancel).resolves.toEqual({ type: "response.cancel" });
+    expect(session.upstream.tinybirdRequests).toHaveLength(0);
+
+    const upstreamClose = nextClose(session.upstream.server);
+    session.upstream.server.send(cachedModalityUsageEvent);
+    await upstreamClose;
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
+test("waits for a pending live transcription when the client disconnects", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-live-transcribe-drain-key",
+        pollenBudget: 1,
+        user: { tierBalance: 0, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-live-transcribe",
+        { headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" } },
+    );
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    const injectedUpdate = nextMessage(upstream.server);
+    upstream.server.accept();
+    await injectedUpdate;
+
+    const committed = nextMessage(client);
+    upstream.server.send(
+        JSON.stringify({ type: "input_audio_buffer.committed", item_id: "i1" }),
+    );
+    await committed;
+    const clientClose = nextClose(client);
+    const upstreamEvent = nextUpstreamEvent(upstream.server);
+    client.close();
+    await clientClose;
+    await expect(
+        Promise.race([
+            upstreamEvent,
+            new Promise((resolve) => setTimeout(() => resolve("open"), 50)),
+        ]),
+    ).resolves.toBe("open");
+
+    upstream.server.send(
+        JSON.stringify({
+            type: "conversation.item.input_audio_transcription.completed",
+            item_id: "i1",
+            content_index: 0,
+            transcript: "hello",
+            usage: { type: "duration", seconds: 60 },
+        }),
+    );
+    // Drained without a response.cancel: the next thing upstream sees is close.
+    await expect(upstreamEvent).resolves.toBe("closed");
+    await expectBilledOnce(
+        { ctx, upstream, userId },
+        roundPollenLedgerAmount(0.017 * 0.75),
+    );
+});
+
+test("settles once when a cancelled response never reports usage", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-disconnect-timeout-key",
+    });
+    const forwarded = nextJsonMessages(session.client, 2);
+    session.upstream.server.send(cachedModalityUsageEvent);
+    session.upstream.server.send(responseCreatedEvent);
+    await forwarded;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+        const cancel = nextUpstreamEvent(session.upstream.server);
+        session.client.close();
+        await expect(cancel).resolves.toEqual({ type: "response.cancel" });
+        const upstreamClose = nextClose(session.upstream.server);
+        await vi.advanceTimersByTimeAsync(14_000);
+        expect(session.upstream.tinybirdRequests).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1_000);
+        await upstreamClose;
+    } finally {
+        vi.useRealTimers();
+    }
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
+test("closes upstream at once when the client leaves between responses", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-idle-disconnect-key",
+    });
+    const forwarded = nextJsonMessages(session.client, 2);
+    session.upstream.server.send(responseCreatedEvent);
+    session.upstream.server.send(cachedModalityUsageEvent);
+    await forwarded;
+
+    const upstreamEvent = nextUpstreamEvent(session.upstream.server);
+    session.client.close();
+    await expect(upstreamEvent).resolves.toBe("closed");
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
 test("does not retry a partially completed realtime deduction", async () => {
     const session = await openPaidRealtimeSession({
         name: "realtime-partial-deduction-key",

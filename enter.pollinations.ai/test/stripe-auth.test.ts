@@ -1,6 +1,5 @@
 import { env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, test } from "./fixtures.ts";
 
@@ -24,13 +23,9 @@ test("PATCH /api/stripe/auto-top-up rejects cross-subdomain cookie requests (CSR
 
 test("POST /api/stripe/billing/portal rejects banned users", async ({
     sessionToken,
-    user,
 }) => {
     const db = drizzle(env.DB);
-    await db
-        .update(schema.user)
-        .set({ banned: true, banReason: "abuse" })
-        .where(eq(schema.user.id, user.id));
+    await db.update(schema.user).set({ banned: true, banReason: "abuse" });
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/stripe/billing/portal",
@@ -49,13 +44,9 @@ test("POST /api/stripe/billing/portal rejects banned users", async ({
 
 test("GET /api/stripe/billing rejects banned users", async ({
     sessionToken,
-    user,
 }) => {
     const db = drizzle(env.DB);
-    await db
-        .update(schema.user)
-        .set({ banned: true, banReason: "abuse" })
-        .where(eq(schema.user.id, user.id));
+    await db.update(schema.user).set({ banned: true, banReason: "abuse" });
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/stripe/billing",

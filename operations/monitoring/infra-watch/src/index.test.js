@@ -1545,7 +1545,7 @@ it("counts a cycle whose post Discord rejects as failed, and says so", async () 
     world.failStatus = 404;
     await cycled(stub);
     // Its second broken probe, after the doubled backoff, makes it due.
-    clock += HOURS(8);
+    clock += HOURS(24);
     // Each cycle tries it, and Discord rejects it three times.
     for (let i = 0; i < 3; i++) {
         await cycled(stub);
@@ -1565,8 +1565,8 @@ it("tells nothing for a slow, healthy cycle right after a pause", async () => {
     world.catalog = [community("community/o/m")];
     world.probe = answers(() => false, "x");
     await cycled(stub);
-    // Five hours of pause, then a probe still answering a minute on.
-    clock += HOURS(5);
+    // Thirteen hours of pause, then a probe still answering a minute on.
+    clock += HOURS(13);
     let answer;
     world.probe = (path, body) =>
         new Promise((resolve) => {
@@ -1677,7 +1677,7 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
     expect(world.agentFacts).toHaveLength(0);
 
     // The second in a row, after the backoff: one incident for its owner.
-    await later(stub, HOURS(8));
+    await later(stub, HOURS(24));
     await cycled(stub);
     expect(world.agentKeys).toEqual(["Bearer agent-test"]);
     expect(world.agentFacts[0].incidents).toEqual([
@@ -1695,11 +1695,17 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
         /^```ansi\n┌─ .*COMMUNITY MODEL BROKEN: PUBLISHER'S ENDPOINT[\s\S]*│ MODEL {3}o\/broken +│[\s\S]*\n```\ncommunity: 1\n\nPublishers see .*My Models/,
     );
 
-    // Told: quiet for a day, so no call even once it breaks again.
-    await later(stub, HOURS(16));
+    // Told: its next probe waits out the doubled backoff, 48 hours, past
+    // the quiet day, so nothing is probed or told within the day and the
+    // probe after it tells it again.
+    await later(stub, HOURS(23));
+    await cycled(stub);
+    expect(world.probes).toHaveLength(2);
+    expect(world.agentFacts).toHaveLength(1);
+    await later(stub, HOURS(25));
     await cycled(stub);
     expect(world.probes).toHaveLength(3);
-    expect(world.agentFacts).toHaveLength(1);
+    expect(world.agentFacts).toHaveLength(2);
 });
 
 it("starts quiet periods only for incidents in a delivered post; the rest stay pending", async () => {
@@ -1707,7 +1713,7 @@ it("starts quiet periods only for incidents in a delivered post; the rest stay p
     world.catalog = [community("community/o/a"), community("community/p/b")];
     world.probe = answers(() => true);
     await cycled(stub);
-    await later(stub, HOURS(8));
+    await later(stub, HOURS(24));
     // Both broke twice; the agent tells only o/a.
     world.agent = tells((i) => i.model === "community/o/a");
     await cycled(stub);
@@ -1741,7 +1747,7 @@ it("posts each community incident as its own message, pinging only its owner", a
     world.probe = answers(() => true);
     world.agent = tells();
     await cycled(stub);
-    await later(stub, HOURS(8));
+    await later(stub, HOURS(24));
     const told = () =>
         posts(COMMUNITY).map((p) => [
             p.content,
@@ -1768,9 +1774,9 @@ it("sends a stream broken for three owners' working models at once to the mainta
     world.probe = answers(() => false);
     world.agent = tells();
     await cycled(stub);
-    // Working, then 4 hours on all three break the same way.
+    // Working, then 12 hours on all three break the same way.
     world.probe = answers(() => true);
-    await later(stub, HOURS(4));
+    await later(stub, HOURS(12));
     await cycled(stub);
     expect(world.agentFacts[0].incidents).toEqual([
         {
@@ -1850,7 +1856,7 @@ it("keeps a shared failure the maintainers didn't get as gen's, past 4 hours and
     await cycled(stub);
     world.probe = answers(() => true);
     world.fails = (w) => w.path === INFRA;
-    await later(stub, HOURS(4));
+    await later(stub, HOURS(12));
     await cycled(stub);
     // 5 hours on, before their backoff ends: still one incident for the
     // maintainers, none for the owners.
@@ -1927,7 +1933,7 @@ it("pings an owner by the Discord account linked on Enter ahead of the list, and
     // The second broken stream in a row is told.
     const told = async (stub) => {
         await cycled(stub);
-        await later(stub, HOURS(8));
+        await later(stub, HOURS(24));
         await cycled(stub);
         return posts(COMMUNITY).at(-1);
     };
@@ -1984,7 +1990,7 @@ it("compares only fresh probes of listed proxies that answered themselves with a
     clock += 30 * 60_000;
     await cycled(stub);
     expect((await runs(stub))["community/o/m"].streak).toBe(1);
-    clock += HOURS(4);
+    clock += HOURS(12);
     await cycled(stub);
     expect((await runs(stub))["community/o/m"].streak).toBe(2);
 });
@@ -2009,7 +2015,7 @@ it("checks a newly published proxy once gen lists it, and tells nothing before",
     clock = queued + HOURS(3);
     world.catalog = [community("community/o/new")];
     await cycled(stub);
-    clock += HOURS(4);
+    clock += HOURS(12);
     await cycled(stub);
     expect(world.probes).toEqual([
         "/v1/chat/completions community/o/new",
@@ -2029,7 +2035,7 @@ it("tells a served-model mismatch to the maintainers once due, however long deli
     // Two probes in a row report another name while Discord is down.
     world.fails = () => true;
     await cycled(stub);
-    clock += HOURS(4);
+    clock += HOURS(12);
     await cycled(stub);
     expect(posts(INFRA)).toHaveLength(0);
     // Eight days on, busy and healthy so never probed since, it is still

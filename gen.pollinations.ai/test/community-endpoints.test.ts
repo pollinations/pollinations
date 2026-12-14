@@ -1702,7 +1702,7 @@ describe("community endpoint helpers", () => {
                 "fetch",
                 vi.fn(async () =>
                     Response.json({
-                        data: [{ b64_json: "iVBORw0KGgo=" }],
+                        data: [{ b64_json: TEST_PNG_BASE64 }],
                         usage: OPENAI_IMAGE_USAGE,
                     }),
                 ),

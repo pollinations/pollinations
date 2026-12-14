@@ -59,6 +59,7 @@ type Flow = {
     state: string;
     verifier: string;
     returnTo: string;
+    silent?: boolean;
 };
 
 export type PollinationsAuthConfig = {
@@ -269,14 +270,17 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         }
     }
 
-    async function startLogin(request: Request) {
+    async function startLogin(request: Request, silent = false) {
         const requestUrl = new URL(request.url);
         const verifier = randomValue();
         const flow: Flow = {
             state: randomValue(),
             verifier,
+            silent,
             returnTo: safeReturnTo(
-                requestUrl.searchParams.get("return_to"),
+                silent
+                    ? requestUrl.href
+                    : requestUrl.searchParams.get("return_to"),
                 requestUrl.origin,
             ),
         };
@@ -292,7 +296,8 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         );
         loginUrl.searchParams.set("code_challenge_method", "S256");
         loginUrl.searchParams.set("scope", "openid profile email");
-        if (config.prompt) loginUrl.searchParams.set("prompt", config.prompt);
+        const prompt = silent ? "none" : config.prompt;
+        if (prompt) loginUrl.searchParams.set("prompt", prompt);
 
         return redirect(loginUrl.toString(), [
             cookie(
@@ -328,6 +333,21 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             return authError("invalid_state");
         }
         if (error) {
+            if (
+                flow.silent &&
+                [
+                    "login_required",
+                    "interaction_required",
+                    "account_selection_required",
+                ].includes(error)
+            ) {
+                // Return once to the original page for interactive sign-in.
+                const target = new URL(
+                    safeReturnTo(flow.returnTo, requestUrl.origin),
+                );
+                target.searchParams.set("auth_error", "login_required");
+                return redirect(target.href, [clearFlow]);
+            }
             if (config.allowTeam && error === "login_required")
                 return authError("team_required");
             return authError(
@@ -566,5 +586,5 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         return null;
     }
 
-    return { getAccess, getUser, handle };
+    return { getAccess, getUser, handle, startLogin };
 }

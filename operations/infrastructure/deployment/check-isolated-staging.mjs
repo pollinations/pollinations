@@ -32,6 +32,22 @@ await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
     const site = new URL(gate).origin;
+    const navigation = { Accept: "text/html", "Sec-Fetch-Dest": "document" };
+    const silent = await check(`${gate}?next=keys`, 302, {
+        headers: navigation,
+    });
+    const targetUrl = new URL(silent.headers.get("location"));
+    assert.equal(targetUrl.origin, "https://enter.pollinations.ai");
+    assert.equal(targetUrl.pathname, "/api/auth/oauth2/authorize");
+    assert.equal(targetUrl.searchParams.get("prompt"), "none");
+    assert.equal(
+        targetUrl.searchParams.get("redirect_uri"),
+        `${site}/auth/callback`,
+    );
+    assert.equal(targetUrl.searchParams.get("code_challenge_method"), "S256");
+    await check(`${gate}?next=keys&auth_error=login_required`, 200, {
+        headers: navigation,
+    });
     for (const origin of [site, enter, gen, "null"]) {
         const allowed = origin === site || origin === enter;
         const post = { method: "POST", headers: { Origin: origin } };
@@ -62,6 +78,15 @@ if (process.argv.includes("--login")) {
             post,
         );
         assert.equal(team.headers.has("set-cookie"), allowed);
+        if (allowed) {
+            const marker = team.headers
+                .getSetCookie()
+                .find((c) => c.startsWith("__Host-staging_signed_out="));
+            assert.ok(marker);
+            await check(site, 200, {
+                headers: { ...navigation, Cookie: marker.split(";")[0] },
+            });
+        }
     }
     for (const [next, path] of [
         ["/keys", "/keys"],

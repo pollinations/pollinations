@@ -9,6 +9,22 @@ import { questLeaderboardRoutes } from "./routes/quest-leaderboard.ts";
 import { stripeWebhooksRoutes } from "./routes/stripe-webhooks.ts";
 import { STAGING_GATE } from "./staging-client.ts";
 
+// Only this registered client can ask to reuse a verified Google session.
+// Reject ambiguous requests before making an exception to dashboard confirmation.
+function stagingRequest(
+    params: URLSearchParams,
+    prompt: "none" | "select_account",
+) {
+    return (
+        params.getAll("client_id").length === 1 &&
+        params.get("client_id") === STAGING_GATE.clientId &&
+        params.getAll("redirect_uri").length === 1 &&
+        params.get("redirect_uri") === `${STAGING_GATE.origin}/auth/callback` &&
+        params.getAll("prompt").length === 1 &&
+        params.get("prompt") === prompt
+    );
+}
+
 // Read only the redirect Better Auth generated after validating the client,
 // callback and PKCE. The signed query resumes the same flow after Google.
 function stagingLogin(response: Response, requestUrl: string) {
@@ -19,9 +35,7 @@ function stagingLogin(response: Response, requestUrl: string) {
     if (
         login.origin === new URL(requestUrl).origin &&
         login.pathname === "/app/sign-in" &&
-        params.get("client_id") === STAGING_GATE.clientId &&
-        params.get("redirect_uri") === `${STAGING_GATE.origin}/auth/callback` &&
-        params.get("prompt") === "select_account" &&
+        stagingRequest(params, "select_account") &&
         params.has("sig")
     )
         return login;
@@ -40,11 +54,20 @@ const authRoutes = new Hono<Env>()
         // Better Auth answers its own 5xx: report it with the first error
         // Better Auth logged, which carries the cause (a D1 failure).
         let logged: string | undefined;
-        const auth = createAuth(c.env, c.executionCtx, (message) => {
-            logged ??= message;
-        });
-        const response = await auth.handler(c.req.raw);
         const authorize = c.req.path === "/api/auth/oauth2/authorize";
+        const silentStaging =
+            authorize &&
+            c.req.method === "GET" &&
+            stagingRequest(new URL(c.req.url).searchParams, "none");
+        const auth = createAuth(
+            c.env,
+            c.executionCtx,
+            (message) => {
+                logged ??= message;
+            },
+            silentStaging,
+        );
+        const response = await auth.handler(c.req.raw);
         const login =
             c.req.method === "GET" &&
             (authorize || c.req.path === "/api/auth/callback/google") &&

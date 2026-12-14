@@ -3,7 +3,12 @@ import {
     createPollinationsAuth,
     type PollinationsAuthConfig,
 } from "@pollinations/auth/server";
-import { parseSigned, serialize, serializeSigned } from "hono/utils/cookie";
+import {
+    parse,
+    parseSigned,
+    serialize,
+    serializeSigned,
+} from "hono/utils/cookie";
 import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
 import { STAGING_WORKERS } from "../../../shared/public-urls";
 import { enterPages } from "../deployment/staging-pages.mjs";
@@ -16,6 +21,15 @@ const passOptions = {
     httpOnly: true,
     secure: true,
     sameSite: "Lax",
+} as const;
+
+// An explicit logout must survive reloads even while production stays signed in.
+const signedOut = "__Host-staging_signed_out";
+const logoutOptions = {
+    secure: true,
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
 } as const;
 
 const imageId = /^[a-f0-9]{64}$/;
@@ -100,6 +114,10 @@ export async function stagingRequest(
                 "Set-Cookie",
                 serialize(passName, "", { ...passOptions, maxAge: 0 }),
             );
+            response.headers.append(
+                "Set-Cookie",
+                serialize(signedOut, "1", logoutOptions),
+            );
             response.headers.set("Location", "/");
             return new Response(null, {
                 status: 303,
@@ -109,6 +127,9 @@ export async function stagingRequest(
         return response;
     }
 
+    const optedOut =
+        parse(request.headers.get("Cookie") ?? "", signedOut)[signedOut] ===
+        "1";
     const enter = url.pathname === "/auth/enter";
     const renew = enter && request.method === "POST";
     if (renew) {
@@ -131,9 +152,29 @@ export async function stagingRequest(
                 !request.headers.get("Accept")?.includes("text/html")
             )
                 return new Response(null, { status: 404, headers });
+            // A top-level page visit may check Enter once. Never send an asset,
+            // API request or a sign-in error through the login flow.
+            if (
+                request.method === "GET" &&
+                request.headers.get("Sec-Fetch-Dest") === "document" &&
+                (enter || !url.pathname.startsWith("/auth/")) &&
+                !url.pathname.startsWith("/api/") &&
+                !url.searchParams.has("auth_error") &&
+                !optedOut
+            ) {
+                const login = await auth.startLogin(request, true);
+                for (const [name, value] of headers)
+                    login.headers.set(name, value);
+                return login;
+            }
             return loginPage(headers);
         }
 
+        if (optedOut)
+            headers.append(
+                "Set-Cookie",
+                serialize(signedOut, "", { ...logoutOptions, maxAge: 0 }),
+            );
         if (enter) {
             headers.append(
                 "Set-Cookie",

@@ -430,6 +430,165 @@ test("requires a team session for Enter and restricts renewal to its exact origi
     expect((await gate("/auth/enter/check")).status).toBe(403);
 });
 
+const navigation = { Accept: "text/html", "Sec-Fetch-Dest": "document" };
+
+test.for(["admin", "team", "user"])(
+    "silent staging access checks %s through Enter and preserves the requested page",
+    async (role, { googleSessionToken }) => {
+        await drizzle(env.DB)
+            .update(schema.user)
+            .set({ role })
+            .where(eq(schema.user.email, "test@example.com"));
+        const path = "/auth/enter?next=keys";
+        const start = await gate(path, { headers: navigation });
+        expect(start.status).toBe(302);
+        const flow = start.headers.get("Set-Cookie")?.split(";")[0];
+        if (!flow) throw new Error("Missing staging OAuth flow");
+        const url = new URL(start.headers.get("Location") || "");
+        expect(url.searchParams.get("prompt")).toBe("none");
+        const headers = {
+            ...navigation,
+            Cookie: `better-auth.session_token=${googleSessionToken}`,
+        };
+        const authorization = await SELF.fetch(url, {
+            headers,
+            redirect: "manual",
+        });
+        const callback = new URL(
+            authorization.headers.get("Location") || "",
+            BASE,
+        );
+        expect(callback.origin + callback.pathname).toBe(
+            `${stagingOrigin}/auth/callback`,
+        );
+        expect(callback.searchParams.has("code")).toBe(true);
+        const result = await gate(callback.href, { headers: { Cookie: flow } });
+        const session = result.headers
+            .getSetCookie()
+            .find((c) => c.startsWith("pollinations_session="))
+            ?.split(";")[0];
+        if (role === "user") {
+            expect(session).toBeUndefined();
+            expect(result.headers.get("Location")).toBe(
+                `${stagingOrigin}/?auth_error=team_required`,
+            );
+            expect(
+                (
+                    await gate("/?auth_error=team_required", {
+                        headers: navigation,
+                    })
+                ).status,
+            ).toBe(200);
+            return;
+        }
+        expect(result.headers.get("Location")).toBe(stagingOrigin + path);
+        if (!session) throw new Error("Missing team session");
+        const enter = await gate(path, {
+            headers: { ...navigation, Cookie: session },
+        });
+        expect(enter.headers.get("Location")).toBe(`${enterOrigin}/keys`);
+        expect(
+            enter.headers.getSetCookie().some((c) => c.includes("better-auth")),
+        ).toBe(false);
+
+        // A dashboard can never use the staging client's confirmation exception.
+        url.searchParams.set("client_id", CLIENT_ID);
+        url.searchParams.set("redirect_uri", REDIRECT_URI);
+        const other = await SELF.fetch(url, { headers, redirect: "manual" });
+        const target = new URL(other.headers.get("Location") || "", BASE);
+        expect(target.searchParams.get("error")).toBe(
+            "account_selection_required",
+        );
+        expect(target.searchParams.has("code")).toBe(false);
+    },
+);
+
+test("missing and non-Google sessions return to the yellow page once", async ({
+    sessionToken,
+}) => {
+    for (const cookie of ["", `better-auth.session_token=${sessionToken}`]) {
+        const start = await gate("/play?model=test", { headers: navigation });
+        const flow = start.headers.get("Set-Cookie")?.split(";")[0];
+        if (!flow) throw new Error("Missing staging OAuth flow");
+        const auth = await SELF.fetch(start.headers.get("Location") || "", {
+            headers: { ...navigation, Cookie: cookie },
+            redirect: "manual",
+        });
+        const callback = new URL(auth.headers.get("Location") || "", BASE);
+        expect(callback.searchParams.get("error")).toBe(
+            cookie ? "interaction_required" : "login_required",
+        );
+        const result = await gate(callback.href, { headers: { Cookie: flow } });
+        expect(result.headers.get("Location")).toBe(
+            `${stagingOrigin}/play?model=test&auth_error=login_required`,
+        );
+        const page = await gate(result.headers.get("Location") || "", {
+            headers: navigation,
+        });
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain("/_gate/login.js");
+        expect(page.headers.has("Set-Cookie")).toBe(false);
+    }
+});
+
+test.for(["expired", "impersonated"])(
+    "a verified but %s session cannot silently open staging",
+    async (kind, { googleSessionToken }) => {
+        const db = drizzle(env.DB);
+        await db
+            .update(schema.user)
+            .set({ role: "admin" })
+            .where(eq(schema.user.email, "test@example.com"));
+        await db
+            .update(schema.session)
+            .set(
+                kind === "expired"
+                    ? { expiresAt: new Date(0) }
+                    : { impersonatedBy: "other" },
+            );
+        const start = await gate("/", { headers: navigation });
+        const response = await SELF.fetch(start.headers.get("Location") || "", {
+            headers: {
+                ...navigation,
+                Cookie: `better-auth.session_token=${googleSessionToken}`,
+            },
+            redirect: "manual",
+        });
+        const target = new URL(response.headers.get("Location") || "", BASE);
+        expect(target.searchParams.has("code")).toBe(false);
+        expect(target.searchParams.get("error")).toBe(
+            kind === "expired" ? "login_required" : "interaction_required",
+        );
+    },
+);
+
+test("explicit staging logout keeps the browser signed out on reload and direct links", async () => {
+    const logout = await gate("/auth/logout", {
+        method: "POST",
+        headers: { Origin: enterOrigin },
+    });
+    const marker = logout.headers
+        .getSetCookie()
+        .find((c) => c.startsWith("__Host-staging_signed_out="));
+    if (!marker) throw new Error("No sign-out marker");
+    expect(marker).not.toContain("Domain=");
+    for (const path of ["/", "/auth/enter?next=account", "/play"]) {
+        const page = await gate(path, {
+            headers: { ...navigation, Cookie: marker.split(";")[0] },
+        });
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain("/_gate/login.js");
+    }
+    const explicit = await gate("/auth/login", {
+        headers: { ...navigation, Cookie: marker.split(";")[0] },
+    });
+    expect(
+        new URL(explicit.headers.get("Location") || "").searchParams.get(
+            "prompt",
+        ),
+    ).toBe("select_account");
+});
+
 test("only the registered staging callback can request direct Google sign-in", async () => {
     const start = await gate("/auth/login");
     const url = new URL(start.headers.get("Location") || "");

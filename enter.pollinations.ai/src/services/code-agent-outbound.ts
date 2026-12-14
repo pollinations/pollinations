@@ -16,10 +16,7 @@ const ALLOWED_SAME_ORIGIN_PREFIXES = [
     "/alpha/audio/",
 ] as const;
 
-const ALLOWED_SAME_ORIGIN_EXACT = new Set([
-    "/models",
-    "/account/balance",
-]);
+const ALLOWED_SAME_ORIGIN_EXACT = new Set(["/models", "/account/balance"]);
 
 const BLOCKED_EXTERNAL_SUFFIXES = [
     ".pollinations.ai",
@@ -28,10 +25,7 @@ const BLOCKED_EXTERNAL_SUFFIXES = [
     ".local",
 ];
 
-const BLOCKED_EXTERNAL_EXACT = new Set([
-    "pollinations.ai",
-    "pollinations.app",
-]);
+const BLOCKED_EXTERNAL_EXACT = new Set(["pollinations.ai", "pollinations.app"]);
 
 function isAllowedSameOriginPath(pathname: string): boolean {
     if (ALLOWED_SAME_ORIGIN_EXACT.has(pathname)) return true;

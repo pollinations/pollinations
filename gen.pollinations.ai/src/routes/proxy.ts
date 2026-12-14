@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
@@ -118,6 +119,7 @@ import {
     simpleAudioQuerySchema,
     textBodyLimit,
     textRequestCost,
+    urlOnlyBodyLimit,
 } from "./generation-handlers.ts";
 import {
     attachModelHealth,
@@ -494,6 +496,21 @@ async function resolveVisibleModelEntry(
 export const proxyRoutes = new Hono<Env>()
     // Edge rate limiter: first line of defense (10 req/s per IP)
     .use("*", edgeRateLimit)
+    // These routes parse the body before auth, so cap it first.
+    .use("/v1/images/*", textBodyLimit)
+    .use("/3d/*", urlOnlyBodyLimit)
+    .use(
+        "/register",
+        bodyLimit({
+            maxSize: 64 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message:
+                        "Request body exceeds the 64 KiB limit. Send only the url and type fields.",
+                });
+            },
+        }),
+    )
     // Optional auth for models endpoints - doesn't require auth but uses it if provided
     .use("/v1/models", auth())
     // Canonical IDs contain slashes (`openai/gpt-5-nano`), so match the rest

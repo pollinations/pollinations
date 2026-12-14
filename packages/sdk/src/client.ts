@@ -1632,7 +1632,15 @@ export class Pollinations {
                     return { text };
                 }
 
-                return response.json() as Promise<TranscriptionResponse>;
+                const data = (await response.json()) as TranscriptionResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid transcription response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

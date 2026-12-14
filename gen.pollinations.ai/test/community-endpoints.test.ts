@@ -4516,10 +4516,9 @@ fixtureTest(
             MEDIA: {
                 has: (id: string) => media.has(id),
                 get: (id: string) => media.get(id),
-                upload: async (...args: Parameters<typeof media.upload>) => {
-                    const result = await media.upload(...args);
-                    uploads.push(result.id);
-                    return result;
+                storeInput: (...args: Parameters<typeof media.storeInput>) => {
+                    uploads.push(args[0]);
+                    return media.storeInput(...args);
                 },
             } as unknown as typeof media,
         });
@@ -4593,8 +4592,8 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        // Gen hands every inline file to Media, which stores each one once
-        // and only records it in the library again.
+        // Gen hands every inline file to Media under one id per content, and
+        // Media keeps the copy it stored within the hour.
         const stored = [...new Set(uploads)];
         expect(stored).toHaveLength(4);
         const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
@@ -6893,6 +6892,15 @@ fixtureTest(
                 });
             }
 
+            // An uploaded edit image is read back from media.
+            if (request.url.startsWith("https://media.pollinations.ai/")) {
+                return (
+                    (await env.MEDIA.get(
+                        new URL(request.url).pathname.slice(1),
+                    )) ?? new Response(null, { status: 404 })
+                );
+            }
+
             if (request.url === TEST_COMMUNITY_IMAGE_URL) {
                 expect(request.headers.get("authorization")).toBeNull();
                 expect(request.redirect).toBe("manual");
@@ -7172,11 +7180,13 @@ fixtureTest(
         });
 
         // Changing the response format does not create another edit, even
-        // for multipart requests without an explicit seed or authentication.
+        // for multipart requests without an explicit seed. Uploaded files
+        // belong to an account, so a multipart edit needs one.
         editFormData.set("response_format", "url");
         const cachedEditResponse = await fetchGen(
             new Request("https://gen.pollinations.ai/v1/images/edits", {
                 method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}` },
                 body: editFormData,
             }),
         );

@@ -695,7 +695,7 @@ test("fails with 502 and charges nothing when a receipt is malformed", async () 
         tierBalance: 1,
         packBalance: 0,
     });
-    // The hold reserved before the call is released, not left for an hour.
+    // The hold reserved before the call is released immediately.
     const holds = await env.DB.prepare(
         "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
     )

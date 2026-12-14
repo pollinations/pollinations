@@ -143,7 +143,7 @@ describe("wallet hold ledger", () => {
         );
     });
 
-    it("stops counting a hold its request left behind an hour ago", async () => {
+    it("stops counting a hold after 20 minutes but still settles it once", async () => {
         const { userId } = await account({ tier: 0.25 });
         const stale = hold(userId, "tier", 0.25);
         expect(await reserveWalletHold(db, stale)).toBe(true);
@@ -151,11 +151,22 @@ describe("wallet hold ledger", () => {
             false,
         );
         await db.run(sql`
-            UPDATE wallet_hold SET created_at = unixepoch() - 3601
+            UPDATE wallet_hold SET created_at = unixepoch() - 1201
             WHERE id = ${stale.id}`);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+
+        // A request slower than 20 minutes still pays from its own hold, once.
+        expect(await settleWalletHold(db, userId, stale.id, 0.1)).toMatchObject(
+            {
+                bucket: "tier",
+                tierBalance: 0.15,
+            },
+        );
+        expect(
+            await settleWalletHold(db, userId, stale.id, 0.1),
+        ).toBeUndefined();
     });
 });
 
@@ -218,12 +229,25 @@ describe("requests at once before the first top-up", () => {
         );
     });
 
-    it("frees a slot when a request ends", async () => {
+    it.each([
+        [
+            "a request ends",
+            (userId: string, id: string) => releaseWalletHold(db, userId, id),
+        ],
+        [
+            "a request's hold is 20 minutes old",
+            (_: string, id: string) =>
+                db.run(sql`
+                    UPDATE wallet_hold SET created_at = unixepoch() - 1201
+                    WHERE id = ${id}`),
+        ],
+    ])("frees a slot when %s", async (_, stopCounting) => {
         const { userId } = await account({ tier: 10 });
         const first = hold(userId, "tier", 0.01);
         expect(await reserveWalletHold(db, first)).toBe(true);
         await burst(userId, UNPAID_REQUESTS_AT_ONCE);
-        await releaseWalletHold(db, userId, first.id);
+        expect(await atRequestLimit(db, userId)).toBe(true);
+        await stopCounting(userId, first.id);
         expect(await atRequestLimit(db, userId)).toBe(false);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
             true,

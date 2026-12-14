@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { StoredInput } from "@/middleware/multipart-inputs.ts";
 import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
@@ -69,6 +70,10 @@ export type GenerationCacheVariables = {
     generationRequestBody?: string | Uint8Array;
     /** Multipart body parsed during model resolution and reused downstream. */
     formData?: FormData;
+    /** Uploaded files Media stored for this request, by URL. */
+    storedInputs?: Map<string, StoredInput>;
+    /** Media's refusal of the inputs, raised once the request is tracked. */
+    inputError?: { status: 400 | 413 | 429; message: string };
     /** Content type for a normalized multipart body. */
     generationRequestContentType?: string;
     /** Canonical body identity used by body-aware cache adapters. */
@@ -160,8 +165,14 @@ export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
         }
 
         if (c.var.generationRequestBody !== undefined) {
+            // A route that already declared its cache identity keeps it: the
+            // replayable body carries fields, such as the response format,
+            // that do not change the generated file. Deriving one it would
+            // discard copies a body that may hold megabytes of inline images.
+            if (c.var.generationCacheBody !== undefined) return next();
             const body = c.var.generationRequestBody;
-            const identity =
+            c.set(
+                "generationCacheBody",
                 typeof body === "string"
                     ? normalizedJsonBody(body)
                     : bytesToHex(
@@ -169,13 +180,8 @@ export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
                               "SHA-256",
                               body.slice().buffer,
                           ),
-                      );
-            // A route that already declared its cache identity keeps it: the
-            // replayable body carries fields, such as the response format,
-            // that do not change the generated file.
-            if (c.var.generationCacheBody === undefined) {
-                c.set("generationCacheBody", identity);
-            }
+                      ),
+            );
             return next();
         }
 

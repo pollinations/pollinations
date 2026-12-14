@@ -25,7 +25,7 @@ import {
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
-import { type SafeValue, SafeSchema } from "@shared/schemas/safety.ts";
+import { SafeSchema, type SafeValue } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
@@ -3944,15 +3944,10 @@ export function resolveAudioDuration(
     return duration;
 }
 
-
 const MAX_COMPOSITION_PLAN_DEPTH = 16;
 const MAX_COMPOSITION_PLAN_STRINGS = 256;
 
-function collectNestedStrings(
-    value: unknown,
-    out: string[],
-    depth = 0,
-): void {
+function collectNestedStrings(value: unknown, out: string[], depth = 0): void {
     if (depth > MAX_COMPOSITION_PLAN_DEPTH) {
         throw new HTTPException(400, {
             message: "composition_plan exceeds maximum nesting depth",
@@ -4030,7 +4025,9 @@ async function applySafetyToAudioFields(
     const safeTexts = await applySafetyToInput(c, texts, safe);
     let idx = 0;
     const text = safeTexts[idx++];
-    const instructions = hasInstructions ? safeTexts[idx++] : fields.instructions;
+    const instructions = hasInstructions
+        ? safeTexts[idx++]
+        : fields.instructions;
     const negativePrompt = hasNegativePrompt
         ? safeTexts[idx++]
         : fields.negativePrompt;

@@ -301,9 +301,22 @@ export const ImageParamsSchema = z
                 }
             }
         }
-        if (
+        const capabilities = definition.videoCapabilities;
+        if (capabilities?.includes("start_frame")) {
+            if (
+                data.image.length > 2 ||
+                (data.image.length > 1 && !capabilities.includes("end_frame"))
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message: capabilities.includes("end_frame")
+                        ? `${data.model} accepts one start frame and one end frame.`
+                        : `${data.model} accepts only a start frame.`,
+                });
+            }
+        } else if (
             definition.maxReferenceImages !== undefined &&
-            data.image &&
             data.image.length > definition.maxReferenceImages
         ) {
             ctx.addIssue({
@@ -313,7 +326,7 @@ export const ImageParamsSchema = z
             });
         }
         const references = [
-            ["reference_images", definition.maxVideoReferenceImages, "image"],
+            ["reference_images", definition.maxReferenceImages, "image"],
             ["reference_videos", definition.maxReferenceVideos, "video"],
             ["reference_audios", definition.maxReferenceAudios, "audio clip"],
         ] as const;
@@ -322,7 +335,7 @@ export const ImageParamsSchema = z
             const count = data[field]?.length ?? 0;
             if (!count) continue;
             referenceCount += count;
-            if (!definition.videoCapabilities?.includes(field)) {
+            if (!capabilities?.includes(field)) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
                     path: [field],

@@ -90,7 +90,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         )
         .meta({
             description:
-                "Reference image URL(s) for image editing or video generation. Separate multiple URLs with `|` or `,`. **Image models:** Used for editing or style reference. **Video models:** `image[0]` is the starting frame; `image[1]` is the optional ending frame. See `video_capabilities` and `max_reference_images` on `/image/models` or `/models` for per-model support.",
+                "Reference image URL(s) for image editing or video generation. Separate multiple URLs with `|` or `,`. **Image models:** Used for editing or style reference. **Video models:** `image[0]` is the starting frame; `image[1]` is the optional ending frame. Check `start_frame` and `end_frame` in `video_capabilities` on `/video/models`. Each accepts one image.",
         }),
     reference_images: z
         .string()
@@ -103,7 +103,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .optional()
         .meta({
             description:
-                "Video models only: public HTTP(S) image URLs for visual guidance, separate from first/last-frame controls. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_video_reference_images` and `frame_conflicts` on `/video/models`.",
+                "Video models only: public HTTP(S) image URLs for visual guidance, separate from first/last-frame controls. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_images` and `frame_conflicts` on `/video/models`.",
         }),
     reference_videos: z
         .string()

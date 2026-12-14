@@ -151,7 +151,9 @@ On `GET /models`, `GET /image/models`, `GET /text/models`, and related lists:
 | `max_duration` / `min_duration` / `allowed_durations` | Video length caps in seconds |
 | `resolutions` | Allowed output resolutions when Pollinations restricts them |
 | `per_user_rpm` | Maximum requests per minute per account for this model, including the shared ceiling for free models |
-| `max_reference_images` | Max images accepted as references / vision inputs |
+| `video_capabilities` | `start_frame` and `end_frame` each allow one image in the `image` parameter, in that order. |
+| `max_reference_images` | Maximum input images. For video, this limits guidance images in `reference_images` only. Omitted when unspecified. |
+| `frame_conflicts` | Reference parameters that cannot accompany video frames. See [`GET /video/models`](https://gen.pollinations.ai/video/models). |
 
 Generation rejects values outside these ranges. Upstream may advertise wider
 options; the registry wins for Pollinations requests.

@@ -279,8 +279,7 @@ export type ModelDefinition = {
     billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
-    maxReferenceImages?: number; // The image parameter, including video keyframes.
-    maxVideoReferenceImages?: number; // Separate reference_images guidance.
+    maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.
     frameConflicts?: readonly (typeof VIDEO_REFERENCE_FIELDS)[number][];
     maxReferenceVideos?: number; // Models with video input: effective accepted reference videos
     maxReferenceAudios?: number; // Models with audio input: effective accepted reference audio clips

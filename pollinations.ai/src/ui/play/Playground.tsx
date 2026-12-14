@@ -247,7 +247,8 @@ function playgroundModel(
         defaultDuration: model.default_duration,
         allowedDurations: model.allowed_durations ?? [],
         durationStep: model.duration_step,
-        maxReferenceImages: model.max_reference_images,
+        maxReferenceImages:
+            model.category === "image" ? model.max_reference_images : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
@@ -557,8 +558,6 @@ function audioGroupForModel(model: PlaygroundModel) {
 
 function acceptsFramePair(model: PlaygroundModel) {
     return (
-        model.inputModalities.includes("image") &&
-        (model.maxReferenceImages ?? 0) >= 2 &&
         model.videoCapabilities.includes("start_frame") &&
         model.videoCapabilities.includes("end_frame")
     );
@@ -1545,13 +1544,11 @@ export function Playground({
     const maxReferenceImages = inputModalities?.includes("image")
         ? (currentModel?.maxReferenceImages ?? 0)
         : 0;
-    const supportsReferenceImages = maxReferenceImages > 0;
     const supportsFrames =
         currentModel?.category === "video" &&
-        currentModel.videoCapabilities.includes("start_frame") &&
-        supportsReferenceImages;
+        currentModel.videoCapabilities.includes("start_frame");
     const isReferenceImageListMode =
-        supportsReferenceImages && currentModel?.category === "image";
+        maxReferenceImages > 0 && currentModel?.category === "image";
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
         currentModel?.category === "video" && acceptsFramePair(currentModel);
@@ -1851,13 +1848,17 @@ export function Playground({
 
     useEffect(() => {
         if (!currentModel) return;
-        // Keep still-image references when a different output mode hides them.
-        const limit = currentModel.maxReferenceImages ?? 0;
         setReferenceImages((current) => {
-            if (current.length <= limit) return current;
-            return current.slice(0, limit);
+            if (supportsFrames) {
+                return !supportsLastFrame && current.length > 1
+                    ? current.slice(0, 1)
+                    : current;
+            }
+            // Keep still-image references when a different output mode hides them.
+            const limit = currentModel.maxReferenceImages ?? 0;
+            return current.length > limit ? current.slice(0, limit) : current;
         });
-    }, [currentModel]);
+    }, [currentModel, supportsFrames, supportsLastFrame]);
 
     function selectTask(next: Task, modelId?: string) {
         if (next === task) return;

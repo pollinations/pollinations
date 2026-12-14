@@ -63,12 +63,12 @@ const VIDEO_FRAME_LIMITS = [
     ["minimax/minimax-h3-max-turbo", 2],
     ["prunaai/p-video", 1],
     ["prunaai/p-video:replicate", 1],
-    ["prunaai/p-video-2-pro-replace", 0, 2],
+    ["prunaai/p-video-2-pro-replace", 0],
     ["prunaai/p-video-2-pro-lipsync", 0],
     ["prunaai/p-video-upscale", 0],
     ["kandinskylab/kandinsky-6.0-lite", 1],
     ["mirelo/sfx-2.0", 0],
-] as const satisfies readonly (readonly [ImageModelName, number, number?])[];
+] as const satisfies readonly (readonly [ImageModelName, number])[];
 
 describe("video frame capabilities", () => {
     it.each([
@@ -253,20 +253,60 @@ describe("video frame capabilities", () => {
         );
     });
 
+    it.each([
+        ["bytedance/seedance-1-pro-fast", 1],
+        ["google/veo-3.1-fast", 2],
+        ["bytedance/seedance-2.0", 2],
+        ["bytedance/seedance-2.5", 2],
+    ] as const)(
+        "accepts one image per supported frame on %s",
+        (model, count) => {
+            const image = Array.from(
+                { length: count },
+                (_, i) => `https://example.com/${i}.png`,
+            );
+            expect(ImageParamsSchema.parse({ model, image }).image).toEqual(
+                image,
+            );
+            const extra = ImageParamsSchema.safeParse({
+                model,
+                image: [...image, "https://example.com/extra.png"],
+            });
+            expect(extra.error?.issues[0]?.path).toEqual(["image"]);
+        },
+    );
+
+    it("keeps Pruna replacement photos distinct from video frames", () => {
+        const model = "prunaai/p-video-2-pro-replace";
+        const photos = [
+            "https://example.com/a.png",
+            "https://example.com/b.png",
+        ];
+        for (const field of ["image", "reference_images"]) {
+            expect(
+                ImageParamsSchema.safeParse({ model, [field]: photos }).success,
+            ).toBe(true);
+            expect(
+                ImageParamsSchema.safeParse({
+                    model,
+                    [field]: [...photos, ...photos],
+                }).error?.issues[0]?.path,
+            ).toEqual([field]);
+        }
+    });
+
     it("keeps the explicit test matrix in sync with every deployed video model", () => {
         expect(getVideoModelIds().sort()).toEqual(
             VIDEO_FRAME_LIMITS.map(([model]) => model).sort(),
         );
 
-        for (const [
-            model,
-            maxFrames,
-            maxImages = maxFrames,
-        ] of VIDEO_FRAME_LIMITS) {
+        for (const [model, maxFrames] of VIDEO_FRAME_LIMITS) {
             const definition = IMAGE_SERVICES[model] as ModelDefinition;
             const capabilities = definition.videoCapabilities ?? [];
 
-            expect(definition.maxReferenceImages ?? 0, model).toBe(maxImages);
+            if (!capabilities.includes("reference_images")) {
+                expect(definition.maxReferenceImages, model).toBeUndefined();
+            }
             expect(capabilities.includes("start_frame"), model).toBe(
                 maxFrames >= 1,
             );

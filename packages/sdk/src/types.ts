@@ -1354,10 +1354,8 @@ export interface ModelInfo {
     default_duration?: number;
     allowed_durations?: number[];
     duration_step?: number;
-    /** Maximum images in the image parameter, including video keyframes. */
+    /** For video, limits reference_images only. Read start_frame and end_frame in video_capabilities for keyframes. */
     max_reference_images?: number;
-    /** Maximum guidance images in reference_images, separate from keyframes. */
-    max_video_reference_images?: number;
     /** Reference inputs that cannot be combined with first or last frames. */
     frame_conflicts?: (
         | "reference_images"

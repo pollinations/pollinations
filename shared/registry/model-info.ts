@@ -225,15 +225,7 @@ export const ModelInfoSchema = z.object({
         .nonnegative()
         .optional()
         .describe(
-            "Maximum images in the image parameter, including video keyframes. Zero means no image input through this parameter.",
-        ),
-    max_video_reference_images: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe(
-            "Maximum guidance images in reference_images, counted separately from video keyframes. Omitted when unspecified.",
+            "Maximum input images. For video this limits reference_images only. Use start_frame and end_frame in video_capabilities for keyframes. Omitted when unspecified.",
         ),
     frame_conflicts: z
         .array(z.enum(VIDEO_REFERENCE_FIELDS))
@@ -445,7 +437,6 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
-        max_video_reference_images: service.maxVideoReferenceImages,
         frame_conflicts: service.frameConflicts
             ? [...service.frameConflicts]
             : undefined,

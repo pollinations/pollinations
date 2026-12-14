@@ -1332,7 +1332,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         maxDuration: 8,
         defaultDuration: 4,
@@ -1364,7 +1363,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1426,7 +1424,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 2,
         maxDuration: 10,
         defaultDuration: 5,
@@ -1492,9 +1489,8 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         frameConflicts: ["reference_images"],
-        maxVideoReferenceImages: 9,
+        maxReferenceImages: 9,
         maxReferenceVideos: 3,
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         maxReferenceAudios: 3,
         // Replicate: total 15 s; needs a reference image or video.
         audioInputConstraints: {
@@ -1550,7 +1546,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
@@ -1575,7 +1570,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
@@ -1601,7 +1595,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1630,7 +1623,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -1718,7 +1710,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
         ],
         frameConflicts: ["reference_images", "reference_videos"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1788,7 +1779,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         frameConflicts: VIDEO_REFERENCE_FIELDS,
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         maxReferenceAudios: 5,
         // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
         audioInputConstraints: {
@@ -1862,7 +1852,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // image[] carries the start and end frames only.
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1929,7 +1918,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // image[] carries the start and end frames only.
         minDuration: 2,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2371,7 +2359,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2431,7 +2418,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2491,7 +2477,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2584,7 +2569,6 @@ const IMAGE_BASE_SERVICES = {
             "audio_output",
         ],
         frameConflicts: VIDEO_REFERENCE_FIELDS,
-        maxReferenceImages: 2,
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2676,9 +2660,8 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         frameConflicts: VIDEO_REFERENCE_FIELDS,
-        maxVideoReferenceImages: 30,
+        maxReferenceImages: 30,
         maxReferenceVideos: 10,
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         maxReferenceAudios: 10,
         // Replicate: total 30 s; needs a reference image or video.
         audioInputConstraints: {
@@ -2708,7 +2691,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2740,7 +2722,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2765,7 +2746,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2791,7 +2771,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 3,
         maxDuration: 20,
         defaultDuration: 5,
@@ -2839,7 +2818,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 6,
         maxDuration: 20,
         defaultDuration: 6,
@@ -2875,7 +2853,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 6,
         maxDuration: 10,
         defaultDuration: 6,
@@ -2921,7 +2898,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
@@ -3007,7 +2983,6 @@ const IMAGE_BASE_SERVICES = {
             "audio_output",
         ],
         frameConflicts: VIDEO_REFERENCE_FIELDS,
-        maxReferenceImages: 1, // Opening frame only.
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
@@ -3064,7 +3039,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3224,7 +3198,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         frameConflicts: VIDEO_REFERENCE_FIELDS,
-        maxReferenceImages: 2,
         maxReferenceAudios: 3,
         // fal reference-to-video: 2-15 s per clip, 15 s total.
         audioInputConstraints: {
@@ -3306,7 +3279,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3438,7 +3410,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 10,
         defaultDuration: 5,
@@ -3521,7 +3492,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
-        maxReferenceImages: 0,
         maxReferenceVideos: 1,
         maxReferenceAudios: 1,
         audioInputConstraints: { requires_reference_visual: true },
@@ -3622,7 +3592,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1,
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,

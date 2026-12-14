@@ -10,7 +10,7 @@ export const REFERENCE_CAPABILITY = {
 export function videoReferenceOptions(
     model?: Pick<
         ModelInfo,
-        | "max_video_reference_images"
+        | "max_reference_images"
         | "max_reference_videos"
         | "max_reference_audios"
         | "frame_conflicts"
@@ -18,7 +18,7 @@ export function videoReferenceOptions(
     audioLimit = model?.max_reference_audios,
 ) {
     const limits = {
-        image: model?.max_video_reference_images,
+        image: model?.max_reference_images,
         video: model?.max_reference_videos,
         audio: audioLimit,
     };

@@ -38,9 +38,11 @@ import { arrayBufferToBase64 } from "@/util.ts";
 
 /** The most reference images any image model takes in one edit. */
 export const MAX_EDIT_IMAGES = Math.max(
-    ...Object.values(IMAGE_SERVICES).map(
-        (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
-    ),
+    ...Object.values(IMAGE_SERVICES)
+        .filter((definition) => definition.category === "image")
+        .map(
+            (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
+        ),
 );
 
 // --- Helpers ---

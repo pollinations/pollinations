@@ -17,8 +17,40 @@
         "deploy-cloudflare-production.yml:Deploy apps/visuals-mcp",
         "deploy-portkey-cloudflare.yml:deploy"
       ]
+    },
+    "22130": {
+      "merge_sha": "718d4b5726f91e1dfd4075030a92942fcb95194e",
+      "merged_at": "2026-12-13T23:42:38Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "22421": {
+      "merge_sha": "cd3ff18f39203fe9fae9818a2fb3f1a6d5e23da5",
+      "merged_at": "2026-12-13T21:59:28Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "22444": {
+      "merge_sha": "5aa44f10fb183f740f5c3a6b3074c9a0e718ba7a",
+      "merged_at": "2026-12-14T00:20:31Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
     }
   },
-  "production": "041cff536a169918fa860fd9459b564ba789145e",
+  "production": "09d0462908aa41c5691b18c9bd4f4dd61e5edbf3",
   "master": "0f84a8a04bc36a1b947884e798eafd825443f341"
 }

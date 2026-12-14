@@ -57,11 +57,18 @@ REFERENCE_BASE = "https://raw.githubusercontent.com/pollinations/pollinations/ma
 # Style suffix appended to every image prompt — ensures consistent pixel art style
 # regardless of what the text AI writes in image_prompt fields
 IMAGE_STYLE_SUFFIX = (
-    "Cozy pixel art, 8-bit aesthetic, large visible chunky pixels, "
-    "soft pastel gradients, warm ambient glow lighting, CRT glow effects. "
-    "Use lime green #ecf874 for highlights against soft pastel colors. "
-    "Tiny pixel sparkles and glowing particles floating in the air. Magical warm atmosphere. "
-    "Lo-fi retro gaming vibes like Stardew Valley or A Short Hike. "
+    "Hand-placed 16-bit pixel art, delicate and cozy. Restrained low saturation pastels, "
+    "softly colored plum contours, midtone shadows, softened distant edges. "
+    "Compose one quiet vignette with generous breathing space and minimal props. "
+    "Concentrate precise pixel details in the foreground, like tiny wood grain, "
+    "a wing vein or a polished bevel. Restrict lime to one small accent. "
+    "Keep walls, corners and air clear of clutter, floating particles and widespread glow. "
+    "Late afternoon in faded orchid, light peach, dusty sage, softened plum and honey. "
+    "Layer softly lit midtones like an old hand-painted pixel background, gentle depth "
+    "and muted corners. Add fine details like a seam of reflected skylight, tiny brassy "
+    "fasteners or a translucent wing tip. Let one small detail on the main object shine "
+    "pale yellow-green, with two tiny star pixels and a faint pool of light below. "
+    "Keep all other light diffuse. "
     "Use the reference only for sprite design and proportions. Paint a new scene "
     "edge to edge, including all four corners, without borders or blank bands. "
     "Show each named character once, fully in frame. No other characters. "

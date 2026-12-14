@@ -252,6 +252,20 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     assert.equal(actions.length, 3);
 });
 
+test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
+    const info = 'Unrecognized value for parameter "language": jp.';
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ error: { code: "badvalue", info } }),
+    );
+    const c = await client(t);
+    const result = await call(c, "search_entities", {
+        query: "cat",
+        language: "jp",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Unrecognized value.*jp/);
+});
+
 test("Wikidata counts only valued statements toward the per-property cap", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);
@@ -1804,6 +1818,11 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
             published: { "date-parts": [[2020, 1, 2]] },
             created: { "date-parts": [[2026]] },
         },
+        {
+            DOI: "10.1000/null-issued",
+            issued: { "date-parts": [[null]] },
+            created: { "date-parts": [[2026]] },
+        },
     ];
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);
@@ -1817,7 +1836,7 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.notEqual(search.isError, true, JSON.stringify(search));
     assert.deepEqual(
         value(search).works.map((work) => work.published),
-        [null, "1984", "2020-01-02"],
+        [null, "1984", "2020-01-02", null],
     );
     const detail = await call(c, "crossref_work", {
         doi: "10.1000/unknown",

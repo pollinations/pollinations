@@ -1,9 +1,14 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
+import {
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
+import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
@@ -13,6 +18,7 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    COMPOSIO_ROUTER_TOOLS,
     COMPOSIO_TOOL_CALL_COST,
     EXA_CONTENTS_PRICE_PER_PAGE,
     EXA_MAX_FETCH_URLS,
@@ -151,13 +157,10 @@ async function settleUsage(
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });
-    } catch (error) {
-        c.var.log.error(
-            "MCP billing deduction failed after response; continuing tracking: {error}",
-            {
-                error: error instanceof Error ? error.message : String(error),
-            },
-        );
+    } catch {
+        c.var.log.error("MCP billing deduction failed for {server}", {
+            server: server.id,
+        });
     }
     const endedAt = new Date();
     const event: TinybirdEvent = {
@@ -191,10 +194,16 @@ async function settleUsage(
         markupRate: deduction?.markup?.markupRate ?? 0,
         errorResponseCode:
             usage.status >= 400 ? String(usage.status) : undefined,
-        errorSource:
-            usage.status >= 400 ? `${server.id}.${usage.tool}` : undefined,
-        errorMessage: usage.status >= 400 ? usage.error : undefined,
+        // The receipt's tool name and error text can come from the caller.
+        errorSource: usage.status >= 400 ? server.id : undefined,
+        errorMessage:
+            usage.status >= 400
+                ? `MCP ${server.id} failed (${usage.status} ${getErrorCode(usage.status)})`
+                : undefined,
     };
+    if (event.errorSource && isRegisteredTool(server, usage.tool)) {
+        event.errorSource += `.${usage.tool}`;
+    }
     c.executionCtx.waitUntil(
         sendToTinybird(
             event,
@@ -226,6 +235,23 @@ const perItemToolCosts: Partial<
         unitCost: EXA_CONTENTS_PRICE_PER_PAGE,
     },
 };
+
+// Metered tools need no fixed-price entry. Never infer a name from a
+// receipt's adjustment ID or trust a tool registered on a different server.
+const meteredTools: Partial<Record<string, ReadonlySet<string>>> = {
+    composio: COMPOSIO_ROUTER_TOOLS,
+    computer: new Set(["bash", "javascript"]),
+    ffmpeg: new Set(["runFfmpeg", "probeMedia"]),
+    visuals: new Set(["renderChart", "renderDiagram", "renderTable"]),
+};
+
+function isRegisteredTool(server: McpServerDefinition, tool: string) {
+    return (
+        Object.hasOwn(server.toolCallCosts ?? {}, tool) ||
+        perItemToolCosts[server.id]?.tool === tool ||
+        meteredTools[server.id]?.has(tool)
+    );
+}
 
 function mcpToolCallHoldPrice(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
@@ -279,6 +305,11 @@ export const mcpRoutes = new Hono<Env>()
     })
     .all("/mcp/:serverId", async (c) => {
         const user = c.var.auth.requireUser();
+        // Prepaid keys share one holding account, which every MCP server
+        // would act on for all buyers alike.
+        if (isPrepaidKey(c.var.auth.apiKey)) {
+            throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
+        }
         const message =
             c.req.method === "POST"
                 ? await c.req.raw
@@ -364,18 +395,10 @@ export const mcpRoutes = new Hono<Env>()
             try {
                 usage = parseMcpUsageHeaders(response.headers);
                 if (usage) cost = usageCost(server, usage);
-            } catch (error) {
+            } catch {
                 await releaseHold();
-                c.var.log.error("Invalid MCP usage receipt: {error}", {
+                c.var.log.error("Invalid MCP usage receipt for {server}", {
                     server: server.id,
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                    receipt: Object.fromEntries(
-                        Object.values(MCP_USAGE_HEADERS).map((header) => [
-                            header,
-                            response.headers.get(header),
-                        ]),
-                    ),
                 });
                 throw new HTTPException(502, {
                     message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
@@ -384,12 +407,9 @@ export const mcpRoutes = new Hono<Env>()
             if (usage) {
                 try {
                     await settleUsage(c, server, usage, cost, startedAt, hold);
-                } catch (error) {
-                    c.var.log.error("MCP billing failed: {error}", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
+                } catch {
+                    c.var.log.error("MCP billing failed for {server}", {
+                        server: server.id,
                     });
                 }
             }

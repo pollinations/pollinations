@@ -18,9 +18,7 @@ import { Suspense, useDeferredValue } from "react";
 import { accountClient, forgetSessionToken } from "../api.ts";
 import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
-import type { DeveloperEarningsRow } from "../components/activity/types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
-import type { ApiKey } from "../components/keys";
 import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
@@ -34,6 +32,7 @@ import {
     OutOfPollenBanner,
 } from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
+import { config } from "../config.ts";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -93,14 +92,6 @@ export const Route = createFileRoute("/_dashboard")({
     },
     loader: ({ context }) => {
         const user = context.user;
-        const apiKeys = user
-            ? accountClient.keys
-                  .$get()
-                  .then(async (r) =>
-                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
-                  )
-                  .catch(() => null)
-            : Promise.resolve([] as ApiKey[]);
         const balance = user
             ? fetchAccountBalance().catch(() => null)
             : Promise.resolve(null);
@@ -116,26 +107,6 @@ export const Route = createFileRoute("/_dashboard")({
                   .then(async (r) => (r.ok ? (await r.json()).apps : null))
                   .catch(() => null)
             : Promise.resolve([] as ListedApp[]);
-        // Developer earnings over the last 7 days, split by which balance
-        // the spending users paid from.
-        const earnings = user
-            ? accountClient.earnings
-                  .$get({ query: { days: "7" } })
-                  .then(async (r) => {
-                      if (!r.ok) return null;
-                      const { perEntity } = (await r.json()) as {
-                          perEntity: DeveloperEarningsRow[];
-                      };
-                      return perEntity.reduce(
-                          (week, row) => ({
-                              paidWeek: week.paidWeek + row.paid_earned,
-                              tierWeek: week.tierWeek + row.tier_earned,
-                          }),
-                          { paidWeek: 0, tierWeek: 0 },
-                      );
-                  })
-                  .catch(() => null)
-            : Promise.resolve(null);
         const sessionUser = user as typeof user & {
             githubUsername?: string | null;
         };
@@ -143,11 +114,9 @@ export const Route = createFileRoute("/_dashboard")({
             user,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
-            apiKeys,
             balance,
             profile,
             apps,
-            earnings,
         };
     },
     component: DashboardLayout,
@@ -190,9 +159,13 @@ function DashboardLayout() {
     return (
         <DashboardShell
             navItems={
-                data.user || data.sessionUnavailable
-                    ? DASHBOARD_NAV_ITEMS
-                    : SIGNED_OUT_NAV_ITEMS
+                config.isolatedStaging
+                    ? DASHBOARD_NAV_ITEMS.filter(
+                          (item) => item.id === "keys" || item.id === "account",
+                      )
+                    : data.user || data.sessionUnavailable
+                      ? DASHBOARD_NAV_ITEMS
+                      : SIGNED_OUT_NAV_ITEMS
             }
             accountName={user?.name || data.githubUsername}
             githubAvatarUrl={data.user?.image || ""}
@@ -238,22 +211,37 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {data.user && (
-                <Suspense fallback={null}>
-                    <Await promise={data.balance}>
-                        {(balance) =>
-                            // One banner: out of credit, it also carries the
-                            // request limit. The Credits page already shows
-                            // the balance, so there only the limit.
-                            balance &&
-                            (!onPollenPage && isOutOfCredit(balance) ? (
-                                <OutOfPollenBanner {...balance} />
-                            ) : (
-                                <RequestLimitBanner {...balance} />
-                            ))
-                        }
-                    </Await>
-                </Suspense>
+            {config.isolatedStaging ? (
+                <div className="mb-4 rounded-lg bg-theme-bg-subtle px-4 py-3 text-sm">
+                    <strong>Isolated staging</strong> · Test credits only.
+                    Generation incurs real provider costs.
+                    <Suspense fallback={null}>
+                        <Await promise={data.balance}>
+                            {(balance) =>
+                                balance &&
+                                ` · ${balance.tierBalance + balance.packBalance} test credit`
+                            }
+                        </Await>
+                    </Suspense>
+                </div>
+            ) : (
+                data.user && (
+                    <Suspense fallback={null}>
+                        <Await promise={data.balance}>
+                            {(balance) =>
+                                // One banner: out of credit, it also carries the
+                                // request limit. The Credits page already shows
+                                // the balance, so there only the limit.
+                                balance &&
+                                (!onPollenPage && isOutOfCredit(balance) ? (
+                                    <OutOfPollenBanner {...balance} />
+                                ) : (
+                                    <RequestLimitBanner {...balance} />
+                                ))
+                            }
+                        </Await>
+                    </Suspense>
+                )
             )}
             {outagePageTitle ? (
                 <Section title={outagePageTitle}>

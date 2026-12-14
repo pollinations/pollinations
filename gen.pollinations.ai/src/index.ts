@@ -21,6 +21,7 @@ import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
+import { recordDenial } from "@shared/rate-limit.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -230,6 +231,7 @@ function redirectLegacyDocs(c: Context<Env>): Response {
 
 app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .use("*", requestId())
+    .use("*", recordDenial)
     .use("*", nameD1Caller)
     .use("*", logger)
     .use("*", async (c, next) => {

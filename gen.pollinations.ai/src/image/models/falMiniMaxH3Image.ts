@@ -6,17 +6,21 @@ import type { ImageParams } from "../params.ts";
 import { falBillableUnits } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
-    base64ToBuffer,
     detectMimeType,
+    downloadUserImage,
     readImageDimensions,
-    toDataUri,
 } from "../utils/imageDownload.ts";
 
-function imageSize(params: ImageParams, firstReference?: string) {
+/** Aggregate raw reference-image byte cap to stay within the 128 MiB Worker isolate limit. */
+const MAX_TOTAL_REFERENCE_BYTES = 20 * 1024 * 1024;
+
+function imageSize(params: ImageParams, firstReferenceBuffer?: Buffer) {
     let ratio = params.width / params.height;
-    if (params.aspectRatio === "adaptive" && firstReference) {
-        const buffer = base64ToBuffer(firstReference);
-        const size = readImageDimensions(buffer, detectMimeType(buffer));
+    if (params.aspectRatio === "adaptive" && firstReferenceBuffer) {
+        const size = readImageDimensions(
+            firstReferenceBuffer,
+            detectMimeType(firstReferenceBuffer),
+        );
         if (size) ratio = size.width / size.height;
     } else if (params.aspectRatio && params.aspectRatio !== "adaptive") {
         const [width, height] = params.aspectRatio.split(":").map(Number);
@@ -45,7 +49,20 @@ export async function callFalMiniMaxH3Image(
         throw UpstreamError.fromProvider(500, {
             message: "FAL_KEY is not configured",
         });
-    const references = await Promise.all(params.image.map(toDataUri));
+    const references: string[] = [];
+    let firstReferenceBuffer: Buffer | undefined;
+    let totalReferenceBytes = 0;
+    for (const source of params.image) {
+        const { buffer, mimeType } = await downloadUserImage(source);
+        totalReferenceBytes += buffer.byteLength;
+        if (totalReferenceBytes > MAX_TOTAL_REFERENCE_BYTES) {
+            throw new UpstreamError(413, {
+                message: `Total reference image size exceeds ${MAX_TOTAL_REFERENCE_BYTES / (1024 * 1024)} MiB limit`,
+            });
+        }
+        if (!firstReferenceBuffer) firstReferenceBuffer = buffer;
+        references.push(`data:${mimeType};base64,${buffer.toString("base64")}`);
+    }
     const operation = references.length ? "edit" : "text-to-image";
     const endpoint =
         params.model === "minimax/minimax-h3-image-highspeed"
@@ -61,7 +78,7 @@ export async function callFalMiniMaxH3Image(
             },
             body: JSON.stringify({
                 prompt,
-                image_size: imageSize(params, references[0]),
+                image_size: imageSize(params, firstReferenceBuffer),
                 ...(references.length ? { image_urls: references } : {}),
                 seed: params.seed,
                 output_format: "png",

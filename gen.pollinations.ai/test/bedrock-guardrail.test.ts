@@ -16,7 +16,7 @@ const CREDENTIALS = {
 };
 
 describe("checkShield hardening", () => {
-    it("sets redirect: error and timeout signal on signed Bedrock requests", async () => {
+    it("sets redirect: manual and timeout signal on signed Bedrock requests", async () => {
         let capturedRequest: Request | undefined;
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
             capturedRequest = input as Request;
@@ -47,7 +47,7 @@ describe("checkShield hardening", () => {
 
         const res = await checkShield(["hello"], CREDENTIALS);
         expect(res.blocked).toBe(false);
-        expect(capturedRequest?.redirect).toBe("error");
+        expect(capturedRequest?.redirect).toBe("manual");
         expect(capturedRequest?.signal).toBeDefined();
         expect(BEDROCK_GUARDRAIL_TIMEOUT_MS).toBe(10_000);
     });

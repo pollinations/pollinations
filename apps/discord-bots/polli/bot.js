@@ -12,6 +12,7 @@
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
     chatMessages,
+    fetchAttachmentBatch,
     HISTORY_LIMIT,
     hourlyLimit,
     splitImages,
@@ -31,6 +32,44 @@ const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 // Never ping anyone, whatever the agent writes.
 const NO_PINGS = { parse: [] };
 
+const MAX_ERROR_BODY_BYTES = 4 * 1024;
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
+
+export async function readBoundedText(
+    response,
+    maxBytes,
+    { truncate = false } = {},
+) {
+    if (!response.body) return "";
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let out = "";
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                if (truncate) {
+                    const keep = value.byteLength - (total - maxBytes);
+                    if (keep > 0)
+                        out += decoder.decode(value.subarray(0, keep));
+                    await reader.cancel();
+                    return out;
+                }
+                await reader.cancel();
+                throw new Error(`Response body exceeded ${maxBytes} bytes`);
+            }
+            out += decoder.decode(value, { stream: true });
+        }
+        out += decoder.decode();
+        return out;
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 async function ask(messages) {
     const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
         method: "POST",
@@ -39,14 +78,21 @@ async function ask(messages) {
             "Content-Type": "application/json",
         },
         body: JSON.stringify({ model: MODEL, messages }),
+        redirect: "error",
         // Tool calls (code and web search) can take a while.
         signal: AbortSignal.timeout(180_000),
     });
-    if (!response.ok)
-        throw new Error(
-            `HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
-        );
-    const body = await response.json();
+    if (!response.ok) {
+        const snippet = (
+            await readBoundedText(response, MAX_ERROR_BODY_BYTES, {
+                truncate: true,
+            })
+        ).slice(0, 200);
+        throw new Error(`HTTP ${response.status}: ${snippet}`);
+    }
+    const body = JSON.parse(
+        await readBoundedText(response, MAX_JSON_BODY_BYTES),
+    );
     return (
         withoutToolCalls(body.choices?.[0]?.message?.content ?? "") ||
         "(no answer)"
@@ -95,18 +141,16 @@ async function answerIn(thread, client, trigger) {
     // for the channel, say), the links still reach the thread.
     if (!images.length) return;
     try {
-        await thread.send({
-            files: images.map((url, index) => ({
-                attachment: url,
-                name: `visual-${index + 1}.png`,
-            })),
-        });
+        const files = await fetchAttachmentBatch(images);
+        await thread.send({ files });
     } catch (error) {
         console.error("polli attachment failed:", error.message);
-        await thread.send({
-            content: images.join("\n"),
-            allowedMentions: NO_PINGS,
-        });
+        for (const part of splitReply(images.join("\n"))) {
+            await thread.send({
+                content: part,
+                allowedMentions: NO_PINGS,
+            });
+        }
     }
 }
 

@@ -2119,6 +2119,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 65536,
         isSpecialized: true,
     },
+    "nace-ai/drex-max-v2": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Nace.AI",
+        category: "decision",
+        addedDate: new Date("2026-12-14").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            // OpenRouter input rate including its 5.5% credit-purchase fee.
+            promptTextTokens: perMillion(0.06) * 1.055,
+            promptCachedTokens: perMillion(0.06) * 1.055,
+            promptImageTokens: perMillion(0.06) * 1.055,
+            completionTextTokens: perMillion(0),
+        },
+        title: "Drex Max v2",
+        description:
+            "Answer up to 16 yes/no, multiple-choice, or ordinal questions about text or images in one pass.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 262144,
+        isSpecialized: true,
+    },
     "liquid/d1.3-ultra": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],

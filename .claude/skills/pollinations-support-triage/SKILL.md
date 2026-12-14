@@ -43,9 +43,9 @@ For public replies on an issue, use the [GitHub support skill](../pollinations-s
 | Question | Check when relevant |
 | --- | --- |
 | Product behavior or fix availability | Current code, schemas and related issues/PRs against fresh `origin/production`. Confirm deployed revision and successful production jobs before saying a fix is available. |
-| Identity, balance or key restrictions | D1 account, linked GitHub identity, non-secret key permissions, wallet buckets and credit/reward ledger. Match the reporter before disclosing private data. |
-| Failed requests or spending | Tinybird events scoped by user, time and production environment; reconcile current state with D1. Use `model-debugging` or `spending-analysis` when needed. |
-| Payments, refunds or disputes | Stripe live payment/charge/invoice, refunds and balance credits in D1. Checkout pages, screenshots and usage alone do not prove payment. |
+| Identity, balance or key restrictions | Match the reporter before disclosing private data. Check [Tinybird snapshots](../../../AGENTS.md#production-d1-query-safety-critical) for linked accounts, wallet buckets and non-secret key permissions. Include snapshot times. |
+| Failed requests or spending | Scope Tinybird events to the user, time and production environment. Use `model-debugging` or `spending-analysis` when needed. |
+| Payments, refunds or disputes | Verify payments and refunds in live Stripe records. A wallet snapshot alone cannot prove a particular credit. Escalate unverified credits or live balance questions to a maintainer. |
 | Abuse or duplicate accounts | `abuse-detection`, read-only unless separately authorized. Require corroborating signals; a missing payment is not proof of fraud. |
 | Privacy, providers or terms | Public legal pages, current routes/fallbacks and provider evidence. Use authoritative sources for legal interpretation; distinguish policy, operational facts and unknowns. |
 

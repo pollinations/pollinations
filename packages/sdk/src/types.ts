@@ -976,6 +976,8 @@ export interface AccountQuestsResponse {
 
 /** Usage record */
 export interface UsageRecord {
+    /** API key id for this request, if returned by the server. */
+    api_key_id?: string | null;
     timestamp: string;
     /** Next page: pass as `before_event_id`, with `timestamp` as `before` */
     cursor_event_id: string;
@@ -1043,6 +1045,10 @@ export interface DailyUsageOptions {
 
 /** Daily usage summary */
 export interface DailyUsageRecord {
+    /** API key id for this usage bucket, if returned by the server. */
+    api_key_id?: string;
+    /** Display name of the API key, or null for an unnamed key. */
+    api_key?: string | null;
     date: string;
     model: string;
     meter_source: string;

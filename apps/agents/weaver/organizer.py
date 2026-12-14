@@ -70,6 +70,13 @@ NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
 REWARDS_START = "2026-11-05T00:00:00Z"
+# From REWARD_FIELD_START in the same file, Enter pays the Dev board's Reward.
+REWARD_FIELD_START = "2026-12-21T00:00:00Z"
+# Weaver's reward tier in US dollars. The team can change the amount on the board.
+TIER_REWARDS = {
+    "pull request": {"none": 0, "trivial": 0.5, "small": 3, "real": 5, "major": 10},
+    "issue": {"none": 0, "trivial": 0.5, "small": 1, "real": 3, "major": 5},
+}
 
 
 def log_debug(msg: str):
@@ -192,7 +199,10 @@ def dev_fields(areas: list) -> dict:
         node(id: $projectId) {
             ... on ProjectV2 {
                 fields(first: 50) {
-                    nodes { ... on ProjectV2SingleSelectField { id name options { id name } } }
+                    nodes {
+                        ... on ProjectV2SingleSelectField { id name options { id name } }
+                        ... on ProjectV2Field { id name dataType }
+                    }
                 }
             }
         }
@@ -204,6 +214,9 @@ def dev_fields(areas: list) -> dict:
         for n in nodes
         if n.get("options")
     }
+    fields.update({n["name"]: {"id": n["id"]} for n in nodes if n.get("name") == "Reward" and n.get("dataType") == "NUMBER"})
+    if "Reward" not in fields:
+        fail("Dev field Reward is missing; add it as a Number field")
     expected = [("Area", areas), ("Priority", PRIORITIES), ("Source", SOURCES)]
     for name, values in expected:
         missing = [v for v in values if v not in fields.get(name, {}).get("options", {})]
@@ -365,6 +378,40 @@ def set_field(item_id: str, field: dict, value: Optional[str]):
         fail(f"Failed to set field {field['id']} to {value!r} on #{ISSUE_NUMBER}")
 
 
+def reward_on_board(item_id: str, field: dict, tier: str) -> Optional[float]:
+    """Sets an empty Reward from Weaver's tier and returns the amount on the board.
+
+    The team may have set or cleared it by hand, so an existing value, 0 included, is kept.
+    """
+    query = """
+    query($itemId: ID!) {
+        node(id: $itemId) {
+            ... on ProjectV2Item { fieldValueByName(name: "Reward") { ... on ProjectV2ItemFieldNumberValue { number } } }
+        }
+    }
+    """
+    if DRY_RUN:
+        return TIER_REWARDS[item_kind()][tier]
+    value = (graphql_request(query, {"itemId": item_id}).get("node") or {}).get("fieldValueByName")
+    if value and value.get("number") is not None:
+        return value["number"]
+    amount = TIER_REWARDS[item_kind()][tier]
+    mutation = """
+    mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $amount: Float!) {
+        updateProjectV2ItemFieldValue(input: {
+            projectId: $projectId, itemId: $itemId, fieldId: $fieldId, value: { number: $amount }
+        }) { projectV2Item { id } }
+    }
+    """
+    if not graphql_request(mutation, {"projectId": DEV_PROJECT_ID, "itemId": item_id, "fieldId": field["id"], "amount": amount}):
+        fail(f"Failed to set Reward on #{ISSUE_NUMBER}")
+    return amount
+
+
+def item_kind() -> str:
+    return "pull request" if IS_PULL_REQUEST else "issue"
+
+
 def fetch_pr_files() -> list:
     files = []
     page = 1
@@ -407,7 +454,7 @@ def item_prompt(kind, author, author_type, title, body, files, linked, context=N
 def classify(areas: list) -> Optional[dict]:
     linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state")}
               for i in closing_issues()] if IS_PULL_REQUEST else []
-    prompt = item_prompt("pull request" if IS_PULL_REQUEST else "issue", ISSUE_AUTHOR,
+    prompt = item_prompt(item_kind(), ISSUE_AUTHOR,
                          "a person, relayed from Discord" if is_relayed() else ITEM_DATA.get("user", {}).get("type", "User"),
                          ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked,
                          discussion(), ITEM_DATA.get("created_at", ""))
@@ -422,8 +469,10 @@ def classify(areas: list) -> Optional[dict]:
 
 def classification_answer(raw: dict, areas: list) -> dict:
     # An answer missing a field must not clear the board's Area or Priority.
-    if set(raw) != {"area", "priority", "reasoning"}:
-        raise ValueError("expected precisely the three Weaver response fields")
+    if set(raw) != {"area", "priority", "tier", "reasoning"}:
+        raise ValueError("expected precisely the four Weaver response fields")
+    if raw["tier"] not in TIER_REWARDS["issue"]:
+        raise ValueError(f"invalid tier: {raw['tier']!r}")
     if not isinstance(raw["reasoning"], str) or not raw["reasoning"].strip():
         raise ValueError("missing reasoning")
     if raw["area"] is None and raw["priority"] is not None:
@@ -433,25 +482,37 @@ def classification_answer(raw: dict, areas: list) -> dict:
         raise ValueError(f"invalid area: {area!r}")
     # Promotions have no priority.
     if area is None:
-        return {"area": None, "priority": None}
+        return {"area": None, "priority": None, "tier": "none"}
     if raw.get("priority") not in PRIORITIES:
         raise ValueError(f"invalid priority: {raw.get('priority')!r}")
-    return {"area": area, "priority": raw["priority"]}
+    return {"area": area, "priority": raw["priority"], "tier": raw["tier"]}
 
 
-def reward_eligible():
+def earns_reward():
+    """Whether Enter pays this item's author for it."""
     labels = {label["name"].upper() for label in ITEM_DATA.get("labels", [])}
     excluded_issue = (labels & (NOT_WORK_LABELS | {"APP-SUBMISSION"}) or
                       re.match(r"\[Community(?: Model)? Publisher Access\]", ISSUE_TITLE, re.I))
-    return (GITHUB_EVENT.get("action") == "opened" and ITEM_DATA.get("user", {}).get("type") != "Bot"
-            and ITEM_DATA.get("created_at", "") >= REWARDS_START and (IS_PULL_REQUEST or not excluded_issue))
+    return ITEM_DATA.get("user", {}).get("type") != "Bot" and (IS_PULL_REQUEST or not excluded_issue)
 
 
-def write_reward_comment():
-    """Announce the reward. Enter pays it without reading this comment."""
-    if not reward_eligible():
+def reward_eligible():
+    return (GITHUB_EVENT.get("action") == "opened" and ITEM_DATA.get("created_at", "") >= REWARDS_START
+            and earns_reward())
+
+
+def write_reward_comment(amount: Optional[float] = None):
+    """Announce the reward: the board's amount when given, else the fixed one. Enter pays it without reading this comment."""
+    if not reward_eligible() or amount == 0:
         return
-    if IS_PULL_REQUEST:
+    if amount is not None:
+        reward = f"{amount:.2f}".removesuffix(".00")
+        claim = "once it is merged into main" if IS_PULL_REQUEST else "once a merged PR closes this issue, also when they wrote the fix"
+        rule = (f"The {'PR' if IS_PULL_REQUEST else 'issue'} author can claim this {claim}. "
+                "The team can change the amount on the Dev board until it is claimed.")
+        if IS_PULL_REQUEST:
+            rule += " A community quest it closes pays its bounty instead when that is higher."
+    elif IS_PULL_REQUEST:
         reward, rule = 5, "The PR author can claim this once it is merged into main. A `reward-N` label on this PR, or else on the community quest it closes, sets the amount instead."
     else:
         reward, rule = 2, "The issue author can claim this once a merged PR closes this issue, also when they wrote the fix."
@@ -524,7 +585,11 @@ def main():
 
     # App listings have their own reward; access requests earn none. Same rules as
     # ISSUE_REPORT_EXCLUDED_TITLE in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
-    write_reward_comment()
+    # A quest issue's reporter keeps the fixed reward; its bounty goes to whoever completes it.
+    reward = None
+    if "tier" in answer and ITEM_DATA.get("state") == "open" and earns_reward() and (IS_PULL_REQUEST or "QUEST" not in labels):
+        reward = reward_on_board(item_id, fields["Reward"], answer["tier"])
+    write_reward_comment(reward if ITEM_DATA.get("created_at", "") >= REWARD_FIELD_START else None)
 
 
 if __name__ == "__main__":

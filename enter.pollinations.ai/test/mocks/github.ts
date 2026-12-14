@@ -33,6 +33,9 @@ export type MockGithubState = {
         user: { login: string; databaseId?: number | null } | null;
         assignees?: { login: string; databaseId?: number | null }[];
         labels?: Array<{ name: string }>;
+        // Reward on the Dev board item, on another project when rewardProject is set.
+        reward?: number;
+        rewardProject?: string;
         closedByPullRequestsReferences?: Array<{
             number: number;
             mergedAt: string | null;
@@ -58,6 +61,8 @@ export type MockGithubState = {
         authorId?: number;
         base?: string;
         labels?: string[];
+        reward?: number;
+        rewardProject?: string;
         // An issue number in this repository, or an issue elsewhere.
         closingIssues?: (number | { number: number; repository: string })[];
         authorAssociation?: string;
@@ -82,6 +87,20 @@ export type MockGithubState = {
     requests: Array<{ method: string; path: string; url: string }>;
     failQuestSearch: boolean;
 };
+
+const DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM";
+
+const projectItems = (item: { reward?: number; rewardProject?: string }) => ({
+    nodes:
+        item.reward === undefined
+            ? []
+            : [
+                  {
+                      project: { id: item.rewardProject ?? DEV_PROJECT_ID },
+                      fieldValueByName: { number: item.reward },
+                  },
+              ],
+});
 
 export function createMockGithub(): MockAPI<MockGithubState> {
     const state: MockGithubState = {
@@ -114,6 +133,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         labels: {
             nodes: (pr.labels ?? []).map((name) => ({ name })),
         },
+        projectItems: projectItems(pr),
         closingIssuesReferences: {
             nodes: (pr.closingIssues ?? []).map((issue) =>
                 typeof issue === "number"
@@ -327,6 +347,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                     })),
                 },
                 labels: { nodes: issue.labels ?? [] },
+                projectItems: projectItems(issue),
                 closedByPullRequestsReferences: {
                     nodes: (issue.closedByPullRequestsReferences ?? []).map(
                         (pr) => ({

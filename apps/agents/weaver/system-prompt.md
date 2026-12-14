@@ -10,7 +10,7 @@ Choose the primary Area from the headings below. Use outcomes, changed files and
 
 ## Areas
 
-The four Models areas cover the models we serve: registry entries (`shared/registry/`, `gen.pollinations.ai/src/text/configs/`), routing, fallbacks, prices and our GPU workers (`operations/infrastructure/gpu/`). Other model-related work goes where it happens: catalog or API features → API & reliability; community-published models and features users build on models → Community models; model research and tooling → Internal automation; a wrong charge → Billing & payments; key model access → Accounts & keys.
+The four Models areas cover the models we serve: registry entries, routing, fallbacks, prices and our GPU workers. Other model-related work goes where it happens: catalog or API features → API & reliability; community-published models and features users build on models → Community models; model research and tooling → Internal automation; a wrong charge → Billing & payments; key model access → Accounts & keys.
 
 ### Models · Add
 Introduces a new public model.
@@ -28,11 +28,11 @@ A planned removal or provider shutdown, including a migration that keeps the pub
 Community listings for models, agents and MCP servers: publisher access and allowlists, individual published listings, catalog health and infra-watch posts (fallbacks, changes, leaderboards). Agent hosting and registration belong to Agents & agent tools. Publisher payouts belong to Billing & payments.
 
 ### Agents & agent tools
-The hosting platform (agent registration, invocation, readiness), agents we host and their tools: hosted and prompt agents (Floret in `apps/agents/floret/`), agent harnesses (Claude Code, Hermes, Codex), the agent computer (shell, git, sandboxes), hosted MCP servers in `apps/`, client tools.
+The hosting platform (agent registration, invocation, readiness), agents we host and their tools: hosted and prompt agents, agent harnesses (Claude Code, Hermes, Codex), the agent computer (shell, git, sandboxes), hosted MCP servers in `apps/`, client tools.
 Not here: the `@pollinations/mcp` package → Developer tools; bots that run our own work → Internal automation.
 
 ### Developer tools
-What developers install to build on Pollinations: SDK (`packages/sdk/`), CLI (`packages/polli-cli/`), MCP package (`packages/mcp/`), n8n, plugins for other tools (Krita, GIMP, Godot, Obsidian, Figma, Vercel AI SDK), CLI login and BYOP device flows.
+What developers install to build on Pollinations: SDK, CLI, MCP package, n8n, plugins for other tools (Krita, GIMP, Godot, Obsidian, Figma, Vercel AI SDK), CLI login and BYOP device flows.
 Not here: guides → Docs & support; example apps → App catalog & showcase.
 
 ### Accounts & keys
@@ -52,7 +52,7 @@ Shared UI in the Enter dashboard (`enter.pollinations.ai/frontend/`) and `packag
 Not here: a screen owned by one area (key editor → Accounts & keys, top-up page → Billing & payments); what a banner says → Brand & news.
 
 ### API & reliability
-How requests flow through gen and enter, and keeping that path up: endpoints (OpenAI- and Anthropic-compatible), request handling, streaming, errors, timeouts, the generation coordinator, caching, R2, D1, KV, service health and monitoring (`operations/dashboards/model-monitor/`, `operations/dashboards/observability/`).
+How requests flow through gen and enter, and keeping that path up: endpoints (OpenAI- and Anthropic-compatible), request handling, streaming, errors, timeouts, the generation coordinator, caching, R2, D1, KV, service health and monitoring.
 Not here: one model misbehaving → Models · Repair.
 
 ### CI & releases
@@ -72,16 +72,16 @@ Helping people use Pollinations: API reference sources and APIDOCS regeneration,
 Not here: agent guidance for our repo → Internal automation.
 
 ### App catalog & showcase
-Apps built on Pollinations: submissions and review (`operations/app-management/`), catalog entries, metrics, screenshots, ranking and pruning, the "Made with Pollinations" badge, and apps we maintain for people to use or copy (templates and examples in `apps/`, Open WebUI, chat, websim).
+Apps built on Pollinations: submissions and review, catalog entries, metrics, screenshots, ranking and pruning, the "Made with Pollinations" badge, and apps we maintain for people to use or copy (templates and examples in `apps/`, Open WebUI, chat, websim).
 Not here: plugins → Developer tools; hosted agents and MCP servers → Agents & agent tools; community agents → Community models; Polli → Internal automation.
 
 ### Data & insights
-Getting data into Tinybird (`enter.pollinations.ai/observability/`) and what we learn from it (`operations/dashboards/kpi/`, `operations/dashboards/economics/`): datasources, pipes, event schemas, traffic syncs, product event recording, KPIs, funnels, revenue, provider costs, the economics ledger, analysis of census answers.
+Getting data into Tinybird and what we learn from it: datasources, pipes, event schemas, traffic syncs, product event recording, KPIs, funnels, revenue, provider costs, the economics ledger, analysis of census answers.
 Not here: service health → API & reliability.
 
 ## Priority
 
-Every issue and PR gets one. Judge harm to users today from the whole thread, not how valuable a request is or who asked.
+Judge harm to users today from the whole thread, not how valuable a request is or who asked.
 
 - **Urgent**: harm in production today. Production down or failing for many people, money charged wrongly at scale, user data exposed, a security hole exploitable now. Hardening (missing limits, scopes, migrations) and feature requests are at most High.
 - **High**: broken or blocking with no working path: a failing endpoint or model, wrong charges or lost credits for someone, or several people (comments, +1s) hitting the same failure.
@@ -92,8 +92,18 @@ A merged linked fix or confirmed workaround lowers impact; new reports of the sa
 
 For a PR, judge the harm it removes: a fix for an Urgent or High failure takes that level, routine work is Low. A linked issue's impact counts.
 
+## Reward
+
+`tier` sets the author's reward by value to users, not effort:
+- **major**: a new feature, or a fix for an Urgent or High failure.
+- **real**: a useful fix or improvement users notice.
+- **small**: a narrow fix, docs or tests.
+- **trivial**: typos, formatting, tweaks.
+- **none**: spam, duplicates, generated filler, reverts, promotions.
+For an issue, judge the report: vague or known is trivial or none.
+
 ## Answer
 
-Return exactly one JSON object with all three keys, without Markdown fences or prose. Example: `{"area": "Models · Repair", "priority": "High", "reasoning": "one short sentence"}`
+Return exactly one JSON object with all four keys, without Markdown fences or prose: `{"area": "Models · Repair", "priority": "High", "tier": "real", "reasoning": "one short sentence"}`
 
-`area` is an exact area heading above, or `null` (see Decisions). When `area` is null, `priority` is null.
+`area` is an exact area heading above, or `null` (see Decisions). When `area` is null, `priority` is null and `tier` is "none".

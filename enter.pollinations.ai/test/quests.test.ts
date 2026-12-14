@@ -2789,6 +2789,120 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
     ]);
 });
 
+test("from the cutover a merged PR pays its Dev board Reward, or a higher quest bounty, else nothing", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+
+    for (const [issueNumber, reward] of [
+        [9410, 10],
+        [9411, 1],
+    ] as const) {
+        seedQuestIssue(mocks.github.state, {
+            issueNumber,
+            title: `Quest ${issueNumber}`,
+            goal: "Build it.",
+            reward,
+        });
+    }
+    const pr = (number: number, rest: object = {}) => ({
+        number,
+        authorLogin: user.githubUsername ?? "",
+        mergedAt: "2026-12-21T00:00:00Z",
+        ...rest,
+    });
+    mocks.github.state.mergedPullRequests.push(
+        pr(9601, { reward: 3 }),
+        pr(9602, { labels: ["reward-15"] }),
+        pr(9603, { reward: 0.5 }),
+        // Only the Dev board counts, and only amounts a reward may have.
+        pr(9604, { reward: 7, rewardProject: "PVT_other" }),
+        pr(9605, { reward: 20_000 }),
+        pr(9606, { reward: -1 }),
+        pr(9607, { reward: 3, closingIssues: [9410] }),
+        pr(9608, { reward: 10, closingIssues: [9411] }),
+        // Merged before the cutover: labels and the 5 default still apply.
+        pr(9609, { mergedAt: "2026-12-20T23:59:59Z", reward: 1 }),
+    );
+
+    const paid = [
+        { questId: "github:issue:9410", pollenAmount: 10 },
+        { questId: "github:issue:9411", pollenAmount: 10 },
+        { questId: "github:merged_pr:9601", pollenAmount: 3 },
+        { questId: "github:merged_pr:9603", pollenAmount: 0.5 },
+        { questId: "github:merged_pr:9609", pollenAmount: 5 },
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+
+    // A recorded amount is frozen; an unpriced PR pays once it is priced.
+    const prs = mocks.github.state.mergedPullRequests;
+    const pr9601 = prs.find(({ number }) => number === 9601);
+    const pr9602 = prs.find(({ number }) => number === 9602);
+    if (pr9601) pr9601.reward = 10;
+    if (pr9602) pr9602.reward = 1;
+    expect(await checkPrRewards(user.id)).toEqual([
+        ...paid.slice(0, 3),
+        { questId: "github:merged_pr:9602", pollenAmount: 1 },
+        ...paid.slice(3),
+    ]);
+});
+
+test("from the cutover a fixed issue pays its Dev board Reward; quests and older issues pay 2", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+
+    for (const [number, created, rest] of [
+        [9701, "2026-12-21T00:00:00Z", { reward: 1 }],
+        [9702, "2026-12-21T00:00:00Z", {}],
+        [
+            9703,
+            "2026-12-21T00:00:00Z",
+            { reward: 5, labels: [{ name: "QUEST" }] },
+        ],
+        [9704, "2026-12-20T23:59:59Z", { reward: 5 }],
+        [9705, "2026-12-21T00:00:00Z", { reward: -1 }],
+    ] satisfies [
+        number,
+        string,
+        Partial<MockGithubState["questIssues"][number]>,
+    ][]) {
+        mocks.github.state.questIssues.push({
+            number,
+            state: "closed",
+            title: `Issue ${number}`,
+            html_url: `https://github.com/pollinations/pollinations/issues/${number}`,
+            body: "A useful issue report",
+            created_at: created,
+            updated_at: "2026-12-22T00:00:00Z",
+            closed_at: "2026-12-22T00:00:00Z",
+            user: {
+                login: user.githubUsername ?? "",
+                databaseId: user.githubId,
+            },
+            labels: [],
+            closedByPullRequestsReferences: [
+                {
+                    number: number + 1000,
+                    mergedAt: "2026-12-22T00:00:00Z",
+                    author: { databaseId: 999999 },
+                },
+            ],
+            ...rest,
+        });
+    }
+
+    expect(await checkPrRewards(user.id, "github:reported_issue:")).toEqual([
+        { questId: "github:reported_issue:9701", pollenAmount: 1 },
+        { questId: "github:reported_issue:9703", pollenAmount: 2 },
+        { questId: "github:reported_issue:9704", pollenAmount: 2 },
+    ]);
+});
+
 test("a maintainer's merged PR pays the contributors it credits as co-authors", async ({
     mocks,
     sessionToken: _sessionToken,

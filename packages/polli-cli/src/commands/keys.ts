@@ -333,8 +333,11 @@ Examples:
         const body: Record<string, unknown> = limits;
         if (opts.allModels) body.allowedModels = null;
         // On update the API takes an expiry date (4-digit year), not a duration.
+        // Whole seconds, as stored, so an unchanged expiry doesn't count as extended.
         if (expiresIn) {
-            const expiresAt = new Date(Date.now() + expiresIn * 1000);
+            const expiresAt = new Date(
+                (Math.floor(Date.now() / 1000) + expiresIn) * 1000,
+            );
             if (!(expiresAt.getUTCFullYear() <= 9999)) {
                 fail("--expires-in is too far in the future");
             }

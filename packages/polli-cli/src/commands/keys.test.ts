@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setKeyOverride } from "../lib/config.js";
-import { setOutputMode } from "../lib/output.js";
+import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { keysCommand } from "./keys.js";
 
 afterEach(() => {
@@ -324,18 +324,17 @@ describe("keys update", () => {
 
     it("turns --expires-in into an expiry date", async () => {
         const { fetch } = prepare(null);
-        const before = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(500);
         await keysCommand.parseAsync(
             ["update", "key-1", "--expires-in", "3600", "--budget", "5"],
             { from: "user" },
         );
 
         const [, init] = fetch.mock.calls[0];
-        const { expiresAt, ...rest } = JSON.parse(String(init.body));
-        expect(rest).toEqual({ pollenBudget: 5 });
-        const expires = Date.parse(expiresAt);
-        expect(expires).toBeGreaterThanOrEqual(before + 3600_000);
-        expect(expires).toBeLessThanOrEqual(Date.now() + 3600_000);
+        expect(JSON.parse(String(init.body))).toEqual({
+            pollenBudget: 5,
+            expiresAt: "1970-01-01T01:00:00.000Z",
+        });
     });
 
     it.each([
@@ -361,7 +360,7 @@ describe("keys update", () => {
         const { fetch } = prepare(null);
         await expect(
             keysCommand.parseAsync(args, { from: "user" }),
-        ).rejects.toThrow();
+        ).rejects.toThrow(ExitSignal);
         expect(fetch).not.toHaveBeenCalled();
     });
 });

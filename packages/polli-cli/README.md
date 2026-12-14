@@ -119,7 +119,7 @@ polli keys update <id> --name bot --budget 5  # rename, set the remaining budget
 polli keys revoke <id>
 ```
 
-`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. `keys update` changes only the options you pass; a key can't give another key a later expiry or a larger budget than it has itself. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
+`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. `keys update` changes only the options you pass. An expiring key can't give another key a later expiry, and a budgeted key pays for budget it adds from its own. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
 polli usage                  # balance

@@ -79,3 +79,68 @@ it("does not split a Unicode character when truncating a terminal table", () => 
         else Reflect.deleteProperty(process.stdout, "columns");
     }
 });
+
+it.each([
+    ["ab🧑🏽‍🚀more", "ab…"],
+    ["abe\u0301more", "abe\u0301…"],
+    ["ab界more", "ab…"],
+    ["a界more", "a界…"],
+])(
+    "fits %s without breaking graphemes or counting wide text as one cell",
+    (name, expected) => {
+        const columns = Object.getOwnPropertyDescriptor(
+            process.stdout,
+            "columns",
+        );
+        Object.defineProperty(process.stdout, "columns", {
+            configurable: true,
+            value: 7,
+        });
+        const lines: string[] = [];
+        const write = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation((line) => {
+                lines.push(String(line));
+                return true;
+            });
+        try {
+            chalk.level = 3;
+            printTable([{ a: "x", name: chalk.red(name) }]);
+            expect(stripVTControlCharacters(lines[1])).toBe(`x  ${expected}\n`);
+        } finally {
+            write.mockRestore();
+            if (columns)
+                Object.defineProperty(process.stdout, "columns", columns);
+            else Reflect.deleteProperty(process.stdout, "columns");
+        }
+    },
+);
+
+it("pads a wide first column by terminal cells and leaves piped text intact", () => {
+    const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    Object.defineProperty(process.stdout, "columns", {
+        configurable: true,
+        value: undefined,
+    });
+    const lines: string[] = [];
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation((line) => {
+            lines.push(String(line));
+            return true;
+        });
+    try {
+        printTable([
+            { a: "界", name: "long 🧑🏽‍🚀" },
+            { a: "x", name: "Cafe\u0301" },
+        ]);
+        expect(lines.slice(1, 3).map(stripVTControlCharacters)).toEqual([
+            "界  long 🧑🏽‍🚀\n",
+            "x   Cafe\u0301\n",
+        ]);
+    } finally {
+        write.mockRestore();
+        if (columns) Object.defineProperty(process.stdout, "columns", columns);
+        else Reflect.deleteProperty(process.stdout, "columns");
+    }
+});

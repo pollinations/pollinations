@@ -1,5 +1,7 @@
+import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import type { Command } from "commander";
+import stringWidth from "string-width";
 
 /** Apply the same help styles to separately constructed subcommands, too. */
 export const configureHelp = (command: Command) => {
@@ -60,6 +62,23 @@ export const printResult = (data: object) => {
     if (process.stdout.isTTY) process.stdout.write("\n");
 };
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+const truncateCell = (cell: string, maxWidth: number) => {
+    if (stringWidth(cell) <= maxWidth) return cell;
+    // Remove styling only on truncated cells so escape sequences stay intact.
+    const plain = stripVTControlCharacters(cell);
+    const ellipsis = "…";
+    let width = stringWidth(ellipsis);
+    let end = 0;
+    for (const { segment } of graphemes.segment(plain)) {
+        width += stringWidth(segment, { countAnsiEscapeCodes: true });
+        if (width > maxWidth) break;
+        end += segment.length;
+    }
+    return `${plain.slice(0, end)}${ellipsis}`;
+};
+
 /** Print a list of objects as a table */
 export const printTable = (
     rows: Record<string, unknown>[],
@@ -75,13 +94,11 @@ export const printTable = (
         return;
     }
 
-    // Space-padded columns. Visible width = string length minus ANSI escapes.
+    // Pad by terminal cells, not UTF-16 units.
     const cols = columns ?? Object.keys(rows[0]);
     const stringRows = rows.map((row) => cols.map((c) => String(row[c] ?? "")));
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape stripping for width calculation
-    const visibleLen = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, "").length;
     const widths = cols.map((c, i) =>
-        Math.max(c.length, ...stringRows.map((r) => visibleLen(r[i]))),
+        Math.max(stringWidth(c), ...stringRows.map((r) => stringWidth(r[i]))),
     );
 
     // When stdout is a TTY, truncate the last column so each row fits on one
@@ -94,28 +111,24 @@ export const printTable = (
     const lastMax = termWidth > 0 ? termWidth - fixedWidth : Infinity;
     if (lastMax < widths[lastIdx] && lastMax > 3) {
         widths[lastIdx] = lastMax;
-        for (const row of stringRows) {
-            const cell = row[lastIdx];
-            if (visibleLen(cell) > lastMax) {
-                // Strip ANSI before slicing so we never cut inside an escape
-                // sequence. We lose color on the truncated cell — acceptable
-                // since the full colored string still prints to pipes.
-                // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI strip for safe slicing
-                const plain = cell.replace(/\u001b\[[0-9;]*m/g, "");
-                let end = 0;
-                for (const character of plain) {
-                    if (end + character.length >= lastMax) break;
-                    end += character.length;
-                }
-                row[lastIdx] = `${plain.slice(0, end)}…`;
-            }
-        }
+        for (const row of stringRows)
+            row[lastIdx] = truncateCell(row[lastIdx], lastMax);
     }
 
     const pad = (s: string, w: number, i: number) =>
-        i === lastIdx ? s : s + " ".repeat(w - visibleLen(s));
+        i === lastIdx ? s : s + " ".repeat(w - stringWidth(s));
     const brand = chalk.hex("#a78bfa").bold;
-    const header = cols.map((c, i) => brand(pad(c, widths[i], i))).join("  ");
+    const header = cols
+        .map((c, i) =>
+            brand(
+                pad(
+                    i === lastIdx ? truncateCell(c, widths[i]) : c,
+                    widths[i],
+                    i,
+                ),
+            ),
+        )
+        .join("  ");
     process.stdout.write(`${header}\n`);
     for (const vals of stringRows) {
         const line = vals.map((v, i) => pad(v, widths[i], i)).join("  ");

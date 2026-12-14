@@ -531,10 +531,7 @@ function walletReturnUrl(c: Context<Env & AuthEnv>): URL {
 }
 
 /** All ways of opening Stripe share the buyer's session-creation allowance. */
-async function limitStripeSession(
-    c: Context<Env & AuthEnv>,
-    userId: string,
-) {
+async function limitStripeSession(c: Context<Env & AuthEnv>, userId: string) {
     const limiter = c.env.ACTION_RATE_LIMITER;
     if (
         limiter &&

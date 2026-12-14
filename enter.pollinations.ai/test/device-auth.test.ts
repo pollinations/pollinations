@@ -970,10 +970,7 @@ describe("Device Authorization Flow", () => {
             name: "Other",
             email: "other@example.test",
         });
-        const otherToken = await signSessionToken({
-            secret: env.BETTER_AUTH_SECRET,
-            userId,
-        });
+        const otherToken = await signSessionToken(env, userId);
         const otherOwner = await createDeviceKey(otherToken, device.userCode, [
             "usage",
         ]);

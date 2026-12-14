@@ -187,7 +187,7 @@ export async function checkShield(
             method: "POST",
             body,
             headers,
-            redirect: "error",
+            redirect: "manual",
             signal: AbortSignal.timeout(BEDROCK_GUARDRAIL_TIMEOUT_MS),
         }),
     );

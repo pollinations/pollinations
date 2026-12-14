@@ -4,8 +4,8 @@ import {
 } from "@shared/utils/api-docs.ts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { HTTPException } from "hono/http-exception";
 import { every } from "hono/combine";
+import { HTTPException } from "hono/http-exception";
 import { describeRoute } from "hono-openapi";
 import {
     handleStemSeparation,

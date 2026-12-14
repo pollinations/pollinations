@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+// @ts-expect-error -- Vite raw text import
 import audioSrc from "../src/routes/audio.ts?raw";
+// @ts-expect-error -- Vite raw text import
 import proxySrc from "../src/routes/proxy.ts?raw";
+// @ts-expect-error -- Vite raw text import
 import stemSeparationSrc from "../src/routes/stem-separation.ts?raw";
 
 const SOURCES: Record<string, string> = {

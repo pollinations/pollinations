@@ -1950,6 +1950,40 @@ test("RFC section truncation distinguishes exact boundaries from omitted lines",
     }
 });
 
+test("rfc_section finds the indented subsection headings of older RFCs", () => {
+    const text = [
+        "1.  INTRODUCTION",
+        "",
+        "   1.1  The Internet Architecture ............. 6",
+        "",
+        "   1.1  The Internet Architecture",
+        "      This is described in Section",
+        "      1.2.  It has more.",
+        "",
+        "      1.1.1  Internet Hosts",
+        "",
+        '   1.2  "QUOTE" Command',
+        "",
+        "2.  LINK LAYER",
+        "",
+        "C. Constants",
+        "",
+        "    C.1 Global parameters",
+        "",
+        "    C.2 Area parameters",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1.1"), [5, 10]);
+    assert.deepEqual(read("1.1.1"), [9, 10]);
+    assert.deepEqual(read("1.2"), [11, 12]);
+    assert.deepEqual(read("1"), [1, 12]);
+    assert.deepEqual(read("C.1"), [17, 18]);
+    assert.deepEqual(read("C.2"), [19, 19]);
+});
+
 test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {
     const text = [
         "Appendix A.  Example Messages",

@@ -1,14 +1,17 @@
-import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import { findPublishableClientKey } from "@shared/auth/api-key-creation.ts";
-import { getRedirectUris, parseMetadata } from "@shared/auth/api-key-metadata.ts";
-import * as schema from "@shared/db/better-auth.ts";
-import { drizzle } from "drizzle-orm/d1";
+import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
+import {
+    getRedirectUris,
+    parseMetadata,
+} from "@shared/auth/api-key-metadata.ts";
 import {
     isClientMetadataUrl,
     PKCE_S256_CHALLENGE_REGEX,
 } from "@shared/auth/authorize-config.ts";
 import { redirectUriMatchesAllowlistExact } from "@shared/auth/redirect-uri.ts";
+import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";

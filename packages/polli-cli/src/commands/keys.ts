@@ -101,9 +101,7 @@ const formatPerms = (p: KeyInfo["permissions"]) => {
         // An empty model list blocks generation; don't show it as unrestricted.
         if (key === "models" && v?.length === 0) parts.push("models:none");
         else if (v?.length) {
-            parts.push(
-                v.length <= 2 ? `${key}:${v.join("|")}` : `${key}:${v.length}`,
-            );
+            parts.push(`${key}:${v.length > 2 ? v.length : v.join("|")}`);
         }
     }
     return parts.join(" ") || "-";
@@ -328,7 +326,7 @@ Examples:
     )
     .action(async (id, opts) => {
         if (opts.models !== undefined && opts.allModels) {
-            fail("Pass only one of --models, --no-models or --all-models");
+            fail("--all-models conflicts with --models or --no-models");
         }
         if (opts.expiresIn !== undefined && opts.expiry === false) {
             fail("Pass only one of --expires-in or --no-expiry");

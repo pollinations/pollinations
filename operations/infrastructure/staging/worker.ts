@@ -25,7 +25,7 @@ const login = `<!doctype html>
 <html lang="en" class="polli-ui-root"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in to Staging · Pollinations</title>
+<title>Sign in to the staging site · Pollinations</title>
 <link rel="stylesheet" href="/_gate/login.css">
 <script type="module" src="/_gate/login.js"></script>
 </head><body class="bg-app-bg"><div id="root"></div>

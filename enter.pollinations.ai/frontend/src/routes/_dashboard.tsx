@@ -167,8 +167,8 @@ function DashboardLayout() {
         const next = new URLSearchParams(window.location.search).get("next");
         return (
             <SignInScreen
-                title="Sign in to Enter"
-                description="Use an invited Google account for staging. Your test account is separate from production."
+                title="Sign in to your staging account"
+                description="You have team access. Use an invited Google account for test credits and API keys."
                 callbackURL={
                     config.baseUrl + (next === "/keys" ? "/keys" : "/account")
                 }

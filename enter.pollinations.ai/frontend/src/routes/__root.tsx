@@ -19,7 +19,8 @@ function RootLayout() {
     });
     useEffect(() => {
         const meta = pageMeta(pathname) ?? NOT_FOUND_META;
-        if (meta === NOT_FOUND_META) document.title = meta.title;
+        if (config.isolatedStaging) document.title = "Pollinations Staging";
+        else if (meta === NOT_FOUND_META) document.title = meta.title;
         for (const [tag, key, name, attribute, value] of metaTags(meta)) {
             let element = document.querySelector(`${tag}[${key}="${name}"]`);
             if (value === null) {

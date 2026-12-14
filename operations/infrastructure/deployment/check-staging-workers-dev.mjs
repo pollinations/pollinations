@@ -29,7 +29,10 @@ if (process.argv.includes("--login")) {
         assert.equal(signedOut.headers.get("location"), `${gate}?next=${path}`);
         assert.match(signedOut.headers.get("cache-control") ?? "", /no-store/);
     }
-    assert.match(await (await check(gate)).text(), /Sign in to Staging/);
+    assert.match(
+        await (await check(gate)).text(),
+        /Sign in to the staging site/,
+    );
     await check(gate, 401, { method: "POST", headers: { Origin: enter } });
     for (const url of [login, `${enter}/api/session-token`]) {
         await check(url, 403, { method: "POST", headers: { Origin: enter } });
@@ -58,7 +61,7 @@ if (process.argv.includes("--login")) {
     });
 }
 const site = await check("https://pollinations.dev/");
-assert.match(await site.text(), /Sign in to Staging/);
+assert.match(await site.text(), /Sign in to the staging site/);
 await check("https://pollinations.dev/auth/session", 401);
 await check("https://pollinations.dev/assets/private.js", 404);
 const issuer = await check(`${enter}/.well-known/oauth-authorization-server`);

@@ -90,10 +90,49 @@ function isNodeEnvironment(): boolean {
     return false;
 }
 
+/** Build a unique staging path in the same directory as `targetPath`. */
+function stagingFilePath(targetPath: string): string {
+    const sep = Math.max(
+        targetPath.lastIndexOf("/"),
+        targetPath.lastIndexOf("\\"),
+    );
+    const dir = sep >= 0 ? targetPath.slice(0, sep + 1) : "";
+    const base = sep >= 0 ? targetPath.slice(sep + 1) : targetPath;
+    const suffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+    return `${dir}.${base}.${suffix}.tmp`;
+}
+
+/** Rename `from` to `to`, retrying transient Windows locking errors during concurrent saves. */
+async function renameWithRetry(
+    fs: typeof import("fs").promises,
+    from: string,
+    to: string,
+): Promise<void> {
+    const isWindows = process.platform === "win32";
+    const maxAttempts = isWindows ? 6 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+            await fs.rename(from, to);
+            return;
+        } catch (err) {
+            const code = (err as NodeJS.ErrnoException).code;
+            const retryable =
+                isWindows &&
+                (code === "EPERM" || code === "EACCES" || code === "EBUSY");
+            if (!retryable || attempt === maxAttempts - 1) {
+                throw err;
+            }
+            await new Promise((resolve) =>
+                setTimeout(resolve, 10 * 2 ** attempt),
+            );
+        }
+    }
+}
+
 /** Save buffer to file (Node.js only) */
 async function saveBufferToFile(
     buffer: ArrayBuffer,
-    path: string,
+    filePath: string,
 ): Promise<void> {
     if (!isNodeEnvironment()) {
         throw new Error(
@@ -103,12 +142,66 @@ async function saveBufferToFile(
 
     // Dynamic import for Node.js fs - wrapped to avoid bundler issues
     const fsModule = "fs";
-    const fs = await import(/* @vite-ignore */ fsModule).then(
-        (m) => m.promises,
-    );
+    const { promises: fs, constants: fsConstants } = (await import(
+        /* @vite-ignore */ fsModule
+    )) as typeof import("fs");
     const g = globalThis as Record<string, unknown>;
     const NodeBuffer = g.Buffer as typeof Buffer;
-    await fs.writeFile(path, NodeBuffer.from(buffer));
+    const data = NodeBuffer.from(buffer);
+
+    let stat: Awaited<ReturnType<typeof fs.lstat>> | null = null;
+    try {
+        stat = await fs.lstat(filePath);
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw err;
+        }
+    }
+
+    let targetPath = filePath;
+    let targetStat = stat;
+    if (stat?.isSymbolicLink()) {
+        try {
+            targetPath = await fs.realpath(filePath);
+            targetStat = await fs.lstat(targetPath);
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+                throw err;
+            }
+            // Dangling symlink: fall back to direct write so the link target is created as before.
+            await fs.writeFile(filePath, data);
+            return;
+        }
+    }
+
+    if (targetStat) {
+        if (!targetStat.isFile()) {
+            await fs.writeFile(targetPath, data);
+            return;
+        }
+        await fs.access(targetPath, fsConstants.W_OK);
+        // Preserve hardlinks instead of unlinking the shared inode via rename.
+        if (targetStat.nlink > 1) {
+            await fs.writeFile(targetPath, data);
+            return;
+        }
+    }
+
+    const tmpPath = stagingFilePath(targetPath);
+    const mode = targetStat ? targetStat.mode & 0o777 : undefined;
+    try {
+        await fs.writeFile(tmpPath, data, {
+            flag: "wx",
+            ...(mode !== undefined ? { mode } : {}),
+        });
+        if (mode !== undefined) {
+            await fs.chmod(tmpPath, mode);
+        }
+        await renameWithRetry(fs, tmpPath, targetPath);
+    } catch (err) {
+        await fs.unlink(tmpPath).catch(() => {});
+        throw err;
+    }
 }
 
 /** Wrap image response with helper methods */

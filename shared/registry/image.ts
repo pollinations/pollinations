@@ -1483,6 +1483,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 3,
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1769,6 +1770,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 5,
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2648,6 +2650,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 10,
         minDuration: 4,
         maxDuration: 4,
         defaultDuration: 4,
@@ -3186,6 +3189,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2,
+        maxReferenceAudios: 3,
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,

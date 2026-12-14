@@ -904,7 +904,11 @@ export interface ResponsesResult {
     incomplete_details?: { reason?: string } | null;
 }
 
-/** Native streaming events. Providers may send event types not listed here. */
+/**
+ * Native streaming events. Providers also send types that are not listed; to
+ * check for one, cast first: `(event.type as string) === "response.queued"`.
+ * An open member here would make `delta` and `response` unknown after a check.
+ */
 export type ResponsesEvent =
     | {
           type:

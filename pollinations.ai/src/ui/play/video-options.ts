@@ -1,4 +1,5 @@
 import type { ModelInfo } from "@pollinations/sdk";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 
 export function videoReferenceOptions(
@@ -24,18 +25,21 @@ export function videoReferenceOptions(
     };
 }
 
-// Suggestions for Play when a model has no catalog list. Auto is a UI choice.
-const basic = ["16:9", "9:16", "1:1"];
-const standard = [...basic, "4:3", "3:4"];
-const ultrawide = [...standard, "21:9"];
-export const videoRatioPresets: Record<string, readonly string[]> = {
-    default: ["16:9", "9:16"],
-    source: [],
-    basic,
-    standard,
-    ultrawide,
-    "ultrawide-and-tall": [...ultrawide, "9:21"],
-};
+/** When the source or model sets the length, omit duration from the request. */
+export function videoDurationMode(
+    id: string,
+    hasVideo: boolean,
+    ratio?: string,
+) {
+    const rule = mediaInputs(id)?.duration;
+    if (rule === "input") return "input";
+    if (
+        rule === "auto-with-video" &&
+        hasVideo &&
+        (!ratio || ratio === "adaptive")
+    )
+        return "auto";
+}
 
 export function videoOptions(
     id: string,
@@ -43,8 +47,7 @@ export function videoOptions(
     aspectRatios?: readonly string[],
 ) {
     const rules = playgroundModelOverride(id);
-    const choices =
-        aspectRatios ?? videoRatioPresets[rules?.ratioPreset ?? "default"];
+    const choices = aspectRatios ?? [];
     // Source-controlled and fixed ratios need no choice.
     const ratios = choices.length > 1 ? ["", ...choices] : choices;
     const preferred = rules?.defaultRatio;

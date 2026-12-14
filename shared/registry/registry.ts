@@ -267,6 +267,8 @@ export type ModelDefinition = {
     resolutions?: string[];
     /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
     aspectRatios?: readonly AspectRatio[];
+    /** Fixed shapes offered by a permissive adapter. Discovery only, never a request allowlist. */
+    selectableAspectRatios?: readonly AspectRatio[];
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports

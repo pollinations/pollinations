@@ -171,7 +171,7 @@ export const ModelInfoSchema = z.object({
         .array(z.enum(ASPECT_RATIOS))
         .optional()
         .describe(
-            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. When a start frame determines the ratio, the model can ignore the selection.",
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. A start frame can override the selection. Some models also accept adaptive or map other ratios to a supported shape.",
         ),
     sizes: z
         .array(z.string())
@@ -415,9 +415,9 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
-        aspect_ratios: service.aspectRatios
-            ? [...service.aspectRatios]
-            : undefined,
+        aspect_ratios: (
+            service.aspectRatios ?? service.selectableAspectRatios
+        )?.slice(),
         sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,

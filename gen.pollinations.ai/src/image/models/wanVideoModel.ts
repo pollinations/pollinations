@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { MEDIA_INPUTS } from "@shared/registry/media-inputs.ts";
 /**
  * Alibaba Wan video generation via Replicate.
  *
@@ -54,8 +55,8 @@ interface WanVariantConfig {
 const WAN_FAST_RATIOS = ["16:9", "9:16"] as const;
 // wan-2.7-t2v aspect_ratio enum.
 const WAN_PRO_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
-// The registry bounds duration; wan-2.7 R2V alone stops at 10 seconds.
-const WAN_PRO_R2V_MAX_DURATION = 10;
+const WAN_PRO_R2V_MAX_DURATION =
+    MEDIA_INPUTS["alibaba/wan-2.7"].maxReferenceSeconds;
 const WAN_PRO_PREDICTION_DEADLINE_MINUTES = 15;
 
 /** Pick the supported aspect ratio closest to the request. */

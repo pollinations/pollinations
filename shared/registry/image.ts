@@ -24,9 +24,13 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
-// aspectRatio values these models accept; params.ts rejects the rest.
-const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
-export const LTX_ASPECT_RATIOS = ["16:9", "9:16"] as const;
+// The same shapes can be strict (aspectRatios) or selectable without
+// restricting requests (selectableAspectRatios). Keep adapter snapping order intact.
+const VIDEO_ORIENTATIONS = ["16:9", "9:16"] as const;
+const VIDEO_BASIC = [...VIDEO_ORIENTATIONS, "1:1"] as const;
+const VIDEO_STANDARD = [...VIDEO_BASIC, "4:3", "3:4"] as const;
+const VIDEO_ULTRAWIDE = [...VIDEO_STANDARD, "21:9"] as const;
+export const LTX_ASPECT_RATIOS = VIDEO_ORIENTATIONS;
 export const MINIMAX_H3_MAX_ASPECT_RATIOS = [
     "21:9",
     "16:9",
@@ -47,13 +51,8 @@ export const FLUX31_VIDEO_ASPECT_RATIOS = [
 ] as const;
 // Text-to-video's aspect_ratio enum; image-to-video has no such field and
 // instead follows the supplied start image.
-export const KLING_ASPECT_RATIOS = ["16:9", "9:16", "1:1"] as const;
-export const KLING_FLASH_ASPECT_RATIOS = [
-    ...KLING_ASPECT_RATIOS,
-    "4:3",
-    "3:4",
-    "21:9",
-] as const;
+export const KLING_ASPECT_RATIOS = VIDEO_BASIC;
+export const KLING_FLASH_ASPECT_RATIOS = VIDEO_ULTRAWIDE;
 
 // The fal adapter maps each ratio to a fal size preset; adaptive snaps width/height.
 const RECRAFT_FAL_ASPECT_RATIOS = [
@@ -142,6 +141,7 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
         provider: "fal",
         publisher: "HeyGen",
         category: "video",
+        selectableAspectRatios: [],
         addedDate: new Date("2026-11-20").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1285,6 +1285,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "google",
         publisher: "Google",
         category: "video",
+        selectableAspectRatios: VIDEO_ORIENTATIONS,
         addedDate: new Date("2025-11-27").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
@@ -1351,7 +1352,7 @@ const IMAGE_BASE_SERVICES = {
             completionVideoTokens: perMillion(12),
         },
         resolutions: ["720p", "360p", "1080p", "4k"],
-        aspectRatios: GEMINI_OMNI_ASPECT_RATIOS,
+        aspectRatios: VIDEO_ORIENTATIONS,
         title: "Gemini Omni 1.2 Flash",
         description:
             "Create up to 15 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
@@ -1367,6 +1368,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2025-12-04").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1428,6 +1430,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-05-07").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1501,6 +1504,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1551,6 +1555,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1575,6 +1580,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "alibaba",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ORIENTATIONS,
         addedDate: new Date("2026-01-21").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1600,6 +1606,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_BASIC,
         addedDate: new Date("2026-03-23").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1634,6 +1641,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-05-26").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1714,6 +1722,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "alibaba",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-08-25").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1790,6 +1799,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1857,6 +1867,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2342,6 +2353,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-03-23").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2365,6 +2377,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "xai",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-08-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2424,6 +2437,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "xai",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-10-06").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2483,6 +2497,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "vercel",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-11-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2575,6 +2590,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-09").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2675,6 +2691,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "openrouter",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: [...VIDEO_ULTRAWIDE, "9:21"],
         addedDate: new Date("2026-07-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2995,6 +3012,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "HeyGen",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -3368,6 +3386,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "deepinfra",
         publisher: "Pruna",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-03-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -3551,6 +3570,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Kandinsky Lab",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-10-11").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -3598,6 +3618,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Mirelo AI",
         category: "video",
+        selectableAspectRatios: [],
         addedDate: new Date("2026-10-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,

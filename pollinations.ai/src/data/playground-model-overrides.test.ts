@@ -7,7 +7,6 @@ import {
 import { decisionForm } from "../ui/play/decision";
 import type { ImageFormats } from "../ui/play/image-output";
 import { previewImageFormats } from "../ui/play/image-output";
-import { videoRatioPresets } from "../ui/play/video-options";
 import {
     type AudioCatalogMetadata,
     playgroundModelOverride,
@@ -36,12 +35,14 @@ it("keeps model overrides aligned with public registry entries", () => {
         if (model.frame_conflicts) {
             expect(override, id).not.toHaveProperty("exclusiveReferences");
         }
-        if (override.ratioPreset) {
-            expect(model.category, id).toBe("video");
-            expect(videoRatioPresets[override.ratioPreset], id).toBeInstanceOf(
-                Array,
-            );
-            expect(model.aspect_ratios, id).toBeUndefined();
+        for (const key of [
+            "ratioPreset",
+            "requiresImage",
+            "durationFromInput",
+            "autoDurationWithReferenceVideo",
+            "maxDurationWithReference",
+        ]) {
+            expect(override, id).not.toHaveProperty(key);
         }
 
         if (override.decisionQuestionTypes) {

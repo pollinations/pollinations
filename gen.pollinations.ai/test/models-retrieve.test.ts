@@ -978,7 +978,15 @@ test("lists and retrieves the same image output format contracts", async () => {
 
 test("lists and retrieves the same aspect ratio and size limits", async () => {
     const kling = ["16:9", "9:16", "1:1"];
+    const wide = [...kling, "4:3", "3:4", "21:9"];
     const expected = [
+        ["alibaba/happywan", { aspect_ratios: wide }],
+        ["alibaba/happywan-prime", { aspect_ratios: wide }],
+        ["bytedance/seedance-2.0", { aspect_ratios: wide }],
+        ["alibaba/happyhorse-1.1", { aspect_ratios: [...wide, "9:21"] }],
+        ["mirelo/sfx-2.0", { aspect_ratios: [] }],
+        ["heygen/heygen-avatar-6", { aspect_ratios: [] }],
+        ["heygen/heygen-avatar-6-turbo", { aspect_ratios: [] }],
         ["kwaivgi/kling-v3.0-std", { aspect_ratios: kling }],
         ["kwaivgi/kling-v3.0-pro", { aspect_ratios: kling }],
         [

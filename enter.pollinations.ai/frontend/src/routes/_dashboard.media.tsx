@@ -194,7 +194,7 @@ function describeFile(item: MediaLibraryItem) {
     };
 }
 
-function MediaResults() {
+export function MediaResults() {
     const [source, setSource] = useState<Source>("generated");
     const [type, setType] = useState<TypeFilter>("");
     const [search, setSearch] = useState("");
@@ -217,6 +217,7 @@ function MediaResults() {
                             key={value}
                             active={source === value}
                             onClick={() => {
+                                if (value === source) return;
                                 setSource(value);
                                 setSearch("");
                                 setQuery("");

@@ -4,6 +4,7 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
+import { stagingRequest } from "../../operations/infrastructure/staging/worker.ts";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
 import { confirmDashboardAccount, test } from "./fixtures.ts";
 
@@ -224,6 +225,123 @@ describe("Better Auth OAuth Provider", () => {
         expect(profile).toMatchObject({ role: "user" });
     });
 });
+
+const stagingOrigin = "https://pollinations.dev";
+function gate(path: string, init?: RequestInit) {
+    return stagingRequest(new Request(new URL(path, stagingOrigin), init), {
+        baseUrl: BASE,
+        sessionSecret: "test-session-secret-at-least-32-characters",
+        fetch: (input, options) => SELF.fetch(input, options),
+    });
+}
+
+test("keeps the staging welcome page private and refuses alternate origins", async () => {
+    const home = await gate("/");
+    const body = await home.text();
+    expect(body.includes("<svg")).toBe(true);
+    expect(body).toContain("Continue with Pollinations");
+    expect(body).not.toContain("Welcome to staging");
+    expect(home.headers.get("Cache-Control")).toContain("no-store");
+    expect(home.headers.get("X-Robots-Tag")).toContain("noindex");
+    expect((await gate("/auth/session")).status).toBe(401);
+    expect((await gate("/assets/private.js")).status).toBe(404);
+    expect(
+        (await gate("https://other.pollinations.dev/auth/login")).status,
+    ).toBe(404);
+    expect(
+        (
+            await gate("/auth/logout", {
+                method: "POST",
+                headers: { Origin: BASE },
+            })
+        ).status,
+    ).toBe(403);
+    expect(
+        (
+            await stagingRequest(new Request(stagingOrigin), {
+                sessionSecret: "",
+            })
+        ).status,
+    ).toBe(503);
+});
+
+test.for(["admin", "team", "user,team", "user"])(
+    "checks %s through the staging gate and keeps dashboard privileges separate",
+    async (role, { sessionToken }) => {
+        const db = drizzle(env.DB);
+        await db
+            .update(schema.user)
+            .set({ role })
+            .where(eq(schema.user.email, "test@example.com"));
+        const start = await gate("/auth/login");
+        const flow = start.headers.get("Set-Cookie")?.split(";")[0];
+        if (!flow) throw new Error("Missing staging OAuth flow");
+        const url = new URL(start.headers.get("Location") || "");
+        expect(url.searchParams.get("redirect_uri")).toBe(
+            `${stagingOrigin}/auth/callback`,
+        );
+        expect(url.searchParams.get("scope")).toBe("openid profile email");
+        expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+        const enterCookie = `better-auth.session_token=${sessionToken}`;
+        const authorization = await SELF.fetch(url, {
+            headers: { Cookie: enterCookie, Accept: "text/html" },
+            redirect: "manual",
+        });
+        const callback = await confirmDashboardAccount(
+            authorization,
+            enterCookie,
+        );
+        expect(callback.origin).toBe(stagingOrigin);
+        const result = await gate(callback.href, { headers: { Cookie: flow } });
+        const session = result.headers
+            .getSetCookie()
+            .find((c) => c.startsWith("pollinations_session="))
+            ?.split(";")[0];
+        if (role === "user") {
+            expect(session).toBeUndefined();
+            expect(result.headers.get("Location")).toBe(
+                `${stagingOrigin}/?auth_error=team_required`,
+            );
+            return;
+        }
+        if (!session) throw new Error("Missing staging session");
+        const headers = { Cookie: session };
+        const home = await gate("/", { headers });
+        expect(await home.text()).toContain("Welcome to staging");
+        expect(home.headers.get("Cache-Control")).toContain("no-store");
+        if (role === "team") {
+            const { profile } = await completeFlow(sessionToken);
+            expect(profile.role).toBe("user");
+            await db
+                .update(schema.user)
+                .set({ banned: true })
+                .where(eq(schema.user.email, "test@example.com"));
+            vi.useFakeTimers({ toFake: ["Date"] });
+            try {
+                vi.setSystemTime(Date.now() + 60_000);
+                expect((await gate("/auth/session", { headers })).status).toBe(
+                    401,
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        }
+        const logout = await gate("/auth/logout", {
+            method: "POST",
+            headers: { ...headers, Origin: stagingOrigin },
+        });
+        expect(logout.status).toBe(303);
+        expect(
+            logout.headers
+                .getSetCookie()
+                .some(
+                    (c) =>
+                        c.startsWith("pollinations_session=;") &&
+                        c.includes("Max-Age=0"),
+                ),
+        ).toBe(true);
+    },
+);
 
 test("fresh GitHub sign-in resumes the signed OAuth request through the actual client plugin", async ({
     mocks,

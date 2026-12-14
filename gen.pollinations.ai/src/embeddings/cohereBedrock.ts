@@ -1,5 +1,6 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { signBedrockHeaders } from "../text/auth/bedrock.ts";
+import { EMBEDDING_UPSTREAM_TIMEOUT_MS } from "./limits.ts";
 import type { OpenAIEmbeddingResponse } from "./openai.ts";
 
 export async function callCohereBedrockEmbed(
@@ -50,15 +51,19 @@ export async function callCohereBedrockEmbed(
             region,
         },
     );
-    const response = await fetch(url, { method: "POST", headers, body }).catch(
-        (cause: unknown) => {
-            throw new UpstreamError(502, {
-                message: "Cohere Bedrock request failed",
-                requestUrl: url,
-                cause,
-            });
-        },
-    );
+    const response = await fetch(url, {
+        method: "POST",
+        headers,
+        body,
+        redirect: "manual",
+        signal: AbortSignal.timeout(EMBEDDING_UPSTREAM_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: "Cohere Bedrock request failed",
+            requestUrl: url,
+            cause,
+        });
+    });
     await ensureUpstreamOk(response, url.toString());
     const reportedTokens = response.headers.get(
         "x-amzn-bedrock-input-token-count",
@@ -76,11 +81,17 @@ export async function callCohereBedrockEmbed(
         });
     }
     const result = (await response.json()) as {
-        embeddings: number[][] | { float: number[][] };
+        embeddings?: number[][] | { float?: number[][] };
     };
-    const embeddings = Array.isArray(result.embeddings)
+    const embeddings = Array.isArray(result?.embeddings)
         ? result.embeddings
-        : result.embeddings.float;
+        : result?.embeddings?.float;
+    if (!Array.isArray(embeddings)) {
+        throw new UpstreamError(502, {
+            message: "Cohere Bedrock embedding response is missing embeddings",
+            requestUrl: url,
+        });
+    }
     return {
         object: "list",
         data: embeddings.map((embedding, index) => ({

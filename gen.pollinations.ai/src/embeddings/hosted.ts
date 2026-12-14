@@ -1,5 +1,6 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { EMBEDDING_UPSTREAM_TIMEOUT_MS } from "./limits.ts";
 import type { OpenAIEmbeddingResponse } from "./openai.ts";
 
 const ENDPOINTS = {
@@ -53,6 +54,14 @@ export async function callHostedEmbed(
             authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(EMBEDDING_UPSTREAM_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: `${provider} embedding request failed`,
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
 
     await ensureUpstreamOk(response, endpoint);
@@ -62,8 +71,14 @@ export async function callHostedEmbed(
 export function extractHostedUsage(response: OpenAIEmbeddingResponse): Usage {
     const promptTextTokens = response.usage?.prompt_tokens;
 
-    if (typeof promptTextTokens !== "number") {
-        throw new Error("Hosted embedding response is missing prompt_tokens");
+    if (
+        typeof promptTextTokens !== "number" ||
+        !Number.isSafeInteger(promptTextTokens) ||
+        promptTextTokens < 0
+    ) {
+        throw new UpstreamError(502, {
+            message: "Hosted embedding response is missing valid prompt_tokens",
+        });
     }
 
     return { promptTextTokens };

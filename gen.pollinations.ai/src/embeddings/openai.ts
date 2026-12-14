@@ -1,5 +1,6 @@
-import { ensureUpstreamOk } from "@shared/error.ts";
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { EMBEDDING_UPSTREAM_TIMEOUT_MS } from "./limits.ts";
 
 const AZURE_OPENAI_EMBEDDINGS_ENDPOINT =
     "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/v1/embeddings";
@@ -60,6 +61,14 @@ export async function callOpenAIEmbed(
                 : { authorization: `Bearer ${apiKey}` }),
         },
         body: JSON.stringify(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(EMBEDDING_UPSTREAM_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: "OpenAI embedding request failed",
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
 
     await ensureUpstreamOk(response, endpoint);
@@ -69,8 +78,14 @@ export async function callOpenAIEmbed(
 export function extractOpenAIUsage(response: OpenAIEmbeddingResponse): Usage {
     const promptTextTokens = response.usage?.prompt_tokens;
 
-    if (typeof promptTextTokens !== "number") {
-        throw new Error("OpenAI embedding response is missing prompt_tokens");
+    if (
+        typeof promptTextTokens !== "number" ||
+        !Number.isSafeInteger(promptTextTokens) ||
+        promptTextTokens < 0
+    ) {
+        throw new UpstreamError(502, {
+            message: "OpenAI embedding response is missing valid prompt_tokens",
+        });
     }
 
     return { promptTextTokens };

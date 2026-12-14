@@ -883,7 +883,7 @@ describe("docs routes", () => {
 
         expect(response.status).toBe(200);
         expect(html).toContain(
-            "<title>Pollinations Pay – Pollinations API Docs</title>",
+            "<title>Let Users Pay for AI in Your App – Pollinations API Docs</title>",
         );
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/pollinations-pay" />',

@@ -478,6 +478,16 @@ type DocsPage = {
 let docsPages: Map<string, DocsPage> | undefined;
 let docsHomePage: DocsPage | undefined;
 
+// Search titles for service sections whose tag name alone says little.
+const SECTION_TITLES: Record<string, string> = {
+    "MCP Servers": "Hosted MCP Servers",
+    Sandboxes: "Cloud Linux Sandboxes for Coding Agents",
+    "Publish an Agent": "Publish an AI Agent as an API",
+    Sites: "Free Static Site Hosting",
+    "Pollinations Pay": "Let Users Pay for AI in Your App",
+    "Coding Harnesses": "Claude Code, Codex and OpenCode with Any Model",
+};
+
 // First sentence-sized paragraph of a guide, as plain text, for search snippets.
 const summarize = (markdown: string): string => {
     const paragraph =
@@ -512,7 +522,7 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
                     {
                         path: `${SEO_PATH}/tag/${slug}`,
                         tag: name,
-                        title: `${name} – Pollinations API Docs`,
+                        title: `${SECTION_TITLES[name] ?? name} – Pollinations API Docs`,
                         description: summarize(description) || SEO_DESCRIPTION,
                         markdown: `# ${name}\n\n${description}`,
                         renderedSelector: `[id="api/tag/${slug}"]`,

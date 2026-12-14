@@ -6,7 +6,7 @@ export const SEO_TITLE =
     "API Docs: Image, Text, Video and Audio API | pollinations.ai";
 export const SEO_SHORT_TITLE = "Docs";
 export const SEO_DESCRIPTION =
-    "Pollinations.ai API docs: one OpenAI-compatible API for image, text, video, audio, embedding and realtime models. Endpoints, models, auth, SDK and examples.";
+    "Pollinations.ai API docs: OpenAI-compatible image, text, video, audio and embedding models, plus agents, MCP servers, sandboxes and site hosting.";
 export const SEO_THEME_COLOR = "#fef8eb";
 export const SEO_BACKGROUND_COLOR = "#110518";
 export const SEO_PATH = "/docs";

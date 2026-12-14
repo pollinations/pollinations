@@ -79,17 +79,12 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  * - `keys`: account admin; create, list, and revoke API keys, plus My Models
  *   access where enabled.
  * - `machines`: create and run hosted sandboxes.
- * - `computer`: run commands and read or modify files on the user's private
- *   Computer.
- * - `connectors`: act on the user's connected accounts (Gmail, GitHub, Slack).
  */
 export const CONSENT_PERMISSIONS = [
     "profile",
     "usage",
     "keys",
     "machines",
-    "computer",
-    "connectors",
 ] as const;
 
 export type ConsentPermission = (typeof CONSENT_PERMISSIONS)[number];
@@ -125,18 +120,21 @@ export function sanitizeAuthorizeAccountPermissions(
 }
 
 /**
- * The requested account permissions the consent screen starts with ticked.
- * Most people click "Allow" without reading, so a link can pre-tick only the
- * read scopes; the user grants every other scope on purpose.
+ * Most people click "Allow" without reading, so a link can request `keys` and
+ * `machines` but never tick them: the user has to grant those on purpose.
  */
+const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = ["keys", "machines"];
+
+/** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(
     permissions: string[] | null | undefined,
 ): ConsentPermission[] | null {
-    return sanitizeAuthorizeAccountPermissions(
-        permissions?.filter(
-            (permission) => permission === "profile" || permission === "usage",
-        ),
+    const preselected = sanitizeAuthorizeAccountPermissions(
+        permissions,
+    )?.filter(
+        (permission) => !DELIBERATE_CONSENT_PERMISSIONS.includes(permission),
     );
+    return preselected?.length ? preselected : null;
 }
 
 /** A redirect to this computer, e.g. a local MCP client such as Claude Code. */

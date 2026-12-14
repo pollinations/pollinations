@@ -331,7 +331,6 @@ describe("Account Key Management API", () => {
                 "usage",
             ]);
             expect(child.metadata.createdByApiKeyId).toBe(parentKey.id);
-            expect(child.metadata.fromSignIn).toBeUndefined();
 
             await expireKeyCreationCooldown();
             // The child can mint its own key once the cooldown expires.
@@ -351,29 +350,6 @@ describe("Account Key Management API", () => {
             expect(grandchild.metadata.createdByApiKeyId).toBe(child.id);
             expect(grandchild.key.startsWith("sk_")).toBe(true);
             expect(grandchild.permissions?.account ?? []).not.toContain("keys");
-        });
-
-        test("should mark keys created by a sign-in key, across generations", async ({
-            accountToken,
-        }) => {
-            const createWith = (bearer: string, name: string) =>
-                createApiKeyViaApi(bearer, {
-                    name,
-                    accountPermissions: ["keys"],
-                });
-            const signIn = await createApiKeyViaApi(accountToken, {
-                name: "sign-in",
-                accountPermissions: ["keys"],
-                consent: { redirectOrigin: "http://localhost" },
-            });
-
-            const child = await createWith(signIn.key, "sign-in-child");
-            expect(child.metadata.fromSignIn).toBe(true);
-            const grandchild = await createWith(
-                child.key,
-                "sign-in-grandchild",
-            );
-            expect(grandchild.metadata.fromSignIn).toBe(true);
         });
 
         test("should keep keys created by a quest-only key quest-only", async ({

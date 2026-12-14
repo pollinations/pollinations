@@ -18,8 +18,8 @@ import {
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import {
     isPrepaidKey,
-    isSignInKey,
     parseMetadata,
+    signInApp,
 } from "@shared/auth/api-key-metadata.ts";
 import {
     CONSENT_PERMISSIONS,
@@ -188,7 +188,7 @@ const CreateKeySchema = z.object({
         .nullable()
         .optional()
         .describe(
-            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, "machines" to let it run hosted sandboxes, "computer" to let it use your private Computer, and "connectors" to let it act on your connected accounts.',
+            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes.',
         ),
     redirectUris: z
         .array(z.string())
@@ -2181,8 +2181,7 @@ export const accountRoutes = new Hono<Env>()
                     (c.var.auth.apiKey?.metadata?.originAppKeyId as
                         | string
                         | undefined),
-                // Its keys stay bound by what the user consented to.
-                fromSignIn: isSignInKey(callerKey),
+                signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.
                 if (callerKey && budgetTaken) {

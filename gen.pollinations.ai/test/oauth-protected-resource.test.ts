@@ -32,8 +32,6 @@ describe("RFC 9728 protected resource metadata", () => {
                 "usage",
                 "keys",
                 "machines",
-                "computer",
-                "connectors",
             ],
             bearer_methods_supported: ["header"],
             resource_name: "Pollinations API",

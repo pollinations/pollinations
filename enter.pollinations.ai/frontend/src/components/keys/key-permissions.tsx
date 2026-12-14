@@ -202,12 +202,15 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
                         </InlineLink>
                         .
                     </p>
-                    <ul className="grid grid-cols-1 gap-y-2 text-sm empty:hidden">
-                        <AccountPermissionsInput
-                            {...accountPermissionProps}
-                            section="tools"
-                        />
-                    </ul>
+                    {(!visiblePermissions ||
+                        visiblePermissions.has("machines")) && (
+                        <ul className="text-sm">
+                            <AccountPermissionsInput
+                                {...accountPermissionProps}
+                                section="tools"
+                            />
+                        </ul>
+                    )}
                     {permissionsAfter != null && (
                         <ul className="text-sm">{permissionsAfter}</ul>
                     )}

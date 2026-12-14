@@ -15,7 +15,11 @@ import {
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
-import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
+import {
+    createTestApiKey,
+    createTestUser,
+    test,
+} from "@shared/test/fixtures/index.ts";
 import {
     createFetchMock,
     teardownFetchMock,
@@ -863,11 +867,8 @@ test("prepaid keys and their agents cannot open any MCP server", async () => {
 });
 
 test("gives each agent its own Computer on the account, kept across runs", async () => {
-    // Agent runs skip the sign-in consent check: they get their own Computer.
     const parent = await createTestApiKey({
         user: { packBalance: 1 },
-        createdVia: "redirect-auth",
-        accountPermissions: ["computer"],
     });
     const computerFor = async (authorization: string) => {
         const response = await SELF.fetch(
@@ -907,52 +908,86 @@ test("gives each agent its own Computer on the account, kept across runs", async
     expect(await computerFor(parent.key)).not.toBe(agentOne);
 });
 
-// A website the user signed in to gets generation; their Computer and
-// connected accounts need consent, also for keys such a key creates.
-test.for([
-    ["composio", "connectors"],
-    ["computer", "computer"],
-])(
-    "asks a key an app got at sign-in for consent to %s",
-    async ([serverId, permission]) => {
-        const callWith = async (
-            createdVia: string,
-            { granted = false, child = false } = {},
-        ) => {
-            const { key, userId } = await createTestApiKey({
-                user: { packBalance: 1 },
-                createdVia,
-                fromSignIn: child,
-                accountPermissions: granted ? [permission] : undefined,
-            });
-            const response = await SELF.fetch(
-                `https://gen.pollinations.ai/mcp/${serverId}`,
-                {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${key}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify(MCP_REQUEST),
+// Each app a user signed in to gets its own connected accounts and Computer;
+// the owner's keys and the polli CLI keep the owner's.
+test("gives each signed-in app its own Connectors and Computer user", async () => {
+    const userId = await createTestUser({ packBalance: 1 });
+    const app = await createTestApiKey({
+        type: "publishable",
+        metadata: { redirectUris: ["https://app.example/callback"] },
+    });
+    const signIn = {
+        requestedClientId: app.key,
+        redirectUri: "https://app.example/callback",
+        redirectOrigin: "https://app.example",
+    };
+    const mcpUser = async (
+        serverId: string,
+        opts: Parameters<typeof createTestApiKey>[0],
+    ) => {
+        const { key } = await createTestApiKey({ userId, ...opts });
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/mcp/${serverId}`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
                 },
-            );
-            const text = await response.text();
-            if (response.status === 403) {
-                expect(text).toContain(`account:${permission}`);
-                expect(text).toContain("/grant");
-                expect(text).not.toContain(userId);
-            }
-            return response.status;
+                body: JSON.stringify(MCP_REQUEST),
+            },
+        );
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            result: { content: [{ text: string }] };
         };
+        return body.result.content[0].text;
+    };
+    const appUser = `${userId}:app:${app.id}`;
 
-        expect(await callWith("redirect-auth")).toBe(403);
-        expect(await callWith("api", { child: true })).toBe(403);
-        expect(await callWith("redirect-auth", { granted: true })).toBe(200);
-        expect(await callWith("api", { child: true, granted: true })).toBe(200);
-        expect(await callWith("dashboard")).toBe(200);
-        expect(await callWith("api")).toBe(200);
-    },
-);
+    expect(await mcpUser("composio", { createdVia: "api" })).toBe(userId);
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: signIn,
+        }),
+    ).toBe(appUser);
+    expect(
+        await mcpUser("computer", {
+            createdVia: "redirect-auth",
+            metadata: signIn,
+        }),
+    ).toContain(`computer:${appUser}:`);
+    // A key a sign-in key created stays with its app, even if it was itself
+    // created through another app's consent.
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: signIn,
+            signInApp: "other-app",
+        }),
+    ).toBe(`${userId}:app:other-app`);
+    // An app without an App Key is known by its redirect host.
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: { redirectOrigin: "https://plain.example" },
+        }),
+    ).toBe(`${userId}:app:plain.example`);
+    expect(
+        await mcpUser("composio", {
+            createdVia: "redirect-auth",
+            metadata: { deviceUserCode: "ABCD-EFGH" },
+        }),
+    ).toBe(`${userId}:app:@device`);
+    // The polli CLI signs in for the owner.
+    expect(
+        await mcpUser("composio", {
+            createdVia: "api",
+            signInApp: "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0",
+        }),
+    ).toBe(userId);
+});
 
 // The dashboard calls gen with its session token only for sandboxes.
 test.for(["composio", "computer"])(

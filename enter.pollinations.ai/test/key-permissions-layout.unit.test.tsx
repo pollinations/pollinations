@@ -2,7 +2,6 @@ import { AuthAccessItem } from "@pollinations/ui/auth";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, create } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
-import { OWNER_KEY_PERMISSIONS } from "../frontend/src/components/keys/account-permissions-input.tsx";
 import { AppEarningsRow } from "../frontend/src/components/keys/app-earnings-row.tsx";
 import { KeyNameField } from "../frontend/src/components/keys/key-name-field.tsx";
 import {
@@ -228,8 +227,6 @@ describe("key permissions layout", () => {
         expect(models.body).toContain("Generate");
         expect(sandboxes.body).toContain("Run hosted sandboxes");
         expect(sandboxes.body).toContain("Sandboxes are in alpha");
-        expect(sandboxes.body).toContain("on your private Computer");
-        expect(sandboxes.body).toContain("Act on your connected accounts");
         expect(sandboxes.body).not.toContain("Manage keys, agents and models");
         expect(html).not.toContain(">Account access<");
         expect(html).not.toContain(">AI &amp; tools<");
@@ -244,34 +241,12 @@ describe("key permissions layout", () => {
         );
     });
 
-    it.each([
-        ["machines", "Run hosted sandboxes"],
-        [
-            "computer",
-            "Run commands and read or modify files on your private Computer",
-        ],
-        ["connectors", "Act on your connected accounts"],
-    ])(
-        "shows requested %s access without adding unrequested account grants",
-        (permission, label) => {
-            const html = renderToStaticMarkup(
-                <Editor visiblePermissions={new Set([permission])} />,
-            );
-            expect(html).toContain(label);
-            expect(html).not.toContain("See your name and email");
-            expect(html).not.toContain("Manage keys, agents and models");
-        },
-    );
-
-    // Gen asks only sign-in keys for these grants, so an owner key's box
-    // would do nothing.
-    it("hides Computer and Connectors on owner keys", () => {
-        const owner = renderToStaticMarkup(
-            <Editor visiblePermissions={OWNER_KEY_PERMISSIONS} />,
+    it("shows requested sandbox access without adding unrequested account grants", () => {
+        const html = renderToStaticMarkup(
+            <Editor visiblePermissions={new Set(["machines"])} />,
         );
-        expect(owner).toContain("Run hosted sandboxes");
-        expect(owner).toContain("Manage keys, agents and models");
-        expect(owner).not.toContain("on your private Computer");
-        expect(owner).not.toContain("Act on your connected accounts");
+        expect(html).toContain("Run hosted sandboxes");
+        expect(html).not.toContain("See your name and email");
+        expect(html).not.toContain("Manage keys, agents and models");
     });
 });

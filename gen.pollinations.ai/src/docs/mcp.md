@@ -235,6 +235,12 @@ When an app is not connected, the client can return a sign-in link. You can also
 [connect apps in your account](https://enter.pollinations.ai/account#connectors).
 Sign-in links expire after 10 minutes; select Connect again for a fresh link.
 
+Each app you sign in to with Pollinations gets its own connected accounts and
+Computer, apart from yours. Later sign-ins to the app and keys it creates reuse
+them. Apps without an App Key are told apart by their web redirect host; those
+using the device flow or an app-scheme redirect share one. The polli CLI uses
+yours.
+
 ### Computer MCP
 
 The Computer server gives each account a private filesystem under `/workspace`
@@ -301,9 +307,7 @@ needs a positive balance and returns 402 otherwise; `initialize` and
 `tools/list` stay free.
 
 An MCP server can only use models and account features allowed by the caller's
-key. A key an app received when a user signed in to it, or a key it created,
-needs the `account:connectors` permission for Connectors and `account:computer`
-for Computer. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
+key. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
 [API key settings](https://enter.pollinations.ai/keys). See
 [Authentication](https://gen.pollinations.ai/docs/tag/authentication) for key
 types and security guidance.

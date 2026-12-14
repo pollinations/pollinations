@@ -1,5 +1,4 @@
 import { AuthModal } from "@pollinations/ui/auth";
-import { isSignInKey } from "@shared/auth/api-key-metadata.ts";
 import type { FC, ReactNode } from "react";
 import { useState } from "react";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
@@ -95,7 +94,6 @@ export const EditApiKeyDialog: FC<EditApiKeyDialogProps> = ({
                 header={header}
                 mode="edit"
                 accessContext={accessContext}
-                signInKey={isSignInKey(apiKey)}
                 app={appKey}
                 name={name}
                 onNameChange={setName}

@@ -4,6 +4,7 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
+import { createHash } from "node:crypto";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
@@ -286,6 +287,19 @@ type EditInput = Omit<
     "response_format"
 >;
 
+/** Names a base64 data URI by its content, as Media names a stored upload. */
+function inlineImageIdentity(url: string) {
+    const match = /^data:([\w.+-]+\/[\w.+-]+);base64,/i.exec(url);
+    if (!match) return;
+    let data = url.slice(match[0].length);
+    if (/\s/.test(data)) data = data.replace(/\s+/g, "");
+    const hash = createHash("sha256");
+    // Whole 4-character groups decode alone, so the image is never copied whole.
+    for (let at = 0; at < data.length; at += 64 * 1024)
+        hash.update(Buffer.from(data.slice(at, at + 64 * 1024), "base64"));
+    return { sha256: hash.digest("hex"), contentType: match[1].toLowerCase() };
+}
+
 /**
  * Build the JSON edits body the coordinator replays. Every entry point
  * (native edits, Chat, Responses) hashes this same normalized body, so
@@ -306,22 +320,20 @@ export async function prepareImageEditRequest(
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
     // Leave random seed selection to execution so retries without a seed still join.
-    // A stored upload counts by its content, so the same image shares one
-    // cache entry whoever uploaded it.
-    const stored = c.var.storedInputs;
-    const replay = JSON.stringify(body);
-    c.set("generationRequestBody", replay);
+    // A stored upload or an inline data URI counts by its content, so the
+    // same image shares one cache entry however and by whom it was sent.
+    const inputIdentity = (url: string) =>
+        c.var.storedInputs?.get(url) ?? inlineImageIdentity(url) ?? url;
+    c.set("generationRequestBody", JSON.stringify(body));
     c.set(
         "generationCacheBody",
         normalizedJsonBody(
-            stored
-                ? JSON.stringify({
-                      ...body,
-                      image: body.image.map(({ image_url }) => ({
-                          image_url: stored.get(image_url) ?? image_url,
-                      })),
-                  })
-                : replay,
+            JSON.stringify({
+                ...body,
+                image: body.image.map(({ image_url }) => ({
+                    image_url: inputIdentity(image_url),
+                })),
+            }),
         ),
     );
     c.set("generationRequestContentType", "application/json");

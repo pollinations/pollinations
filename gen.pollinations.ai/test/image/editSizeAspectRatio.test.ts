@@ -86,6 +86,25 @@ describe("image edit dimensions", () => {
         }
     });
 
+    it("reads the whole image when metadata hides the size from the probe", async () => {
+        // Five 60,000-byte comment segments push the JPEG frame header past
+        // the probe's prefix.
+        const comment = new Uint8Array(60_004);
+        comment.set([0xff, 0xfe, 0xea, 0x62]);
+        const frame = [0xff, 0xc0, 0, 17, 8, 0x02, 0x1c, 0x06, 0x00, 3];
+        const jpeg = Buffer.concat([
+            Buffer.from([0xff, 0xd8]),
+            ...Array(5).fill(comment),
+            Buffer.from([...frame, ...new Array(12).fill(0)]),
+        ]);
+        const resolved = await resolveEditDimensionsForImage(
+            makeParams({
+                image: [`data:image/jpeg;base64,${jpeg.toString("base64")}`],
+            }),
+        );
+        expect(resolved).toMatchObject({ width: 1024, height: 368 });
+    });
+
     it("leaves an explicit size unchanged", async () => {
         const params = makeParams({
             image: [pngDataUri(800, 1200)],

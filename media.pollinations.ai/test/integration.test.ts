@@ -4211,6 +4211,75 @@ describe("media.pollinations.ai", () => {
             ).toEqual([]);
         });
 
+        // A raw form, for parts a FormData cannot express.
+        const rawForm = (...parts: string[]) =>
+            new TextEncoder().encode(
+                `${parts.map((part) => `--raw\r\n${part}\r\n`).join("")}--raw--\r\n`,
+            );
+        const rawType = "multipart/form-data; boundary=raw";
+        const promptPart =
+            'Content-Disposition: form-data; name="prompt"\r\n\r\nmake it blue';
+
+        it("refuses a part busboy would drop for lacking a disposition", async () => {
+            const result = await ingest(
+                rawForm(
+                    promptPart,
+                    'Content-Disposition: form-data; name="image"; filename="a.png"\r\nContent-Type: image/png\r\n\r\nfirst',
+                    "Content-Type: image/png\r\n\r\nsecond",
+                ),
+                rawType,
+            );
+            expect(result).toMatchObject({ error: { status: 400 } });
+        });
+
+        it("refuses a field in a charset it cannot decode", async () => {
+            const result = await ingest(
+                rawForm(
+                    'Content-Disposition: form-data; name="prompt"\r\nContent-Type: text/plain; charset=not-a-charset\r\n\r\nmake it blue',
+                ),
+                rawType,
+            );
+            expect(result).toEqual({
+                error: {
+                    status: 400,
+                    message: "Unsupported multipart field charset",
+                },
+            });
+        });
+
+        it("accepts an image sent as a data URI string, as before", async () => {
+            const image = `data:image/png;base64,${Buffer.from(new Uint8Array(110 * 1024)).toString("base64")}`;
+            const form = new FormData();
+            form.append("prompt", "make it blue");
+            form.append("image", image);
+            const result = await ingest(form);
+            expect(result).toMatchObject({
+                parts: [{ name: "prompt" }, { name: "image", value: image }],
+            });
+        });
+
+        it("answers a refusal without waiting for a paused sender", async () => {
+            const head = new TextEncoder().encode(
+                '--raw\r\nContent-Disposition: form-data; name="prompt"; filename="p.png"\r\nContent-Type: image/png\r\n\r\nbytes',
+            );
+            // Sends the refused file, then neither sends more nor closes.
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(head);
+                },
+            });
+            const result = await Promise.race([
+                new MediaUpload(createExecutionContext(), env).ingestMultipart(
+                    body,
+                    rawType,
+                    idKey,
+                    limits,
+                ),
+                new Promise((resolve) => setTimeout(resolve, 2000, "hung")),
+            ]);
+            expect(result).toMatchObject({ error: { status: 400 } });
+        });
+
         it("accepts a 32,000-character prompt in any script", async () => {
             const form = new FormData();
             form.append("prompt", "€".repeat(32_000));

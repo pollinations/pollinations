@@ -307,6 +307,59 @@ describe("OpenAI image cache", () => {
         expect(JSON.parse(result.identity).seed).toBe(123);
     });
 
+    it("shares one cache entry between an uploaded file and the same image as a data URI", async () => {
+        const bytes = new Uint8Array(512).fill(7);
+        const app = new Hono<Env>()
+            .use("*", async (c, next) => {
+                c.set("model", {
+                    requested: "flux",
+                    resolved: "flux",
+                    definition: {} as Env["Variables"]["model"]["definition"],
+                });
+                await next();
+            })
+            .post(
+                "/v1/images/edits",
+                ...ingestAs(),
+                prepareOpenAIImageEdit,
+                prepareGenerationRequest,
+                (c) => c.json({ identity: c.var.generationCacheBody }),
+            );
+        const form = new FormData();
+        form.set("prompt", "make it blue");
+        form.append("image", new Blob([bytes], { type: "image/png" }), "a.png");
+        const identities = await Promise.all(
+            [
+                {
+                    headers: { "x-test-user": "user_a" } as HeadersInit,
+                    body: form as BodyInit,
+                },
+                {
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-test-user": "user_b",
+                    },
+                    body: JSON.stringify({
+                        prompt: "make it blue",
+                        image: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+                    }),
+                },
+            ].map(async (init) => {
+                const response = await app.fetch(
+                    new Request("https://gen.pollinations.ai/v1/images/edits", {
+                        method: "POST",
+                        ...init,
+                    }),
+                    env,
+                );
+                expect(response.status).toBe(200);
+                return (await response.json<{ identity: string }>()).identity;
+            }),
+        );
+        expect(identities[1]).toBe(identities[0]);
+        expect(identities[1]).not.toContain("base64");
+    });
+
     it("stores JSON data URIs like multipart files, sharing their cache entry", async () => {
         const bytes = new Uint8Array(1024 * 1024 + 1).fill(7);
         const app = new Hono<Env>()

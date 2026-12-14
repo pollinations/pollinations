@@ -162,19 +162,42 @@ export async function readMultipart<File>(
     // one staging buffer is in memory.
     let files = Promise.resolve();
     let failure: unknown;
+    // A failure answers at once: a paused sender would otherwise hold the
+    // response until its next bytes reach the destroyed parser.
+    let stop: (error: unknown) => void = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+        stop = reject;
+    });
+    stopped.catch(() => {});
     const fail = (error: unknown) => {
         failure ??= error;
         parser.destroy(error as Error);
+        stop(error);
     };
 
+    // Busboy drops a part without a form-data disposition silently; counting
+    // the delimiters ourselves notices it, so no input goes missing.
+    let partsSeen = 0;
     parser.on("field", (name, value, info) => {
+        partsSeen++;
         if (info.nameTruncated || info.valueTruncated) {
             fail(multipartUploadError(400, "Multipart field is too large"));
+            return;
+        }
+        // An unsupported charset leaves busboy no text to return.
+        if (typeof value !== "string") {
+            fail(
+                multipartUploadError(
+                    400,
+                    "Unsupported multipart field charset",
+                ),
+            );
             return;
         }
         parts.push({ kind: "field", name, value });
     });
     parser.on("file", (field, file, info) => {
+        partsSeen++;
         const index = parts.push(undefined) - 1;
         let started = false;
         let streamError: unknown;
@@ -210,18 +233,39 @@ export async function readMultipart<File>(
         });
     }
 
+    const delimiter = Buffer.from(`\r\n--${boundaryOf(contentType)}`);
+    let delimiters = 0;
+    // Busboy reads the first delimiter as if a line break preceded it.
+    let carry = Buffer.from("\r\n");
+    async function* counted() {
+        for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+            const data = Buffer.concat([carry, chunk]);
+            for (
+                let at = data.indexOf(delimiter);
+                at >= 0;
+                at = data.indexOf(delimiter, at + delimiter.length)
+            )
+                delimiters++;
+            // Too short to hold a whole delimiter, so none is counted twice.
+            carry = Buffer.from(data.subarray(-(delimiter.length - 1)));
+            yield chunk;
+        }
+    }
+
     try {
         // Readable.fromWeb leaves a rejected read behind when the parser is
         // destroyed mid-write; Readable.from does not. (Gen type-checks this
         // file with DOM streams, which are not typed as async iterables.)
-        await pipeline(
-            Readable.from(body as unknown as AsyncIterable<Uint8Array>, {
-                objectMode: false,
-            }),
+        const piped = pipeline(
+            Readable.from(counted(), { objectMode: false }),
             parser,
         );
+        piped.catch(() => {});
+        await Promise.race([piped, stopped]);
         await files;
         if (failure) throw failure;
+        // Every delimiter but the closing one starts a part.
+        if (delimiters - 1 !== partsSeen) throw invalidBody();
         return parts.filter((part) => part !== undefined);
     } catch (error) {
         await files;
@@ -237,6 +281,11 @@ export async function readMultipart<File>(
         if (error instanceof Error && "status" in error) throw error;
         throw invalidBody();
     }
+}
+
+function boundaryOf(contentType: string): string {
+    const match = /;\s*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+    return match?.[1] ?? match?.[2] ?? "";
 }
 
 /** Parse the same one-request FormData API without retaining the file in memory. */

@@ -88,8 +88,11 @@ function ingestError(error: unknown): IngestError {
 // JSON edit fields other than images: a 32,000-character prompt with room.
 const MAX_JSON_TEXT = 1024 * 1024;
 
-// Room for a 32,000-character prompt in any script.
-const INPUT_FIELD_LIMITS = { fieldSize: 128 * 1024, fields: 50 };
+const INPUT_FIELDS = 50;
+// Room for a 32,000-character prompt in any script, and for an image sent
+// as a data URI string, as before uploads were stored.
+const inputFieldSize = (maxFileSize: number) =>
+    Math.max(128 * 1024, Math.ceil(maxFileSize / 3) * 4 + 1024);
 const HOUR_MS = 60 * 60 * 1000;
 
 export type UnlistedMediaUploadResult = {
@@ -573,7 +576,11 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
             const parts = await readMultipart(
                 body,
                 contentType,
-                { ...INPUT_FIELD_LIMITS, files: limits.maxFiles },
+                {
+                    fieldSize: inputFieldSize(limits.maxFileSize),
+                    fields: INPUT_FIELDS,
+                    files: limits.maxFiles,
+                },
                 async (field, file, info) => {
                     if (!limits.fileFields.includes(field))
                         throw multipartUploadError(

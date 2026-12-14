@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Design Darbaar",
+    "url": "https://izanastfu.github.io/design-darbaar",
+    "description": "Design Darbaar creates AI menu covers, restaurant posters, logos and social creatives with Pollinations image models. Sign in with Pollinations and generate on your own Pollen balance.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "IzanaStfu",
+    "githubUserId": "368569129",
+    "repositoryUrl": "https://github.com/IzanaStfu/design-darbaar",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-13",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22260",
+    "approvedDate": "2026-12-14",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/68ecbcd1-8a4c-48c4-8e0c-75330b9680c1"
+  },
+  {
+    "emoji": "🖼️",
     "name": "Pollinations Creative",
     "url": null,
     "description": "An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page.",

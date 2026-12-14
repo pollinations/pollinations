@@ -1605,6 +1605,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "deepseek/deepseek-v4.1-flash-1214": {
+        supportedParameters: CHAT_PARAMETERS.openRouterDeepseekV41Flash1214,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "DeepSeek",
+        category: "text",
+        addedDate: new Date("2026-12-14").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // OpenRouter Cloudflare list rates (2026-12-14), the rate shown
+            // on the model page. Includes the 5.5% credit-purchase fee.
+            // Pinned off the DeepSeek endpoint, whose weekday peak is higher.
+            promptTextTokens: perMillion(0.075) * 1.055,
+            promptCachedTokens: perMillion(0.003) * 1.055,
+            completionTextTokens: perMillion(0.3) * 1.055,
+        },
+        title: "DeepSeek V4.1 Flash 1214",
+        description:
+            "Call tools in parallel while working through multi-step coding and computer-use tasks.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "deepseek/deepseek-v4-flash-vision-exp": {
         supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
         aliases: [],

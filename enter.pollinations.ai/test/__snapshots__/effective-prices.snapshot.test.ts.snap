@@ -1272,6 +1272,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000015,
     },
   },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    "cost": {
+      "completionTextTokens": 0.0000003165,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.000000079125,
+    },
+    "price": {
+      "completionTextTokens": 0.0000003165,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.000000079125,
+    },
+  },
   "deepseek/deepseek-v4.1-flash:fireworks": {
     "cost": {
       "completionTextTokens": 0.0000012,

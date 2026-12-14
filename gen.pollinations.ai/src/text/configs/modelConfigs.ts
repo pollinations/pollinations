@@ -1277,6 +1277,12 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // Cloudflare's flat list rate is the model-page price. The DeepSeek
+    // endpoint on OpenRouter is higher and doubles on weekday peaks.
+    "deepseek/deepseek-v4.1-flash-1214": createPinnedOpenRouterConfig(
+        "deepseek/deepseek-v4.1-flash-1214",
+        "cloudflare",
+    ),
 
     // -- Inception Labs -----------------------------------------------------
     "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),

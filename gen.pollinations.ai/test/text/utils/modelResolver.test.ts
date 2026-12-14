@@ -1459,6 +1459,23 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
+    it("pins DeepSeek V4.1 Flash 1214 to Cloudflare on OpenRouter without fallback", () => {
+        const result = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4.1-flash-1214",
+        });
+
+        expect(result.options.model).toBe("deepseek/deepseek-v4.1-flash-1214");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+            model: "deepseek/deepseek-v4.1-flash-1214",
+            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
+        });
+        expect(result.options.provider).toEqual({
+            only: ["cloudflare"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("routes DeepSeek V4.1 Flash 1017 to its Azure deployment with a Fireworks fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "deepseek/deepseek-v4.1-flash-1017",

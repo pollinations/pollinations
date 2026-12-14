@@ -8,7 +8,7 @@ import {
     isClientMetadataUrl,
     PKCE_S256_CHALLENGE_REGEX,
 } from "@shared/auth/authorize-config.ts";
-import { redirectUriMatchesAllowlistExact } from "@shared/auth/redirect-uri.ts";
+import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -136,10 +136,9 @@ export const oauthRoutes = new Hono<Env>()
                 // string, so the legacy flow's extra-query leniency doesn't
                 // apply here.
                 if (
-                    !redirectUriMatchesAllowlistExact(
-                        body.redirectUri,
-                        allowlist,
-                    )
+                    !redirectUriMatchesAllowlist(body.redirectUri, allowlist, {
+                        exactQuery: true,
+                    })
                 ) {
                     throw new HTTPException(400, {
                         message:

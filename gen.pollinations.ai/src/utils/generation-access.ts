@@ -218,8 +218,12 @@ export async function releaseAccountFunds(
                 reservation.apiKeyId,
                 -reservation.amount,
             );
-            if (!ok)
-                throw new Error("Failed to release account key reservation");
+            // A deleted or now-unlimited key has no budget to refund.
+            if (!ok) {
+                c.var.log.warn("No finite budget to refund for key {keyId}", {
+                    keyId: reservation.apiKeyId,
+                });
+            }
         }
     } finally {
         await releaseWalletHold(db, c.var.auth.requireUser().id, hold.id);

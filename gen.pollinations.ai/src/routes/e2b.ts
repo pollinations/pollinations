@@ -327,15 +327,13 @@ async function rollbackUnpaidSandbox(
     operation: "create" | "resume",
 ) {
     // Cleanup failures belong in the logs. The caller receives the original error.
-    if (hold) {
-        try {
-            await releaseHold(c, hold);
-        } catch {
-            c.var.log.error(
-                "Failed to release wallet hold {holdId} for sandbox {id}",
-                { holdId: hold.id, id },
-            );
-        }
+    try {
+        await releaseAccountFunds(c, hold);
+    } catch {
+        c.var.log.error(
+            "Failed to release funds for sandbox {id} (hold {holdId})",
+            { holdId: hold?.id, id },
+        );
     }
     try {
         // A lost pause response can still mean the sandbox stopped.
@@ -409,10 +407,6 @@ async function startWithCapacity(
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
-function releaseHold(c: E2bContext, hold: AccountFundsHold) {
-    return releaseAccountFunds(c, hold);
-}
-
 // What `seconds` of this sandbox costs us at its provider's rates, and what
 // the caller pays.
 function lease(sandbox: SandboxDetail, seconds: number): Lease {
@@ -455,7 +449,7 @@ async function charge(
         c.var.log.error("Sandbox lease charge failed");
     }
     // Whatever the charge didn't settle goes back.
-    if (hold) await releaseHold(c, hold);
+    await releaseAccountFunds(c, hold);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(
@@ -548,7 +542,7 @@ async function extendLease(
             ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
-        if (hold) await releaseHold(c, hold);
+        await releaseAccountFunds(c, hold);
         throw error;
     });
     if (response.status === 201 && sandbox.state === "running") {
@@ -565,14 +559,14 @@ async function extendLease(
             await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
             throw error;
         }
-        if (hold) await releaseHold(c, hold);
+        await releaseAccountFunds(c, hold);
         const paused = { ...sandbox, state: "paused" as const };
         return startWithCapacity(c, sandbox.sandboxID, () =>
             extendLease(c, paused, timeout, idleTimeout),
         );
     }
     if (response.ok && bill.price > 0) await charge(c, bill, startTime, hold);
-    else if (hold) await releaseHold(c, hold);
+    else await releaseAccountFunds(c, hold);
     return relay(response);
 }
 

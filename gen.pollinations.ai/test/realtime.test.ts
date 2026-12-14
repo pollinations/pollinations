@@ -1741,17 +1741,37 @@ test("settles realtime usage against the API key reservation", async () => {
     );
 });
 
-const responseCreatedEvent = JSON.stringify({
-    type: "response.created",
-    response: { id: "resp_1", status: "in_progress" },
-});
 const cachedModalityCharge = 0.0023975 * 0.75;
+
+function responseEvent(type: "response.created" | "response.done", id: string) {
+    const { response } = JSON.parse(cachedModalityUsageEvent);
+    return JSON.stringify({
+        type,
+        response:
+            type === "response.done"
+                ? { ...response, id }
+                : { id, status: "in_progress" },
+    });
+}
 
 function nextUpstreamEvent(server: WebSocket): Promise<unknown> {
     return Promise.race([
         nextJsonMessage(server),
         nextClose(server).then(() => "closed"),
     ]);
+}
+
+function stillOpen(upstreamEvent: Promise<unknown>): Promise<unknown> {
+    return Promise.race([
+        upstreamEvent,
+        new Promise((resolve) => setTimeout(() => resolve("open"), 50)),
+    ]);
+}
+
+async function closeClient(client: WebSocket) {
+    const closed = nextClose(client);
+    client.close();
+    await closed;
 }
 
 async function expectBilledOnce(
@@ -1765,26 +1785,62 @@ async function expectBilledOnce(
     expect(user?.packBalance).toBeCloseTo(1 - charge, 8);
 }
 
-test("cancels a response the client disconnects from and bills its usage", async () => {
+test("cancels every response the client disconnects from and bills their usage", async () => {
     const session = await openPaidRealtimeSession({
         name: "realtime-disconnect-drain-key",
     });
-    const created = nextMessage(session.client);
-    session.upstream.server.send(responseCreatedEvent);
+    const { server } = session.upstream;
+    const created = nextJsonMessages(session.client, 2);
+    server.send(responseEvent("response.created", "resp_1"));
+    // An out-of-band response (conversation: "none") runs alongside it.
+    server.send(responseEvent("response.created", "resp_2"));
     await created;
 
-    const cancel = nextUpstreamEvent(session.upstream.server);
-    session.client.close();
-    await expect(cancel).resolves.toEqual({ type: "response.cancel" });
+    const received: unknown[] = [];
+    server.addEventListener("message", ({ data }) =>
+        received.push(JSON.parse(data as string)),
+    );
+    const upstreamClosed = nextClose(server).then(() => "closed");
+    await closeClient(session.client);
+    await expect(stillOpen(upstreamClosed)).resolves.toBe("open");
+    expect(received).toEqual([
+        { type: "response.cancel", response_id: "resp_1" },
+        { type: "response.cancel", response_id: "resp_2" },
+    ]);
     expect(session.upstream.tinybirdRequests).toHaveLength(0);
 
-    const upstreamClose = nextClose(session.upstream.server);
-    session.upstream.server.send(cachedModalityUsageEvent);
-    await upstreamClose;
+    server.send(responseEvent("response.done", "resp_1"));
+    await expect(stillOpen(upstreamClosed)).resolves.toBe("open");
+    server.send(responseEvent("response.done", "resp_2"));
+    await upstreamClosed;
+    await expectBilledOnce(session, cachedModalityCharge * 2);
+});
+
+test("drains a response the client requested just before disconnecting", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-disconnect-unacknowledged-key",
+    });
+    const { server } = session.upstream;
+    const forwarded = nextJsonMessage(server);
+    session.client.send(JSON.stringify({ type: "response.create" }));
+    await forwarded;
+
+    const upstreamClosed = nextClose(server).then(() => "closed");
+    await closeClient(session.client);
+    await expect(stillOpen(upstreamClosed)).resolves.toBe("open");
+
+    const cancel = nextJsonMessage(server);
+    server.send(responseEvent("response.created", "resp_1"));
+    await expect(cancel).resolves.toEqual({
+        type: "response.cancel",
+        response_id: "resp_1",
+    });
+    server.send(responseEvent("response.done", "resp_1"));
+    await upstreamClosed;
     await expectBilledOnce(session, cachedModalityCharge);
 });
 
-test("waits for a pending live transcription when the client disconnects", async () => {
+test("waits for every pending live transcription when the client disconnects", async () => {
     const { key, userId } = await createTestApiKey({
         name: "gpt-live-transcribe-drain-key",
         pollenBudget: 1,
@@ -1802,31 +1858,30 @@ test("waits for a pending live transcription when the client disconnects", async
     upstream.server.accept();
     await injectedUpdate;
 
-    const committed = nextMessage(client);
-    upstream.server.send(
-        JSON.stringify({ type: "input_audio_buffer.committed", item_id: "i1" }),
-    );
+    const committed = nextJsonMessages(client, 2);
+    for (const item_id of ["i1", "i2"]) {
+        upstream.server.send(
+            JSON.stringify({ type: "input_audio_buffer.committed", item_id }),
+        );
+    }
     await committed;
-    const clientClose = nextClose(client);
     const upstreamEvent = nextUpstreamEvent(upstream.server);
-    client.close();
-    await clientClose;
-    await expect(
-        Promise.race([
-            upstreamEvent,
-            new Promise((resolve) => setTimeout(() => resolve("open"), 50)),
-        ]),
-    ).resolves.toBe("open");
+    await closeClient(client);
+    await expect(stillOpen(upstreamEvent)).resolves.toBe("open");
 
-    upstream.server.send(
-        JSON.stringify({
-            type: "conversation.item.input_audio_transcription.completed",
-            item_id: "i1",
-            content_index: 0,
-            transcript: "hello",
-            usage: { type: "duration", seconds: 60 },
-        }),
-    );
+    const complete = (item_id: string) =>
+        upstream.server.send(
+            JSON.stringify({
+                type: "conversation.item.input_audio_transcription.completed",
+                item_id,
+                content_index: 0,
+                transcript: "hello",
+                usage: { type: "duration", seconds: 30 },
+            }),
+        );
+    complete("i1");
+    await expect(stillOpen(upstreamEvent)).resolves.toBe("open");
+    complete("i2");
     // Drained without a response.cancel: the next thing upstream sees is close.
     await expect(upstreamEvent).resolves.toBe("closed");
     await expectBilledOnce(
@@ -1841,14 +1896,17 @@ test("settles once when a cancelled response never reports usage", async () => {
     });
     const forwarded = nextJsonMessages(session.client, 2);
     session.upstream.server.send(cachedModalityUsageEvent);
-    session.upstream.server.send(responseCreatedEvent);
+    session.upstream.server.send(responseEvent("response.created", "resp_1"));
     await forwarded;
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
         const cancel = nextUpstreamEvent(session.upstream.server);
         session.client.close();
-        await expect(cancel).resolves.toEqual({ type: "response.cancel" });
+        await expect(cancel).resolves.toEqual({
+            type: "response.cancel",
+            response_id: "resp_1",
+        });
         const upstreamClose = nextClose(session.upstream.server);
         await vi.advanceTimersByTimeAsync(14_000);
         expect(session.upstream.tinybirdRequests).toHaveLength(0);
@@ -1865,8 +1923,8 @@ test("closes upstream at once when the client leaves between responses", async (
         name: "realtime-idle-disconnect-key",
     });
     const forwarded = nextJsonMessages(session.client, 2);
-    session.upstream.server.send(responseCreatedEvent);
-    session.upstream.server.send(cachedModalityUsageEvent);
+    session.upstream.server.send(responseEvent("response.created", "resp_1"));
+    session.upstream.server.send(responseEvent("response.done", "resp_1"));
     await forwarded;
 
     const upstreamEvent = nextUpstreamEvent(session.upstream.server);

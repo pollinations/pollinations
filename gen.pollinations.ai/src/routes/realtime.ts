@@ -1066,7 +1066,7 @@ function collectBillingEvents(
     c: Context<Env>,
     upstream: WebSocket,
     billing: RealtimeBillingContext,
-    onEvent: (type: unknown) => void,
+    onEvent: (event: Record<string, unknown>) => void,
 ): void {
     const log = c.get("log").getChild("realtime");
     upstream.addEventListener("message", (event) => {
@@ -1092,7 +1092,7 @@ function collectBillingEvents(
             const usage = extractInputTranscriptionUsage(eventData);
             if (usage) addSessionUsage(c, billing, usage);
         }
-        onEvent(asRecord(eventData).type);
+        onEvent(asRecord(eventData));
     });
 }
 
@@ -1184,19 +1184,42 @@ function proxyRealtimeWebSockets(
     // response.done (or the transcription's completion) is the only usage a
     // response reports, so a client that leaves mid-response must not take
     // the bill with it: cancel the response and wait, like Gemini Live, for
-    // its usage before closing upstream and settling.
-    const [start, ends]: [string, string[]] = allowTranscription
+    // its usage before closing upstream and settling. Client requests count
+    // until the provider acknowledges them; acknowledged work is tracked by
+    // id, since out-of-band responses run alongside the conversation's.
+    const [request, start, ends, idOf]: [
+        string,
+        string,
+        string[],
+        (event: Record<string, unknown>) => unknown,
+    ] = allowTranscription
         ? [
+              "input_audio_buffer.commit",
               "input_audio_buffer.committed",
               [
                   "conversation.item.input_audio_transcription.completed",
                   "conversation.item.input_audio_transcription.failed",
               ],
+              (event) => event.item_id,
           ]
-        : ["response.created", ["response.done"]];
-    let inFlight = false;
+        : [
+              "response.create",
+              "response.created",
+              ["response.done"],
+              (event) => asRecord(event.response).id,
+          ];
+    let requested = 0;
+    const running = new Set<unknown>();
     let clientGone = false;
     let drained = () => {};
+    const cancel = (id: unknown) => {
+        if (!allowTranscription) {
+            sendRealtimeEvent(upstream, {
+                type: "response.cancel",
+                response_id: id,
+            });
+        }
+    };
     const endClient = (code?: number, reason?: string) => {
         if (clientGone) return;
         clientGone = true;
@@ -1204,10 +1227,8 @@ function proxyRealtimeWebSockets(
             closeSocket(upstream, code, reason);
             settle();
         };
-        if (!inFlight) return end();
-        if (!allowTranscription) {
-            sendRealtimeEvent(upstream, { type: "response.cancel" });
-        }
+        if (!requested && !running.size) return end();
+        for (const id of running) cancel(id);
         c.executionCtx.waitUntil(
             new Promise<void>((resolve) => {
                 const timer = setTimeout(resolve, 15_000);
@@ -1219,12 +1240,19 @@ function proxyRealtimeWebSockets(
         );
     };
 
-    collectBillingEvents(c, upstream, tracking, (type) => {
-        if (type === start) inFlight = true;
-        else if (typeof type === "string" && ends.includes(type)) {
-            inFlight = false;
-            drained();
+    collectBillingEvents(c, upstream, tracking, (event) => {
+        const id = idOf(event);
+        if (event.type === start) {
+            requested = Math.max(0, requested - 1);
+            running.add(id);
+            if (clientGone) cancel(id);
+        } else if (ends.includes(event.type as string)) {
+            running.delete(id);
+            if (!requested && !running.size) drained();
         }
+    });
+    downstream.addEventListener("message", ({ data }) => {
+        if (asRecord(parseEventData(data)).type === request) requested++;
     });
     forwardMessage(
         downstream,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { videoOptions } from "./video-options";
+import { videoKeyframesForRequest, videoOptions } from "./video-options";
 
 describe("video controls", () => {
     it("retains the gateway-supported square aspect ratio for Kling text-to-video links", () => {
@@ -108,6 +108,30 @@ describe("video controls", () => {
         ).toBe(false);
         expect(videoOptions("bytedance/seedance-2.5", []).ratios).toContain(
             "21:9",
+        );
+    });
+});
+
+describe("Playground video keyframes", () => {
+    const start = new File(["start"], "start.png");
+    const end = new File(["end"], "end.png");
+
+    it("uses only the visible first frame after switching to a start-only model", () => {
+        expect(videoKeyframesForRequest([start, end], true, false)).toEqual([
+            start,
+        ]);
+    });
+
+    it("keeps both frames for a model with both slots", () => {
+        expect(videoKeyframesForRequest([start, end], true, true)).toEqual([
+            start,
+            end,
+        ]);
+    });
+
+    it("drops frames when the chosen model has no first-frame slot", () => {
+        expect(videoKeyframesForRequest([start, end], false, false)).toEqual(
+            [],
         );
     });
 });

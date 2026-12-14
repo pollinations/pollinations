@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
     fstatSync,
     mkdirSync,
@@ -353,6 +354,38 @@ describe("ssh connections", () => {
         }
     });
 
+    it.skipIf(process.platform === "win32")(
+        "passes a host name with shell syntax to the proxy unchanged",
+        async () => {
+            const { setupSsh } = await import("./ssh.js");
+
+            setupSsh();
+
+            const config = readFileSync(
+                join(home, ".pollinations", "ssh", "config"),
+                "utf8",
+            );
+            // ssh skips the block for names that could break the quoting.
+            expect(config).toContain(`Host *.polli "!*'*" !*!*`);
+            const host = '$(echo a)`echo b`;echo c|"\\x.polli';
+            const command = config
+                .match(/ProxyCommand (.*)/)?.[1]
+                .replace("%h", () => host);
+            const args = execFileSync(
+                "sh",
+                ["-c", `exec printf '%s\\n' ${command}`],
+                { encoding: "utf8" },
+            );
+            expect(args.split("\n").slice(-5)).toEqual([
+                "sandbox",
+                "proxy",
+                "--",
+                host,
+                "",
+            ]);
+        },
+    );
+
     it("doesn't share connections when the socket path would be too long", async () => {
         const long = join(home, "a-long-company-managed-account-name");
         mkdirSync(join(long, ".pollinations", "ssh"), { recursive: true });
@@ -430,7 +463,9 @@ describe("ssh connections", () => {
         vi.spyOn(process.stdin, "destroy").mockReturnValue(process.stdin);
         const { proxy } = await import("./ssh.js");
 
-        await proxy("box1.polli");
+        // Windows' own ssh runs ProxyCommand without a shell, which leaves
+        // the quotes around %h in place.
+        await proxy("'box1.polli'");
 
         expect(calls).toEqual([
             "https://gen.pollinations.ai/alpha/e2b/sandboxes/box1/connect",

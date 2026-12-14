@@ -112,7 +112,9 @@ async function runAsRoot(
 
 // Pipes stdin and stdout to sshd in the sandbox; ssh runs this per connection.
 export async function proxy(host: string) {
-    const id = host.replace(/\.polli$/, "");
+    // Windows' own ssh starts ProxyCommand without a shell, so it passes on
+    // the quotes around %h.
+    const id = host.replace(/^'(.*)'$/, "$1").replace(/\.polli$/, "");
     // E2B's IDs, or Azure's UUIDs.
     if (!/^[a-z0-9-]+$/.test(id)) {
         fail(`Expected <sandbox-id>.polli, got "${host}"`);
@@ -164,38 +166,6 @@ export async function proxy(host: string) {
     });
 }
 
-// ssh before 9.6 hands any host name, such as one from a git URL, to
-// ProxyCommand (CVE-2023-51385). On POSIX a shell runs it, so %h goes in single
-// quotes and the Host line skips names that contain one. Windows starts it
-// without a shell; "--" keeps a name split by a quote from becoming an option.
-const QUOTE = process.platform === "win32" ? '"' : "'";
-
-export function sshConfig(polli: string): string {
-    return [
-        "# Written by `polli sandbox ssh-config`.",
-        `Host *.polli "!*'*"`,
-        "    User user",
-        `    IdentityFile "${SSH_KEY}"`,
-        "    IdentitiesOnly yes",
-        `    UserKnownHostsFile "${join(SSH_DIR, "known_hosts")}"`,
-        "    StrictHostKeyChecking accept-new",
-        // Gen serves sandbox ports on Cloudflare, which closes a
-        // WebSocket after 100 seconds without data.
-        "    ServerAliveInterval 30",
-        `    ProxyCommand ${polli} sandbox proxy -- ${QUOTE}%h${QUOTE}`,
-        // Later ssh, scp and rsync reuse the first connection, up to 10
-        // minutes after it ends.
-        ...(SHARES_CONNECTIONS
-            ? [
-                  "    ControlMaster auto",
-                  `    ControlPath "${join(homedir(), ".ssh", "polli-%C")}"`,
-                  "    ControlPersist 10m",
-              ]
-            : []),
-        "",
-    ].join("\n");
-}
-
 // A config written by a Windows editor ends its lines with \r\n, and split("\n")
 // would keep the \r, so the same Include line would be added on every run.
 export function hasSshInclude(current: string): boolean {
@@ -218,9 +188,37 @@ export function setupSsh() {
         ]);
     }
     // Absolute paths, so editors that start ssh without the shell's PATH work.
+    const polli = `"${process.execPath}" "${realpathSync(process.argv[1])}"`;
     writeFileSync(
         SSH_CONFIG,
-        sshConfig(`"${process.execPath}" "${realpathSync(process.argv[1])}"`),
+        [
+            "# Written by `polli sandbox ssh-config`.",
+            // ssh before 9.6 hands any host name, such as one from a git URL,
+            // to ProxyCommand (CVE-2023-51385), which a shell runs (also Git
+            // for Windows' ssh). Single quotes keep %h literal, so skip names
+            // with a quote, or with "!", which tcsh expands even inside them.
+            // "--" stops a name split by Windows' parsing becoming an option.
+            `Host *.polli "!*'*" !*!*`,
+            "    User user",
+            `    IdentityFile "${SSH_KEY}"`,
+            "    IdentitiesOnly yes",
+            `    UserKnownHostsFile "${join(SSH_DIR, "known_hosts")}"`,
+            "    StrictHostKeyChecking accept-new",
+            // Gen serves sandbox ports on Cloudflare, which closes a
+            // WebSocket after 100 seconds without data.
+            "    ServerAliveInterval 30",
+            `    ProxyCommand ${polli} sandbox proxy -- '%h'`,
+            // Later ssh, scp and rsync reuse the first connection, up to 10
+            // minutes after it ends.
+            ...(SHARES_CONNECTIONS
+                ? [
+                      "    ControlMaster auto",
+                      `    ControlPath "${join(homedir(), ".ssh", "polli-%C")}"`,
+                      "    ControlPersist 10m",
+                  ]
+                : []),
+            "",
+        ].join("\n"),
     );
     const current = existsSync(USER_SSH_CONFIG)
         ? readFileSync(USER_SSH_CONFIG, "utf8")

@@ -179,8 +179,10 @@ export function attachRouteHealth(models, routeStats) {
             sorted.find(
                 (route) =>
                     !route.fallback_used &&
-                    !(route.provider === "pollinations" &&
-                        (!route.model_used || route.model_used === "undefined")),
+                    !(
+                        route.provider === "pollinations" &&
+                        (!route.model_used || route.model_used === "undefined")
+                    ),
             ) ?? null;
         return { ...model, routes: sorted, primaryRoute };
     });

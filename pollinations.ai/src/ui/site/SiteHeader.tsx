@@ -17,6 +17,7 @@ import {
     SocialCount,
     StarIcon,
     TabButton,
+    XIcon,
 } from "@pollinations/ui";
 import polliLockupBlack from "@pollinations/ui/brand/polli/polli-lockup-horizontal-black.png";
 import polliLockupWhite from "@pollinations/ui/brand/polli/polli-lockup-horizontal-white.png";
@@ -169,6 +170,7 @@ function DiscordLiveButton({ online }: { online: number | null }) {
 
 export function SiteHeader() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [hasFocus, setHasFocus] = useState(false);
     const { data: repoStars } = useRepoStars();
     const displayedRepoStars =
         repoStars === null ? null : formatCount(repoStars);
@@ -181,11 +183,17 @@ export function SiteHeader() {
         select: (state) => state.location.pathname,
     });
 
-    // The header must not slide away while its own menu is open.
-    const hidden = scrolledAway && !mobileMenuOpen;
+    // A translated header can still receive keyboard focus. Keep its focused
+    // controls visible, just as when the mobile drawer is open.
+    const hidden = scrolledAway && !mobileMenuOpen && !hasFocus;
 
     return (
         <header
+            onFocusCapture={() => setHasFocus(true)}
+            onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget))
+                    setHasFocus(false);
+            }}
             className={`site-header pointer-events-none fixed inset-x-0 top-0 z-30 bg-transparent py-4 transition-transform duration-300 min-[880px]:pointer-events-auto min-[880px]:sticky sm:py-5 motion-reduce:transition-none ${
                 hidden ? "-translate-y-full" : "translate-y-0"
             }`}
@@ -268,26 +276,33 @@ export function SiteHeader() {
                             contentClassName="w-[min(18.75rem,78vw)]"
                         >
                             <div className="flex min-h-0 flex-1 flex-col gap-3 p-3.5">
-                                {/* Polli and the name, as on Enter. No close
-                                    button: tapping outside or Escape closes
-                                    the drawer. */}
-                                <Link
-                                    to="/"
-                                    onClick={() => setMobileMenuOpen(false)}
-                                    aria-label="pollinations.ai home"
-                                    className="flex shrink-0 px-2"
-                                >
-                                    <img
-                                        src={polliLockupBlack}
-                                        alt=""
-                                        className="h-auto w-full max-w-60 [.dark_&]:hidden"
-                                    />
-                                    <img
-                                        src={polliLockupWhite}
-                                        alt=""
-                                        className="hidden h-auto w-full max-w-60 [.dark_&]:block"
-                                    />
-                                </Link>
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <Link
+                                        to="/"
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        aria-label="pollinations.ai home"
+                                        className="flex min-w-0 flex-1 px-2"
+                                    >
+                                        <img
+                                            src={polliLockupBlack}
+                                            alt=""
+                                            className="h-auto w-full max-w-60 [.dark_&]:hidden"
+                                        />
+                                        <img
+                                            src={polliLockupWhite}
+                                            alt=""
+                                            className="hidden h-auto w-full max-w-60 [.dark_&]:block"
+                                        />
+                                    </Link>
+                                    <IconButton
+                                        variant="ghost"
+                                        size="md"
+                                        aria-label="Close menu"
+                                        onClick={() => setMobileMenuOpen(false)}
+                                    >
+                                        <XIcon />
+                                    </IconButton>
+                                </div>
                                 <nav
                                     id="mobile-site-menu"
                                     className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto"

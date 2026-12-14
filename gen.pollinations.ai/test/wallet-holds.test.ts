@@ -581,7 +581,7 @@ describe("text requests through the gateway", () => {
                 }
                 if (
                     new URL(req.url).hostname !==
-                    "myceli-prod-eastus.openai.azure.com"
+                    "myceli-classic-eastus2.openai.azure.com"
                 )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);

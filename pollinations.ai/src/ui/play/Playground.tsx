@@ -73,6 +73,7 @@ import {
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
+import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
 import { API_BASE_URL, ENTER_URL } from "../../config";
 import {
     type AudioCatalogMetadata,
@@ -85,6 +86,7 @@ import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
+    selectTaskDraft,
     type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
@@ -103,9 +105,11 @@ import { MediaModelOption } from "./MediaModelOption";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
+    resolveVisualSeed,
 } from "./media-model-settings";
 import {
     audioConstraintError,
+    audioFilesForModelSwitch,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -1427,9 +1431,7 @@ export function Playground({
                 image ??
                 visibleModels.find(
                     (model) =>
-                        model.category === "image" &&
-                        (model.outputFormats?.gif ||
-                            model.outputFormats?.svg?.mode === "native"),
+                        model.category === "image" && model.outputFormats?.gif,
                 ) ??
                 visibleModels.find((model) => model.category === "image");
             setParams((previous) => ({
@@ -1718,7 +1720,7 @@ export function Playground({
         : {};
     // A blank field sends the shown random seed. It changes only after a
     // success, so resending a failed run reuses the same generation and cache.
-    const requestSeed = Number(seed) || autoSeed;
+    const requestSeed = resolveVisualSeed(seed, autoSeed);
     // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
@@ -1838,18 +1840,17 @@ export function Playground({
             videoReferences: referenceQueue,
             audioFiles,
         };
-        const draft = taskDrafts.current[next.id];
-        const saved =
-            !modelId || draft?.params.model === modelId ? draft : undefined;
+        const restored = selectTaskDraft(
+            taskDrafts.current[next.id],
+            next.id,
+            next.workspace.category,
+            modelId,
+        );
         linkedModelRef.current = "";
-        setParams({
-            ...(saved?.params ?? { model: modelId }),
-            task: saved || modelId ? next.id : undefined,
-            tab: next.workspace.category,
-        });
-        setReferenceImages(saved?.referenceImages ?? []);
-        setReferenceQueue(saved?.videoReferences ?? []);
-        setAudioFiles(saved?.audioFiles ?? []);
+        setParams(restored.params);
+        setReferenceImages(restored.referenceImages);
+        setReferenceQueue(restored.videoReferences);
+        setAudioFiles(restored.audioFiles);
     }
 
     function selectModel(model: PlaygroundModel, filter?: string) {
@@ -1905,7 +1906,9 @@ export function Playground({
             sound: undefined,
             ...selection,
         }));
-        setAudioFiles([]);
+        setAudioFiles((files) =>
+            audioFilesForModelSwitch(files, task.id, model.inputModalities),
+        );
         setReferenceQueue([]);
     }
 
@@ -1950,12 +1953,7 @@ export function Playground({
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.set({
-            running: activeCategory,
-            error: null,
-            result: null,
-            notice: null,
-        });
+        runStore.start(activeCategory);
         // Resending the identical request joins the generation still running
         // or returns its cached file, so a reconnect is billed once.
         const reconnecting = async <T,>(send: () => Promise<T>) => {
@@ -2447,7 +2445,9 @@ export function Playground({
                                         }
                                         detail={
                                             cost === "Free"
-                                                ? "This model is free to use."
+                                                ? freeModelAccess(
+                                                      currentModel.paidOnly,
+                                                  )
                                                 : "Median cost of a successful paid request over the last 7 days. Your settings can change the price."
                                         }
                                         href={`${ENTER_URL}/models?${new URLSearchParams({ category: currentModel.category, q: currentModel.id })}`}
@@ -2936,7 +2936,7 @@ export function Playground({
                                                 <InfoTip
                                                     label="About seed"
                                                     tapEnabled
-                                                    content="A positive integer up to 2,147,483,647 (10 digits). Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
+                                                    content="A whole number from 0 to 2,147,483,647. Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
                                                 />
                                             </span>
                                         }
@@ -2948,7 +2948,7 @@ export function Playground({
                                             className="max-w-40"
                                             type="number"
                                             hideNumberSteppers
-                                            min={1}
+                                            min={0}
                                             max={2147483647}
                                             step={1}
                                             placeholder={String(autoSeed)}
@@ -3027,14 +3027,24 @@ export function Playground({
                             {busyVisual === activeCategory && (
                                 <BusyPlaceholder category={busyVisual} />
                             )}
-                            {result?.type === "image" && result.notice && (
-                                <Alert intent="advisory">{result.notice}</Alert>
-                            )}
-                            {result && (
-                                <ResultPanel
-                                    key={activeCategory}
-                                    result={result}
-                                />
+                            {!isGenerating && result && (
+                                <>
+                                    {error && (
+                                        <Text size="sm" tone="muted">
+                                            Last successful result
+                                        </Text>
+                                    )}
+                                    {result.type === "image" &&
+                                        result.notice && (
+                                            <Alert intent="advisory">
+                                                {result.notice}
+                                            </Alert>
+                                        )}
+                                    <ResultPanel
+                                        key={activeCategory}
+                                        result={result}
+                                    />
+                                </>
                             )}
                         </div>
                     )}

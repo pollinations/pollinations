@@ -37,11 +37,11 @@ Each character is one unique individual: there is only one Polli, one Monitor Ro
 
 The pollinations.ai bee MUST appear in every image, interacting with the scene.
 
-**Visual description (paste into every image prompt):**
+**Character reference (the image generator adds this description automatically)**
 {bee_character}
 
 - She should be doing something relevant to the scene (coding, flying, celebrating, painting, watering plants, etc.)
-- Give her a fun thematic accessory in every image — a tiny scarf, a little hat, headphones, wizard glasses, a tool belt, a painter's beret, etc. Match the accessory to the scene's theme.
+- Place a thematic prop beside her, such as a tool belt on a workbench. Keep her oval outline clear.
 - Keep her proportions consistent — never elongated or insect-like
 - Personality: observant, slightly above-it-all but warm. The one who notices things.
 
@@ -84,11 +84,10 @@ The pollinations.ai bee MUST appear in every image, interacting with the scene.
 - Flat corporate vectors or sterile grids
 - Realistic photos
 
-## Image Model: nanobanana-2-lite
+## Image prompts
 
-- CONTEXTUAL UNDERSTANDING — it gets nuance
-- TEXT IN IMAGES — use simple pixel-style text sparingly
-- High quality output
+- Describe what Polli is doing and where. Leave her appearance to the character reference.
+- Use simple pixel-style text sparingly.
 - Describe the STYLE explicitly in every prompt
 - Write prompts as flowing narrative scene descriptions, NOT keyword lists
 

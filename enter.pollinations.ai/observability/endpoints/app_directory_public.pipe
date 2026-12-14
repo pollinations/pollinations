@@ -38,7 +38,7 @@ SQL >
     {% if defined(platform) %}
     AND position(platform, {{String(platform)}}) > 0
     {% end %}
-    ORDER BY name ASC, web_url ASC, github_repository_url ASC, issue_url ASC
-    LIMIT {{Int32(limit, 1000)}} OFFSET {{Int32(offset, 0)}}
+    ORDER BY name ASC
+    LIMIT {{Int32(limit, 1000)}}
 
 TYPE endpoint

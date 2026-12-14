@@ -252,6 +252,20 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     assert.equal(actions.length, 3);
 });
 
+test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
+    const info = 'Unrecognized value for parameter "language": jp.';
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ error: { code: "badvalue", info } }),
+    );
+    const c = await client(t);
+    const result = await call(c, "search_entities", {
+        query: "cat",
+        language: "jp",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Unrecognized value.*jp/);
+});
+
 test("Wikidata counts only valued statements toward the per-property cap", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);
@@ -992,6 +1006,10 @@ test("missing full page and action API errors are not successful empty responses
     const c = await client(t);
     for (const [body, message] of [
         [{ query: { pages: [{ missing: true }] } }, /page not found/],
+        [
+            { query: { pages: [{ title: "Wikipedia:", invalid: true }] } },
+            /Invalid Wikipedia page title/,
+        ],
         [{ error: { info: "Please wait." } }, /Please wait/],
     ]) {
         mock.method(globalThis, "fetch", async () => Response.json(body));
@@ -1804,6 +1822,11 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
             published: { "date-parts": [[2020, 1, 2]] },
             created: { "date-parts": [[2026]] },
         },
+        {
+            DOI: "10.1000/null-issued",
+            issued: { "date-parts": [[null]] },
+            created: { "date-parts": [[2026]] },
+        },
     ];
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);
@@ -1817,7 +1840,7 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.notEqual(search.isError, true, JSON.stringify(search));
     assert.deepEqual(
         value(search).works.map((work) => work.published),
-        [null, "1984", "2020-01-02"],
+        [null, "1984", "2020-01-02", null],
     );
     const detail = await call(c, "crossref_work", {
         doi: "10.1000/unknown",
@@ -1925,4 +1948,76 @@ test("RFC section truncation distinguishes exact boundaries from omitted lines",
         assert.equal(result.content, section);
         assert.equal(result.truncated, true);
     }
+});
+
+test("rfc_section finds the indented subsection headings of older RFCs", () => {
+    const text = [
+        "1.  INTRODUCTION",
+        "",
+        "   1.1  The Internet Architecture ............. 6",
+        "",
+        "   1.1  The Internet Architecture",
+        "      This is described in Section",
+        "      1.2.  It has more.",
+        "",
+        "      1.1.1  Internet Hosts",
+        "",
+        '   1.2  "QUOTE" Command',
+        "",
+        "2.  LINK LAYER",
+        "",
+        "C. Constants",
+        "",
+        "    C.1 Global parameters",
+        "",
+        "    C.2 Area parameters",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1.1"), [5, 10]);
+    assert.deepEqual(read("1.1.1"), [9, 10]);
+    assert.deepEqual(read("1.2"), [11, 12]);
+    assert.deepEqual(read("1"), [1, 12]);
+    assert.deepEqual(read("C.1"), [17, 18]);
+    assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {
+    const text = [
+        "Appendix A.  Example Messages",
+        "Appendix A.1.  Addressing Examples",
+        "Appendix A.1.1.  Simple Addressing",
+        "First example.",
+        "Appendix A.1.2.  Mailboxes",
+        "Second example.",
+        "Appendix A.2.  Reply Messages",
+        "Reply example.",
+        "Appendix B.  Differences",
+    ].join("\n");
+    const parent = extractSection(text, { section: "A" });
+    assert.match(parent.content, /Reply example/);
+    assert.doesNotMatch(parent.content, /Appendix B/);
+    const subsection = extractSection(text, { section: "A.1" });
+    assert.match(subsection.content, /Second example/);
+    assert.doesNotMatch(subsection.content, /Appendix A\.2/);
+    assert.equal(subsection.truncated, false);
+    assert.equal(
+        extractSection(text, { section: "A.1", maxLines: 1 }).truncated,
+        true,
+    );
+});
+
+test("RFC sections recognize colon-delimited appendix titles", () => {
+    const text = [
+        "Appendix A: Example",
+        "A.1.  First example",
+        "Example text.",
+        "Appendix B: Another example",
+    ].join("\n");
+    const result = extractSection(text, { section: "A" });
+    assert.match(result.content, /Example text/);
+    assert.doesNotMatch(result.content, /Appendix B/);
+    assert.equal(result.truncated, false);
 });

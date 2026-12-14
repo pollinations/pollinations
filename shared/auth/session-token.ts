@@ -1,4 +1,5 @@
 import { jwtVerify, SignJWT } from "jose";
+import { STAGING_WORKERS } from "../public-urls.ts";
 
 // A short-lived bearer credential the Enter dashboard mints from its session
 // cookie, so the dashboard calls the public API like any other client instead
@@ -9,27 +10,50 @@ export const SESSION_TOKEN_PREFIX = "sess_";
 export const SESSION_TOKEN_TTL_SECONDS = 900;
 
 const SESSION_TOKEN_ISSUER = "enter.pollinations.ai";
-const SESSION_TOKEN_AUDIENCE = "pollinations-api";
 const MAX_CLOCK_SKEW_SECONDS = 5;
 
-function signingKey(secret: string) {
-    return new TextEncoder().encode(`pollinations-session-token:v1\0${secret}`);
+export type SessionTokenEnv = {
+    BETTER_AUTH_SECRET?: string;
+    ENVIRONMENT?: string;
+    BETTER_AUTH_URL?: string;
+};
+
+function sessionConfig(env: SessionTokenEnv) {
+    if (!env.BETTER_AUTH_SECRET || !env.ENVIRONMENT?.trim())
+        throw new Error("Missing session token configuration");
+
+    // Only Worker configuration selects the audience. Local Gen runs as
+    // "development", and the two staging accounts share the "staging" label.
+    let scope = env.ENVIRONMENT;
+    if (scope === "development") scope = "local";
+    if (
+        scope === "staging" &&
+        env.BETTER_AUTH_URL &&
+        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter
+    )
+        scope = "isolated-staging";
+    return {
+        audience: `pollinations-api:${scope}`,
+        key: new TextEncoder().encode(
+            `pollinations-session-token:v1\0${env.BETTER_AUTH_SECRET}`,
+        ),
+    };
 }
 
-export async function signSessionToken(opts: {
-    secret: string;
-    userId: string;
-    now?: number;
-}): Promise<string> {
-    const issuedAt = opts.now ?? Math.floor(Date.now() / 1000);
+export async function signSessionToken(
+    env: SessionTokenEnv,
+    userId: string,
+    issuedAt = Math.floor(Date.now() / 1000),
+): Promise<string> {
+    const { key, audience } = sessionConfig(env);
     const token = await new SignJWT({})
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer(SESSION_TOKEN_ISSUER)
-        .setAudience(SESSION_TOKEN_AUDIENCE)
-        .setSubject(opts.userId)
+        .setAudience(audience)
+        .setSubject(userId)
         .setIssuedAt(issuedAt)
         .setExpirationTime(issuedAt + SESSION_TOKEN_TTL_SECONDS)
-        .sign(signingKey(opts.secret));
+        .sign(key);
     return `${SESSION_TOKEN_PREFIX}${token}`;
 }
 
@@ -39,15 +63,16 @@ export async function signSessionToken(opts: {
  */
 export async function verifySessionToken(
     token: string,
-    secret: string,
+    env: SessionTokenEnv,
 ): Promise<string> {
+    const { key, audience } = sessionConfig(env);
     const { payload } = await jwtVerify(
         token.slice(SESSION_TOKEN_PREFIX.length),
-        signingKey(secret),
+        key,
         {
             algorithms: ["HS256"],
             issuer: SESSION_TOKEN_ISSUER,
-            audience: SESSION_TOKEN_AUDIENCE,
+            audience,
             clockTolerance: MAX_CLOCK_SKEW_SECONDS,
             typ: "JWT",
             requiredClaims: ["exp", "sub"],

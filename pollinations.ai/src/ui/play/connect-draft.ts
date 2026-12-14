@@ -10,6 +10,30 @@ type TabDraft<T> = {
 };
 export type ConnectDrafts<T = File> = Record<string, TabDraft<T>>;
 
+/** Reopen a saved task without carrying settings or files to a different model. */
+export function selectTaskDraft(
+    draft: TabDraft<File> | undefined,
+    taskId: string,
+    category: string,
+    modelId?: string,
+): TabDraft<File> {
+    const saved =
+        !modelId || draft?.params.model === modelId ? draft : undefined;
+    return {
+        params: {
+            ...(saved?.params ?? {
+                model: modelId,
+                prompt: draft?.params.prompt,
+            }),
+            task: saved || modelId ? taskId : undefined,
+            tab: category,
+        },
+        referenceImages: saved?.referenceImages ?? [],
+        videoReferences: saved?.videoReferences ?? [],
+        audioFiles: saved?.audioFiles ?? [],
+    };
+}
+
 type StoredFile = {
     bytes: ArrayBuffer;
     name: string;

@@ -40,6 +40,7 @@ describe("client table", () => {
             "gemini",
             "copilot",
             "windsurf",
+            "antigravity",
             "cline",
             "amp",
             "kiro",

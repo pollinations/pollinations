@@ -23,6 +23,8 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 // https://replicate.com/pricing (shared Nvidia L40S)
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
+// fal's mirelo-ai/sfx2.0 launch promo ends after 2026-12-13 (list $0.015/s).
+const MIRELO_SFX_PROMO_END = Date.parse("2026-12-14T00:00:00Z");
 
 // aspectRatio values these models accept; params.ts rejects the rest.
 const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
@@ -3572,9 +3574,14 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         // fal's price per returned second: $0.010 during Mirelo's launch
-        // promo, $0.015 from 2026-12-14. Charges use fal's reported seconds at
-        // its live endpoint price.
-        cost: { completionVideoSeconds: 0.01 },
+        // promo (through 2026-12-13), $0.015 after. Read the rate at request
+        // time so warm workers also quote the cutover. Charges use fal's
+        // reported seconds at its live endpoint price.
+        cost: {
+            get completionVideoSeconds() {
+                return Date.now() < MIRELO_SFX_PROMO_END ? 0.01 : 0.015;
+            },
+        },
         // The output keeps the source video's dimensions.
         resolutions: ["source"],
         title: "Mirelo SFX 2.0",

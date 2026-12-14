@@ -351,6 +351,28 @@ test("Rust short-name index paths and no stable release", async (t) => {
         "https://index.crates.io/3/a/abc",
     ]);
 });
+test("Rust crate names match with either separator", async (t) => {
+    let status = 404;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        const name = url.split("/").at(-1);
+        return ["async-trait", "clap_derive"].includes(name)
+            ? Response.json({ name, vers: "1.0.0", yanked: false, deps: [] })
+            : new Response("", { status });
+    });
+    const names = [];
+    for (const name of ["async_trait", "async-trait", "clap-derive"])
+        names.push((await lookup({ ecosystem: "crates", name })).name);
+    assert.deepEqual(names, ["async-trait", "async-trait", "clap_derive"]);
+    await assert.rejects(
+        lookup({ ecosystem: "crates", name: "no_such_crate" }),
+        /HTTP 404/,
+    );
+    status = 503;
+    await assert.rejects(
+        lookup({ ecosystem: "crates", name: "async_trait" }),
+        /HTTP 503/,
+    );
+});
 test("Rust stable versions can have hyphens in build metadata", async (t) => {
     t.mock.method(globalThis, "fetch", async () =>
         Response.json({

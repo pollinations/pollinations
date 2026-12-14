@@ -298,13 +298,27 @@ export async function lookup({ ecosystem, name, version }) {
     }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
-    const path =
-        lower.length < 3
-            ? `${lower.length}/${lower}`
-            : lower.length === 3
-              ? `3/${lower[0]}/${lower}`
-              : `${lower.slice(0, 2)}/${lower.slice(2, 4)}/${lower}`;
-    const releases = (await fetchText(`https://index.crates.io/${path}`))
+    const index = (crate) => {
+        const path =
+            crate.length < 3
+                ? `${crate.length}/${crate}`
+                : crate.length === 3
+                  ? `3/${crate[0]}/${crate}`
+                  : `${crate.slice(0, 2)}/${crate.slice(2, 4)}/${crate}`;
+        return fetchText(`https://index.crates.io/${path}`);
+    };
+    // crates.io treats - and _ as the same, but its index has only the
+    // published spelling. Rust code writes async-trait as async_trait.
+    const other = lower.includes("_")
+        ? lower.replaceAll("_", "-")
+        : lower.replaceAll("-", "_");
+    const releases = (
+        await index(lower).catch((error) => {
+            if (other === lower || !error.message.endsWith("HTTP 404"))
+                throw error;
+            return index(other);
+        })
+    )
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));

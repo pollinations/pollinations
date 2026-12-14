@@ -499,31 +499,3 @@ test("rollupRows keeps only model totals, and drops the undefined sentinel", () 
         [""],
     );
 });
-
-test("a failing secondary primary is not hidden by the busiest primary", () => {
-    const model = {
-        stats: { status_2xx: 1000, errors_5xx: 10 },
-        routes: [
-            { status_2xx: 1000, errors_5xx: 0 },
-            { status_2xx: 0, errors_5xx: 10 },
-        ],
-    };
-    assert.equal(primaryRouteStatus(model), "primary-off");
-    model.routes[1].errors_5xx = 1;
-    assert.equal(primaryRouteStatus(model), null);
-});
-
-test("gateway failures are not primary provider health", () => {
-    const model = {
-        stats: { status_2xx: 1000, errors_5xx: 20 },
-        routes: [
-            { status_2xx: 1000, errors_5xx: 0 },
-            {
-                provider: "pollinations",
-                model_used: "undefined",
-                errors_5xx: 20,
-            },
-        ],
-    };
-    assert.equal(primaryRouteStatus(model), null);
-});

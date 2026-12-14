@@ -5,6 +5,7 @@ import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
@@ -136,10 +137,13 @@ async function callFalH3API(
             message: `${title} returned an invalid submission`,
         });
     }
+    assertFalQueueUrl(submission.status_url, title);
+    assertFalQueueUrl(submission.response_url, title);
 
     while (true) {
         const statusResponse = await fetchUpstream(submission.status_url, {
             headers: authorization,
+            redirect: "manual",
             signal: AbortSignal.timeout(remainingTime(deadline, title)),
             errorLabel: `${title} status check failed`,
         });
@@ -165,6 +169,7 @@ async function callFalH3API(
 
     const resultResponse = await fetchUpstream(submission.response_url, {
         headers: authorization,
+        redirect: "manual",
         signal: AbortSignal.timeout(remainingTime(deadline, title)),
         errorLabel: `${title} result fetch failed`,
     });

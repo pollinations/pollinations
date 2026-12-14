@@ -12,6 +12,8 @@ const logOps = debug("pollinations:xai-video:ops");
 const XAI_VIDEO_URL = "https://api.x.ai/v1/videos";
 const POLL_INTERVAL_MS = 3000;
 const POLL_TIMEOUT_MS = 3 * 60 * 1000;
+const XAI_POLL_REQUEST_TIMEOUT_MS = 30_000;
+const XAI_MAX_ERROR_BODY_BYTES = 64 * 1024;
 
 interface XaiVideoStatus {
     status: "pending" | "done" | "expired" | "failed";
@@ -24,6 +26,38 @@ interface XaiVideoStatus {
     error?: { code?: string; message?: string };
 }
 
+async function readBoundedErrorBody(response: Response): Promise<string> {
+    if (!response.body) return "";
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            total += value.length;
+            if (total >= XAI_MAX_ERROR_BODY_BYTES) break;
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+    }
+    const text = new TextDecoder().decode(
+        chunks.length === 1 ? chunks[0] : concatChunks(chunks, total),
+    );
+    return text.slice(0, XAI_MAX_ERROR_BODY_BYTES);
+}
+
+function concatChunks(chunks: Uint8Array[], total: number): Uint8Array {
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return merged;
+}
+
 async function pollXaiVideo(
     requestId: string,
     apiKey: string,
@@ -34,6 +68,14 @@ async function pollXaiVideo(
     while (Date.now() < deadline) {
         const response = await fetch(url, {
             headers: { Authorization: `Bearer ${apiKey}` },
+            redirect: "manual",
+            signal: AbortSignal.timeout(XAI_POLL_REQUEST_TIMEOUT_MS),
+        }).catch((error) => {
+            throw UpstreamError.fromProvider(502, {
+                message: `xAI video poll failed: ${error instanceof Error ? error.message : String(error)}`,
+                requestUrl: new URL(url),
+                cause: error,
+            });
         });
         if (response.ok) {
             const result = (await response.json()) as XaiVideoStatus;
@@ -51,7 +93,7 @@ async function pollXaiVideo(
             response.status >= 400 &&
             response.status < 500
         ) {
-            const body = await response.text();
+            const body = await readBoundedErrorBody(response);
             throw UpstreamError.fromProvider(response.status, {
                 message: `xAI video poll failed: ${body}`,
                 responseBody: body,

@@ -20,7 +20,11 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import {
@@ -120,6 +124,8 @@ type RealtimeCacheUsage = {
 };
 type RealtimeBillingContext = {
     servingRoute?: { id: string; definition: ModelDefinition };
+    /** The provider's own ID for the session's connection. */
+    upstreamRequestId?: string;
     // Spread verbatim into the event, so an identity column added to UserData
     // reaches a realtime row without touching this file.
     identity: UserData & { userId: string };
@@ -166,7 +172,7 @@ async function connectOpenAIRealtime(
     userId: string,
     model: AzureRealtimeModelName,
     direct: boolean,
-): Promise<{ socket: WebSocket; deployment: string }> {
+): Promise<{ socket: WebSocket; deployment: string; requestId?: string }> {
     const route = REALTIME_ROUTES[model];
     const apiKey = c.env[direct ? "OPENAI_API_KEY" : route.apiKeyEnv];
     if (!apiKey) {
@@ -202,7 +208,11 @@ async function connectOpenAIRealtime(
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
         upstreamSocket.binaryType = "arraybuffer";
-        return { socket: upstreamSocket, deployment };
+        return {
+            socket: upstreamSocket,
+            deployment,
+            requestId: upstreamRequestId(response.headers),
+        };
     }
 
     await ensureUpstreamOk(response, endpoint);
@@ -818,6 +828,7 @@ function createRealtimeTrackingEvent(args: {
             args.tracking.servingRoute?.definition ??
             args.tracking.modelDefinition
         ).provider,
+        upstreamRequestId: args.tracking.upstreamRequestId,
         isBilledUsage: true,
         ...getPostDeductionBalances(args.payerBucket, args.balances),
         ...priceToEventParams(args.tracking.modelPriceDefinition),
@@ -1693,6 +1704,7 @@ export async function handleRealtimeWebSocket(
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
         );
         ({ socket: upstream, deployment } = result);
+        tracking.upstreamRequestId = result.requestId;
         if (candidate.id === directRoute && candidate.definition) {
             tracking.servingRoute = {
                 id: candidate.id,

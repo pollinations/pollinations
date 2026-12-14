@@ -11,6 +11,8 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { getLogger } from "@logtape/logtape";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
+    type AgentRunClaims,
+    MAX_AGENT_RUN_DEPTH,
     signAgentRunToken,
     verifyAgentRunToken,
 } from "@shared/auth/agent-run-token.ts";
@@ -3050,7 +3052,7 @@ describe("community endpoint helpers", () => {
                     userApiKey: "sk_user_key",
                     parentRequestId: "parent-request-id",
                     parentApiKeyId: "parent-key-id",
-                    parentRunExpiresAt,
+                    parentRun: { depth: 1, expiresAt: parentRunExpiresAt },
                 });
                 const nestedClaims = await verifyAgentRunToken(
                     String(nested.modelConfig?.authKey),
@@ -3069,6 +3071,40 @@ describe("community endpoint helpers", () => {
             expect(topLevelClaims.expiresAt - topLevelClaims.issuedAt).toBe(
                 AGENT_RUN_TOKEN_TTL_SECONDS,
             );
+        });
+
+        it("mints each nested agent call one level deeper and refuses past the limit", async () => {
+            const endpoint = endpointAgent();
+            const callAgent = (parentRun?: AgentRunClaims) =>
+                communityEndpointGatewayContext({
+                    endpoint,
+                    modelDefinition: communityModelDefinition(endpoint),
+                    requestData: {
+                        messages: [{ role: "user", content: "hi" }],
+                    },
+                    secret,
+                    portkeyGatewayUrl: "https://portkey.test",
+                    userApiKey: "sk_user_key",
+                    parentRequestId: "parent-request-id",
+                    parentApiKeyId: "parent-key-id",
+                    parentRun,
+                });
+
+            // A call with a regular key starts at depth 1; each call made
+            // with the previous hop's run token goes one level deeper.
+            let parentRun: AgentRunClaims | undefined;
+            for (let depth = 1; depth <= MAX_AGENT_RUN_DEPTH; depth++) {
+                const context = await callAgent(parentRun);
+                parentRun = await verifyAgentRunToken(
+                    String(context.modelConfig?.authKey),
+                    secret,
+                );
+                expect(parentRun.depth).toBe(depth);
+            }
+            await expect(callAgent(parentRun)).rejects.toMatchObject({
+                status: 400,
+                message: `Agents can call other agents at most ${MAX_AGENT_RUN_DEPTH} levels deep`,
+            });
         });
 
         // The complement of the test above, and the reason an agent listing

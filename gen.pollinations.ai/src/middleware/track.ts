@@ -20,13 +20,15 @@ import {
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
-import type { ErrorVariables } from "@shared/error.ts";
+import type { ErrorVariables, UpstreamHeaders } from "@shared/error.ts";
 import {
     errorCategory,
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
+    upstreamRequestId,
 } from "@shared/error.ts";
 import {
     getTinybirdDatasourceIngestUrl,
@@ -142,6 +144,8 @@ type ResponseTrackingData = {
     isFinal?: boolean;
     modelUsed?: string;
     modelProviderUsed?: string;
+    /** The provider's own ID for the call, when it sent one. */
+    upstreamRequestId?: string;
     usage?: Usage;
     cost?: UsageCost;
     price?: UsagePrice;
@@ -176,6 +180,8 @@ export type TrackVariables = {
         /** Ordered upstream calls; one is marked when it settles the request. */
         attempts: FallbackAttempt[];
     };
+    /** The provider's own ID for the call that settled the request. */
+    upstreamRequestId?: string;
 };
 
 export type TrackEnv = {
@@ -330,6 +336,14 @@ export const track = (eventType: EventType) =>
 
         await next();
 
+        // Audio and embeddings handlers return only a Response, so they pass
+        // the provider's ID on an internal header.
+        const headerRequestId = c.res.headers.get(UPSTREAM_REQUEST_ID_HEADER);
+        if (headerRequestId) {
+            c.set("upstreamRequestId", headerRequestId);
+            c.header(UPSTREAM_REQUEST_ID_HEADER, undefined);
+        }
+
         // Detached execution already tracked the provider failure. The outer
         // caller only receives that captured result and must not emit it again.
         if (c.var.track.detachedExecutionTracked) return;
@@ -433,6 +447,9 @@ export const track = (eventType: EventType) =>
                                 modelProviderUsed:
                                     attempt.candidate.definition?.provider ??
                                     requestTracking.modelProvider,
+                                upstreamRequestId: errorUpstreamRequestId(
+                                    attempt.error,
+                                ),
                             },
                             errorTracking: collectErrorData(
                                 status,
@@ -475,7 +492,12 @@ export const track = (eventType: EventType) =>
                               modelUsed: undefined,
                               modelProviderUsed: "pollinations",
                           }
-                        : tracked;
+                        : {
+                              ...tracked,
+                              upstreamRequestId:
+                                  c.var.upstreamRequestId ??
+                                  errorUpstreamRequestId(c.get("error")),
+                          };
                 if (responseTracking.cacheHit) return;
                 // trackResponse consumes SSE text and the JSON bodies it reads
                 // (not timestamped TTS), so for those endTime marks actual
@@ -1276,6 +1298,14 @@ function finishReasonError(
 
 // The fallback loop reports the served candidate as "config.targets[N]" via
 // x-fallback-target. A fallback fired whenever N is not the primary index 0.
+/** A failed provider call keeps its response headers on the error. */
+function errorUpstreamRequestId(error: unknown): string | undefined {
+    return upstreamRequestId(
+        (error as { upstreamHeaders?: UpstreamHeaders } | undefined)
+            ?.upstreamHeaders,
+    );
+}
+
 function parseFallbackUsed(response: Response): boolean {
     const target = response.headers.get(FALLBACK_TARGET_HEADER);
     if (!target) return false;
@@ -1554,6 +1584,7 @@ function createTrackingEvent({
         privateRoute,
         modelProviderUsed:
             responseTracking.modelProviderUsed ?? requestTracking.modelProvider,
+        upstreamRequestId: responseTracking.upstreamRequestId,
         costVariant: responseTracking.costVariant,
         fallbackUsed: responseTracking.fallbackUsed,
         isFinal: responseTracking.isFinal ?? true,

@@ -186,14 +186,17 @@ export async function callKlingVideoAPI(
 
     const operation = isImageToVideo ? "image-to-video" : "text-to-video";
     const azure = model === "kwaivgi/kling-v3.0-pro:azure";
-    const resultResponse = azure
+    const { response: resultResponse, requestId } = azure
         ? await runAzureFalVideo(
               "Fal-Kling-V3-Pro",
               "kling/v3/pro",
               operation,
               requestBody,
           )
-        : await generateFalKling(model, operation, requestBody);
+        : {
+              response: await generateFalKling(model, operation, requestBody),
+              requestId: undefined,
+          };
     const result = await readJson<KlingResult>(
         resultResponse,
         "Kling returned an invalid result",
@@ -247,6 +250,7 @@ export async function callKlingVideoAPI(
                     ? { completionAudioSeconds: billedSeconds }
                     : {}),
             },
+            upstreamRequestId: requestId,
         },
     };
 }

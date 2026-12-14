@@ -70,12 +70,7 @@ export default defineConfig({
                 ? {
                       name: "isolated-staging",
                       renderChunk: previewLinks,
-                      transformIndexHtml(html) {
-                          return previewLinks(html).replace(
-                              "<body>",
-                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging · Generation incurs real provider costs <form method="post" action="/auth/logout" style="display:inline;margin-left:10px"><button style="text-decoration:underline" type="submit">Sign out of staging</button></form></aside>',
-                          );
-                      },
+                      transformIndexHtml: previewLinks,
                   }
                 : cloudflare()),
     ],

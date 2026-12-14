@@ -1,4 +1,5 @@
 import { AuthModalLoading } from "@pollinations/ui/auth";
+import { StagingBar } from "@shared/staging-bar.tsx";
 import { useRouterState } from "@tanstack/react-router";
 import { config } from "../../config.ts";
 import { PageLoading } from "./dashboard-loading.tsx";
@@ -54,6 +55,7 @@ export function DashboardPending() {
         ) : (
             <AuthModalLoading
                 title="Staging test account"
+                subject={<StagingBar />}
                 message="Checking your session…"
             />
         );

@@ -65,6 +65,7 @@ export type PollinationsAuthConfig = {
     clientId: string;
     sessionSecret: string;
     allowTeam?: boolean;
+    additionalLogoutOrigin?: string;
     baseUrl?: string;
     fetch?: typeof fetch;
 };
@@ -513,7 +514,12 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     status: 405,
                     headers: { Allow: "POST" },
                 });
-            if (request.headers.get("Origin") !== url.origin)
+            const origin = request.headers.get("Origin");
+            if (
+                !origin ||
+                (origin !== url.origin &&
+                    origin !== config.additionalLogoutOrigin)
+            )
                 return new Response(null, { status: 403 });
             const headers = new Headers({ "Cache-Control": "no-store" });
             headers.append(

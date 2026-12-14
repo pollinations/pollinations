@@ -24,6 +24,38 @@ await check(login, 403, { method: "POST", headers: { Origin: gen } });
 await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
+    const site = new URL(gate).origin;
+    for (const origin of [site, enter, gen, "null"]) {
+        const allowed = origin === site || origin === enter;
+        const post = { method: "POST", headers: { Origin: origin } };
+        const logout = await check(
+            `${enter}/auth/logout`,
+            allowed ? 200 : 403,
+            post,
+        );
+        if (allowed) {
+            assert.ok(
+                logout.headers
+                    .getSetCookie()
+                    .some(
+                        (cookie) =>
+                            cookie.includes("session_token=;") &&
+                            cookie.includes("Max-Age=0"),
+                    ),
+            );
+            assert.ok(
+                (await logout.text()).includes(`action="${site}/auth/logout"`),
+            );
+        } else {
+            assert.ok(!logout.headers.has("set-cookie"));
+        }
+        const team = await check(
+            `${site}/auth/logout`,
+            allowed ? 303 : 403,
+            post,
+        );
+        assert.equal(team.headers.has("set-cookie"), allowed);
+    }
     for (const [next, path] of [
         ["/keys", "/keys"],
         ["//example.org", "/account"],

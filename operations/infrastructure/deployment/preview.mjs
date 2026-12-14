@@ -23,6 +23,54 @@ const routes = {
 const gate = "https://pollinations.dev/auth/enter";
 const passPrefix = "__Secure-staging_enter=";
 
+// Each host must clear its own session. Sign out of Enter first, even if
+// the 60-second team pass has expired. Never forward cookies between hosts.
+async function signOutOfStaging(request, env, ctx, headers) {
+    const site = new URL(gate).origin;
+    const origin = request.headers.get("Origin");
+    if (origin !== site && origin !== env.BETTER_AUTH_URL)
+        return new Response(null, { status: 403, headers });
+
+    const result = await worker.fetch(
+        new Request(`${env.BETTER_AUTH_URL}/api/auth/sign-out`, {
+            method: "POST",
+            headers: {
+                Cookie: request.headers.get("Cookie") ?? "",
+                Origin: env.BETTER_AUTH_URL,
+                "Content-Type": "application/json",
+            },
+            body: "{}",
+        }),
+        env,
+        ctx,
+    );
+    await result.body?.cancel();
+    const responseHeaders = new Headers(headers);
+    for (const cookie of result.headers.getSetCookie())
+        responseHeaders.append("Set-Cookie", cookie);
+
+    // A cross-origin 307 would lose the Origin the team gate validates.
+    const nonce = crypto.randomUUID();
+    responseHeaders.set("Content-Type", "text/html; charset=utf-8");
+    responseHeaders.set("Referrer-Policy", "strict-origin");
+    responseHeaders.set(
+        "Content-Security-Policy",
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action ${site} 'self'`,
+    );
+    const action = result.ok ? `${site}/auth/logout` : "/auth/logout";
+    const message = result.ok
+        ? "Signing out of staging…"
+        : "Couldn’t sign out of staging. Please try again.";
+    return new Response(
+        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign out of staging</title>
+<body style="color-scheme:light dark;background:Canvas;color:CanvasText;display:grid;place-items:center;min-height:100dvh;margin:0;font:16px system-ui">
+<form method="post" action="${action}" style="text-align:center"><p>${message}</p>
+<button type="submit" style="font:inherit;padding:8px 16px;border-radius:20px;cursor:pointer">${result.ok ? "Continue" : "Try again"}</button></form>
+${result.ok ? `<script nonce="${nonce}">document.forms[0].submit()</script>` : ""}</body></html>`,
+        { status: result.ok ? 200 : 503, headers: responseHeaders },
+    );
+}
+
 async function dashboard(request, env, ctx, pass) {
     const url = new URL(request.url);
     if (url.origin !== env.BETTER_AUTH_URL) return;
@@ -38,6 +86,8 @@ async function dashboard(request, env, ctx, pass) {
         "X-Robots-Tag": "noindex, nofollow",
         "Referrer-Policy": "same-origin",
     };
+    if (pathname === "/auth/logout" && !search && request.method === "POST")
+        return signOutOfStaging(request, env, ctx, headers);
     const page = ["/", "/account", "/keys", "/error"].includes(pathname);
     if (request.method === "GET") {
         if (

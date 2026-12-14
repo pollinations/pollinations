@@ -141,15 +141,7 @@ function AccountPage() {
                 </Surface>
                 {config.isolatedStaging && (
                     <Text size="sm" tone="muted">
-                        You’ll stay signed in to the staging site.{" "}
-                        <InlineLink
-                            href="https://pollinations.dev/"
-                            tone="quiet"
-                            external={false}
-                            className="whitespace-nowrap"
-                        >
-                            Back to staging
-                        </InlineLink>
+                        You’ll keep your team access to staging.
                     </Text>
                 )}
             </Section>

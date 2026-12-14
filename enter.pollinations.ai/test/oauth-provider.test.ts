@@ -386,6 +386,30 @@ test("keeps the staging website private and refuses alternate origins", async ()
     ).toBe(503);
 });
 
+test("only the staging site and Enter can submit the team logout form", async () => {
+    for (const origin of [
+        stagingOrigin,
+        enterOrigin,
+        "https://gen.pollinations.dev",
+        "https://enter.pollinations.dev.example.org",
+        "null",
+        undefined,
+    ]) {
+        const response = await gate("/auth/logout", {
+            method: "POST",
+            headers: origin ? { Origin: origin } : {},
+        });
+        const allowed = origin === stagingOrigin || origin === enterOrigin;
+        expect(response.status).toBe(allowed ? 303 : 403);
+        expect(response.headers.has("Set-Cookie")).toBe(allowed);
+        if (allowed) expect(response.headers.get("Location")).toBe("/");
+    }
+    expect(
+        (await gate("/auth/logout", { headers: { Origin: enterOrigin } }))
+            .status,
+    ).toBe(405);
+});
+
 test("requires a team session for Enter and restricts renewal to its exact origin", async () => {
     const page = await gate("/auth/enter?next=keys");
     expect(await page.text()).toContain("/_gate/login.js");

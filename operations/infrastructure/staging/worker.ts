@@ -89,6 +89,7 @@ export async function stagingRequest(
         ...config,
         clientId: STAGING_GATE.clientId,
         allowTeam: true,
+        additionalLogoutOrigin: STAGING_WORKERS.enter,
     });
     const response = await auth.handle(request);
     if (response) {
@@ -188,6 +189,9 @@ export async function stagingRequest(
             new Request(url, { method: request.method }),
         );
         const page = new Response(asset.body, asset);
+        // Preserve the site's strict-origin-when-cross-origin policy so Enter
+        // can validate the Origin of the cross-host logout form.
+        headers.delete("Referrer-Policy");
         headers.delete("Content-Security-Policy");
         for (const [name, value] of headers) page.headers.set(name, value);
         page.headers.delete("Access-Control-Allow-Origin");

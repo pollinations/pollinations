@@ -1,7 +1,9 @@
 import { InlineLink, OutageNotice } from "@pollinations/ui";
 import { AuthFlowLayout } from "@pollinations/ui/auth";
+import { StagingBar } from "@shared/staging-bar.tsx";
 import type { ComponentProps } from "react";
 import { authClient } from "../../auth.ts";
+import { config } from "../../config.ts";
 import {
     type AccountBalance,
     useAccountBalance,
@@ -147,6 +149,7 @@ export function AuthFlowScreen({
                 ) : undefined
             }
         >
+            {config.isolatedStaging && <StagingBar />}
             {outage && <OutageNotice retrying />}
             {children}
         </AuthFlowLayout>

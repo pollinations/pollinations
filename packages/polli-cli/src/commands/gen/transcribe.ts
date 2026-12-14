@@ -35,7 +35,17 @@ export function createTranscribeCommand() {
                     body: formData,
                 });
 
-                const data = (await res.json()) as { text: string };
+                const data: unknown = await res.json();
+                if (
+                    typeof data !== "object" ||
+                    data === null ||
+                    !("text" in data) ||
+                    typeof data.text !== "string"
+                ) {
+                    throw new Error(
+                        'Transcription response is missing a string "text" field',
+                    );
+                }
 
                 if (getOutputMode() === "json") {
                     printResult(data);

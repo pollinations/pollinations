@@ -1345,7 +1345,7 @@ export interface ModelInfo {
     required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
-    /** The only `aspectRatio` values the model accepts. Omission means unspecified. */
+    /** Selectable `aspectRatio` values. An empty list means source-controlled. Omission means unspecified. Other inputs may be mapped to these shapes. */
     aspect_ratios?: string[];
     /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
     sizes?: string[];

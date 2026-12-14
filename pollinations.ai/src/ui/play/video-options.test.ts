@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { getImageModelsInfo } from "../../../../shared/registry/model-info";
-import { videoOptions, videoReferenceOptions } from "./video-options";
+import {
+    videoDurationMode,
+    videoOptions,
+    videoReferenceOptions,
+} from "./video-options";
 
 const ratios = new Map(
     getImageModelsInfo().map((model) => [model.name, model.aspect_ratios]),
@@ -11,6 +15,20 @@ function catalogOptions(id: string, capabilities: string[]) {
 }
 
 describe("video controls", () => {
+    it("gets every video model's fixed choices from discovery", () => {
+        for (const model of getImageModelsInfo()) {
+            if (model.category !== "video") continue;
+            expect(model.aspect_ratios, model.name).toBeDefined();
+            const { ratios } = catalogOptions(
+                model.name,
+                model.video_capabilities ?? [],
+            );
+            expect(ratios.filter(Boolean), model.name).toEqual(
+                model.aspect_ratios,
+            );
+        }
+        expect(videoOptions("unknown", []).ratios).toEqual([]);
+    });
     it("respects source-controlled ratios and ignores a default outside the catalog", () => {
         const id = "alibaba/wan-3.0";
         expect(videoOptions(id, [], []).ratios).toEqual([]);
@@ -35,7 +53,7 @@ describe("video controls", () => {
     });
     it("exposes Seedance 2.5 Flash ratios and optional sound", () => {
         expect(
-            videoOptions("bytedance/seedance-2.5-flash", ["audio_output"]),
+            catalogOptions("bytedance/seedance-2.5-flash", ["audio_output"]),
         ).toEqual({
             ratios: ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
             defaultRatio: "",
@@ -75,21 +93,21 @@ describe("video controls", () => {
             "off",
         );
     });
-    it("offers only the ratios each handler accepts", () => {
-        expect(videoOptions("alibaba/wan-2.2-fast", []).ratios).toContain(
+    it("offers the fixed shapes each adapter supports", () => {
+        expect(catalogOptions("alibaba/wan-2.2-fast", []).ratios).toContain(
             "1:1",
         );
         expect(
             catalogOptions("black-forest-labs/flux-3-max", []).ratios,
         ).toContain("21:9");
         expect(
-            videoOptions("bytedance/seedance-1-pro-fast", []).ratios,
+            catalogOptions("bytedance/seedance-1-pro-fast", []).ratios,
         ).not.toContain("9:21");
-        expect(videoOptions("alibaba/happyhorse-1.1", []).ratios).toContain(
+        expect(catalogOptions("alibaba/happyhorse-1.1", []).ratios).toContain(
             "9:21",
         );
         // Mirelo adds sound to a source video, so there is no ratio to pick.
-        expect(videoOptions("mirelo/sfx-2.0", []).ratios).toEqual([]);
+        expect(catalogOptions("mirelo/sfx-2.0", []).ratios).toEqual([]);
     });
     it("preselects 16:9 only where an unset ratio would render square", () => {
         for (const id of [
@@ -98,10 +116,10 @@ describe("video controls", () => {
             "alibaba/wan-3.0",
             "prunaai/p-video",
         ])
-            expect(videoOptions(id, []).defaultRatio).toBe("16:9");
+            expect(catalogOptions(id, []).defaultRatio).toBe("16:9");
         // These already render 16:9 without a ratio, so Auto stays the default.
         for (const id of ["google/veo-3.1-fast", "bytedance/seedance-2.5"])
-            expect(videoOptions(id, [])).toMatchObject({
+            expect(catalogOptions(id, [])).toMatchObject({
                 defaultRatio: "",
                 ratios: expect.arrayContaining([""]),
             });
@@ -140,8 +158,28 @@ describe("video controls", () => {
             expect(conflictsWithFrames("audio")).toBe(true);
         },
     );
+    it.each(["bytedance/seedance-2.0", "bytedance/seedance-2.5"])(
+        "lets %s choose duration only with a reference video and automatic shape",
+        (id) => {
+            expect(videoDurationMode(id, false)).toBeUndefined();
+            expect(videoDurationMode(id, true, "16:9")).toBeUndefined();
+            expect(videoDurationMode(id, true, "")).toBe("auto");
+            expect(videoDurationMode(id, true, "adaptive")).toBeDefined();
+        },
+    );
+    it("omits seconds for source-timed clips even before upload, while Mirelo accepts a cutoff", () => {
+        for (const id of [
+            "prunaai/p-video-2-pro-replace",
+            "prunaai/p-video-2-pro-lipsync",
+            "prunaai/p-video-upscale",
+        ]) {
+            expect(videoDurationMode(id, false), id).toBe("input");
+            expect(videoDurationMode(id, true), id).toBe("input");
+        }
+        expect(videoDurationMode("mirelo/sfx-2.0", true)).toBeUndefined();
+    });
     it("keeps Seedance ultrawide available", () => {
-        expect(videoOptions("bytedance/seedance-2.5", []).ratios).toContain(
+        expect(catalogOptions("bytedance/seedance-2.5", []).ratios).toContain(
             "21:9",
         );
     });

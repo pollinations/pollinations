@@ -1,26 +1,17 @@
 {
     "alibaba/happyhorse-1.1": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
-        "ratioPreset": "ultrawide-and-tall",
         "defaultRatio": "16:9"
     },
-    "alibaba/wan-2.2-fast": {
-        "reason": "Match the video adapter’s aspect ratios.",
-        "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
-        "ratioPreset": "basic"
-    },
     "alibaba/wan-2.7": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square. Reference mode stops at ten seconds.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/wanVideoModel.ts",
-        "ratioPreset": "standard",
-        "defaultRatio": "16:9",
-        "maxDurationWithReference": 10
+        "defaultRatio": "16:9"
     },
     "alibaba/wan-3.0": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square. Expose the optional soundtrack.",
+        "reason": "Start in landscape when omitted dimensions would yield a square. Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/alibabaVideoModel.ts",
-        "ratioPreset": "standard",
         "defaultRatio": "16:9",
         "soundToggleDefault": true
     },
@@ -35,40 +26,33 @@
         "soundToggleDefault": true
     },
     "bytedance/seedance-1-pro-fast": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
-        "ratioPreset": "ultrawide",
         "defaultRatio": "16:9"
     },
     "bytedance/seedance-2.0": {
-        "reason": "Match the video adapter’s aspect ratios. Expose the optional soundtrack.",
+        "reason": "Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/seedanceV2VideoModel.ts",
-        "ratioPreset": "ultrawide",
-        "soundToggleDefault": true,
-        "autoDurationWithReferenceVideo": true
+        "soundToggleDefault": true
     },
     "bytedance/seedance-2.0-fast": {
-        "reason": "Match the video adapter’s aspect ratios. Expose the optional soundtrack.",
+        "reason": "Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/seedanceV2VideoModel.ts",
-        "ratioPreset": "ultrawide",
         "soundToggleDefault": true
     },
     "bytedance/seedance-2.0-mini": {
-        "reason": "Match the video adapter’s aspect ratios. Expose the optional soundtrack.",
+        "reason": "Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/seedanceV2VideoModel.ts",
-        "ratioPreset": "ultrawide",
         "soundToggleDefault": true
     },
     "bytedance/seedance-2.5": {
-        "reason": "Match the video adapter’s aspect ratios. Expose the optional soundtrack.",
+        "reason": "Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/seedance25VideoModel.ts",
-        "ratioPreset": "ultrawide",
         "soundToggleDefault": true
     },
     "bytedance/seedance-2.5-flash": {
-        "reason": "Offer six ratio presets and enable optional sound by default.",
+        "reason": "Enable optional sound by default.",
         "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts, gen.pollinations.ai/src/image/params.ts",
-        "ratioPreset": "ultrawide",
         "soundToggleDefault": true
     },
     "bytedance/seedream-4.0": {
@@ -136,10 +120,9 @@
         "audioTask": "music-and-sound-effects"
     },
     "google/lyria-3.5": {
-        "reason": "Music length is guided by the prompt.",
+        "reason": "The speech endpoint also serves music generation.",
         "source": "gen.pollinations.ai/src/audio/lyria.ts",
-        "audioTask": "music-and-sound-effects",
-        "durationFromInput": true
+        "audioTask": "music-and-sound-effects"
     },
     "google/veo-3.1-fast": {
         "reason": "Expose the optional soundtrack.",
@@ -147,9 +130,8 @@
         "soundToggleDefault": false
     },
     "heygen/heygen-video-1": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
-        "ratioPreset": "ultrawide",
         "defaultRatio": "16:9"
     },
     "jaredpalmer/kev-4b": {
@@ -163,9 +145,8 @@
         "decisionQuestionTypes": ["noul", "choice", "score"]
     },
     "kandinskylab/kandinsky-6.0-lite": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square. Expose the optional soundtrack.",
+        "reason": "Start in landscape when omitted dimensions would yield a square. Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
-        "ratioPreset": "standard",
         "defaultRatio": "16:9",
         "soundToggleDefault": true
     },
@@ -195,11 +176,6 @@
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
         "decisionQuestionTypes": ["noul", "choice", "score"]
     },
-    "mirelo/sfx-2.0": {
-        "reason": "The input video determines the shape when adding sound.",
-        "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
-        "ratioPreset": "source"
-    },
     "openai/gpt-6-luna-decisions": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
@@ -210,32 +186,15 @@
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
         "decisionQuestionTypes": ["noul", "choice", "score"]
     },
-    "prunaai/p-image-edit": {
-        "reason": "Editing requires a source image on the shared image route.",
-        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "requiresImage": true
-    },
     "prunaai/p-video": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "ratioPreset": "standard",
         "defaultRatio": "16:9"
     },
-    "prunaai/p-video-2-pro-lipsync": {
-        "reason": "The input clip and soundtrack set the output shape and length.",
-        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "autoDurationWithReferenceVideo": true
-    },
     "prunaai/p-video-2-pro-replace": {
-        "reason": "The source video sets duration and aspect ratio. Its soundtrack is kept by default.",
+        "reason": "Keep the source soundtrack by default.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "autoDurationWithReferenceVideo": true,
         "soundToggleDefault": true
-    },
-    "prunaai/p-video-upscale": {
-        "reason": "The input clip sets duration and aspect ratio. The resolution picker sets the minimum target.",
-        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "autoDurationWithReferenceVideo": true
     },
     "respan/span-01-lite": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
@@ -243,11 +202,10 @@
         "decisionQuestionTypes": ["noul"]
     },
     "sonilo/sonilo-1.1-sfx": {
-        "reason": "Sound effects follow the input video’s length.",
+        "reason": "Group video sound effects with the audio tools.",
         "source": "gen.pollinations.ai/src/audio/sonilo.ts",
         "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects",
-        "durationFromInput": true
+        "audioTask": "music-and-sound-effects"
     },
     "stability-ai/stable-audio-3": {
         "reason": "The speech endpoint also serves music and sound generation.",
@@ -270,21 +228,18 @@
         "decisionQuestionTypes": ["noul", "choice", "score"]
     },
     "x-ai/grok-imagine-video": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
-        "ratioPreset": "standard",
         "defaultRatio": "16:9"
     },
     "x-ai/grok-imagine-video-1.5": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/xaiVideoModel.ts",
-        "ratioPreset": "standard",
         "defaultRatio": "16:9"
     },
     "x-ai/grok-imagine-video-1.5-lite": {
-        "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
-        "ratioPreset": "standard",
         "defaultRatio": "16:9"
     },
     "elevenlabs/eleven-multilingual-sts-v2": {

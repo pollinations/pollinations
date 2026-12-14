@@ -27,9 +27,15 @@ async function executeIsolated(normalizedCode, pollinationsMock = {}) {
         );
         const mod = await import(pathToFileURL(join(dir, "runner.mjs")).href);
         try {
-            return { result: await mod.run(pollinationsMock), error: undefined };
+            return {
+                result: await mod.run(pollinationsMock),
+                error: undefined,
+            };
         } catch (error) {
-            return { result: undefined, error: String(error?.message ?? error) };
+            return {
+                result: undefined,
+                error: String(error?.message ?? error),
+            };
         }
     } finally {
         rmSync(dir, { recursive: true, force: true });

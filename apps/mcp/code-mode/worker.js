@@ -4,18 +4,18 @@ import {
     normalizeCode,
 } from "@cloudflare/codemode";
 import {
-    BOUNDED_RUNNER,
-    cutAtCharacterBoundary,
-    MAX_RESULT_CHARS,
-    userModule,
-} from "./sandbox.js";
-import {
     createMcpHandler,
     McpServer,
     z,
 } from "../../../packages/mcp/src/server.js";
 import { discoveryTools } from "../../../packages/mcp/src/services/discoveryService.js";
 import { imageTools } from "../../../packages/mcp/src/services/imageService.js";
+import {
+    BOUNDED_RUNNER,
+    cutAtCharacterBoundary,
+    MAX_RESULT_CHARS,
+    userModule,
+} from "./sandbox.js";
 
 const MAX_CALLS = 4;
 const MAX_CODE_CHARS = 16_384;

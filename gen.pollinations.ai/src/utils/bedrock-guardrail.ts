@@ -2,6 +2,7 @@
  * AWS Bedrock Guardrails integration for request-input safety checks.
  */
 
+import { readResponseText } from "@shared/response-bytes.ts";
 import type { SafetyFeature } from "@shared/schemas/safety.ts";
 import {
     type BedrockCredentials,
@@ -98,6 +99,9 @@ export function resolveBedrockCredentials(
         : null;
 }
 
+export const BEDROCK_GUARDRAIL_TIMEOUT_MS = 10_000;
+export const MAX_SHIELD_RESPONSE_BYTES = 256 * 1024;
+
 export async function applyGuardrail(
     text: string | string[],
     source: "INPUT" | "OUTPUT",
@@ -113,7 +117,9 @@ export async function applyGuardrail(
             accessKeyId: env.accessKeyId,
             secretAccessKey: env.secretAccessKey,
         },
-        requestHandler: new FetchHttpHandler(),
+        requestHandler: new FetchHttpHandler({
+            requestTimeout: BEDROCK_GUARDRAIL_TIMEOUT_MS,
+        }),
     });
 
     return client.send(
@@ -125,6 +131,7 @@ export async function applyGuardrail(
                 text: { text: entry },
             })),
         }),
+        { abortSignal: AbortSignal.timeout(BEDROCK_GUARDRAIL_TIMEOUT_MS) },
     ) as Promise<BedrockResponse>;
 }
 
@@ -180,14 +187,29 @@ export async function checkShield(
             method: "POST",
             body,
             headers,
-            signal: AbortSignal.timeout(10_000),
+            redirect: "error",
+            signal: AbortSignal.timeout(BEDROCK_GUARDRAIL_TIMEOUT_MS),
         }),
     );
-    if (!result.ok) {
-        await result.body?.cancel();
-        throw new Error(`Bedrock inline checks returned HTTP ${result.status}`);
+    let response: InlineResponse;
+    try {
+        if (!result.ok) {
+            throw new Error(
+                `Bedrock inline checks returned HTTP ${result.status}`,
+            );
+        }
+        const raw = await readResponseText(
+            result,
+            MAX_SHIELD_RESPONSE_BYTES,
+            () =>
+                new Error(
+                    `Bedrock inline checks response exceeded ${MAX_SHIELD_RESPONSE_BYTES} bytes`,
+                ),
+        );
+        response = JSON.parse(raw) as InlineResponse;
+    } finally {
+        await result.body?.cancel().catch(() => {});
     }
-    const response = await result.json<InlineResponse>();
 
     const attackScores = SHIELD_CATEGORIES.map((category) =>
         severity(response.results?.promptAttack?.results, category),

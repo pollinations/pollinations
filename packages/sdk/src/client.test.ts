@@ -665,38 +665,63 @@ describe("Pollinations server-owned defaults", () => {
         expect(bodyOf(fetchMock.mock.calls[6]).voice).toBeUndefined();
     });
 
-    it("sends the speaker hint and returns typed diarized segments", async () => {
-        configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
-        const result = {
-            text: "Hello.",
-            segments: [
-                {
-                    type: "transcript.text.segment",
-                    id: "seg_001",
-                    speaker: "A",
-                    text: "Hello.",
-                    start: 0,
-                    end: 1,
-                },
-            ],
-        };
-        fetchMock.mockResolvedValue(makeResponse(result));
-        const audio = new Blob(["audio"], { type: "audio/wav" });
-        const options = {
-            responseFormat: "diarized_json",
-            speakersExpected: 2,
-        } as const;
+    it.each([
+        { type: "duration", seconds: 1 },
+        {
+            type: "tokens",
+            input_tokens: 20,
+            input_token_details: { audio_tokens: 18, text_tokens: 2 },
+            output_tokens: 3,
+            total_tokens: 23,
+        },
+    ])(
+        "sends the speaker hint and returns gateway diarization with $type usage",
+        async (usage) => {
+            configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
+            const result = {
+                task: "transcribe",
+                duration: 1,
+                text: "Hello.",
+                usage,
+                segments: [
+                    {
+                        type: "transcript.text.segment",
+                        id: "seg_001",
+                        speaker: "A",
+                        text: "Hello.",
+                        start: 0,
+                        end: 1,
+                    },
+                ],
+            };
+            fetchMock.mockResolvedValue(makeResponse(result));
+            const audio = new Blob(["audio"], { type: "audio/wav" });
+            const options = {
+                responseFormat: "diarized_json",
+                speakersExpected: 2,
+            } as const;
 
-        const direct = await newClient().transcribe(audio, options);
-        const helper = await transcribe(audio, options);
-        expect(direct.segments[0].speaker).toBe("A");
-        expect(helper.segments[0].speaker).toBe("A");
-        for (const [, request] of fetchMock.mock.calls) {
-            const form = request.body as FormData;
-            expect(form.get("response_format")).toBe("diarized_json");
-            expect(form.get("speakers_expected")).toBe("2");
-        }
-    });
+            const direct = await newClient().transcribe(audio, options);
+            const helper = await transcribe(audio, options);
+            for (const response of [direct, helper]) {
+                const task: "transcribe" = response.task;
+                const duration: number = response.duration;
+                const details =
+                    response.usage.type === "tokens"
+                        ? response.usage.total_tokens
+                        : response.usage.seconds;
+                expect(task).toBe("transcribe");
+                expect(duration).toBe(1);
+                expect(details).toBe(usage.type === "tokens" ? 23 : 1);
+                expect(response).toEqual(result);
+            }
+            for (const [, request] of fetchMock.mock.calls) {
+                const form = request.body as FormData;
+                expect(form.get("response_format")).toBe("diarized_json");
+                expect(form.get("speakers_expected")).toBe("2");
+            }
+        },
+    );
 
     it("omits an unset transcription model", async () => {
         const client = newClient();

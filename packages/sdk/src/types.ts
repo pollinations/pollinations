@@ -641,6 +641,21 @@ export interface TranscriptionResponse {
 
 /** Transcription response with speaker-labelled segments. */
 export interface TranscriptionDiarizedResponse extends TranscriptionResponse {
+    task: "transcribe";
+    /** Duration of the input audio in seconds. */
+    duration: number;
+    usage:
+        | { type: "duration"; seconds: number }
+        | {
+              type: "tokens";
+              input_tokens: number;
+              input_token_details: {
+                  audio_tokens: number;
+                  text_tokens: number;
+              };
+              output_tokens: number;
+              total_tokens: number;
+          };
     segments: Array<{
         type: "transcript.text.segment";
         id: string;

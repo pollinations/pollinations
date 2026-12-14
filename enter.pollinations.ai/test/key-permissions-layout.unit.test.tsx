@@ -228,6 +228,8 @@ describe("key permissions layout", () => {
         expect(models.body).toContain("Generate");
         expect(sandboxes.body).toContain("Run hosted sandboxes");
         expect(sandboxes.body).toContain("Sandboxes are in alpha");
+        expect(sandboxes.body).toContain("on your private Computer");
+        expect(sandboxes.body).toContain("Act on your connected accounts");
         expect(sandboxes.body).not.toContain("Manage keys, agents and models");
         expect(html).not.toContain(">Account access<");
         expect(html).not.toContain(">AI &amp; tools<");
@@ -263,18 +265,13 @@ describe("key permissions layout", () => {
 
     // Gen asks only sign-in keys for these grants, so an owner key's box
     // would do nothing.
-    it("offers Computer and Connectors only on sign-in keys", () => {
-        const computer = "on your private Computer";
-        const connectors = "Act on your connected accounts";
+    it("hides Computer and Connectors on owner keys", () => {
         const owner = renderToStaticMarkup(
             <Editor visiblePermissions={OWNER_KEY_PERMISSIONS} />,
         );
         expect(owner).toContain("Run hosted sandboxes");
         expect(owner).toContain("Manage keys, agents and models");
-        expect(owner).not.toContain(computer);
-        expect(owner).not.toContain(connectors);
-        const signIn = renderToStaticMarkup(<Editor />);
-        expect(signIn).toContain(computer);
-        expect(signIn).toContain(connectors);
+        expect(owner).not.toContain("on your private Computer");
+        expect(owner).not.toContain("Act on your connected accounts");
     });
 });

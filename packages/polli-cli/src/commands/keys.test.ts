@@ -286,6 +286,7 @@ describe("keys update", () => {
             { name: "bot", description: "nightly" },
         ],
         [["--all-models"], { allowedModels: null }],
+        [["--no-models"], { allowedModels: [] }],
         [["--budget", "5"], { pollenBudget: 5 }],
         [["--no-budget"], { pollenBudget: null }],
         [["--no-expiry"], { expiresAt: null }],
@@ -330,6 +331,10 @@ describe("keys update", () => {
         [
             "with both model options",
             ["update", "key-1", "--models", "text", "--all-models"],
+        ],
+        [
+            "with --no-models and --all-models",
+            ["update", "key-1", "--no-models", "--all-models"],
         ],
         [
             "with both expiry options",

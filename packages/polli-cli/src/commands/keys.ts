@@ -304,6 +304,7 @@ const update = addKeyLimitOptions(
         "--all-models",
         "Remove the model restriction and allow every model this key can otherwise access",
     )
+    .option("--no-models", "Allow no models, so the key can't generate")
     .option(
         "--permissions <perms...>",
         'Account permissions (e.g. profile usage); replaces the current list. "keys" lets the key create keys.',
@@ -323,15 +324,24 @@ Examples:
 `,
     )
     .action(async (id, opts) => {
-        if (opts.models && opts.allModels) {
-            fail("Pass only one of --models or --all-models");
+        if (opts.models !== undefined && opts.allModels) {
+            fail("Pass only one of --models, --no-models or --all-models");
         }
         if (opts.expiresIn !== undefined && opts.expiry === false) {
             fail("Pass only one of --expires-in or --no-expiry");
         }
         const { expiresIn, ...limits } = keyLimits(opts);
-        const body: Record<string, unknown> = limits;
+        // Fields left undefined are dropped from the JSON body, so they stay unchanged.
+        const body: Record<string, unknown> = {
+            ...limits,
+            name: opts.name,
+            description: opts.description,
+            questPollenOnly: opts.questPollenOnly,
+            accountPermissions:
+                opts.permissions === false ? null : opts.permissions,
+        };
         if (opts.allModels) body.allowedModels = null;
+        if (opts.models === false) body.allowedModels = [];
         // On update the API takes an expiry date (4-digit year), not a duration.
         // Whole seconds, as stored, so an unchanged expiry doesn't count as extended.
         if (expiresIn) {
@@ -344,17 +354,7 @@ Examples:
             body.expiresAt = expiresAt.toISOString();
         }
         if (opts.expiry === false) body.expiresAt = null;
-        if (opts.name !== undefined) body.name = opts.name;
-        if (opts.description !== undefined) {
-            body.description = opts.description;
-        }
-        if (opts.permissions !== undefined) {
-            body.accountPermissions = opts.permissions || null;
-        }
-        if (opts.questPollenOnly !== undefined) {
-            body.questPollenOnly = opts.questPollenOnly;
-        }
-        if (Object.keys(body).length === 0) {
+        if (Object.values(body).every((value) => value === undefined)) {
             fail("Pass at least one option to change (see --help)");
         }
         const key = requireKey();

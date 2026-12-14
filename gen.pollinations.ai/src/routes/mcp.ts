@@ -1,7 +1,9 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import {
+    APP_KEY_ACCOUNT_REFUSAL,
     isPrepaidKey,
+    isThirdPartyAppKey,
     PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
@@ -334,6 +336,15 @@ export const mcpRoutes = new Hono<Env>()
             throw new HTTPException(403, {
                 message: `Agents can't use ${server.name}`,
             });
+        }
+        // An app the user signed in to gets generation only, not their
+        // accounts and files. Agent runs get their own Computer.
+        if (
+            server.userScoped &&
+            !c.var.auth.agentRun &&
+            isThirdPartyAppKey(c.var.auth.apiKey)
+        ) {
+            throw new HTTPException(403, { message: APP_KEY_ACCOUNT_REFUSAL });
         }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.

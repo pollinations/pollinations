@@ -5,9 +5,14 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
-import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
+import {
+    APP_KEY_ACCOUNT_REFUSAL,
+    FIRST_PARTY_APP_KEY_IDS,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { apikey as apikeyTable } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
@@ -21,6 +26,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, onTestFinished } from "vitest";
 import worker from "../src/index.ts";
@@ -928,6 +934,99 @@ test.for(["composio", "computer"])(
         expect(await response.text()).not.toContain(userId);
     },
 );
+
+// A key the user gave an app at sign-in, or a key it created, binds the key
+// to that app. Mark one as the consent screen and key creation would.
+async function bindKeyToApp(
+    created: { id: string; metadata: Record<string, unknown> },
+    appKeyId: string,
+    asChild = false,
+) {
+    await drizzle(env.DB)
+        .update(apikeyTable)
+        .set(
+            asChild
+                ? {
+                      metadata: JSON.stringify({
+                          ...created.metadata,
+                          originAppKeyId: appKeyId,
+                      }),
+                  }
+                : { byopClientKeyId: appKeyId },
+        )
+        .where(eq(apikeyTable.id, created.id));
+}
+
+function callMcp(serverId: string, authorization: string) {
+    return SELF.fetch(`https://gen.pollinations.ai/mcp/${serverId}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${authorization}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(MCP_REQUEST),
+    });
+}
+
+test.for(["composio", "computer"])(
+    "refuses %s to keys an app got at sign-in",
+    async (serverId) => {
+        const keyless = await createTestApiKey({
+            createdVia: "redirect-auth",
+            user: { packBalance: 1 },
+        });
+        const app = await createTestApiKey({
+            createdVia: "redirect-auth",
+            user: { packBalance: 1 },
+        });
+        await bindKeyToApp(app, "third-party-app");
+        const child = await createTestApiKey({
+            createdVia: "api",
+            user: { packBalance: 1 },
+        });
+        await bindKeyToApp(child, "third-party-app", true);
+
+        for (const { key, userId } of [keyless, app, child]) {
+            const response = await callMcp(serverId, key);
+            expect(response.status).toBe(403);
+            const text = await response.text();
+            expect(text).toContain(APP_KEY_ACCOUNT_REFUSAL);
+            expect(text).not.toContain(userId);
+            expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+                tierBalance: 0,
+                packBalance: 1,
+            });
+        }
+    },
+);
+
+test("lets Pollinations' own apps and an app key's agents use Computer", async () => {
+    const ours = await createTestApiKey({
+        createdVia: "redirect-auth",
+        user: { packBalance: 1 },
+    });
+    await bindKeyToApp(ours, FIRST_PARTY_APP_KEY_IDS[1]);
+    const response = await callMcp("computer", ours.key);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(`computer:${ours.userId}:`);
+
+    const theirs = await createTestApiKey({
+        createdVia: "redirect-auth",
+        user: { packBalance: 1 },
+    });
+    await bindKeyToApp(theirs, "third-party-app");
+    const run = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: theirs.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent",
+    });
+    const agent = await callMcp("computer", run);
+    expect(agent.status).toBe(200);
+    expect(await agent.text()).toContain(
+        `computer:${theirs.userId}:agent:community/owner/agent:`,
+    );
+});
 
 test("refuses receipt-billed tool calls from an empty wallet but keeps initialization free", async () => {
     const { key } = await createTestApiKey();

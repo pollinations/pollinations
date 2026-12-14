@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
     type ConnectDrafts,
     saveConnectDraft,
+    selectTaskDraft,
     takeConnectDraft,
 } from "./connect-draft";
 
@@ -20,6 +21,63 @@ const selection: ConnectDrafts = {
         audioFiles: [recording],
     },
 };
+
+it("preserves the destination prompt but resets its model options when reopening with a different model", () => {
+    const draft = {
+        params: {
+            model: "old-model",
+            prompt: "Keep names as written",
+            language: "en",
+            duration: "6",
+        },
+        referenceImages: [recording],
+        videoReferences: [
+            { id: "previous", media: "audio" as const, file: recording },
+        ],
+        audioFiles: [recording],
+    };
+
+    const restored = selectTaskDraft(
+        draft,
+        "transcription",
+        "audio",
+        "new-model",
+    );
+
+    expect(restored).toEqual({
+        params: {
+            model: "new-model",
+            prompt: "Keep names as written",
+            task: "transcription",
+            tab: "audio",
+        },
+        referenceImages: [],
+        videoReferences: [],
+        audioFiles: [],
+    });
+    expect(draft.params.language).toBe("en");
+    expect(draft.audioFiles).toEqual([recording]);
+});
+
+it.each([undefined, "old-model"])(
+    "keeps model-specific settings and uploads when reopening the same draft (%s)",
+    (model) => {
+        const draft = {
+            ...selection.audio,
+            params: { model: "old-model", prompt: "Hello", language: "en" },
+        };
+        expect(selectTaskDraft(draft, "transcription", "audio", model)).toEqual(
+            {
+                ...draft,
+                params: {
+                    ...draft.params,
+                    task: "transcription",
+                    tab: "audio",
+                },
+            },
+        );
+    },
+);
 
 beforeEach(() => {
     tab.clear();

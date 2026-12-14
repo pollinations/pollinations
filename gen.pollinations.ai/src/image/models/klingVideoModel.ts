@@ -76,7 +76,13 @@ async function fetchKlingRead(
                 attempt >= 2
             )
                 throw error;
-            await sleep(KLING_POLL_INTERVAL_MS);
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                throw UpstreamError.fromProvider(504, {
+                    message: "Kling generation timed out",
+                });
+            }
+            await sleep(Math.min(KLING_POLL_INTERVAL_MS, remaining));
         }
     }
 }
@@ -112,7 +118,13 @@ async function generateFalKling(
         });
     }
 
+    const deadline = Date.now() + 10 * 60 * 1_000;
     while (true) {
+        if (Date.now() >= deadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: "Kling generation timed out",
+            });
+        }
         const statusResponse = await fetchKlingRead(submission.status_url, {
             headers: authorization,
             errorLabel: "Kling status check failed",
@@ -206,8 +218,12 @@ export async function callKlingVideoAPI(
         throw UpstreamError.fromProvider(502, {
             message: "Kling returned no video",
         });
-    // Azure's queue can omit usage. Prefer reported duration when available.
-    let billedSeconds = result.video.duration ?? duration;
+    // Azure's queue can omit usage. Prefer positive finite reported duration when available.
+    const reportedDuration = Number(result.video.duration);
+    let billedSeconds =
+        Number.isFinite(reportedDuration) && reportedDuration > 0
+            ? reportedDuration
+            : duration;
     if (!azure || resultResponse.headers.has("x-fal-billable-units")) {
         const baseModel = azure ? "kwaivgi/kling-v3.0-pro" : model;
         const rates = IMAGE_SERVICES[baseModel].cost;

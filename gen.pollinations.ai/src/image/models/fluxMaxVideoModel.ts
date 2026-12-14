@@ -64,7 +64,13 @@ async function fetchFluxMaxRead(
                 attempt >= 2
             )
                 throw error;
-            await sleep(FLUX_MAX_POLL_INTERVAL_MS);
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                throw UpstreamError.fromProvider(504, {
+                    message: `${label} generation timed out`,
+                });
+            }
+            await sleep(Math.min(FLUX_MAX_POLL_INTERVAL_MS, remaining));
         }
     }
 }
@@ -132,7 +138,13 @@ async function runFluxVideoJob(
         });
     }
 
+    const deadline = Date.now() + 10 * 60 * 1_000;
     while (true) {
+        if (Date.now() >= deadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: `${label} generation timed out`,
+            });
+        }
         const statusResponse = await fetchFluxMaxRead(submission.status_url, {
             headers: authorization,
             errorLabel: `${label} status check failed`,

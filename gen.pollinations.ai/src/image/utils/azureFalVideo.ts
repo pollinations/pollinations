@@ -51,7 +51,13 @@ export async function runAzureFalVideo(
             message: "Azure fal video returned no request ID",
         });
     const resultUrl = `${base}/requests/${encodeURIComponent(id)}`;
+    const deadline = Date.now() + 10 * 60 * 1_000;
     while (true) {
+        if (Date.now() >= deadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: "Azure fal video generation timed out",
+            });
+        }
         const poll = await fetchUpstream(`${resultUrl}/status`, {
             headers,
             redirect: "manual",
@@ -64,7 +70,13 @@ export async function runAzureFalVideo(
                 message: "Azure fal video did not complete",
             });
         }
-        await sleep(3000);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            throw UpstreamError.fromProvider(504, {
+                message: "Azure fal video generation timed out",
+            });
+        }
+        await sleep(Math.min(3000, remaining));
     }
     const result = await fetchUpstream(resultUrl, {
         headers,

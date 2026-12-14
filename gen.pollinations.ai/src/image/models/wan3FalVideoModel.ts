@@ -135,7 +135,13 @@ export async function callWan3FalAPI(
         });
     }
 
+    const deadline = Date.now() + 10 * 60 * 1_000;
     while (true) {
+        if (Date.now() >= deadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: "Wan 3.0 generation timed out",
+            });
+        }
         const statusResponse = await fetchUpstream(submission.status_url, {
             headers: authorization,
             errorLabel: "Wan 3.0 status check failed",
@@ -155,7 +161,13 @@ export async function callWan3FalAPI(
                 message: "Wan 3.0 returned an invalid status",
             });
         }
-        await sleep(WAN_3_POLL_INTERVAL_MS);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            throw UpstreamError.fromProvider(504, {
+                message: "Wan 3.0 generation timed out",
+            });
+        }
+        await sleep(Math.min(WAN_3_POLL_INTERVAL_MS, remaining));
     }
 
     const resultResponse = await fetchUpstream(submission.response_url, {

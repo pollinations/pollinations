@@ -189,7 +189,13 @@ export async function callHappyWanFalAPI(
             message: "HappyWan fal returned no job URLs",
         });
     }
+    const deadline = Date.now() + 10 * 60 * 1_000;
     for (;;) {
+        if (Date.now() >= deadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: "HappyWan fal generation timed out",
+            });
+        }
         const response = await fetchUpstream(status_url, {
             headers,
             errorLabel: "HappyWan fal status check failed",
@@ -201,7 +207,13 @@ export async function callHappyWanFalAPI(
                 message: "HappyWan fal generation failed",
             });
         }
-        await sleep(2000);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            throw UpstreamError.fromProvider(504, {
+                message: "HappyWan fal generation timed out",
+            });
+        }
+        await sleep(Math.min(2000, remaining));
     }
     const response = await fetchUpstream(response_url, {
         headers,

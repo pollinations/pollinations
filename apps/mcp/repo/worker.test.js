@@ -277,6 +277,10 @@ test("read_file cancels the response body stream on 404 and 5xx errors", async (
             arguments: { path: "missing.js" },
         });
         assert.equal(result.isError, true);
-        assert.equal(cancelled, true, `expected body.cancel() on HTTP ${status}`);
+        assert.equal(
+            cancelled,
+            true,
+            `expected body.cancel() on HTTP ${status}`,
+        );
     }
 });

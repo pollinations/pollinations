@@ -19,6 +19,7 @@ import { accountClient, forgetSessionToken } from "../api.ts";
 import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
+import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
@@ -74,6 +75,12 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
+            // An invitation can be removed while a test session still exists.
+            if (config.isolatedStaging && result?.error?.status === 403) {
+                forgetSessionToken();
+                lastDashboardSession = null;
+                return { user: null };
+            }
             if (lastDashboardSession) return lastDashboardSession;
             // No response or a 5xx: keep the dashboard up through the outage.
             if (!result || isOutageStatus(result.error.status)) {
@@ -155,6 +162,19 @@ function DashboardLayout() {
     useOutageRetry(data.sessionUnavailable, "dashboard-session", () =>
         router.invalidate(),
     );
+
+    if (config.isolatedStaging && !user && !data.sessionUnavailable) {
+        const next = new URLSearchParams(window.location.search).get("next");
+        return (
+            <SignInScreen
+                title="Sign in to Enter"
+                description="Use an invited Google account for staging. Your test account is separate from production."
+                callbackURL={
+                    config.baseUrl + (next === "/keys" ? "/keys" : "/account")
+                }
+            />
+        );
+    }
 
     return (
         <DashboardShell

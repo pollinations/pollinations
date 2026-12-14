@@ -3,8 +3,20 @@ import {
     createPollinationsAuth,
     type PollinationsAuthConfig,
 } from "@pollinations/auth/server";
+import { parseSigned, serialize, serializeSigned } from "hono/utils/cookie";
 import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
 import { STAGING_WORKERS } from "../../../shared/public-urls";
+
+// Only this short-lived proof crosses hosts. Both Better Auth sessions stay host-only.
+const passName = "__Secure-staging_enter";
+const passOptions = {
+    domain: new URL(STAGING_GATE.origin).hostname,
+    path: "/",
+    httpOnly: true,
+    secure: true,
+    sameSite: "Lax",
+} as const;
+const passSeconds = 60;
 
 const imageId = /^[a-f0-9]{64}$/;
 type Service = { fetch(request: Request): Promise<Response> };
@@ -54,6 +66,19 @@ export async function stagingRequest(
     if (!config.sessionSecret || config.sessionSecret.length < 32)
         return new Response(null, { status: 503, headers });
 
+    const passKey = `staging-enter:v1:${config.sessionSecret}`;
+    if (url.pathname === "/auth/enter/check") {
+        const cookies = await parseSigned(
+            request.headers.get("Cookie") ?? "",
+            passKey,
+            passName,
+        );
+        return new Response(null, {
+            status: Number(cookies[passName]) > Date.now() ? 204 : 403,
+            headers,
+        });
+    }
+
     const auth = createPollinationsAuth({
         ...config,
         clientId: STAGING_GATE.clientId,
@@ -63,6 +88,10 @@ export async function stagingRequest(
     if (response) {
         for (const [name, value] of headers) response.headers.set(name, value);
         if (url.pathname === "/auth/logout" && response.status === 204) {
+            response.headers.append(
+                "Set-Cookie",
+                serialize(passName, "", { ...passOptions, maxAge: 0 }),
+            );
             response.headers.set("Location", "/");
             return new Response(null, {
                 status: 303,
@@ -72,20 +101,47 @@ export async function stagingRequest(
         return response;
     }
 
-    if (request.method !== "GET" && request.method !== "HEAD")
+    const enter = url.pathname === "/auth/enter";
+    const renew = enter && request.method === "POST";
+    if (renew) {
+        if (request.headers.get("Origin") !== STAGING_WORKERS.enter)
+            return new Response(null, { status: 403, headers });
+        headers.set("Access-Control-Allow-Origin", STAGING_WORKERS.enter);
+        headers.set("Access-Control-Allow-Credentials", "true");
+        headers.set("Vary", "Origin");
+    } else if (request.method !== "GET" && request.method !== "HEAD")
         return new Response(null, { status: 404, headers });
     try {
         const user = await auth.getUser(request, (cookie) =>
             headers.append("Set-Cookie", cookie),
         );
+        if (renew && !user) return new Response(null, { status: 401, headers });
         if (!user) {
             if (
+                !enter &&
                 url.pathname !== "/" &&
                 !request.headers.get("Accept")?.includes("text/html")
             )
                 return new Response(null, { status: 404, headers });
             headers.set("Content-Type", "text/html; charset=utf-8");
             return new Response(login, { headers });
+        }
+
+        if (enter) {
+            headers.append(
+                "Set-Cookie",
+                await serializeSigned(
+                    passName,
+                    String(Date.now() + passSeconds * 1000),
+                    passKey,
+                    { ...passOptions, maxAge: passSeconds },
+                ),
+            );
+            if (renew) return new Response(null, { status: 204, headers });
+            const page = url.searchParams.get("next");
+            const path = page === "keys" || page === "error" ? page : "account";
+            headers.set("Location", `${STAGING_WORKERS.enter}/${path}`);
+            return new Response(null, { status: 302, headers });
         }
 
         // Serve only generated images. Never forward a team cookie to Media or

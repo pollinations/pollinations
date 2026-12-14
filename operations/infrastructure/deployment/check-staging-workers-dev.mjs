@@ -16,38 +16,29 @@ async function check(url, status = 200, options = {}) {
 }
 
 const { enter, gen, media } = STAGING_WORKERS;
-const page = await check(enter);
+const gate = "https://pollinations.dev/auth/enter";
+const page = await check(enter, 302);
+assert.equal(page.headers.get("location"), `${gate}?next=account`);
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });
 await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
-    assert.equal(page.headers.get("referrer-policy"), "same-origin");
-    assert.match(
-        page.headers.get("content-security-policy") ?? "",
-        /(?:^|; )form-action 'self' https:\/\/accounts\.google\.com(?:;|$)/,
-    );
-    assert.match(await page.text(), /Continue with Google/);
-    const start = await check(login, 303, {
-        method: "POST",
-        headers: { Origin: enter },
-    });
-    const target = new URL(start.headers.get("location"));
-    assert.ok(target.origin === "https://accounts.google.com");
-    assert.ok(
-        target.searchParams.get("redirect_uri") ===
-            `${enter}/api/auth/callback/google`,
-    );
-    assert.ok(start.headers.has("set-cookie"));
-    for (const path of ["/account", "/keys"]) {
-        const signedOut = await check(enter + path);
-        assert.match(await signedOut.text(), /Continue with Google/);
+    for (const path of ["account", "keys"]) {
+        const signedOut = await check(`${enter}/${path}`, 302);
+        assert.equal(signedOut.headers.get("location"), `${gate}?next=${path}`);
         assert.match(signedOut.headers.get("cache-control") ?? "", /no-store/);
     }
-    await check(`${enter}/api/session-token`, 403, {
-        method: "POST",
-        headers: { Origin: gen },
-    });
+    assert.match(await (await check(gate)).text(), /Sign in to Staging/);
+    await check(gate, 401, { method: "POST", headers: { Origin: enter } });
+    for (const url of [login, `${enter}/api/session-token`]) {
+        await check(url, 403, { method: "POST", headers: { Origin: enter } });
+    }
+    for (const path of ["/api/auth/get-session", "/api/account/media"]) {
+        await check(enter + path, 403, {
+            headers: { "Sec-Fetch-Site": "same-origin" },
+        });
+    }
     await check(`${gen}/account/keys`, 401);
     const preflight = await check(`${gen}/account/keys`, 204, {
         method: "OPTIONS",

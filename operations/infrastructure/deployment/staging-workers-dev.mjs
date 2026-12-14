@@ -134,6 +134,7 @@ function deployApi(name) {
         ratelimits,
         ...(name === "enter" && {
             services: [
+                { binding: "STAGING_GATE", service: "staging-gate" },
                 {
                     binding: "MEDIA_LIBRARY",
                     service: "media",

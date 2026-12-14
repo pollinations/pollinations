@@ -70,10 +70,6 @@ export type TinybirdEvent = {
     ipSubnet?: string;
     ipHash?: string;
 
-    // Referrer
-    referrerUrl?: string;
-    referrerDomain?: string;
-
     // Model
     /** Caller input, which may be an alias. */
     modelRequested?: string | null;

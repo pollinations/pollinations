@@ -1219,7 +1219,7 @@ describe("caller-listed model chains", () => {
         ]);
     });
 
-    it("keeps configured fallbacks for a single-model request", async () => {
+    it("keeps provider routes for a key limited to the public model", async () => {
         const registry = await getGenerationModelRegistry(env);
         const entry = registry
             .visibleEntries()
@@ -1235,6 +1235,9 @@ describe("caller-listed model chains", () => {
             entry.id,
             "generate.text",
             env,
+            undefined,
+            undefined,
+            (candidate) => candidate.id === entry.id,
         );
         expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
     });

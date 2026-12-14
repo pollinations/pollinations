@@ -243,6 +243,18 @@ export const portkeyConfig: PortkeyConfigMap = {
         authKey: textEnvironmentValue("PERPLEXITY_API_KEY"),
         model: "pplx-decider-v1.2",
     }),
+    "cloudflare/clef-2": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "cloudflare/clef-2",
+        defaultOptions: {
+            provider: {
+                only: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
@@ -591,6 +603,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
+    "gpt-6.3-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
@@ -1583,6 +1596,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/minimax-m3p1-flash",
             serviceTier: "default",
+        }),
+    "minimax/minimax-m3.1-flash:vercel:inference-net": () =>
+        createVercelAIGatewayModelConfig({
+            model: "minimax/minimax-m3.1-flash",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["inference-net"] } },
+            },
         }),
     "MiniMaxAI/MiniMax-M3": () =>
         createDeepInfraModelConfig({ model: "MiniMaxAI/MiniMax-M3" }),

@@ -11,30 +11,55 @@ const call = Array.isArray(command) ? command.join(" ") : String(command ?? "");
 // the default `DB`. Each chained command is judged on its own.
 const NON_PROD =
     /\s(--env|-e)[=\s]+(staging|development)(\s|$)|\s(staging|development)-pollinations-enter-db(\s|$)/i;
-const wrangler = call
+const PRODUCTION =
+    /production|enter-prod|fc771b05-4e24-48bf-980c-d09f21279bd1/i;
+const blocked = call
     .replaceAll("\\\n", " ")
     // Split at shell separators outside quotes; SQL can contain them.
     .replace(/'[^']*'|"(?:\\.|[^"\\])*"|(&&|\|\||[;|\n])/g, (m, sep) =>
         sep ? "\0" : m,
     )
     .split("\0")
-    .some(
-        (part) =>
-            /\bd1\s+(execute|export|migrations\s+apply)\b/.test(part) &&
-            part.includes("--remote") &&
-            (!NON_PROD.test(part) ||
-                /production|enter-prod|fc771b05-4e24-48bf-980c-d09f21279bd1/i.test(
-                    part,
-                )),
-    );
-const other =
-    /migrate:production|check-fraud-bans|\/d1\/database\/\S+\/(query|raw|export)/i.test(
-        call,
-    );
+    .some((part) => {
+        // These entry points read production even in dry-run or review mode.
+        if (
+            /\b(migrate|dev):production\b|\/d1\/database\/\S+\/(query|raw|export)|\/api\/admin\/trigger-d1-sync/i.test(
+                part,
+            )
+        )
+            return true;
+        if (
+            /(^|\b(node|bun|bash|sh)\s+)\s*(-\S+\s+)*\S*(check-fraud-bans\.mjs|sync-github-usernames\.mjs|d1-to-tinybird\.sh)\b/.test(
+                part,
+            )
+        )
+            return true;
+        if (
+            /\bgh\s+workflow\s+run\s+.*\b(data-sync-d1-tinybird|data-sync-github-usernames|billing-check-fraud)\.yml\b/.test(
+                part,
+            )
+        )
+            return true;
 
-if (wrangler || other) {
+        if (NON_PROD.test(part) && !PRODUCTION.test(part)) return false;
+        if (/\bcf\s+d1\s+query\b/.test(part)) return true;
+        if (/\bd1\s+(execute|export|migrations\s+(apply|list))\b/.test(part)) {
+            return part.includes("--remote");
+        }
+        // The production configs opt into live D1 bindings even without --remote.
+        const wranglerDev = /\bwrangler(@\S+)?\s+dev\b/.test(part);
+        return (
+            (wranglerDev && part.includes("--remote")) ||
+            ((wranglerDev || /\bvite\s+dev\b/.test(part)) &&
+                /(?:CLOUDFLARE_ENV=|(?:--env|-e)[=\s]+)['"]?production\b/.test(
+                    part,
+                ))
+        );
+    });
+
+if (blocked) {
     console.error(
-        "Blocked: agents do not query production D1. Use the Tinybird d1_* snapshots or staging D1, or ask a maintainer to run one indexed single-record lookup.",
+        "Blocked: agents do not query production D1. Use read-only Tinybird d1_* snapshots and report max(synced_at) in UTC. Escalate missing or stale evidence to a maintainer. Do not expand OAuth scopes.",
     );
     process.exit(2);
 }

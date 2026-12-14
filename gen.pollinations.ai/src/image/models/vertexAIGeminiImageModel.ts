@@ -132,7 +132,7 @@ function isTokenCount(value: unknown): value is number {
 }
 
 function invalidVertexUsage(usage: VertexGeminiImageUsage | undefined): never {
-    logError("Vertex returned invalid image billing usage", usage);
+    logError("Vertex returned invalid image billing usage");
     throw UpstreamError.fromProvider(502, {
         message: "Vertex AI returned invalid image billing usage metadata",
         requestUrl: new URL("https://aiplatform.googleapis.com"),
@@ -449,8 +449,8 @@ async function callGoogleGeminiImageAPI(
             },
             { generator: config.generator, usage },
         );
-    } catch (error) {
-        logError("Failed to add Gemini image EXIF metadata", error);
+    } catch {
+        logError("Failed to add Gemini image EXIF metadata");
     }
 
     log("Google Gemini image generation complete", {

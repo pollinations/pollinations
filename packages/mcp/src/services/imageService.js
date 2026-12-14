@@ -182,7 +182,13 @@ const videoParamsSchema = {
         .string()
         .optional()
         .describe("Video model (default: veo). Use listModels with type=video"),
-    duration: z.number().optional().describe("Video duration in seconds"),
+    duration: z
+        .number()
+        .int()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe("Video duration in seconds"),
     aspectRatio: z
         .string()
         .optional()

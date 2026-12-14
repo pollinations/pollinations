@@ -17,9 +17,16 @@ const uiBrand = fileURLToPath(
 // Static staging preview. Rewrite hard-coded API links before Vite hashes
 // the chunks, including links in the SDK and the site's content.
 function previewLinks(source: string) {
-    return source
-        .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
-        .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter);
+    return (
+        source
+            .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
+            .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter)
+            // The SDK has an absolute upload URL. CSP keeps uploads closed until Media is ready.
+            .replaceAll(
+                "https://media.pollinations.ai",
+                "https://media.pollinations.dev",
+            )
+    );
 }
 
 // Resolve the website's public UI entry points to their original modules.
@@ -69,7 +76,7 @@ export default defineConfig({
                       transformIndexHtml(html) {
                           return previewLinks(html).replace(
                               "<body>",
-                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging preview · Invite-only sign-in · Generation disabled</aside>',
+                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging preview · Generation disabled <form method="post" action="/auth/logout" style="display:inline;margin-left:10px"><button style="text-decoration:underline" type="submit">Sign out of staging</button></form></aside>',
                           );
                       },
                   }

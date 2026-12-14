@@ -62,14 +62,10 @@ if (process.argv.includes("--login")) {
         headers: { Origin: "https://example.org" },
     });
 }
-const site = await check("https://website.myceli-staging.workers.dev/");
-assert.match(await site.text(), /Staging preview/);
-assert.ok(
-    site.headers
-        .get("content-security-policy")
-        ?.includes(`connect-src 'self' ${enter} ${gen};`),
-);
-
+const site = await check("https://pollinations.dev/");
+assert.match(await site.text(), /Sign in to Staging/);
+await check("https://pollinations.dev/auth/session", 401);
+await check("https://pollinations.dev/assets/private.js", 404);
 const issuer = await check(`${enter}/.well-known/oauth-authorization-server`);
 assert.equal((await issuer.json()).service_documentation, `${gen}/docs`);
 const resource = await check(`${gen}/.well-known/oauth-protected-resource`);

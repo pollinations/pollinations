@@ -43,7 +43,7 @@ if (values.website) {
         resolve(dist, "client/_headers"),
         `
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
 `,
     );
     deploy(dist, {
@@ -139,7 +139,8 @@ function deploy(dist, config) {
             {
                 ...config,
                 account_id: account,
-                workers_dev: true,
+                // The website is reachable only through the staging gate's service binding.
+                workers_dev: config.name !== "website",
                 preview_urls: false,
             },
             null,

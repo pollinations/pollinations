@@ -908,6 +908,30 @@ test("lists and retrieves the same image output format contracts", async () => {
     }
 });
 
+test("advertises suggested image dimensions only in native catalogs", async () => {
+    const id = "google/gemini-3-pro-image";
+    for (const path of ["/models", "/image/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const entries = (await response.json()) as ModelInfo[];
+        const model = entries.find((m) => m.name === id);
+        expect(model?.size_presets, path).toEqual({
+            "4k": { width: 3840, height: 2160 },
+        });
+        expect(model?.sizes).toBeUndefined();
+        expect(model?.resolutions).toBeUndefined();
+        expect(
+            entries.find((m) => m.name === "hotshotco/hotshot-xl"),
+        ).not.toHaveProperty("size_presets");
+    }
+    const list = await fetchWorker("/v1/models");
+    const { data } = (await list.json()) as { data: { id: string }[] };
+    expect(data.find((m) => m.id === id)).not.toHaveProperty("size_presets");
+    const result = await fetchWorker(`/v1/models/${encodeURIComponent(id)}`);
+    expect(result.status).toBe(200);
+    expect(await result.json()).not.toHaveProperty("size_presets");
+});
+
 test("lists and retrieves the same aspect ratio and size limits", async () => {
     const kling = ["16:9", "9:16", "1:1"];
     const expected = [

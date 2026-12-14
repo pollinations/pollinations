@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.52] - 2026-12-14
+
+### Added
+
+- `ModelInfo.size_presets` lists suggested image request dimensions from
+  `/models` and `/image/models` when available.
+
 ## [5.1.0-alpha.51] - 2026-12-12
 
 ### Fixed

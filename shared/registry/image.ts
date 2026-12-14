@@ -17,6 +17,8 @@ function flux31OpenRouterCost(listPrice: number) {
     };
 }
 
+const IMAGE_4K_PRESET = { "4k": { width: 3840, height: 2160 } };
+
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
@@ -472,6 +474,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 10,
     },
     "black-forest-labs/flux-3-image-klein": {
+        sizePresets: IMAGE_4K_PRESET,
         aliases: [],
         provider: "fal",
         publisher: "Black Forest Labs",
@@ -678,6 +681,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 3, // Pollinations cap for Gemini 2.5 Flash Image route.
     },
     "google/gemini-3.1-flash-image": {
+        sizePresets: IMAGE_4K_PRESET,
         aliases: ["nanobanana2", "nanobanana-2"],
         provider: "google",
         publisher: "Google",
@@ -769,6 +773,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 14, // Gemini Nano Banana 2.1 provider limit.
     },
     "google/gemini-3-pro-image": {
+        sizePresets: IMAGE_4K_PRESET,
         aliases: ["nanobanana-pro"],
         provider: "google",
         publisher: "Google",
@@ -921,6 +926,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 10,
     },
     "bytedance/seedream-4.0": {
+        sizePresets: IMAGE_4K_PRESET,
         aliases: ["seedream"],
         provider: "replicate",
         publisher: "ByteDance",
@@ -939,6 +945,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 10, // Pollinations route cap from Replicate schema.
     },
     "bytedance/seedream-4.5": {
+        sizePresets: IMAGE_4K_PRESET,
         aliases: ["seedream-pro"],
         provider: "openrouter",
         publisher: "ByteDance",

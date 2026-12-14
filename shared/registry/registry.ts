@@ -269,6 +269,8 @@ export type ModelDefinition = {
     aspectRatios?: readonly AspectRatio[];
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
+    /** Suggested image request dimensions in pixels. Does not limit other sizes. */
+    sizePresets?: Record<string, { width: number; height: number }>;
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds

@@ -47,6 +47,29 @@ describe("ImageParamsSchema", () => {
         expect(result.seed).toBe(SENTINEL_SEED);
     });
 
+    it("accepts advertised image dimensions", () => {
+        for (const [model, service] of Object.entries(IMAGE_SERVICES)) {
+            const presets = (service as ModelDefinition).sizePresets;
+            for (const dimensions of Object.values(presets ?? {})) {
+                expect(
+                    ImageParamsSchema.parse({ model, ...dimensions }),
+                    model,
+                ).toMatchObject(dimensions);
+            }
+        }
+    });
+
+    it("keeps custom sizes and rejects a preset name as a resolution tier", () => {
+        const model = "google/gemini-3-pro-image";
+        const dimensions = { width: 1280, height: 960 };
+        expect(ImageParamsSchema.parse({ model, ...dimensions })).toMatchObject(
+            dimensions,
+        );
+        expect(
+            ImageParamsSchema.safeParse({ model, resolution: "4k" }).success,
+        ).toBe(false);
+    });
+
     it("accepts resolutions declared by the model", () => {
         expect(
             ImageParamsSchema.safeParse({

@@ -1349,6 +1349,8 @@ export interface ModelInfo {
     aspect_ratios?: string[];
     /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
     sizes?: string[];
+    /** Suggested request dimensions in pixels from /models and /image/models. Output dimensions can differ. */
+    size_presets?: Record<string, { width: number; height: number }>;
     min_duration?: number;
     max_duration?: number;
     default_duration?: number;

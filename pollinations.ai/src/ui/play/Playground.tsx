@@ -103,6 +103,7 @@ import {
 } from "./image-output";
 import { MediaModelOption } from "./MediaModelOption";
 import {
+    fourKSelection,
     type MediaModelMetadata,
     mediaModelSettings,
     resolveVisualSeed,
@@ -163,6 +164,8 @@ function errorMessage(error: unknown, canReuseSeed: boolean): string {
 }
 
 type PlaygroundModel = MediaModelMetadata & {
+    aspectRatios?: string[];
+    fourK?: PlaySearch;
     id: string;
     aliases: string[];
     title: string;
@@ -236,6 +239,8 @@ function playgroundModel(
         supportedEndpoints: model.supported_endpoints ?? [],
         videoCapabilities: model.video_capabilities ?? [],
         resolutions: model.resolutions ?? [],
+        aspectRatios: model.aspect_ratios,
+        fourK: fourKSelection(model),
         minDuration: model.min_duration,
         maxDuration: model.max_duration,
         defaultDuration: model.default_duration,
@@ -535,7 +540,6 @@ const videoFilters = {
     audio_output: "With sound",
     "4k": "4K",
 };
-const image4KDimensions = { width: "3840", height: "2160" };
 const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
 
 const imageFilterOptions = ["All", ...Object.values(imageFilters)];
@@ -565,10 +569,7 @@ function matchesModelFilter(model: PlaygroundModel, filter: string) {
     if (model.category === "audio") return audioGroupForModel(model) === filter;
     if (model.category === "video") {
         if (filter === videoFilters.end_frame) return acceptsFramePair(model);
-        if (filter === videoFilters["4k"])
-            return model.resolutions.some(
-                (size) => size.toLowerCase() === "4k",
-            );
+        if (filter === videoFilters["4k"]) return !!model.fourK;
         if (filter === videoFilters.reference_videos)
             return model.videoCapabilities.includes("reference_videos");
         if (filter === videoFilters.audio_output)
@@ -586,9 +587,7 @@ function matchesModelFilter(model: PlaygroundModel, filter: string) {
         case imageFilters.svg:
             return model.outputFormats?.svg?.mode === "native";
         case imageFilters["4k"]:
-            return model.resolutions.length
-                ? model.resolutions.some((size) => size.toLowerCase() === "4k")
-                : !!playgroundModelOverride(model.id)?.supports4K;
+            return !!model.fourK;
     }
 }
 
@@ -1522,6 +1521,7 @@ export function Playground({
     const videoConfig = videoOptions(
         currentModel?.id ?? "",
         currentModel?.videoCapabilities ?? [],
+        currentModel?.aspectRatios,
     );
     const videoSound = sound ? sound === "on" : videoConfig.defaultSound;
     const {
@@ -1876,13 +1876,7 @@ export function Playground({
                 ? videoFilters["4k"]
                 : imageFilters["4k"])
         ) {
-            const size = model.resolutions.find(
-                (size) => size.toLowerCase() === "4k",
-            );
-            if (size) selection.size = size;
-            else if (model.category === "image") {
-                Object.assign(selection, image4KDimensions);
-            }
+            Object.assign(selection, model.fourK);
         }
         const modelId = model.id;
         if (modelId === selectedModel) {

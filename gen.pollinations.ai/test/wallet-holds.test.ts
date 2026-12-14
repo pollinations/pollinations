@@ -20,6 +20,7 @@ import {
 } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import {
+    getPriceDefinitionForModel,
     getRegistryModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -34,6 +35,7 @@ import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
+    HELD_SHARE_OF_OUTPUT_LIMIT,
     reserveAttemptFunds,
     textAttemptCost,
     UNSIZED_HOLD,
@@ -263,16 +265,22 @@ describe("text attempt cost", () => {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(250);
+        ).toBe(62.5);
     });
 
-    it("sizes the answer by the request's limit, an assumption without one, and the model's own maximum", () => {
+    it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(500);
+        ).toBe(125);
+        expect(
+            textAttemptCost(model({ maxCompletionTokens: 100 }), {
+                messages: messages("hi"),
+                max_tokens: 128_000,
+            }),
+        ).toBe(100);
         expect(textAttemptCost(model(), { messages: messages("hi") })).toBe(
             ASSUMED_OUTPUT_TOKENS,
         );
@@ -384,7 +392,7 @@ describe("text attempt cost", () => {
                 input: "x".repeat(4000),
                 max_output_tokens: 500,
             }),
-        ).toBeGreaterThan(1000 + 500);
+        ).toBeGreaterThan(1000 + 125);
         expect(
             textAttemptCost(reader("decision"), {
                 state: "x".repeat(4000),
@@ -421,7 +429,7 @@ describe("text attempt cost", () => {
                     messages: messages("hi"),
                     max_tokens: 500,
                 }),
-            ).toBe(500);
+            ).toBe(125);
         },
     );
 
@@ -501,11 +509,14 @@ describe("text requests through the gateway", () => {
             ],
             usage: usage(completionTokens),
         });
-    /** The worst case for a hold: the answer uses its whole token limit. */
-    const wholeLimit = (body: Record<string, number>) =>
-        completion(body.max_completion_tokens ?? body.max_tokens);
+    /** The longest answer a hold covers: its held share of the token limit. */
+    const heldLimit = (body: Record<string, number>) =>
+        completion(
+            (body.max_completion_tokens ?? body.max_tokens) *
+                HELD_SHARE_OF_OUTPUT_LIMIT,
+        );
 
-    async function chat(
+    async function startChat(
         key: string,
         body: Record<string, unknown>,
         bindings = holdEnv(),
@@ -523,6 +534,11 @@ describe("text requests through the gateway", () => {
             bindings,
             ctx,
         );
+        return { response, ctx };
+    }
+
+    async function chat(...args: Parameters<typeof startChat>) {
+        const { response, ctx } = await startChat(...args);
         const text = await response.text();
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
@@ -913,7 +929,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             if (dispatched.length + refused >= total) release();
             await gate;
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const results = await Promise.all(
             Array.from({ length: total }, () =>
@@ -1112,7 +1128,7 @@ describe("text requests through the gateway", () => {
         const { key, userId } = await account({ tier: holdFor(body) * 1.5 });
         const dispatched = mockProvider(async (answered) => {
             if (dispatched.length === 1) throw new TypeError("fetch failed");
-            return wholeLimit(answered);
+            return heldLimit(answered);
         });
         const result = await chat(key, body);
         expect(result.status, result.text).toBe(200);
@@ -1134,17 +1150,18 @@ describe("text requests through the gateway", () => {
         });
     });
 
+    const chunk = (data: Record<string, unknown>) =>
+        `data: ${JSON.stringify({
+            id: "held",
+            object: "chat.completion.chunk",
+            model: TEXT_MODEL,
+            ...data,
+        })}\n\n`;
+
     it("settles a streamed answer from its final usage", async () => {
         const body = request({ stream: true });
         const tier = holdFor(body) * 1.5;
         const { key, userId } = await account({ tier });
-        const chunk = (data: Record<string, unknown>) =>
-            `data: ${JSON.stringify({
-                id: "held",
-                object: "chat.completion.chunk",
-                model: TEXT_MODEL,
-                ...data,
-            })}\n\n`;
         mockProvider(
             async () =>
                 new Response(
@@ -1170,6 +1187,131 @@ describe("text requests through the gateway", () => {
         expect(tierBalance).toBeLessThan(tier);
         expect(tierBalance).toBeGreaterThan(0);
     });
+
+    it.each([
+        "usage",
+        "Responses usage",
+        "timeout",
+        "failure",
+        "abort",
+        "provisional usage",
+    ] as const)(
+        "settles a cancelled stream once: %s after disconnect",
+        async (outcome) => {
+            const { key, userId, id } = await createTestApiKey({
+                user: { packBalance: 1 },
+                pollenBudget: 1,
+            });
+            const stream = new TextEncoderStream();
+            const provider = stream.writable.getWriter();
+            const delta = { content: "partial" };
+            const first = chunk({
+                choices: [{ index: 0, delta, finish_reason: null }],
+            });
+            mockProvider(
+                async () =>
+                    new Response(stream.readable, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+            );
+            const chatResponse = startChat(key, request({ stream: true }));
+            await provider.write(first);
+            const { response, ctx } = await chatResponse;
+            if (!response.body) throw new Error("Missing stream");
+            const reader = response.body.getReader();
+            expect(
+                new TextDecoder().decode((await reader.read()).value),
+            ).toContain("partial");
+            const held = await heldTotal(userId);
+            expect(held).toBeGreaterThan(0);
+            const expires =
+                outcome === "timeout" || outcome === "provisional usage";
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            try {
+                const cancelled = reader.cancel();
+                if (outcome === "provisional usage") {
+                    await provider.write(
+                        chunk({ choices: [], usage: usage(1) }),
+                    );
+                }
+                await vi.advanceTimersByTimeAsync(5_000);
+                expect(await heldTotal(userId)).toBe(held);
+                if (outcome === "usage") {
+                    await provider.write(
+                        chunk({ choices: [], usage: usage(100) }) +
+                            "data: [DONE]\n\n",
+                    );
+                }
+                // A Responses stream ends with this event, not [DONE]: at the
+                // deadline it bills the usage, not the hold.
+                if (outcome === "Responses usage") {
+                    await provider.write(
+                        `event: response.completed\ndata: ${JSON.stringify({
+                            type: "response.completed",
+                            response: {
+                                model: TEXT_MODEL,
+                                usage: {
+                                    input_tokens: 10,
+                                    output_tokens: 100,
+                                    total_tokens: 110,
+                                },
+                            },
+                        })}\n\n`,
+                    );
+                    await vi.advanceTimersByTimeAsync(20_000);
+                }
+                if (expires) {
+                    await vi.advanceTimersByTimeAsync(20_000);
+                    // The provider is no longer read once the hold is billed.
+                    await expect(provider.write(first)).rejects.toThrow();
+                } else if (outcome === "abort") {
+                    // The provider's connection resets mid-answer.
+                    await provider
+                        .abort(new Error("upstream reset"))
+                        .catch(() => {});
+                } else if (outcome !== "Responses usage") {
+                    await provider.close();
+                }
+                await cancelled;
+                // A provider failure fails tracking: nothing is billed.
+                if (outcome === "abort")
+                    await expect(waitOnExecutionContext(ctx)).rejects.toThrow(
+                        "upstream reset",
+                    );
+                else await waitOnExecutionContext(ctx);
+                await vi.advanceTimersByTimeAsync(30_000);
+            } finally {
+                vi.useRealTimers();
+            }
+            const rates = getPriceDefinitionForModel(definition);
+            const actual =
+                10 * (rates.promptTextTokens ?? 0) +
+                100 * (rates.completionTextTokens ?? 0);
+            const unbilled = outcome === "failure" || outcome === "abort";
+            const charge = expires ? held : unbilled ? 0 : actual;
+            expect(await heldTotal(userId)).toBe(0);
+            expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+                1 - charge,
+                8,
+            );
+            const budget = await db.get<{ remaining: number }>(sql`
+                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+            expect(budget?.remaining).toBeCloseTo(1 - charge, 8);
+            const events = vi
+                .mocked(fetch)
+                .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL);
+            expect(events).toHaveLength(outcome === "abort" ? 0 : 1);
+            if (outcome === "abort") return;
+            const event = JSON.parse(String(events[0][1]?.body));
+            expect(event.totalPrice).toBeCloseTo(charge, 8);
+            if (expires)
+                expect(event).toMatchObject({
+                    responseStatus: 499,
+                    errorResponseCode: "client_disconnected",
+                    isBilledUsage: true,
+                });
+        },
+    );
 
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({
@@ -1276,7 +1418,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             // In flight, the hold leaves too little for a second request.
             expect(await heldTotal(userId)).toBeGreaterThan(pack / 2);
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const result = await chat(key, request());
         expect(result.status, result.text).toBe(200);

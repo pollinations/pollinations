@@ -104,12 +104,6 @@ async function generateSeedanceVideo(
 
     if (images.length >= 1) input.image = await toDataUri(images[0]);
 
-    logOps(`${config.displayName} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image: input.image ? "[data uri]" : undefined,
-    });
-
     let videoUrl: string;
     let actualDurationSeconds: number | undefined;
     try {
@@ -120,12 +114,11 @@ async function generateSeedanceVideo(
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
         logOps(`${config.displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             video_output_duration: actualDurationSeconds,
         });
     } catch (err) {
-        logError(`${config.displayName} prediction call failed:`, err);
+        logError(`${config.displayName} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${config.displayName} generation failed`,

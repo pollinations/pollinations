@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - uses: nhedger/setup-sops@v3
+      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
       - run: npm ci
       # The decrypted secrets reach the script as environment variables.
       - name: Post the leaderboards

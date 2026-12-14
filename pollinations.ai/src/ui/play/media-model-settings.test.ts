@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
+    resolveVisualSeed,
 } from "./media-model-settings";
 
 const empty: MediaModelMetadata = {
@@ -135,5 +136,20 @@ describe("catalog-only media settings", () => {
         expect(
             mediaModelSettings(empty, { resolution: "1080p", duration: 8 }),
         ).toEqual({ resolution: undefined, duration: undefined });
+    });
+});
+
+describe("Playground visual seed", () => {
+    it.each(["0", "0.0"])("keeps the explicit zero seed %s", (input) => {
+        expect(resolveVisualSeed(input, 2934)).toBe(0);
+    });
+    it.each(["", " ", "not a number"])("uses auto for %j", (input) => {
+        expect(resolveVisualSeed(input, 2934)).toBe(2934);
+    });
+    it.each([
+        ["-1", -1],
+        ["42", 42],
+    ] as const)("keeps the existing numeric seed %s", (input, expected) => {
+        expect(resolveVisualSeed(input, 2934)).toBe(expected);
     });
 });

@@ -591,7 +591,11 @@ test("agents follow the community reliability rule and a missing base model coun
 test("free=true lists only models that cannot cost credits", async () => {
     const owner = `free-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({ githubUsername: owner });
-    const proxy = (name: string, prices: Record<string, number>) => ({
+    const proxy = (
+        name: string,
+        prices: Record<string, number>,
+        paidOnly = false,
+    ) => ({
         id: crypto.randomUUID(),
         ownerUserId,
         name,
@@ -601,7 +605,7 @@ test("free=true lists only models that cannot cost credits", async () => {
         upstreamModel: "test",
         visibility: "public" as const,
         payload: JSON.stringify({
-            paidOnly: false,
+            paidOnly,
             bearerTokenCiphertext: "test-placeholder-not-used-for-generation",
             api: "chat_completions",
             modality: "text",
@@ -617,6 +621,7 @@ test("free=true lists only models that cannot cost credits", async () => {
         .insert(communityEndpoint)
         .values([
             proxy("zero", {}),
+            proxy("restricted", {}, true),
             proxy("priced", { promptTextPrice: 0.2 }),
             {
                 id: agentId,
@@ -649,7 +654,14 @@ test("free=true lists only models that cannot cost credits", async () => {
     const free = await list("true");
     expect(ours(free)).toEqual([id("zero")]);
     // The agent's own price is zero, but its generations bill the caller.
-    expect(ours(await list("false"))).toEqual([id("agent"), id("priced")]);
+    const rest = await list("false");
+    expect(ours(rest)).toEqual([id("agent"), id("priced"), id("restricted")]);
+    expect(rest.find((model) => model.name === id("restricted"))).toMatchObject(
+        {
+            paid_only: true,
+            per_user_rpm: 20,
+        },
+    );
     expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({
         currency: "pollen",
     });
@@ -897,7 +909,17 @@ test("lists and retrieves the same image output format contracts", async () => {
 });
 
 test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const kling = ["16:9", "9:16", "1:1"];
     const expected = [
+        ["kwaivgi/kling-v3.0-std", { aspect_ratios: kling }],
+        ["kwaivgi/kling-v3.0-pro", { aspect_ratios: kling }],
+        [
+            "kwaivgi/kling-v4.0-flash",
+            { aspect_ratios: [...kling, "4:3", "3:4", "21:9"] },
+        ],
+        ["prunaai/p-video-2-pro-replace", { aspect_ratios: [] }],
+        ["prunaai/p-video-2-pro-lipsync", { aspect_ratios: [] }],
+        ["prunaai/p-video-upscale", { aspect_ratios: [] }],
         ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
         ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
         ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],

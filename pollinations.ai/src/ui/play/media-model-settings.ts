@@ -54,3 +54,9 @@ export function mediaModelSettings(
     const value = allowed(selected.duration) ? selected.duration : fallback;
     return { resolution, duration: { min, max, options, step, value } };
 }
+
+/** Blank uses the automatic seed; numeric zero is an explicit API seed. */
+export function resolveVisualSeed(input: string, automatic: number): number {
+    const value = input.trim() ? Number(input) : NaN;
+    return Number.isNaN(value) ? automatic : value;
+}

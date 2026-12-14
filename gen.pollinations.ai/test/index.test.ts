@@ -208,6 +208,49 @@ describe("gen worker routing", () => {
         });
     });
 
+    // These routes read the body before authentication, so an anonymous
+    // caller must not be able to make the isolate buffer an oversized one.
+    // Each refusal says what to do instead.
+    it.for([
+        ["/v1/audio/voice-changer", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/voice-isolator", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/speech", 1024 * 1024, "polli upload"],
+        ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
+        ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
+        ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
+        ["/3d/cube", 1024 * 1024, "polli upload"],
+        ["/register", 64 * 1024, "Send only the url and type fields"],
+    ] as const)(
+        "refuses an oversized anonymous body on %s",
+        async ([path, limit, hint]) => {
+            const post = (length: number) =>
+                fetchWorker(path, env, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Content-Length": String(length),
+                    },
+                    body: "{",
+                });
+
+            expect((await post(limit)).status).not.toBe(413);
+            const refused = await post(limit + 1);
+            expect(refused.status).toBe(413);
+            expect(await refused.text()).toContain(hint);
+        },
+    );
+
+    it("refuses an oversized upload streamed without Content-Length", async () => {
+        const response = await fetchWorker("/v1/images/edits", env, {
+            method: "POST",
+            headers: { "Content-Type": "multipart/form-data; boundary=x" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+
+        expect(response.status).toBe(413);
+    });
+
     it("serves root metadata for social previews", async () => {
         const response = await fetchWorker("/");
 
@@ -418,6 +461,36 @@ describe("gen worker routing", () => {
         const llms = await fetchWorker("/llms.txt");
         expect(await llms.text()).toContain("/llms-full.txt");
     });
+
+    it.each([
+        ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
+        [
+            "https://staging.gen.pollinations.ai",
+            "https://staging.enter.pollinations.ai",
+        ],
+        [
+            "https://dev.gen.pollinations.ai",
+            "https://dev.enter.pollinations.ai",
+        ],
+    ])(
+        "keeps agent index account links on the same tier as %s",
+        async (origin, enterOrigin) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`${origin}/llms.txt`),
+                envWithEnter(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            expect(body).toContain(
+                `[Create a secret key](${enterOrigin}/keys)`,
+            );
+            expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
+            expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+        },
+    );
 
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");

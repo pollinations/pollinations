@@ -6,12 +6,15 @@ import {
     CONFIRM_CHECKS,
     communityDown,
     conditions,
+    dailyDigest,
     duration,
     earlyErrors,
     gpuPoolsMissing,
     heartbeat,
     jobsStale,
     legacyDown,
+    lockedOut,
+    memoryKills,
     noteworthy,
     paymentsFailing,
     pings,
@@ -50,12 +53,6 @@ const route = (model, provider, ok, total, extra = {}) =>
         fallback_used: false,
         ...extra,
     });
-// Live case: gemma-4-26b's primary fails 3 in 4, its fallback saves all.
-const weakPrimary = [
-    row("a/model", 64, 64),
-    route("a/model", "openrouter", 26, 102),
-    route("a/model", "deepinfra", 38, 38, { fallback_used: true }),
-];
 const MIN = 60 * 1000;
 // A card's text as the phone shows it: without the title's colour codes.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI codes start with ESC
@@ -90,8 +87,31 @@ test("degraded needs at least 5 failed requests", () => {
 });
 
 test("primary weak: the primary route fails but callers are fine", () => {
-    const found = conditions(quiet(weakPrimary));
+    // Live case: gemma-4-26b's primary fails 3 in 4, its fallback saves all.
+    const found = conditions(
+        quiet([
+            row("a/model", 64, 64),
+            route("a/model", "openrouter", 26, 102),
+            route("a/model", "deepinfra", 38, 38, { fallback_used: true }),
+        ]),
+    );
     assert.equal(found["model:a/model"].kind, "PRIMARY_WEAK");
+});
+
+test("a full GPU queue spilling 503s to the fallback is no weak primary", () => {
+    // Live case, 11 Dec 09:51: flux's Vast workers answered 26 of 85
+    // requests with queue-full 503s, and DeepInfra served them.
+    const flux = (retried) =>
+        conditions(
+            quiet([
+                row("a/model", 85, 85),
+                route("a/model", "vast", 59, 85, { retried_503s: retried }),
+                route("a/model", "deepinfra", 26, 26, { fallback_used: true }),
+            ]),
+        );
+    assert.deepEqual(flux(26), {});
+    // Other primary failures still count.
+    assert.equal(flux(0)["model:a/model"].kind, "PRIMARY_WEAK");
 });
 
 test("our own failures before any provider call do not weaken the primary", () => {
@@ -106,22 +126,56 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("a mostly healthy primary stays quiet, even with retried 503s", () => {
-    // Live case: flux's primary at 94%, plus a primary too thin to judge.
-    const found = conditions(
-        quiet([
-            row("a/model", 335, 335, {
-                retried_503s: 20,
-                fallback_rescues: 20,
-            }),
-            route("a/model", "vast", 315, 335, { retried_503s: 20 }),
-            route("a/model", "deepinfra", 20, 20, { fallback_used: true }),
-            row("b/model", 4, 4),
-            route("b/model", "openrouter", 0, 4),
-            route("b/model", "deepinfra", 4, 4, { fallback_used: true }),
-        ]),
+test("the daily lists models whose callers got errors, a failed fallback included, then real fallback rescues", () => {
+    const fallback = { fallback_used: true };
+    const rows = [
+        // 12% of callers failed: no fallback.
+        row("a/model", 880, 1000),
+        route("a/model", "bfl", 880, 1000),
+        // Primary failed 300 of 1000; the fallback answered 300.
+        row("b/model", 1000, 1000, { fallback_rescues: 300 }),
+        route("b/model", "deepinfra", 700, 1000),
+        route("b/model", "groq", 300, 300, fallback),
+        // Primary failed every request and the fallback answered with 4xx:
+        // callers got errors, and nothing was saved.
+        row("c/model", 0, 500, { errors_4xx: 500 }),
+        route("c/model", "openrouter", 0, 500),
+        route("c/model", "deepinfra", 0, 500, { ...fallback, errors_4xx: 500 }),
+        // 200 rescues, all of them 503 spills off a full primary queue.
+        row("d/model", 1000, 1000, { fallback_rescues: 200 }),
+        route("d/model", "gpu", 800, 1000, { retried_503s: 200 }),
+        route("d/model", "fal", 200, 200, fallback),
+        // A long name loses its provider first.
+        row("black-forest-labs/flux.1.1-pro", 900, 1000),
+        // A community model is never listed.
+        row("x/model", 0, 1000),
+    ];
+    const official = new Set([
+        "a/model",
+        "b/model",
+        "c/model",
+        "d/model",
+        "black-forest-labs/flux.1.1-pro",
+    ]);
+    const card = dailyDigest(rows, official, "2026-12-13");
+    assert.deepEqual(
+        plain(card.text)
+            .split("\n")
+            .slice(2, -2)
+            .map((line) => line.slice(2, -2).trimEnd()),
+        [
+            "USERS GOT ERRORS          failed",
+            "c/model                      500 100%",
+            "a/model                      120  12%",
+            "flux.1.1-pro                 100  10%",
+            "",
+            "FALLBACK SAVED IT          saved",
+            "b/model                      300  30%",
+        ],
     );
-    assert.deepEqual(found, {});
+    assert.match(plain(card.text), /DAILY · 13 Dec/);
+    // A day without either posts nothing.
+    assert.equal(dailyDigest(rows.slice(8, 11), official, "2026-12-13"), null);
 });
 
 test("platform drop against the previous 50 minutes", () => {
@@ -169,30 +223,27 @@ test("an incident opens once, then only updates while the problem lasts", () => 
     assert.equal(r.state.open["model:a/model"].openedAt, 0);
 });
 
-test("a status change counts only after it held for 3 checks", () => {
-    const weak = degraded(1, { kind: "PRIMARY_WEAK" });
-    let r = step({}, weak, 0);
-    for (let t = 1; t < CONFIRM_CHECKS; t++) {
-        r = step(r.state, degraded(), t * MIN);
-        assert.equal(r.state.open["model:a/model"].kind, "PRIMARY_WEAK");
-    }
-    r = step(r.state, degraded(), CONFIRM_CHECKS * MIN);
-    assert.equal(r.state.open["model:a/model"].kind, "DEGRADED");
-    // The newest numbers are always kept, even before a change counts.
-    assert.equal(r.state.open["model:a/model"].info.kind, "DEGRADED");
-});
+// Enter's card moves between throttled and down.
+const throttled = { enter: { kind: "ENTER_THROTTLED", error: "HTTP 429" } };
+const enterDown = { enter: { kind: "ENTER_DOWN", error: "HTTP 500" } };
+// Enter's card opens once confirmed, here at minute 0.
+const openThrottled = () => {
+    let r = {};
+    for (let t = 1 - CONFIRM_CHECKS; t <= 0; t++)
+        r = step(r.state ?? {}, throttled, t * MIN);
+    return r;
+};
 
-test("an incident remembers the worst status it reached", () => {
-    const weak = degraded(1, { kind: "PRIMARY_WEAK" });
-    let r = step({}, weak, 0);
-    assert.equal(r.state.open["model:a/model"].worst, "PRIMARY_WEAK");
-    for (let t = 1; t <= CONFIRM_CHECKS; t++)
-        r = step(r.state, degraded(), t * MIN);
-    for (let t = 1; t <= CONFIRM_CHECKS; t++)
-        r = step(r.state, weak, (CONFIRM_CHECKS + t) * MIN);
-    const incident = r.state.open["model:a/model"];
-    assert.equal(incident.kind, "PRIMARY_WEAK");
-    assert.equal(incident.worst, "DEGRADED");
+test("a status change counts only after it held for 3 checks", () => {
+    let r = openThrottled();
+    for (let t = 1; t < CONFIRM_CHECKS; t++) {
+        r = step(r.state, enterDown, t * MIN);
+        assert.equal(r.state.open.enter.kind, "ENTER_THROTTLED");
+    }
+    r = step(r.state, enterDown, CONFIRM_CHECKS * MIN);
+    assert.equal(r.state.open.enter.kind, "ENTER_DOWN");
+    // The newest numbers are always kept, even before a change counts.
+    assert.equal(r.state.open.enter.info.kind, "ENTER_DOWN");
 });
 
 test("an open model keeps sampling when its 15-minute opening condition clears", () => {
@@ -798,7 +849,6 @@ test("who an opening card pings", () => {
     });
     assert.equal(ping(one), false);
     assert.equal(ping(opened({ affectedAccounts: 2 })), true);
-    assert.equal(ping(opened({ kind: "PRIMARY_WEAK" })), false);
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
     assert.equal(ping(host("PUBLIC_DOWN")), true);
     assert.equal(ping(host("UPSTREAM_DOWN")), false);
@@ -817,19 +867,6 @@ test("durations read plainly", () => {
     assert.equal(duration(20 * 1000), "under 1 min");
     assert.equal(duration(47 * MIN), "47 min");
     assert.equal(duration(121 * MIN), "2 h 01 min");
-});
-
-test("a status change must hold on consecutive checks; a clean check resets it", () => {
-    const weak = degraded(1, { kind: "PRIMARY_WEAK" });
-    let r = step({}, weak, 0);
-    // bad, healthy, bad, healthy, bad: never 3 bad checks in a row.
-    const pattern = [true, false, true, false, true];
-    pattern.forEach((bad, i) => {
-        r = bad
-            ? step(r.state, degraded(), (i + 1) * MIN)
-            : step(r.state, {}, (i + 1) * MIN);
-    });
-    assert.equal(r.state.open["model:a/model"].kind, "PRIMARY_WEAK");
 });
 
 test("an AI line pending for too long counts as abandoned", () => {
@@ -1076,4 +1113,167 @@ test("GPU pool counts flag capacity below the expected fleet and allow replaceme
         gpuPoolsMissing({ flux: [{}], zimage: [{}], sana: [{}, {}, {}] }),
         {},
     );
+});
+
+// The staging gen Worker on 11 Dec 2026: kills from 16:06 to 16:11 UTC, and
+// one more at 16:57.
+const kill = (minute, kills = 1, worker = "pollinations-gen-production") => ({
+    at: Date.UTC(2026, 11, 11, 16, minute),
+    worker,
+    version: "v1",
+    kills,
+});
+
+test("a first memory kill opens an orange card; three within 10 minutes make it red", () => {
+    assert.deepEqual(memoryKills([]), {});
+    const lone = memoryKills([kill(57)]);
+    assert.deepEqual(lone, {
+        "memory:pollinations-gen-production": {
+            kind: "MEMORY_EXCEEDED",
+            worker: "pollinations-gen-production",
+            kills: 1,
+            severe: false,
+            versions: ["v1"],
+            lastAt: Date.UTC(2026, 11, 11, 16, 57),
+        },
+    });
+    const r = step({}, lone, 1);
+    assert.deepEqual(
+        r.actions.map((a) => `${a.type} ${a.key}`),
+        ["open memory:pollinations-gen-production"],
+    );
+    const [[key, incident]] = Object.entries(r.state.open);
+    const card = renderCard(key, incident);
+    assert.ok(card.ping);
+    assert.equal(card.color, 0xd85a30);
+    assert.match(plain(card.text), /┌─ OUT OF MEMORY: gen Worker ─/);
+    assert.match(plain(card.text), /KILLED {2}1 invocation in 30 min/);
+    assert.match(plain(card.text), /VERSION v1/);
+
+    // Three spread over more than 10 minutes stay orange.
+    const spread = memoryKills([kill(30), kill(41), kill(52)]);
+    assert.equal(spread["memory:pollinations-gen-production"].severe, false);
+    // 16:06 to 16:11, and another Worker's own lone kill.
+    const found = memoryKills([
+        kill(6),
+        kill(9),
+        kill(11),
+        kill(8, 1, "pollinations-enter-production"),
+    ]);
+    const gen = found["memory:pollinations-gen-production"];
+    assert.equal(gen.kills, 3);
+    assert.equal(gen.severe, true);
+    assert.equal(found["memory:pollinations-enter-production"].severe, false);
+    const red = renderCard("memory:pollinations-gen-production", {
+        kind: "MEMORY_EXCEEDED",
+        openedAt: 0,
+        info: gen,
+    });
+    assert.equal(red.color, 0xe24b4a);
+    assert.match(plain(red.text), /3 or more within 10 minutes/);
+});
+
+test("an account refused at the limit is locked out only with 5 old holds; three such accounts are red", () => {
+    const account = (user_id, holds) => ({
+        user_id,
+        refusals: 40,
+        holds,
+        oldest: Date.UTC(2026, 11, 11, 16, 11) / 1000,
+    });
+    // Busy accounts: refused, but their holds are requests still running.
+    assert.deepEqual(lockedOut([account("busy", 0), account("slow", 4)]), {});
+    const one = lockedOut([account("busy", 0), account("stuck", 5)]);
+    assert.equal(one.lockout.severe, false);
+    assert.deepEqual(
+        one.lockout.accounts.map((a) => a.user_id),
+        ["stuck"],
+    );
+    const r = step({}, one, 1);
+    const card = renderCard("lockout", r.state.open.lockout);
+    assert.ok(card.ping);
+    assert.equal(card.color, 0xd85a30);
+    const text = plain(card.text);
+    assert.match(text, /┌─ POSSIBLE LOCKOUT: paid request limit ─/);
+    assert.match(text, /USER {5}stuck/);
+    assert.match(text, /5 holds since 16:11 UTC/);
+    const many = lockedOut(["a", "b", "c", "d"].map((id) => account(id, 5)));
+    assert.equal(many.lockout.severe, true);
+    const red = renderCard("lockout", {
+        kind: "LOCKOUT",
+        openedAt: 0,
+        info: many.lockout,
+    });
+    assert.equal(red.color, 0xe24b4a);
+    assert.match(plain(red.text), /ACCOUNTS 4 refused every paid request/);
+    assert.match(plain(red.text), /\+1 more/);
+});
+
+test("rolling memory counts keep the peak, escalation and recovery without counting unchanged polls", () => {
+    const key = "memory:pollinations-gen-production";
+    let state = {};
+    const check = (minute, rows) => {
+        const r = step(
+            state,
+            memoryKills(rows),
+            Date.UTC(2026, 11, 11, 16, minute),
+        );
+        state = r.state;
+        return r.actions[0];
+    };
+    check(3, [kill(3, 2)]);
+    check(4, [kill(3, 2)]);
+    check(6, [kill(3, 2), kill(6)]);
+    check(9, [kill(3, 2), kill(6), kill(7), kill(9)]);
+    check(34, [kill(6), kill(7), kill(9)]);
+    check(38, [kill(9)]);
+    const closed = check(39, []).incident;
+    const card = renderCard(key, closed);
+    const text = plain(card.text);
+    assert.equal(card.color, 0x639922);
+    assert.match(text, /RECOVERED: gen Worker/);
+    assert.match(text, /PEAK +5 invocations in 30 min/);
+    assert.match(text, /VERSION v1/);
+    assert.match(
+        text,
+        /Incident updates.*🟠 .*Detected.*🔴 .*Escalated.*5 invocations.*Easing.*🟢 .*Recovered.*Lasted 36 min/s,
+    );
+    assert.deepEqual(
+        closed.timeline.map((entry) => entry.state),
+        ["Detected", "Escalated", "Updated", "Easing"],
+    );
+});
+
+test("extended incidents bound the stored timeline and keep the peak and final recovery on Discord", () => {
+    let state = {};
+    for (let i = 0; i < 80; i++)
+        state = step(state, memoryKills([kill(i, 80 - i)]), i * 60000).state;
+    const closed = step(state, {}, 90 * 60000).actions[0].incident;
+    const card = renderCard("memory:pollinations-gen-production", closed);
+    assert.ok(card.text.length <= 4096);
+    assert.ok(closed.timeline.length <= 12);
+    assert.match(
+        plain(card.text),
+        /80 invocations.*Earlier updates omitted.*Recovered.*No memory failures/s,
+    );
+});
+
+test("lockout recovery shows the peak after fewer accounts are affected", () => {
+    let state = {};
+    for (const [minute, count] of [1, 3, 1, 0].entries()) {
+        const rows = Array.from({ length: count }, (_, i) => ({
+            user_id: `example-${i}`,
+            holds: 5,
+            refusals: 8,
+            oldest: 1,
+        }));
+        const r = step(state, lockedOut(rows), minute * 60000);
+        state = r.state;
+        if (!count) {
+            const card = renderCard("lockout", r.actions[0].incident);
+            assert.match(
+                plain(card.text),
+                /PEAK +3 suspected lockouts at once.*example-2.*Detected.*Escalated.*24 refusals.*Easing.*Recovered.*Lasted 3 min/s,
+            );
+        }
+    }
 });

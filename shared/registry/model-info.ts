@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { freeModelRpm } from "./free-model-limits.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
@@ -21,6 +22,7 @@ import {
     type ModelName,
     PRICE_UNITS,
     type PriceDefinition,
+    sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
 } from "./registry";
 
@@ -169,7 +171,7 @@ export const ModelInfoSchema = z.object({
         .array(z.enum(ASPECT_RATIOS))
         .optional()
         .describe(
-            "The only `aspectRatio` values the model accepts; others are rejected. Omitted when the model declares none.",
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. When a start frame determines the ratio, the model can ignore the selection.",
         ),
     sizes: z
         .array(z.string())
@@ -336,7 +338,9 @@ export function modelInfoFromDefinition(
         community: options.community ?? false,
         agent: options.agent || undefined,
         verified: options.verified || undefined,
-        per_user_rpm: service.perUserRpm,
+        per_user_rpm: sharesFreeModelLimits(service, options.agent)
+            ? freeModelRpm(service.perUserRpm)
+            : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:
             service.costVariants && service.costVariantMetadata

@@ -142,6 +142,11 @@ crons = ["*/15 * * * *"]
 [env.production.observability]
 enabled = true
 head_sampling_rate = 1
+redact_query_string = true
+
+[env.production.observability.logs]
+enabled = true
+invocation_logs = false
 
 [[env.production.routes]]
 pattern = "enter.myceli.ai"

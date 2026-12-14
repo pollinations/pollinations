@@ -32,10 +32,8 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -66,6 +64,7 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
     withModelFallbackResponse,
@@ -74,7 +73,11 @@ import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
-import type { SimpleAudioQuery } from "./generation-handlers.ts";
+import {
+    mediaBodyLimit,
+    type SimpleAudioQuery,
+    urlOnlyBodyLimit,
+} from "./generation-handlers.ts";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -1144,6 +1147,7 @@ const GEMINI_STT_FORMATS = [
     "aac",
 ] as const;
 const GEMINI_STT_FORMAT_ALIASES: Record<string, string> = {
+    mp4: "m4a",
     mpeg: "mp3",
     mpga: "mp3",
     wave: "wav",
@@ -1157,6 +1161,8 @@ function resolveGeminiSttFormat(file: File): string {
         ?.toLowerCase()
         .replace(/^x-/, "");
     for (const candidate of [extension, subtype ?? ""]) {
+        // MPEG-4 can contain video; preserve rejection of video uploads.
+        if (candidate === "mp4" && file.type.startsWith("video/")) continue;
         const format = GEMINI_STT_FORMAT_ALIASES[candidate] ?? candidate;
         if ((GEMINI_STT_FORMATS as readonly string[]).includes(format)) {
             return format;
@@ -2641,7 +2647,11 @@ export async function generateMaiSpeech(opts: {
                     "'": "&apos;",
                 })[ch] ?? ch,
         );
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(text)}</voice></speak>`;
+    // The zh-CN voices misread Traditional characters; they read Simplified well.
+    const spoken = resolvedVoice.startsWith("zh-CN")
+        ? toSimplified(text)
+        : text;
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(spoken)}</voice></speak>`;
     const response = await ensureUpstreamOk(
         await fetch(url, {
             method: "POST",
@@ -2664,7 +2674,7 @@ export async function generateMaiSpeech(opts: {
                   },
             body: gateway
                 ? JSON.stringify({
-                      text,
+                      text: spoken,
                       voice: resolvedVoice.split(":")[0],
                       outputFormat: responseFormat,
                   })
@@ -4559,6 +4569,14 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
+    // resolveModel parses the body before auth, so cap it first: JSON speech
+    // requests at the URL-only limit, uploads at the media limit.
+    .use("*", (c, next) =>
+        (c.req.path.includes("/speech") ? urlOnlyBodyLimit : mediaBodyLimit)(
+            c,
+            next,
+        ),
+    )
     .use("*", auth(), balance)
     .post(
         "/voice-changer",
@@ -5101,17 +5119,6 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
-            },
-        }),
-        // resolveModel parses the multipart body into memory, so the cap
-        // comes first. 50 MB of audio, like the voice changer and isolator
-        // uploads, plus room for the multipart fields.
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Transcription audio must be 50 MB or smaller.",
-                });
             },
         }),
         resolveModel("generate.audio", {

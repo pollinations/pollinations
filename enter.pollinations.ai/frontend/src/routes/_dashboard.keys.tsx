@@ -21,9 +21,9 @@ import {
     LoadError,
     PageLoading,
 } from "../components/layout/dashboard-loading.tsx";
+import { config } from "../config.ts";
 import { createKeyWithPermissions } from "../lib/create-api-key.ts";
 import { updateApiKey } from "../lib/update-api-key.ts";
-import { Route as DashboardRoute } from "./_dashboard.tsx";
 
 export const Route = createFileRoute("/_dashboard/keys")({
     // Secret is the default tab; App is named in the address.
@@ -32,6 +32,8 @@ export const Route = createFileRoute("/_dashboard/keys")({
     }),
     beforeLoad: ({ context, location }) => {
         if (!context.user && !context.sessionUnavailable) {
+            // Staging renders sign-in in the layout, keeping /keys as the callback.
+            if (config.isolatedStaging) return;
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },
@@ -46,21 +48,32 @@ export const Route = createFileRoute("/_dashboard/keys")({
             });
         }
     },
+    loader: ({ context }) => ({
+        apiKeys: context.user
+            ? accountClient.keys
+                  .$get()
+                  .then(async (r) =>
+                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
+                  )
+                  .catch(() => null)
+            : Promise.resolve([] as ApiKey[]),
+        user: context.user,
+    }),
     component: KeysPage,
 });
 
 function KeysPage() {
     const router = useRouter();
-    const { apiKeys, user } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { apiKeys, user } = useDeferredValue(Route.useLoaderData());
 
     async function refreshKeys(): Promise<ApiKey[] | null | undefined> {
         await router.invalidate({
-            filter: (match) => match.routeId === DashboardRoute.id,
+            filter: (match) => match.routeId === Route.id,
             sync: true,
         });
-        // The dashboard returns this promise without awaiting it.
+        // The loader returns this promise without awaiting it.
         return await router.state.matches.find(
-            (match) => match.routeId === DashboardRoute.id,
+            (match) => match.routeId === Route.id,
         )?.loaderData?.apiKeys;
     }
 

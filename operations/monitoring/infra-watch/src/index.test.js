@@ -352,8 +352,9 @@ it("counts a primary-weak model for the next day's digest instead of opening a c
     expect(posted()).toHaveLength(1);
     expect(digest.text).toContain("DAILY: fallbacks covered 1 model");
     expect(digest.text).toContain("DAY     2026-12-10 UTC");
-    expect(digest.text).toContain("5 min   a/model");
-    expect(digest.text).toContain("primary: openrouter");
+    expect(digest.text).toContain("MODEL   a/model");
+    expect(digest.text).toContain("FLAGGED 5 of 1440 checks");
+    expect(digest.text).toContain("PRIMARY openrouter");
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {

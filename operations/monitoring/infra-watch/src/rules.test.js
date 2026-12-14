@@ -149,8 +149,8 @@ test("primary-weak models are counted per UTC day and posted the next day", () =
         counts: { "b/model": 1 },
         providers: { "b/model": "openrouter" },
     });
-    // One boxed card: longest first, each with its primary provider, and
-    // models weak for under five minutes only counted.
+    // One boxed card: most flagged first, each with its primary provider,
+    // and models flagged by fewer than five checks only counted.
     const rows = r.post.text
         .split("\n")
         .map((line) => line.slice(2, -2).trim());
@@ -159,14 +159,19 @@ test("primary-weak models are counted per UTC day and posted the next day", () =
         "DAY     2026-12-11 UTC",
         "WHY     primary under 80% success",
         "IMPACT  callers stayed over 90% success",
+        "CHECKS  every minute, over the last 15 min",
         "",
-        "6 min   a/model",
-        "primary: deepinfra",
-        "5 min   b/model",
-        "primary: openrouter",
-        "+1 model under 5 min",
+        "MODEL   a/model",
+        "FLAGGED 6 of 1440 checks",
+        "PRIMARY deepinfra",
+        "",
+        "MODEL   b/model",
+        "FLAGGED 5 of 1440 checks",
+        "PRIMARY openrouter",
+        "",
+        "+1 model under 5 checks",
     ]);
-    // A day with no model weak for five minutes posts nothing.
+    // A day with no model flagged by five checks posts nothing.
     for (const counts of [{}, { "a/model": 4 }])
         assert.equal(
             weakDigest({ day: "2026-12-12", counts }, [], day + 48 * 60 * MIN)

@@ -29,9 +29,9 @@ export default {
         promptImageTokens: perMillion(0.95),
         completionTextTokens: perMillion(4.0),
     },
-    title: "Moonshot Kimi K2.6",
+    title: "Kimi K2.6",
     description:
-        "Agentic all-rounder that shows its chain-of-thought reasoning",
+        "Investigate multi-step questions about text and images with tools.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 30,

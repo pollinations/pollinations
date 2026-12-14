@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "fish-audio/s2.1-pro";
 
 export default {
@@ -16,7 +17,7 @@ export default {
     priceUnits: { completionAudioTokens: { unit: "byte" } },
     title: "Fish Audio S2.1 Pro",
     description:
-        "Multilingual expressive speech with natural-language emotion and delivery control",
+        "Read a passage aloud in multiple languages and describe the emotion you want the voice to convey.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
 } satisfies ModelDefinition;

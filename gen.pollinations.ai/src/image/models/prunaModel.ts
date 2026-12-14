@@ -1,6 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { PricingInput } from "@shared/registry/cost-variants.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
 import debug from "debug";
@@ -509,6 +509,11 @@ export async function callPrunaReplaceAPI(
 
     const deadline = AbortSignal.timeout(300_000);
     const maxDuration = IMAGE_SERVICES[model].maxDuration;
+    if (maxDuration === undefined) {
+        throw new UpstreamError(500, {
+            message: `Missing maxDuration for ${model}`,
+        });
+    }
     const sourceDuration = await readSourceVideoDuration(video);
     // Allow sub-millisecond container timestamp rounding at the boundary.
     if (sourceDuration > maxDuration + 0.001) {

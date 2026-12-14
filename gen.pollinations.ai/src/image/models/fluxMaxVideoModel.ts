@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import { FLUX31_VIDEO_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import { FLUX31_VIDEO_ASPECT_RATIOS } from "@shared/registry/image/constants.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";

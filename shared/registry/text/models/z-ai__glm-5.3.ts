@@ -5,23 +5,24 @@ import { CHAT_PARAMETERS } from "../../text-parameters";
 export const id = "z-ai/glm-5.3";
 
 export default {
-    supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+    supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
     aliases: ["glm-5.3"],
-    provider: "fireworks",
+    provider: "azure",
     publisher: "Z.ai",
     category: "text",
     addedDate: new Date("2026-08-19").getTime(),
     paidOnly: false,
-    priceMultiplier: 1,
-    // Fireworks standard serverless rates (2026-08-29).
+    // Azure startup credits pay this route; users pay 75% of list price.
+    priceMultiplier: 0.75,
+    // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
     cost: {
         promptTextTokens: perMillion(1.4),
-        promptCachedTokens: perMillion(0.26),
+        promptCachedTokens: perMillion(0.14),
         completionTextTokens: perMillion(4.4),
     },
-    title: "Z.ai GLM-5.3",
+    title: "GLM-5.3",
     description:
-        "Mandatory-reasoning model for complex software engineering and long-horizon agent workflows",
+        "Work through extended software engineering tasks with a model that reasons before every answer.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

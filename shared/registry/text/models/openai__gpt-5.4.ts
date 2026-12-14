@@ -55,7 +55,7 @@ export default {
     ),
     title: "GPT-5.4",
     description:
-        "Deep reasoning for the hardest questions; slower and pricier than lighter tiers",
+        "Weigh evidence from long documents and images to work through difficult questions.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10, // Azure OpenAI vision limit: 10 images/chat request (provider cap).

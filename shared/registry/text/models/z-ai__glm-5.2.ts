@@ -1,3 +1,4 @@
+import { reportedTextCost } from "../../gemini-billing";
 import { perMillion } from "../../price-helpers";
 import type { ModelDefinition } from "../../registry";
 import { CHAT_PARAMETERS } from "../../text-parameters";
@@ -7,22 +8,30 @@ export const id = "z-ai/glm-5.2";
 export default {
     supportedParameters: CHAT_PARAMETERS.openRouterGlmFlashx,
     aliases: ["glm-5.2", "glm-5p2", "glm"],
-    provider: "openrouter",
+    provider: "deepinfra",
     publisher: "Z.ai",
     category: "text",
     addedDate: new Date("2026-01-06").getTime(),
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // OpenRouter Z.AI FP8 rates (2026-09-23), including the account's
-        // 5.5% credit-purchase fee.
-        promptTextTokens: perMillion(1.4) * 1.055,
-        promptCachedTokens: perMillion(0.26) * 1.055,
-        completionTextTokens: perMillion(4.4) * 1.055,
+        // DeepInfra FP4 standard tier, 25% discount with no announced end date.
+        promptTextTokens: perMillion(0.5625),
+        promptCachedTokens: perMillion(0.105),
+        completionTextTokens: perMillion(1.8),
     },
-    title: "Z.ai GLM-5.2",
+    billing: {
+        resolveTotalCost: reportedTextCost(1, "deepinfra"),
+        // Preserve the public quote from the previous Z.AI route.
+        priceFromUsage: {
+            promptTextTokens: perMillion(1.477),
+            promptCachedTokens: perMillion(0.2743),
+            completionTextTokens: perMillion(4.642),
+        },
+    },
+    title: "GLM-5.2",
     description:
-        "Massive open-weight model for long-context reasoning and agent workflows",
+        "Analyze long documents and call tools with a model whose weights are publicly available.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

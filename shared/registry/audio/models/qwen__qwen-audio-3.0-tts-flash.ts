@@ -1,5 +1,5 @@
-import { QWEN_AUDIO_TTS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { QWEN_AUDIO_TTS_VOICES } from "../constants.ts";
 
 export const id = "qwen/qwen-audio-3.0-tts-flash";
 
@@ -23,7 +23,7 @@ export default {
     },
     title: "Qwen-Audio 3.0 TTS Flash",
     description:
-        "Low-latency speech you can direct with emotion, tone and dialect instructions",
+        "Turn text into speech and describe the tone, emotion or dialect you want.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...QWEN_AUDIO_TTS_VOICES],

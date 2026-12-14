@@ -13,6 +13,8 @@ export default {
         "qwen-vl-pro",
         "qwen-vision-pro",
     ],
+    // Retired upstream (#21180): hidden from discovery, still callable.
+    hidden: true,
     provider: "alibaba",
     publisher: "Qwen",
     addedDate: new Date("2026-05-15").getTime(),
@@ -30,7 +32,7 @@ export default {
     },
     title: "Qwen3 VL 235B A22B Thinking",
     description:
-        "Careful visual reasoning for charts, documents and complex scenes",
+        "Interpret a chart, a scanned document, or a scene with many visual details.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

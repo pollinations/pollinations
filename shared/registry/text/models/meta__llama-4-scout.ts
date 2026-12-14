@@ -25,9 +25,9 @@ export default {
         promptImageTokens: perMillion(0.1),
         completionTextTokens: perMillion(0.3),
     },
-    title: "Meta Llama 4 Scout",
+    title: "Llama 4 Scout",
     description:
-        "Text and image understanding with a 128K context window; no tool calling or structured output",
+        "Analyze text and images within 128K tokens, without tool calling or structured output.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10, // Pollinations cap.

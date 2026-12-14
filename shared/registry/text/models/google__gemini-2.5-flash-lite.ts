@@ -24,7 +24,7 @@ export default {
     },
     title: "Gemini 2.5 Flash Lite",
     description:
-        "Cheapest way to handle everyday multimodal tasks; trades depth for speed",
+        "Ask everyday questions about photos, recordings, video, or text at low cost.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.

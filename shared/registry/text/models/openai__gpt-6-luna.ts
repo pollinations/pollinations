@@ -13,7 +13,7 @@ export default {
     category: "text",
     addedDate: new Date("2026-09-22").getTime(),
     paidOnly: false,
-    priceMultiplier: 1,
+    priceMultiplier: 0.75,
     cost: {
         promptTextTokens: perMillion(0.1),
         promptCachedTokens: perMillion(0.01),
@@ -53,7 +53,8 @@ export default {
         ],
     ),
     title: "GPT-6 Luna",
-    description: "Efficient reasoning for focused, high-volume tasks",
+    description:
+        "Handle focused, high-volume tasks efficiently, such as extracting details from messages and images.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 50, // Azure rejects more: "Exceeded maximum number of images (50)".

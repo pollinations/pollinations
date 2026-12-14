@@ -21,7 +21,7 @@ export default {
     },
     title: "GPT-5.4 Mini",
     description:
-        "Strong all-round quality at mid cost; a good default when speed matters",
+        "Get a quick explanation of a passage or image, with tool calls when needed.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10, // Azure OpenAI vision limit: 10 images/chat request (provider cap).

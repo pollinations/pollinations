@@ -22,8 +22,7 @@ export default {
         completionTextTokens: perMillion(0.9),
     },
     title: "Ling 3.1 Flash",
-    description:
-        "Hybrid reasoning mixture-of-experts for agentic workflows with tool use and long context",
+    description: "Analyze long passages and use tools to act on what you find.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

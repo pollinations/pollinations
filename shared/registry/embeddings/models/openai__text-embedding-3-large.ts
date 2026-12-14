@@ -17,7 +17,7 @@ export default {
     },
     title: "Text Embedding 3 Large",
     description:
-        "High-quality text vectors for demanding search. 3072 dimensions, 8192 token limit.",
+        "Find relevant passages across languages with text embeddings of up to 3,072 dimensions.",
     inputModalities: ["text"],
     outputModalities: ["embedding"],
     contextLength: 8192,

@@ -22,13 +22,12 @@ export default {
         promptTextTokens: perMillion(0.25),
         completionTextTokens: perMillion(1.0),
     },
-    title: "Meta Llama 4 Maverick",
-    description:
-        "Open-source chat that understands images, with a huge context window",
+    title: "Llama 4 Maverick",
+    description: "Ask about images alongside a long document or conversation.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,
     contextLength: 1048576,
     isSpecialized: false,
-    paidOnly: true,
+    paidOnly: false,
 } satisfies ModelDefinition;

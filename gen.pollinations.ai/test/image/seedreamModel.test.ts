@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

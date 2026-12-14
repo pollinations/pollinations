@@ -7,23 +7,23 @@ export const id = "mistralai/mistral-large-4";
 export default {
     supportedParameters: CHAT_PARAMETERS.mistralLarge4,
     aliases: [],
-    provider: "mistral",
+    provider: "azure",
     publisher: "Mistral",
     category: "text",
     addedDate: new Date("2026-10-06").getTime(),
-    paidOnly: true,
-    priceMultiplier: 1,
+    paidOnly: false,
+    priceMultiplier: 0.75,
     cost: {
-        // Mistral direct API launch rates (docs.mistral.ai, 2026-10-06):
-        // list price is $1.36 / $0.14 cached / $4.18 per million, shown
-        // at half until the discount ends.
-        promptTextTokens: perMillion(0.68),
+        // Azure Foundry Global Standard rates for mistral-large-4-latest,
+        // from the Foundry model page (2026-11-11). Matches Mistral's direct
+        // standard rate. DataZone deployments cost more.
+        promptTextTokens: perMillion(0.7),
         promptCachedTokens: perMillion(0.07),
-        completionTextTokens: perMillion(2.09),
+        completionTextTokens: perMillion(2.1),
     },
     title: "Mistral Large 4",
     description:
-        "Frontier multimodal model for reasoning, coding and agentic workloads with a 512K context",
+        "Combine images, code, and long documents to reason through a task and call tools.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

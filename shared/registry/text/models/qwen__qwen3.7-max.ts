@@ -20,7 +20,8 @@ export default {
         completionTextTokens: perMillion(4.425) * 1.055,
     },
     title: "Qwen3.7 Max",
-    description: "Flagship long-context model for coding and autonomous agents",
+    description:
+        "Plan and carry out programming tasks across long stretches of code and documentation.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

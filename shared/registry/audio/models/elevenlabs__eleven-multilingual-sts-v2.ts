@@ -1,5 +1,5 @@
-import { ELEVENLABS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { ELEVENLABS_VOICES } from "../constants.ts";
 
 export const id = "elevenlabs/eleven-multilingual-sts-v2";
 
@@ -15,9 +15,9 @@ export default {
         // ElevenLabs Voice Changer: $0.12 per input minute.
         promptAudioSeconds: 0.12 / 60,
     },
-    title: "ElevenLabs Voice Changer",
+    title: "Voice Changer",
     description:
-        "Preserves delivery and emotion while transforming speaker identity",
+        "Change the voice in a recording while keeping the speaker's timing and emotion.",
     inputModalities: ["audio"],
     outputModalities: ["audio"],
     voices: ELEVENLABS_VOICES as string[],

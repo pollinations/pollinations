@@ -23,7 +23,7 @@ export default {
     },
     title: "MiniMax M3",
     description:
-        "Strong coding and agent skills with a very long memory for big projects",
+        "Work on a coding project with room for many files and follow-up instructions at once.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 30, // Fireworks vision hard limit.

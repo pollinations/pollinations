@@ -1,4 +1,4 @@
-import { DEFAULT_3D_MODEL } from "@shared/registry/model3d.ts";
+import { DEFAULT_3D_MODEL } from "@shared/registry/model3d/constants.ts";
 import { describe, expect, it } from "vitest";
 import { Model3dParamsSchema } from "@/model3d/params.ts";
 import { Generate3dRequestQueryParamsSchema } from "@/schemas/model3d.ts";

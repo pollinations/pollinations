@@ -23,7 +23,7 @@ export default {
     },
     title: "MiMo V2.6 Pro",
     description:
-        "Flagship long-context reasoning and coding at higher capability",
+        "Review a large codebase alongside screenshots to reason through possible changes.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

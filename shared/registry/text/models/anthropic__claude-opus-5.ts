@@ -12,7 +12,7 @@ export default {
         "claude-opus",
         "claude-large",
     ],
-    provider: "aws",
+    provider: "anthropic",
     publisher: "Anthropic",
     category: "text",
     addedDate: new Date("2026-05-29").getTime(),
@@ -27,7 +27,7 @@ export default {
     },
     title: "Claude Opus 5",
     description:
-        "Frontier reasoning for coding, complex analysis and long-running agents",
+        "Use frontier reasoning for complex analysis, coding, and projects that take many tool calls.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

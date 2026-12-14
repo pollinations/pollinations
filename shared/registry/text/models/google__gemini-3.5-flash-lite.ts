@@ -36,7 +36,7 @@ export default {
     billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1.0),
     title: "Gemini 3.5 Flash Lite",
     description:
-        "Fast multimodal reasoning for high-throughput agents and data processing",
+        "Process large batches of text, images, audio, or video quickly.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.

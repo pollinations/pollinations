@@ -21,7 +21,7 @@ export default {
     },
     title: "GPT-5 Nano",
     description:
-        "Ultra-fast and ultra-cheap for simple tasks; not built for hard problems",
+        "Label messages or extract names quickly and at low cost for simple, high-volume tasks.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10, // Azure OpenAI vision limit: 10 images/chat request (provider cap).

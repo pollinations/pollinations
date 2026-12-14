@@ -202,7 +202,6 @@ test("session tokens are refused in the query string, expired, forged or for a b
         .run();
     expect((await profile(bearer(token))).status).toBe(403);
 });
-<<<<<<< HEAD
 
 test("Better Auth drops free-form messages and diagnostic arguments from both sinks", async () => {
     const report = vi.fn();
@@ -293,5 +292,3 @@ test.for([BASE, STAGING_WORKERS.enter])(
         await waitOnExecutionContext(ctx);
     },
 );
-=======
->>>>>>> 2c08a53a7c (test(enter): raise the suite test timeout instead of patching one file)

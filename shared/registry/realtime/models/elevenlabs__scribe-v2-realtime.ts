@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "elevenlabs/scribe-v2-realtime";
 
 export default {
@@ -10,12 +11,12 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // ElevenLabs Scribe v2 Realtime: $0.39 per streamed audio hour.
-        promptAudioSeconds: 0.39 / 3600,
+        // ElevenLabs Scale API plan: $0.22 per streamed audio hour (2026-11-10).
+        promptAudioSeconds: 0.22 / 3600,
     },
     title: "Scribe v2 Realtime",
     description:
-        "Live transcription in 90+ languages with incremental and final results",
+        "Display live captions in over 90 languages as the speaker talks.",
     inputModalities: ["audio"],
     outputModalities: ["text"],
     supportedEndpoints: ["/realtime", "/v1/realtime"],

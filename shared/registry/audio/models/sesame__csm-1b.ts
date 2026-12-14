@@ -1,5 +1,5 @@
-import { CSM_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { CSM_VOICES } from "../constants.ts";
 
 export const id = "sesame/csm-1b";
 
@@ -17,7 +17,7 @@ export default {
     },
     title: "CSM 1B",
     description:
-        "English conversational speech with six reading and dialogue voices",
+        "Read English dialogue or narration in one of six conversational voices.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...CSM_VOICES],

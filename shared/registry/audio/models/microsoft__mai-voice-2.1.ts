@@ -1,5 +1,5 @@
-import { MAI_VOICE_21_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { MAI_VOICE_21_VOICES } from "../constants.ts";
 
 export const id = "microsoft/mai-voice-2.1";
 
@@ -15,7 +15,7 @@ export default {
     cost: { completionAudioTokens: 22 / 1_000_000 },
     title: "MAI-Voice-2.1",
     description:
-        "Expressive speech across 23 languages with consistent voices for long-form narration; mp3 or 24 kHz pcm",
+        "Narrate long passages in a consistent voice across 23 languages.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...MAI_VOICE_21_VOICES],

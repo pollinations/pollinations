@@ -7,7 +7,7 @@ export const id = "anthropic/claude-sonnet-5";
 export default {
     supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoSampling,
     aliases: ["sonnet-5", "claude-sonnet-5"],
-    provider: "aws",
+    provider: "anthropic",
     publisher: "Anthropic",
     category: "text",
     addedDate: new Date("2026-06-30").getTime(),
@@ -21,7 +21,8 @@ export default {
         completionTextTokens: perMillion(10),
     },
     title: "Claude Sonnet 5",
-    description: "Reasoning model with fast responses for general use",
+    description:
+        "Get a quick second pass on a draft or a reasoned answer to a question.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

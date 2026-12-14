@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Opus 4.7",
     description:
-        "Heavyweight reasoning and analysis; built for hard problems, not quick replies",
+        "Investigate a difficult question or a hard-to-trace bug with sustained reasoning.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

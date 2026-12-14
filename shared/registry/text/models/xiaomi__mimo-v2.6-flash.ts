@@ -22,7 +22,8 @@ export default {
         completionTextTokens: perMillion(0.28),
     },
     title: "MiMo V2.6 Flash",
-    description: "Fast, efficient multimodal reasoning for agents and coding",
+    description:
+        "Get quick feedback on images and code during an interactive programming session.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

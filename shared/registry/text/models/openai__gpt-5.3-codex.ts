@@ -24,7 +24,7 @@ export default {
     },
     title: "GPT-5.3 Codex",
     description:
-        "Coding-focused reasoner for complex software engineering and agentic tasks",
+        "Trace a bug through a codebase and plan a fix across multiple files.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

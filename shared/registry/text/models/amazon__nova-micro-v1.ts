@@ -23,7 +23,7 @@ export default {
     },
     title: "Nova Micro",
     description:
-        "Instant, ultra-cheap replies for simple tasks; not a deep thinker",
+        "Extract a name or summarize a short message with a quick text response.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

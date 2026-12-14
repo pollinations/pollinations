@@ -51,7 +51,8 @@ export default {
         ],
     ),
     title: "Trellis 2",
-    description: "Image-to-3D generation with selectable output detail",
+    description:
+        "Turn one image into a 3D model and choose how much detail to keep.",
     inputModalities: ["image"],
     outputModalities: ["3d"],
     maxReferenceImages: 1,

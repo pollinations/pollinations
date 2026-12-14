@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Opus 4.6",
     description:
-        "Deep analysis and careful reasoning for tough problems; slower and premium-priced",
+        "Analyze difficult questions in depth when reasoning quality matters more than speed or cost.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

@@ -29,7 +29,7 @@ export default {
     },
     title: "Mistral Small 4",
     description:
-        "Compact all-rounder that combines reasoning with image understanding",
+        "Match a diagram to its written explanation or ask how an image supports a claim.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 8,

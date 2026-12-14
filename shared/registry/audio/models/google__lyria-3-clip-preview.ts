@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "google/lyria-3-clip-preview";
 
 export default {
@@ -16,7 +17,7 @@ export default {
     flatRate: true,
     title: "Lyria 3 Clip Preview",
     description:
-        "30-second music with vocals, lyrics, or instrumental arrangements",
+        "Turn an idea into a 30-second music clip, with vocals or instruments alone.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     allowedDurations: [30],

@@ -23,7 +23,7 @@ export default {
     },
     title: "Qwen3.8 Flash",
     description:
-        "Low-cost multimodal reasoning with 1M context and 131K output for agents and coding",
+        "Generate unusually long code or text replies from large inputs, with up to 131,000 tokens of output.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

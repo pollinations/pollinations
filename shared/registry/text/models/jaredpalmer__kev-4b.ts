@@ -9,7 +9,7 @@ export default {
     aliases: [],
     provider: "openrouter",
     publisher: "Jared Palmer",
-    category: "text",
+    category: "decision",
     addedDate: new Date("2026-09-30").getTime(),
     priceMultiplier: 1, // Billed at cost, no margin.
     paidOnly: true,
@@ -21,10 +21,7 @@ export default {
     },
     title: "Kev 4B",
     description:
-        "Small open-weight decision model that returns typed choices, " +
-        "scores and probabilities with no prompt retention; post state " +
-        "and questions to /alpha/decisions, or send the same JSON in " +
-        "the last user message on /v1/chat/completions",
+        "Get choices, scores, or probabilities from a small open-weight model with zero prompt retention.",
     // Same request shape as Jev: decisions route and chat adapter only.
     supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
     inputModalities: ["text"],

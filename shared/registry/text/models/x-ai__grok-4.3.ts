@@ -22,7 +22,7 @@ export default {
     },
     title: "Grok 4.3",
     description:
-        "Strong multimodal reasoning with a huge context window at a friendly price",
+        "Compare figures across reports, with images and long documents in the same request.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

@@ -35,9 +35,9 @@ export default {
             },
         ],
     ),
-    title: "ElevenLabs Stem Separation",
+    title: "Stem Separation",
     description:
-        "Separate vocals and instruments into two or six downloadable audio tracks",
+        "Separate vocals from the accompaniment, or split a recording into six tracks for mixing.",
     inputModalities: ["audio"],
     outputModalities: ["audio"],
     supportedEndpoints: ["/alpha/audio/stem-separation"],

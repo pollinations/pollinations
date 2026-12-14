@@ -7,6 +7,8 @@ export const id = "poolside/laguna-s-2.1";
 export default {
     supportedParameters: CHAT_PARAMETERS.laguna,
     aliases: ["laguna-s-2.1", "laguna-s2.1", "poolside-laguna-s-2.1", "laguna"],
+    // Retired upstream (#21180): hidden from discovery, still callable.
+    hidden: true,
     provider: "openrouter",
     publisher: "Poolside",
     category: "text",
@@ -21,7 +23,7 @@ export default {
     },
     title: "Laguna S 2.1",
     description:
-        "Long-context reasoning for coding agents and complex software tasks",
+        "Trace a software change across long stretches of code and plan its implementation.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

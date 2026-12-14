@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "elevenlabs/music-v2.5";
 
 export default {
@@ -15,10 +16,11 @@ export default {
         promptAudioSeconds: 0.0025,
         completionAudioSeconds: 0.0025,
     },
-    title: "ElevenLabs Music v2.5",
+    title: "Eleven Music v2.5",
     description:
-        "Richer, better prompt-following music from text or a reference track",
+        "Compose music from a detailed prompt or guide the result with a reference track.",
     inputModalities: ["text", "audio"],
+    maxReferenceAudios: 1, // One reference_audio URL.
     outputModalities: ["audio"],
     minDuration: 3,
     maxDuration: 300,

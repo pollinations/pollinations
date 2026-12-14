@@ -19,8 +19,13 @@ export default {
         completionTextTokens: perMillion(0),
     },
     title: "Qwen3Guard 8B",
-    description: "Flags unsafe content for moderation",
+    description:
+        "Check text for unsafe content to help moderate conversations.",
     inputModalities: ["text"],
     outputModalities: ["text"],
+    contextLength: 32768,
+    // OVH's SSE returns only [DONE] for oversized input. Request JSON to
+    // preserve its 400 context error, then replay successful answers as SSE.
+    supportsStreaming: false,
     isSpecialized: true,
 } satisfies ModelDefinition;

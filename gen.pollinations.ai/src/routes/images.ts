@@ -7,7 +7,8 @@
 import { StringDecoder } from "node:string_decoder";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
-import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL } from "@shared/registry/image/constants.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,

@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "openai/tts-1";
 
 export default {
@@ -11,9 +12,8 @@ export default {
     paidOnly: false,
     priceMultiplier: 1,
     cost: { completionAudioTokens: 15 / 1_000_000 },
-    title: "OpenAI TTS",
-    description:
-        "Low-latency speech synthesis with six voices and six output formats",
+    title: "TTS-1",
+    description: "Turn text into speech quickly using one of six voices.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: ["alloy", "echo", "fable", "onyx", "nova", "shimmer"],

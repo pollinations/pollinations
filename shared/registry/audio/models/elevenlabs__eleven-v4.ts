@@ -1,5 +1,5 @@
-import { ELEVENLABS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { ELEVENLABS_VOICES } from "../constants.ts";
 
 export const id = "elevenlabs/eleven-v4";
 
@@ -15,9 +15,9 @@ export default {
         // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
         completionAudioTokens: 0.08 / 1000,
     },
-    title: "ElevenLabs v4",
+    title: "Eleven v4",
     description:
-        "Expressive speech in 90+ languages with audio tags and character timestamps",
+        "Read a script in over 90 languages, using cues in the text to shape the performance.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: ELEVENLABS_VOICES as string[],

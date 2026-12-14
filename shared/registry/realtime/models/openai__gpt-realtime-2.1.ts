@@ -1,9 +1,6 @@
-import {
-    OPENAI_REALTIME_BASE,
-    OPENAI_REALTIME_COST,
-} from "../../realtime/constants.ts";
 import { OPENAI_REALTIME_CACHE_BILLING } from "../../realtime-billing";
 import type { ModelDefinition } from "../../registry";
+import { OPENAI_REALTIME_BASE, OPENAI_REALTIME_COST } from "../constants.ts";
 
 export const id = "openai/gpt-realtime-2.1";
 
@@ -17,7 +14,7 @@ export default {
     billing: OPENAI_REALTIME_CACHE_BILLING,
     title: "GPT Realtime 2.1",
     description:
-        "Live voice conversations with instant replies and solid noise handling",
+        "Have a live voice conversation and show the model images as you talk.",
     contextLength: 32000,
     paidOnly: false,
 } satisfies ModelDefinition;

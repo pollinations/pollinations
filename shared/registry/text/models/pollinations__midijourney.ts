@@ -21,7 +21,8 @@ export default {
         completionTextTokens: perMillion(4.5),
     },
     title: "MIDIjourney",
-    description: "Turns your musical ideas into playable MIDI notation",
+    description:
+        "Turn a description of a tune into MIDI notation you can play.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

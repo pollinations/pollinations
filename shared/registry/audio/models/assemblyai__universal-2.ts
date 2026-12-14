@@ -40,9 +40,11 @@ export default {
             },
         ],
     ),
-    title: "AssemblyAI Universal-2",
-    description: "Fast transcription with support for 99 languages",
+    title: "Universal-2",
+    description:
+        "Turn speech in 99 languages into transcripts or timed subtitles.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

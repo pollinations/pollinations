@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "nvidia/asset-harvester";
 
 export default {
@@ -11,12 +12,12 @@ export default {
     paidOnly: true,
     flatRate: true,
     cost: {
-        // InferencePort list price, $0.25 per generation (docs.inferenceport.ai
-        // p2g-api pricing table and the authenticated /v1/models catalog).
-        completionImageTokens: 0.25,
+        // Account config and completed-job charge verified 2026-10-24.
+        completionImageTokens: 0.07,
     },
-    title: "NVIDIA Asset Harvester",
-    description: "Image-to-3D Gaussian Splat (PLY)",
+    title: "Asset Harvester",
+    description:
+        "Turn one image into a 3D Gaussian splat, a scene made of soft, overlapping points.",
     inputModalities: ["image"],
     outputModalities: ["3d"],
     maxReferenceImages: 1,

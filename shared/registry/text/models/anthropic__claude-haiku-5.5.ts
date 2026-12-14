@@ -56,7 +56,7 @@ export default {
     ),
     title: "Claude Haiku 5.5",
     description:
-        "Low-cost adaptive reasoning for everyday tasks, tool use and high-volume sub-agents",
+        "Handle frequent writing and coding requests with reasoning that adapts to the task.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.

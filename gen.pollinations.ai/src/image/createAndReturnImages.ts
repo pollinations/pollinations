@@ -4,7 +4,7 @@ import {
     upstreamRequestId,
 } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
-import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL } from "@shared/registry/image/constants.ts";
 import debug from "debug";
 import { isRetryableFallbackError } from "../fallback.ts";
 import {

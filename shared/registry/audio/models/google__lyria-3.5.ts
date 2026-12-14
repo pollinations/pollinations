@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "google/lyria-3.5";
 
 export default {
@@ -16,7 +17,7 @@ export default {
     },
     title: "Lyria 3.5",
     description:
-        "Full songs with vocals or instrumental arrangements; describe structure and approximate duration in the prompt",
+        "Compose a full song with vocals or instruments and describe how each section should sound.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
 } satisfies ModelDefinition;

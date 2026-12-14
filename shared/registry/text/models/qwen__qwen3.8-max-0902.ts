@@ -49,7 +49,7 @@ export default {
     },
     title: "Qwen3.8 Max 0902",
     description:
-        "Pinned September checkpoint with stronger coding and long-horizon agent performance",
+        "Use a fixed September release for coding tasks that involve tools, images, or video.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

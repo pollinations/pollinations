@@ -52,7 +52,8 @@ export default {
         ],
     ),
     title: "GPT-5.6 Terra",
-    description: "Balanced reasoning for general multimodal tasks",
+    description:
+        "Balance reasoning depth and speed when analyzing text and images together.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

@@ -28,15 +28,17 @@ export default {
     priceMultiplier: 0.75,
     paidOnly: false,
     // Azure Global Standard meters "Grok 4.2 Inp/Outp glbl" ($1.25 / $2.50
-    // per 1M, effective 2026-05-01), the same rates as grok-4.3.
+    // per 1M, effective 2026-05-01). Azure has no Grok 4.2 cached meter:
+    // cached tokens bill on the input meter.
     cost: {
         promptTextTokens: perMillion(1.25),
-        promptCachedTokens: perMillion(0.2),
+        promptCachedTokens: perMillion(1.25),
         promptImageTokens: perMillion(1.25),
         completionTextTokens: perMillion(2.5),
     },
     title: "Grok 4.20",
-    description: "Multimodal chat and tool calling with optional reasoning",
+    description:
+        "Chat about text or images and turn on deeper reasoning when needed.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

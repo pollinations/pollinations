@@ -7,6 +7,8 @@ export const id = "stepfun/step-3.5-flash";
 export default {
     supportedParameters: CHAT_PARAMETERS.step35,
     aliases: ["stepfun-3.5-flash", "step-flash-3.5", "step-3.5-flash"],
+    // Retired upstream (#21180): hidden from discovery, still callable.
+    hidden: true,
     provider: "openrouter",
     publisher: "StepFun",
     category: "text",
@@ -19,8 +21,9 @@ export default {
         promptTextTokens: perMillion(0.1) * 1.055,
         completionTextTokens: perMillion(0.3) * 1.055,
     },
-    title: "StepFun Step 3.5 Flash",
-    description: "Fast, low-cost text reasoning for everyday tasks",
+    title: "Step 3.5 Flash",
+    description:
+        "Work through everyday text questions quickly and at low cost.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

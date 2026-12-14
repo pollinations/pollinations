@@ -38,8 +38,9 @@ export default {
         promptCacheWriteTokens: perMillion(0.25),
         completionTextTokens: perMillion(2.5),
     },
-    title: "Perplexity Sonar Fast Search",
-    description: "Quick web searches with cited answers; keeps it brief",
+    title: "Sonar Fast Search",
+    description:
+        "Search the web and get a brief answer with sources you can follow.",
     // Sonar is text-only — verified empirically (image input is ignored,
     // no image tokens billed). Do not add "image".
     inputModalities: ["text"],

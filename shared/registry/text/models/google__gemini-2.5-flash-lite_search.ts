@@ -9,7 +9,10 @@ import { CHAT_PARAMETERS } from "../../text-parameters";
 export const id = "google/gemini-2.5-flash-lite:search";
 
 export default {
-    supportedParameters: [...CHAT_PARAMETERS.gemini25, "reasoning_effort"],
+    supportedParameters: [
+        ...CHAT_PARAMETERS.gemini25Search,
+        "reasoning_effort",
+    ],
     aliases: [
         "gemini-2.5-flash-search",
         "gemini-2.5-flash-lite-search",
@@ -44,10 +47,10 @@ export default {
         }),
         resolveTotalCost: reportedTextCost(1.055),
     },
-    title: "Google Gemini 2.5 Flash Lite Search",
+    title: "Gemini 2.5 Flash Lite Search",
     description:
-        "Answers grounded in live web search; fast and cheap, not a deep reasoner",
-    inputModalities: ["text", "image", "video"],
+        "Look up recent information on the web and get an answer grounded in the results.",
+    inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.
     maxReferenceVideos: 10, // Gemini API video-understanding upload limit.

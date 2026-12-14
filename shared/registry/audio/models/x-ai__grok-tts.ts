@@ -1,5 +1,5 @@
-import { XAI_TTS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { XAI_TTS_VOICES } from "../constants.ts";
 
 export const id = "x-ai/grok-tts";
 
@@ -17,7 +17,7 @@ export default {
     },
     title: "Grok TTS",
     description:
-        "Expressive multilingual speech across 28 built-in voices with inline style controls",
+        "Read text in one of 28 voices, with cues in the script for how each line should sound.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...XAI_TTS_VOICES],

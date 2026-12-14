@@ -16,7 +16,7 @@ export default {
     },
     title: "Qwen3 Embedding 8B",
     description:
-        "Multilingual text vectors. 4096 dimensions, 40,960-token context.",
+        "Search long documents across languages using text embeddings of up to 4,096 dimensions.",
     inputModalities: ["text"],
     outputModalities: ["embedding"],
     // Verified on the live DeepInfra route; its catalog still lists 32K.

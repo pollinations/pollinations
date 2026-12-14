@@ -13,8 +13,8 @@ export default {
     category: "text",
     addedDate: new Date("2026-09-04").getTime(),
     // Provider retires this route on 2028-01-11.
-    priceMultiplier: 1,
-    paidOnly: false,
+    priceMultiplier: 0.75,
+    paidOnly: true,
     cost: {
         promptTextTokens: perMillion(10.0),
         promptCachedTokens: perMillion(1.0),
@@ -53,7 +53,7 @@ export default {
     ),
     title: "GPT-6 Astra",
     description:
-        "Frontier reasoning for complex agentic, coding, and multimodal work",
+        "Use frontier reasoning to debug complex code and work through visual tasks with tools.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

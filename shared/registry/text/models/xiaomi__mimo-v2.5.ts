@@ -7,6 +7,8 @@ export const id = "xiaomi/mimo-v2.5";
 export default {
     supportedParameters: CHAT_PARAMETERS.mimo,
     aliases: ["mimo", "mimo-2.5", "mimo-v2.5"],
+    // Retired upstream (#21180): hidden from discovery, still callable.
+    hidden: true,
     provider: "openrouter",
     publisher: "Xiaomi",
     category: "text",
@@ -19,7 +21,8 @@ export default {
         completionTextTokens: perMillion(0.28) * 1.055,
     },
     title: "MiMo V2.5",
-    description: "Efficient multimodal reasoning for agents and coding",
+    description:
+        "Write code and plan tool calls using written instructions and images.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

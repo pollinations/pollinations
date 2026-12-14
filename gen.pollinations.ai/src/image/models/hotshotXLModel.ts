@@ -1,6 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
-import { HOTSHOT_XL_GPU_SECOND_COST } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_GPU_SECOND_COST } from "@shared/registry/image/constants.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";

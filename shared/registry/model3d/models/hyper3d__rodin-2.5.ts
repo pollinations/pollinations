@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "hyper3d/rodin-2.5";
 
 export default {
@@ -14,8 +15,9 @@ export default {
     cost: {
         completionImageTokens: 0.1, // per generation
     },
-    title: "Hyper3D Rodin 2.5",
-    description: "Textured 3D models from an image or a text prompt",
+    title: "Rodin Gen-2.5",
+    description:
+        "Create a textured 3D object from a written description or a reference image.",
     inputModalities: ["text", "image"],
     outputModalities: ["3d"],
     maxReferenceImages: 1,

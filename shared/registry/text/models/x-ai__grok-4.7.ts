@@ -6,24 +6,22 @@ import { CHAT_PARAMETERS } from "../../text-parameters";
 export const id = "x-ai/grok-4.7";
 
 export default {
-    supportedParameters: CHAT_PARAMETERS.openRouterGrok47,
+    supportedParameters: CHAT_PARAMETERS.grok47,
     aliases: [],
-    provider: "xai",
+    provider: "azure",
     publisher: "xAI",
     category: "text",
     addedDate: new Date("2026-09-21").getTime(),
-    paidOnly: true,
-    priceMultiplier: 1,
-    // xAI /v1/language-models/grok-4.7 rates (2026-10-12). Image tokens
-    // bill at the text input rate; reasoning bills as output. Excludes the
-    // $0.005-per-call web search charge (not exposed on this model).
+    paidOnly: false,
+    // Azure startup credits pay this route; users pay 75% of list price.
+    priceMultiplier: 0.75,
+    // Azure Foundry Global Standard rates, checked 2026-12-09.
     cost: {
         promptTextTokens: perMillion(2),
         promptCachedTokens: perMillion(0.5),
         promptImageTokens: perMillion(2),
         completionTextTokens: perMillion(6),
     },
-    // xAI reprices the whole request from 200K prompt tokens.
     ...defineCostVariants(
         {
             long_context: {
@@ -38,7 +36,7 @@ export default {
             long_context: {
                 label: "Long context (200K+)",
                 description:
-                    "At least 200,000 prompt tokens; text, cached, and output rates double.",
+                    "At least 200,000 prompt tokens; all token prices double for the full request.",
             },
         },
         "<200K context",
@@ -56,7 +54,7 @@ export default {
     ),
     title: "Grok 4.7",
     description:
-        "Frontier reasoning for long-running coding, agentic tasks, and knowledge work",
+        "Carry out long coding or research tasks that need repeated tool calls.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

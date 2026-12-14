@@ -30,7 +30,8 @@ export default {
         completionTextTokens: perMillion(1.32),
     },
     title: "DeepSeek V4 Flash 0731",
-    description: "Fast reasoning and coding at bargain prices",
+    description:
+        "Get quick help with a programming question or a written logic problem.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

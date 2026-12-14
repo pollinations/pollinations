@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "elevenlabs/voice-isolator";
 
 export default {
@@ -13,9 +14,11 @@ export default {
         // ElevenLabs Voice Isolator: $0.12 per input minute.
         promptAudioSeconds: 0.12 / 60,
     },
-    title: "ElevenLabs Voice Isolator",
-    description: "Removes background noise while preserving clear spoken audio",
+    title: "Voice Isolator",
+    description:
+        "Remove background noise from audio or video so the speaker is easier to hear.",
     inputModalities: ["audio", "video"],
+    audioInputConstraints: { min_seconds: 4.6 },
     outputModalities: ["audio"],
     supportedEndpoints: ["/v1/audio/voice-isolator"],
 } satisfies ModelDefinition;

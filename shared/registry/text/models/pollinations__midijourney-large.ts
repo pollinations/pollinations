@@ -53,7 +53,7 @@ export default {
     ),
     title: "MIDIjourney Large",
     description:
-        "Composes richer, more detailed MIDI arrangements; costs more per piece",
+        "Compose a detailed MIDI arrangement from a description of the music you have in mind.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

@@ -12,7 +12,7 @@ export default {
     category: "text",
     addedDate: new Date("2026-09-22").getTime(),
     paidOnly: true,
-    priceMultiplier: 0.75,
+    priceMultiplier: 1,
     // Anthropic global standard rates; 5-minute cache writes.
     cost: {
         promptTextTokens: perMillion(4),
@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Opus 5.5",
     description:
-        "Flagship reasoning for demanding coding, multi-step codebase changes and long-horizon agentic work",
+        "Use flagship reasoning to plan and implement demanding changes across a codebase.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.

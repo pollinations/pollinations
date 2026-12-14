@@ -3,7 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
+import { AUDIO_SERVICES } from "@shared/registry/audio/index.ts";
 import { calculatePrice } from "@shared/registry/registry.ts";
 import { createAudioTokenUsage } from "@shared/registry/usage-headers.ts";
 import { test as workerTest } from "@shared/test/fixtures/index.ts";
@@ -18,7 +18,7 @@ it("limits ZONOS speech to the paid POST endpoint and meters input bytes", () =>
     const definition = AUDIO_SERVICES[model];
     expect(definition.paidOnly).toBe(true);
     expect(definition.supportedEndpoints).toEqual(["/v1/audio/speech"]);
-    expect(definition.priceUnits.completionAudioTokens.unit).toBe("byte");
+    expect(definition.priceUnits?.completionAudioTokens?.unit).toBe("byte");
     const usage = createAudioTokenUsage(
         new TextEncoder().encode("Café").length,
     );

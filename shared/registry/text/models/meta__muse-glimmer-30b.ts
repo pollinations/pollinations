@@ -23,7 +23,7 @@ export default {
     },
     title: "Muse Glimmer 30B",
     description:
-        "Compact multimodal agent for reasoning, tool use and failure recovery",
+        "Interpret text or images and try another approach when a tool call fails.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 30,

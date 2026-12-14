@@ -1,5 +1,5 @@
-import { GEMINI_TTS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { GEMINI_TTS_VOICES } from "../constants.ts";
 
 export const id = "google/gemini-3.8-flash-tts";
 
@@ -20,7 +20,7 @@ export default {
     priceUnits: { completionAudioTokens: { unit: "token" } },
     title: "Gemini 3.8 Flash TTS",
     description:
-        "Expressive, style-steerable speech across 30 voices for creative narration",
+        "Narrate a passage in one of 30 voices and describe the delivery you want.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...GEMINI_TTS_VOICES],

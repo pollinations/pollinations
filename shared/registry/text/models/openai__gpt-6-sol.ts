@@ -13,7 +13,7 @@ export default {
     category: "text",
     addedDate: new Date("2026-09-22").getTime(),
     paidOnly: false,
-    priceMultiplier: 1,
+    priceMultiplier: 0.75,
     cost: {
         promptTextTokens: perMillion(2),
         promptCachedTokens: perMillion(0.2),
@@ -53,7 +53,8 @@ export default {
         ],
     ),
     title: "GPT-6 Sol",
-    description: "Reasoning for complex coding and agentic workflows",
+    description:
+        "Balance reasoning depth and efficiency for complex coding tasks that need several tool calls.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 50, // Azure rejects more: "Exceeded maximum number of images (50)".

@@ -1,3 +1,4 @@
+import { reportedInferencePortCost } from "../../inferenceport-billing";
 import { perMillion } from "../../price-helpers";
 import type { ModelDefinition } from "../../registry";
 import { CHAT_PARAMETERS } from "../../text-parameters";
@@ -19,9 +20,10 @@ export default {
         promptTextTokens: perMillion(0.75),
         completionTextTokens: perMillion(0.75),
     },
+    billing: { resolveTotalCost: reportedInferencePortCost },
     title: "Lightning Text v2",
     description:
-        "Router that picks a fast model per prompt, with image input, tools and JSON output",
+        "Let a router choose a fast model for image questions, tool calls, or JSON replies.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

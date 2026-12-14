@@ -24,7 +24,7 @@ export default {
     },
     title: "Mistral Small 3.2",
     description:
-        "Follows instructions reliably and calls functions well, at low cost",
+        "Give instructions in plain language to call a function, such as looking up a record.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

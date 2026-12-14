@@ -14,18 +14,17 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // OpenRouter Novita FP8 rates (2026-09-23), including the
-        // account's 5.5% credit-purchase fee.
-        promptTextTokens: perMillion(0.27) * 1.055,
-        promptCachedTokens: perMillion(0.054) * 1.055,
-        completionTextTokens: perMillion(1.08) * 1.055,
+        // OpenRouter Groq rates, including the 5.5% credit fee.
+        promptTextTokens: perMillion(0.6) * 1.055,
+        completionTextTokens: perMillion(1.8) * 1.055,
     },
     title: "MiniMax M2.7",
-    description: "Multilingual coding and agent tasks at a friendly price",
+    description:
+        "Debug and refactor code across programming languages, with low-cost tool use for multistep tasks.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,
     reasoning: true,
-    contextLength: 200000,
+    contextLength: 196608,
     isSpecialized: false,
 } satisfies ModelDefinition;

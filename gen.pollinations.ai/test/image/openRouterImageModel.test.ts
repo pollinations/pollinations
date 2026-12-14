@@ -1,4 +1,4 @@
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthResult } from "../../src/image/createAndReturnImages.ts";
@@ -1369,7 +1369,7 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
 
     // /models publishes this list and the gateway rejects the rest, so each
     // published ratio must still reach OpenRouter.
-    it.each([...IMAGE_SERVICES["bytedance/seedream-4.5"].aspectRatios])(
+    it.each([...(IMAGE_SERVICES["bytedance/seedream-4.5"].aspectRatios ?? [])])(
         "accepts the published aspect ratio %s",
         async (aspectRatio) => {
             syncImageEnv(

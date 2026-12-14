@@ -135,7 +135,7 @@ export default {
     },
     title: "Qwen3.7 Flash",
     description:
-        "Ultra-low-cost multimodal reasoning for agents and visual tasks",
+        "Analyze images and video quickly and at low cost, with support for tool calls.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

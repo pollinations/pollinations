@@ -27,7 +27,7 @@ export default {
     },
     title: "Gemma 4 26B A4B",
     description:
-        "Efficient open-source chat with image understanding; modest on hard problems",
+        "Chat about text and images with a compact model whose weights are publicly available.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

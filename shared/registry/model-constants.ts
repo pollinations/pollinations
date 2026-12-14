@@ -10,6 +10,7 @@ export const MODEL_CATEGORIES = [
     "3d",
     "embedding",
     "realtime",
+    "decision",
 ] as const;
 
 export type Category = (typeof MODEL_CATEGORIES)[number];
@@ -47,3 +48,17 @@ export const VIDEO_CAPABILITIES = [
 ] as const;
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
+
+export const ASPECT_RATIOS = [
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "21:9",
+    "9:21",
+    "2:1",
+    "adaptive",
+] as const;
+
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];

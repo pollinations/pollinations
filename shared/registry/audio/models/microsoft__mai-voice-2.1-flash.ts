@@ -1,5 +1,5 @@
-import { MAI_VOICE_21_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { MAI_VOICE_21_VOICES } from "../constants.ts";
 
 export const id = "microsoft/mai-voice-2.1-flash";
 
@@ -15,7 +15,7 @@ export default {
     cost: { completionAudioTokens: 15 / 1_000_000 },
     title: "MAI-Voice-2.1 Flash",
     description:
-        "Low-latency expressive speech across 23 languages for voice agents; mp3 or 24 kHz pcm",
+        "Turn written replies into speech with little delay in any of 23 languages.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...MAI_VOICE_21_VOICES],

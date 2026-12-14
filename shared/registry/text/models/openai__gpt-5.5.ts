@@ -58,7 +58,7 @@ export default {
     ),
     title: "GPT-5.5",
     description:
-        "Frontier reasoning for complex, multi-step problems; takes its time thinking",
+        "Break a complex question into steps and work through them before reaching an answer.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10, // Azure OpenAI vision limit: 10 images/chat request (provider cap).

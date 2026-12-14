@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Sonnet 5.5",
     description:
-        "Fast adaptive reasoning for everyday coding, agentic tool use and long-context work",
+        "Work through everyday coding tasks quickly, with tools and adaptive reasoning for longer jobs.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.

@@ -1,5 +1,3 @@
-// Voice catalogs and the default audio model, kept free of catalog access.
-
 export const VOICE_MAPPING: Record<string, string> = {
     // OpenAI-compatible voice names
     alloy: "21m00Tcm4TlvDq8ikWAM", // Rachel
@@ -174,10 +172,6 @@ export const GEMINI_TTS_VOICES = [
     "Sulafat",
 ] as const;
 
-// Microsoft MAI-Voice-2.1 voice ids without the model suffix; the upstream
-// (OpenRouter/Azure) expects `<id>:MAI-Voice-2.1` or `<id>:MAI-Voice-2.1-Flash`.
-// Source: OpenRouter models API supported_voices (identical 97 for both
-// variants), verified 2026-10-08.
 export const MAI_VOICE_21_VOICES = [
     "cs-CZ-Grant",
     "cs-CZ-Harper",
@@ -278,7 +272,6 @@ export const MAI_VOICE_21_VOICES = [
     "zh-CN-Wei",
 ] as const;
 
-// DashScope system voices; DashScope also accepts its base voices by name.
 export const QWEN_AUDIO_TTS_VOICES = [
     "loongeva_v3.6",
     "loongjohn",
@@ -304,9 +297,8 @@ export const AUDIO_VOICES = [
     ...QWEN_AUDIO_TTS_VOICES,
 ];
 
-// Requests without a model must work on Quest Pollen, so the default stays
-// on a model that is not paid-only.
 export const DEFAULT_AUDIO_MODEL = "openai/tts-1" as const;
+
 export function resolveElevenLabsVoiceId(voice: string): string {
     return VOICE_MAPPING[voice] ?? voice;
 }

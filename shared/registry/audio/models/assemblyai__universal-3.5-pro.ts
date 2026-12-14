@@ -84,10 +84,11 @@ export default {
             },
         ],
     ),
-    title: "AssemblyAI Universal-3.5 Pro",
+    title: "Universal-3.5 Pro",
     description:
-        "High-accuracy transcription with multilingual code switching and prompts",
+        "Transcribe conversations even when speakers switch languages. Supply context for unfamiliar words.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language", "prompt"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

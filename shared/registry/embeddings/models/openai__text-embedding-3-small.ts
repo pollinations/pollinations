@@ -17,7 +17,7 @@ export default {
     },
     title: "Text Embedding 3 Small",
     description:
-        "Low-cost text vectors for search and similarity. 1536 dimensions, 8192 token limit.",
+        "Find similar passages using low-cost text embeddings of up to 1,536 dimensions.",
     inputModalities: ["text"],
     outputModalities: ["embedding"],
     contextLength: 8192,

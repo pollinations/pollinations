@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SAFETY_FEATURES } from "../schemas/safety";
 import {
+    ASPECT_RATIOS,
     MODEL_CATEGORIES,
     MODEL_INPUT_MODALITIES,
     MODEL_OUTPUT_MODALITIES,
@@ -38,6 +39,9 @@ export const ModelFileSchema = z.strictObject({
 
     perUserRpm: z.number().nullish(),
     fallbacks: z.array(z.string()).optional(),
+    fallbackOnStatuses: z.array(z.number()).optional(),
+    priceMultiplierVariants: z.record(z.string(), z.number()).optional(),
+    ownerUserId: z.string().optional(),
     requiredSafetyFeatures: z.array(z.enum(SAFETY_FEATURES)).optional(),
     costVariants: z.record(z.string(), costSchema).optional(),
     costVariantMetadata: z.record(z.string(), z.any()).optional(),
@@ -76,6 +80,9 @@ export const ModelFileSchema = z.strictObject({
     cacheVersion: z.string().optional(),
     supportedEndpoints: z.array(z.string()).optional(),
     resolutions: z.array(z.string()).optional(),
+    aspectRatios: z.array(z.enum(ASPECT_RATIOS)).optional(),
+    sizes: z.array(z.string()).optional(),
+    outputFormats: z.any().optional(),
     videoCapabilities: z.array(z.enum(VIDEO_CAPABILITIES)).optional(),
     minDuration: z.number().optional(),
     maxDuration: z.number().optional(),
@@ -85,11 +92,19 @@ export const ModelFileSchema = z.strictObject({
     maxReferenceImages: z.number().optional(),
     frameConflicts: z.enum(["all", "images"]).optional(),
     maxReferenceVideos: z.number().optional(),
+    maxReferenceAudios: z.number().optional(),
+    audioInputConstraints: z.any().optional(),
+    transcriptionOptions: z.any().optional(),
+    minBilledSeconds: z.number().optional(),
+    billedSecondsFollowReference: z.boolean().optional(),
     supportsTransparency: z.boolean().optional(),
     maxCompletionTokens: z.number().optional(),
     supportsStructuredOutput: z.boolean().optional(),
     supportsJsonMode: z.boolean().optional(),
     supportsStreaming: z.boolean().optional(),
+    supportsLogprobs: z.boolean().optional(),
+    supportsChatVerbosity: z.boolean().optional(),
+    supportsExplicitPromptCache: z.boolean().optional(),
     brandUrl: z.string().optional(),
     brandIconUrl: z.string().optional(),
 });

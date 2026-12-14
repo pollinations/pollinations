@@ -1,4 +1,4 @@
-import { defineCostVariants, longContextAtLeast } from "../../cost-variants";
+import { defineCostVariants, longContextAbove } from "../../cost-variants";
 import {
     GEMINI_3_SEARCH_BILLING,
     withVertexCacheStorage,
@@ -27,7 +27,7 @@ export default {
         promptVideoTokens: perMillion(2.0),
         completionTextTokens: perMillion(12.0),
     },
-    // Vertex reprices the whole request from 200K prompt tokens; its single
+    // Vertex reprices the whole request above 200K prompt tokens; its single
     // input price covers text, image, audio and video.
     ...defineCostVariants(
         {
@@ -41,23 +41,23 @@ export default {
                 completionTextTokens: perMillion(18.0),
             },
         },
-        longContextAtLeast(200_000),
+        longContextAbove(200_000),
         {
             long_context: {
-                label: "Long context (200K+)",
+                label: "Long context (>200K)",
                 description:
-                    "At least 200,000 prompt tokens; text, cached, cache-write, image, audio, video, and output rates increase.",
+                    "More than 200,000 prompt tokens; text, cached, cache-write, image, audio, video, and output rates increase.",
             },
         },
-        "<200K context",
+        "≤200K context",
         [
             {
                 "key": "context",
                 "label": "Context",
                 "unit": "tokens",
                 "values": {
-                    "": "<200K",
-                    "long_context": "≥200K",
+                    "": "≤200K",
+                    "long_context": ">200K",
                 },
             },
         ],
@@ -65,7 +65,7 @@ export default {
     billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 4.5),
     title: "Gemini 3.1 Pro Preview",
     description:
-        "Top-tier multimodal reasoning over huge documents, images and video",
+        "Investigate detailed questions using long documents, images, and videos together.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.

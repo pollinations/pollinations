@@ -30,7 +30,7 @@ export default {
     billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
     title: "Gemini 3.8 Flash",
     description:
-        "Fast multimodal reasoning for long-horizon coding, autonomous agents and complex workflows",
+        "Work through a coding task with quick feedback from screenshots, audio, or video.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.

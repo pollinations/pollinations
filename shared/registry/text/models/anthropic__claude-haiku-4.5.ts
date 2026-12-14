@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Haiku 4.5",
     description:
-        "Quick, capable chat and coding at low cost; great for high-volume tasks",
+        "Get quick answers to everyday questions or help with a short coding task.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

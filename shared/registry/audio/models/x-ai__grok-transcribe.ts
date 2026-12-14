@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "x-ai/grok-transcribe";
 
 export default {
@@ -15,8 +16,9 @@ export default {
     },
     title: "Grok Transcribe",
     description:
-        "Fast multilingual speech recognition with word timestamps, speaker labels, and text formatting",
+        "Turn speech into formatted text with speaker labels and word timestamps.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

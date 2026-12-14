@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "stability-ai/stable-audio-3";
 
 export default {
@@ -20,10 +21,13 @@ export default {
         // surcharge — the handler bills one flat completion audio unit.
         completionAudioTokens: 0.26,
     },
+    // Audio-to-audio used to omit `duration` and returned 190 s files.
+    cacheVersion: "2026-10-21-a2a-duration",
     title: "Stable Audio 3 Large",
     description:
-        "Highest-quality long-form stereo music generation; priced per generation",
+        "Create long stereo music tracks or restyle a recording for a fixed price per generation.",
     inputModalities: ["text", "audio"],
+    maxReferenceAudios: 1, // One reference_audio URL.
     outputModalities: ["audio"],
     minDuration: 1,
     maxDuration: 380,

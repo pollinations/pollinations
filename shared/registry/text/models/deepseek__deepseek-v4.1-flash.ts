@@ -5,7 +5,7 @@ import { CHAT_PARAMETERS } from "../../text-parameters";
 export const id = "deepseek/deepseek-v4.1-flash";
 
 export default {
-    // Azure accepts this full set (probed 2026-10-15).
+    // Azure accepts none, high and max for reasoning_effort.
     supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
     aliases: [],
     provider: "azure",
@@ -26,7 +26,8 @@ export default {
         completionTextTokens: perMillion(1.2),
     },
     title: "DeepSeek V4.1 Flash",
-    description: "Reasoning, coding, tool calling, and image understanding.",
+    description:
+        "Write code, inspect screenshots, and call tools to track down a problem.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

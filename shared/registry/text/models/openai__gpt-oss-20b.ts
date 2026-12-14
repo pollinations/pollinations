@@ -5,21 +5,22 @@ import { CHAT_PARAMETERS } from "../../text-parameters";
 export const id = "openai/gpt-oss-20b";
 
 export default {
-    supportedParameters: CHAT_PARAMETERS.ovhGptOss,
+    supportedParameters: CHAT_PARAMETERS.deepinfraGptOss,
     aliases: ["gpt-oss-20b", "ovh-reasoning", "gpt-oss"],
-    provider: "ovhcloud",
+    provider: "deepinfra",
     publisher: "OpenAI",
     category: "text",
     addedDate: new Date("2026-07-18").getTime(),
     priceMultiplier: 1,
-    paidOnly: false,
+    paidOnly: true,
     cost: {
-        promptTextTokens: perMillion(0.05),
-        completionTextTokens: perMillion(0.18),
+        promptTextTokens: perMillion(0.03),
+        promptCachedTokens: perMillion(0.015),
+        completionTextTokens: perMillion(0.14),
     },
     title: "GPT-OSS 20B",
     description:
-        "Compact open-weight reasoner; solid logic on a budget, limited world knowledge",
+        "Work through written logic problems with a compact model whose weights are publicly available.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "openai/whisper-large-v3";
 
 export default {
@@ -14,8 +15,10 @@ export default {
         promptAudioSeconds: 0.163 / 3600,
     },
     title: "Whisper Large V3",
-    description: "Accurate, affordable speech-to-text transcription",
+    description:
+        "Turn recorded speech into a transcript or a timed subtitle file.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language", "prompt"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

@@ -1,7 +1,7 @@
 import { perMillion } from "../../price-helpers";
 import type { ModelDefinition } from "../../registry";
-import { AUDIO_VOICES } from "../../text/constants.ts";
 import { CHAT_PARAMETERS } from "../../text-parameters";
+import { AUDIO_VOICES } from "../constants.ts";
 
 export const id = "openai/gpt-audio-1.5";
 
@@ -30,7 +30,7 @@ export default {
     },
     title: "GPT Audio 1.5",
     description:
-        "Rich, natural voice conversations; premium quality at a higher price",
+        "Carry on a natural-sounding voice conversation or ask for a written reply.",
     voices: [...AUDIO_VOICES],
     inputModalities: ["text", "audio"],
     outputModalities: ["audio", "text"],

@@ -1,4 +1,4 @@
-import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL } from "@shared/registry/image/constants.ts";
 import {
     IMAGE_SERVICES,
     type ImageModelName,

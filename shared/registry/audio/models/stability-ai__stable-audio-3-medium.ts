@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "stability-ai/stable-audio-3-medium";
 
 export default {
@@ -26,8 +27,10 @@ export default {
         completionAudioTokens: 0.0376,
     },
     title: "Stable Audio 3 Medium",
-    description: "Long-form stereo music and soundscapes in studio quality",
+    description:
+        "Create stereo music or soundscapes that run for over six minutes.",
     inputModalities: ["text", "audio"],
+    maxReferenceAudios: 1, // One reference_audio URL.
     outputModalities: ["audio"],
     minDuration: 1,
     maxDuration: 380,

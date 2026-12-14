@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "microsoft/mai-transcribe-2";
 
 export default {
@@ -14,8 +15,9 @@ export default {
     cost: { promptAudioSeconds: 0.1 / 3600 },
     title: "MAI Transcribe 2",
     description:
-        "Multilingual file transcription with automatic language detection and timed segments",
+        "Transcribe a recording with timestamps for each passage. The model detects the language.",
     inputModalities: ["audio"],
+    transcriptionOptions: [],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

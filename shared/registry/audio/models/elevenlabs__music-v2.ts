@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "elevenlabs/music-v2";
 
 export default {
@@ -17,9 +18,11 @@ export default {
         // Scale plan $0.166/1k credits => 15.05 * 0.166/1000 ≈ $0.0025/sec ($0.15/min).
         completionAudioSeconds: 0.0025,
     },
-    title: "ElevenLabs Music",
-    description: "Studio-grade music from a text prompt or reference track",
+    title: "Eleven Music",
+    description:
+        "Compose music from a description, optionally using a reference track to guide the sound.",
     inputModalities: ["text", "audio"],
+    maxReferenceAudios: 1, // One reference_audio URL.
     outputModalities: ["audio"],
     minDuration: 3,
     maxDuration: 300,

@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "openai/gpt-live-transcribe";
 
 export default {
@@ -17,7 +18,7 @@ export default {
     },
     title: "GPT Live Transcribe",
     description:
-        "Low-latency streaming speech recognition through the OpenAI Realtime protocol",
+        "Turn incoming speech into a live transcript with little delay.",
     inputModalities: ["audio"],
     outputModalities: ["text"],
     supportedEndpoints: ["/realtime", "/v1/realtime"],

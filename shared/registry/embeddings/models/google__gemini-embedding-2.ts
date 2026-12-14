@@ -19,7 +19,7 @@ export default {
     },
     title: "Gemini Embedding 2",
     description:
-        "Turns text, images, audio and video into vectors for semantic search. 3072 dimensions, 8192 token limit.",
+        "Match text, images, audio and video by meaning in up to 3,072 dimensions.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["embedding"],
     contextLength: 8192,

@@ -1,4 +1,7 @@
-import { IMAGE_SERVICES, type ImageModelName } from "@shared/registry/image.ts";
+import {
+    IMAGE_SERVICES,
+    type ImageModelName,
+} from "@shared/registry/image/index.ts";
 import {
     calculatePrice,
     getVisibleImageModels,

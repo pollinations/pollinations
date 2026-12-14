@@ -20,7 +20,7 @@ export default {
     },
     title: "Mistral Large 3",
     description:
-        "Polished multilingual writing and reasoning with image understanding",
+        "Write and revise text in multiple languages or ask questions about images.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

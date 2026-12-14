@@ -7,6 +7,8 @@ export const id = "meituan/longcat-2.0";
 export default {
     supportedParameters: CHAT_PARAMETERS.longcat,
     aliases: ["longcat-2.0", "longcat-2", "longcat"],
+    // Retired upstream (#21180): hidden from discovery, still callable.
+    hidden: true,
     provider: "openrouter",
     publisher: "Meituan",
     category: "text",
@@ -21,7 +23,7 @@ export default {
     },
     title: "LongCat 2.0",
     description:
-        "Long-context reasoning for coding agents and repository-scale tasks",
+        "Plan changes across many files by reasoning over a large codebase.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

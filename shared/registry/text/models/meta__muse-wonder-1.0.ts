@@ -23,7 +23,7 @@ export default {
     },
     title: "Muse Wonder 1.0",
     description:
-        "Long-running agent and coding model with 1M context and image input",
+        "Guide a long-running coding task with images alongside a large codebase.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

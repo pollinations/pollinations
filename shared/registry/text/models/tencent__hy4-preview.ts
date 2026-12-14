@@ -23,7 +23,7 @@ export default {
     },
     title: "Hy4 Preview",
     description:
-        "Mixture-of-experts model for coding agents and complex tool-use workflows",
+        "Plan software changes and call tools at each stage of a coding task.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

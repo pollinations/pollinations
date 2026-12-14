@@ -19,7 +19,7 @@ import {
     getVisibleTextModels,
     isFreeModel,
 } from "@shared/registry/registry.ts";
-import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
+import { DEFAULT_TEXT_MODEL } from "@shared/registry/text/constants.ts";
 import { priceToEventParams } from "@shared/schemas/generation-event.ts";
 import { createTestUser } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";

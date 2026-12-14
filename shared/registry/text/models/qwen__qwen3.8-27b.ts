@@ -14,18 +14,18 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // OpenRouter Chutes FP8 route rates (2026-10-13), including the
+        // OpenRouter Chutes FP8 route rates (2026-12-08), including the
         // account's 5.5% credit-purchase fee. OpenRouter publishes one
         // prompt rate and no separate image/video rates.
-        promptTextTokens: perMillion(0.039) * 1.055,
-        promptCachedTokens: perMillion(0.0039) * 1.055,
-        promptImageTokens: perMillion(0.039) * 1.055,
-        promptVideoTokens: perMillion(0.039) * 1.055,
+        promptTextTokens: perMillion(0.034) * 1.055,
+        promptCachedTokens: perMillion(0.0034) * 1.055,
+        promptImageTokens: perMillion(0.034) * 1.055,
+        promptVideoTokens: perMillion(0.034) * 1.055,
         completionTextTokens: perMillion(1.25) * 1.055,
     },
     title: "Qwen3.8 27B",
     description:
-        "Dense multimodal reasoning for coding, tool use, and structured generation",
+        "Analyze images or video alongside code and get structured replies for software to use.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

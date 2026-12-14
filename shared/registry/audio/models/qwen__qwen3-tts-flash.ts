@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "qwen/qwen3-tts-flash";
 
 export default {
@@ -15,7 +16,7 @@ export default {
         completionAudioTokens: 0.01 / 1000,
     },
     title: "Qwen3-TTS Flash",
-    description: "Fast multilingual text-to-speech at low cost",
+    description: "Read text aloud quickly in multiple languages.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
 } satisfies ModelDefinition;

@@ -214,7 +214,13 @@ export async function callKlingVideoAPI(
             generateAudio && "completionAudioSeconds" in rates
                 ? Number(rates.completionAudioSeconds ?? 0)
                 : 0;
-        const rate = rates.completionVideoSeconds + audioRate;
+        const videoRate = rates.completionVideoSeconds;
+        if (videoRate === undefined) {
+            throw new UpstreamError(500, {
+                message: `Missing video-second rate for ${baseModel}`,
+            });
+        }
+        const rate = videoRate + audioRate;
         const unitPrice =
             KLING_UNIT_PRICES[azure ? "kwaivgi/kling-v3.0-pro" : model];
         billedSeconds = Number(

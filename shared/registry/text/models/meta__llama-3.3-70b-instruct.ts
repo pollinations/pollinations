@@ -17,9 +17,9 @@ export default {
         promptTextTokens: perMillion(0.71),
         completionTextTokens: perMillion(0.71),
     },
-    title: "Meta Llama 3.3 70B",
+    title: "Llama 3.3 70B",
     description:
-        "Open-source workhorse for general chat and summarization; text only",
+        "Discuss a written passage, follow up with questions, or ask for a summary.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

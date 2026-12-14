@@ -29,7 +29,7 @@ export default {
     billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1.0),
     title: "Gemini 3 Flash Preview",
     description:
-        "Pro-grade reasoning at high speed, with web search and a huge context window",
+        "Find answers in long documents and look up supporting information on the web.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.

@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "elevenlabs/scribe-v2";
 
 export default {
@@ -10,12 +11,14 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // ElevenLabs Scale plan: Scribe batch $0.22/hour
-        promptAudioSeconds: 0.22 / 3600,
+        // ElevenLabs Scale API plan: Scribe batch $0.20/hour (2026-11-10)
+        promptAudioSeconds: 0.2 / 3600,
     },
     title: "Scribe v2",
-    description: "Transcription in 90+ languages with speaker labels",
+    description:
+        "Transcribe interviews in over 90 languages and label who said what.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

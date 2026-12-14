@@ -1,5 +1,5 @@
-import { KOKORO_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { KOKORO_VOICES } from "../constants.ts";
 
 export const id = "hexgrad/kokoro-82m";
 
@@ -17,7 +17,7 @@ export default {
     },
     title: "Kokoro 82M",
     description:
-        "Lightweight multilingual speech across 54 voices and eight languages",
+        "Read text aloud with a choice of 54 voices across eight languages.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: [...KOKORO_VOICES],

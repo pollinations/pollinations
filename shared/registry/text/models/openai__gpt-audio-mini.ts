@@ -1,7 +1,7 @@
 import { perMillion } from "../../price-helpers";
 import type { ModelDefinition } from "../../registry";
-import { AUDIO_VOICES } from "../../text/constants.ts";
 import { CHAT_PARAMETERS } from "../../text-parameters";
+import { AUDIO_VOICES } from "../constants.ts";
 
 export const id = "openai/gpt-audio-mini";
 
@@ -28,7 +28,8 @@ export default {
         completionAudioTokens: perMillion(20.0),
     },
     title: "GPT Audio Mini",
-    description: "Voice conversations with spoken or text replies",
+    description:
+        "Ask a question out loud and get the answer in speech or text.",
     voices: [...AUDIO_VOICES],
     inputModalities: ["text", "audio"],
     outputModalities: ["audio", "text"],

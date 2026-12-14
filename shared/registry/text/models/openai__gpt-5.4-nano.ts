@@ -21,7 +21,7 @@ export default {
     },
     title: "GPT-5.4 Nano",
     description:
-        "Fast, affordable all-rounder for everyday chat and image questions",
+        "Get quick, low-cost answers to everyday questions about text or images.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10, // Azure OpenAI vision limit: 10 images/chat request (provider cap).

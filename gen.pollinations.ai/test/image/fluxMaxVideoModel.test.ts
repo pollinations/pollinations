@@ -1,4 +1,4 @@
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import {
@@ -194,17 +194,16 @@ describe("callFluxMaxVideoAPI", () => {
 
     // /models publishes this list and the gateway rejects the rest, so each
     // published ratio must still reach fal.
-    it.each([...IMAGE_SERVICES["black-forest-labs/flux-3-max"].aspectRatios])(
-        "sends the published aspect ratio %s",
-        async (aspectRatio) => {
-            const requests: ProviderRequest[] = [];
-            mockFluxFetch(requests);
+    it.each([
+        ...(IMAGE_SERVICES["black-forest-labs/flux-3-max"].aspectRatios ?? []),
+    ])("sends the published aspect ratio %s", async (aspectRatio) => {
+        const requests: ProviderRequest[] = [];
+        mockFluxFetch(requests);
 
-            await callFluxMaxVideoAPI("scene", { ...baseParams, aspectRatio });
+        await callFluxMaxVideoAPI("scene", { ...baseParams, aspectRatio });
 
-            expect(requests[0].body?.aspect_ratio).toBe(aspectRatio);
-        },
-    );
+        expect(requests[0].body?.aspect_ratio).toBe(aspectRatio);
+    });
 });
 
 describe("callFlux31VideoAPI", () => {

@@ -1,5 +1,5 @@
-import { ELEVENLABS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { ELEVENLABS_VOICES } from "../constants.ts";
 
 export const id = "elevenlabs/eleven-v4-turbo";
 
@@ -15,9 +15,9 @@ export default {
         // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
         completionAudioTokens: 0.04 / 1000,
     },
-    title: "ElevenLabs v4 Turbo",
+    title: "Eleven v4 Turbo",
     description:
-        "Low-latency expressive speech in 90+ languages with audio tags and character timestamps",
+        "Generate speech quickly in over 90 languages, with cues in the script to guide delivery.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: ELEVENLABS_VOICES as string[],

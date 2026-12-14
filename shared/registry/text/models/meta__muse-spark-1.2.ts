@@ -25,7 +25,8 @@ export default {
         completionTextTokens: perMillion(4.25),
     },
     title: "Muse Spark 1.2",
-    description: "Agentic coding and tool-use model with 1M context",
+    description:
+        "Plan code changes and use tools across projects with many files.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

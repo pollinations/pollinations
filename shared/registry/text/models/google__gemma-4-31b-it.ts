@@ -14,13 +14,15 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // OpenRouter Crusoe BF16 at Novita's former rate; verified 2026-10-22.
+        // OpenRouter Crusoe; cached input uses the full input rate (2026-12-03).
         promptTextTokens: perMillion(0.14) * 1.055,
+        promptCachedTokens: perMillion(0.14) * 1.055,
         promptImageTokens: perMillion(0.14) * 1.055,
         completionTextTokens: perMillion(0.4) * 1.055,
     },
     title: "Gemma 4 31B",
-    description: "Dense multimodal reasoning with configurable thinking",
+    description:
+        "Adjust the reasoning effort when asking questions about text and images.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

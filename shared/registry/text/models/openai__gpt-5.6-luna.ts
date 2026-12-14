@@ -52,7 +52,8 @@ export default {
         ],
     ),
     title: "GPT-5.6 Luna",
-    description: "Fast low-cost reasoning for everyday multimodal tasks",
+    description:
+        "Classify screenshots or extract details from images quickly and at low cost.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

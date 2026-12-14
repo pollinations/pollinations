@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -228,6 +228,11 @@ export async function callHappyWanFalAPI(
     const outputRate =
         primary.costVariants?.[resolution]?.completionVideoSeconds ??
         primary.cost.completionVideoSeconds;
+    if (outputRate === undefined) {
+        throw new Error(
+            `Missing video-second rate for ${params.model} at ${resolution}`,
+        );
+    }
     // fal's reported units are weighted relative to Standard 480p ($0.05 list).
     // The catalog API supplies the actual unit price, including a promotion.
     const billedSeconds = (units * 0.05) / outputRate;

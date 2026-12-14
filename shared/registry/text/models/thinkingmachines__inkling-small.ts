@@ -23,7 +23,7 @@ export default {
     },
     title: "Inkling Small",
     description:
-        "Multimodal reasoning for agents, coding, image analysis and audio understanding",
+        "Combine text, images, and recordings to investigate a question or a coding task.",
     inputModalities: ["text", "image", "audio"],
     outputModalities: ["text"],
     tools: true,

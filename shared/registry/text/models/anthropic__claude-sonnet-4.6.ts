@@ -7,7 +7,7 @@ export const id = "anthropic/claude-sonnet-4.6";
 export default {
     supportedParameters: CHAT_PARAMETERS.bedrockClaudeSampling,
     aliases: ["claude-sonnet-4.6", "claude-sonnet", "claude"],
-    provider: "aws",
+    provider: "anthropic",
     publisher: "Anthropic",
     category: "text",
     addedDate: new Date("2025-11-05").getTime(),
@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Sonnet 4.6",
     description:
-        "Excellent writing, coding and analysis with balanced speed and cost",
+        "Balance response speed and cost for writing, coding, and analysis.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

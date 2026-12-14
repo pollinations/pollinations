@@ -8,7 +8,8 @@ export const order = 0;
 export default {
     provider: "deepinfra",
     addedDate: new Date("2026-10-10").getTime(),
-    // DeepInfra direct (2026-10-10): base rates without OpenRouter's 5.5% fee.
+    // DeepInfra standard rates verified 2026-11-11; the 35% discount ended.
+    // Callers keep the Novita quote.
     cost: {
         promptTextTokens: perMillion(0.14),
         promptCachedTokens: perMillion(0.0028),

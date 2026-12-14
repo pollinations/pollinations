@@ -14,16 +14,16 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // OpenRouter Z.AI fp8 route rates (2026-10-12), including the
+        // OpenRouter Z.AI fp8 route rates (2026-11-11), including the
         // mandatory 5.5% OpenRouter credit fee. Image inputs are
         // tokenized into promptTextTokens; no separate usage is reported.
         promptTextTokens: perMillion(0.37) * 1.055,
-        promptCachedTokens: perMillion(0.09) * 1.055,
+        promptCachedTokens: perMillion(0.075) * 1.055,
         completionTextTokens: perMillion(1.25) * 1.055,
     },
-    title: "Z.ai GLM-5.3 FlashX",
+    title: "GLM-5.3-FlashX",
     description:
-        "Faster million-token multimodal reasoning for agents and visual analysis",
+        "Get quick answers to questions that combine images with long documents or code.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

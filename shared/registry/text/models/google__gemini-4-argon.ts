@@ -28,7 +28,7 @@ export default {
     billing: GEMINI_3_SEARCH_BILLING,
     title: "Gemini 4 Argon",
     description:
-        "Flagship reasoning over text, images, audio and video, with web search",
+        "Investigate complex questions using documents, images, recordings, and web search together.",
     inputModalities: ["text", "image", "audio", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 3600, // Gemini API image-understanding file limit.

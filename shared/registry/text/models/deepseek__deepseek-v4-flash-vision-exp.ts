@@ -23,7 +23,7 @@ export default {
     },
     title: "DeepSeek V4 Flash Vision Exp",
     description:
-        "Low-cost multimodal reasoning for coding, agents and visual analysis",
+        "Use a screenshot alongside code to diagnose a problem and plan the next tool call.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 30,

@@ -22,7 +22,7 @@ export default {
     },
     title: "Claude Fable 5",
     description:
-        "Frontier intelligence for complex reasoning and long agentic work; the priciest tier",
+        "Use premium frontier reasoning for difficult problems that require a long sequence of tool calls.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 20, // Bedrock Converse image limit.

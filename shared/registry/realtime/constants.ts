@@ -1,8 +1,7 @@
-// Default realtime model and the shared OpenAI realtime rate sheet, kept free
-// of catalog access.
 import type { ModelDefinition } from "../registry";
 
 export const DEFAULT_REALTIME_MODEL = "openai/gpt-realtime-2.1" as const;
+
 export const OPENAI_REALTIME_BASE = {
     aliases: [],
     provider: "azure",

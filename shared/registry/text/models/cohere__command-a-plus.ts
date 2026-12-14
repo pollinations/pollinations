@@ -24,8 +24,9 @@ export default {
         promptCachedTokens: perMillion(0.15) * 1.055,
         completionTextTokens: perMillion(1.5) * 1.055,
     },
-    title: "Cohere Command A+",
-    description: "Multilingual agentic reasoning with tools and long context",
+    title: "Command A+",
+    description:
+        "Ask questions across languages, drawing on long documents and external tools.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

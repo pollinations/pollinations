@@ -21,7 +21,7 @@ export default {
     },
     title: "Qwen3 Coder Next",
     description:
-        "Advanced code generation for demanding projects; code-focused, text only",
+        "Generate code from written instructions for demanding programming projects.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     tools: true,

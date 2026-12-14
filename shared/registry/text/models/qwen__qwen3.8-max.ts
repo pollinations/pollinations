@@ -47,7 +47,7 @@ export default {
     },
     title: "Qwen3.8 Max",
     description:
-        "Million-token multimodal reasoning for coding and autonomous agents",
+        "Plan and carry out code changes using images or video alongside many files.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

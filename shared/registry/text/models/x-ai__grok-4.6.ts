@@ -23,7 +23,8 @@ export default {
         completionTextTokens: perMillion(6),
     },
     title: "Grok 4.6",
-    description: "Frontier reasoning for coding and knowledge work",
+    description:
+        "Analyze source material for research or work through a programming question.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 10,

@@ -13,7 +13,7 @@ export default {
     category: "text",
     addedDate: new Date("2026-09-30").getTime(),
     paidOnly: false,
-    priceMultiplier: 1,
+    priceMultiplier: 0.75,
     // OpenAI list rates; Azure has not published GPT-6.1 Sol rates yet.
     cost: {
         promptTextTokens: perMillion(2),
@@ -55,7 +55,7 @@ export default {
     ),
     title: "GPT-6.1 Sol",
     description:
-        "Faster near-Astra reasoning for coding, agents, and professional work",
+        "Get faster responses on demanding coding and tool tasks with reasoning close to the Astra tier.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 50, // Azure rejects more: "Exceeded maximum number of images (50)".

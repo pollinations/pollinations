@@ -1,5 +1,5 @@
-import { ELEVENLABS_VOICES } from "../../audio/constants.ts";
 import type { ModelDefinition } from "../../registry";
+import { ELEVENLABS_VOICES } from "../constants.ts";
 
 export const id = "elevenlabs/eleven-v3";
 
@@ -12,14 +12,12 @@ export default {
     priceMultiplier: 1,
     paidOnly: true,
     cost: {
-        // ElevenLabs v3 via API: measured 0.60 credits/char (API-discounted
-        // from the 1 cr/char UI rate) * $0.166/1k Scale credits = $0.10/1k chars
-        // (matches elevenlabs.io/pricing/api).
-        completionAudioTokens: 0.1 / 1000,
+        // https://elevenlabs.io/pricing/api — $0.08 per 1K characters
+        // (2026-10-24); a 500-character probe metered 0.482 credits/char.
+        completionAudioTokens: 0.08 / 1000,
     },
-    title: "ElevenLabs v3 TTS",
-    description:
-        "Expressive speech with emotion controls, audio tags, and character timestamps",
+    title: "Eleven v3",
+    description: "Read a script aloud with cues for pauses and emotion.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
     voices: ELEVENLABS_VOICES as string[],

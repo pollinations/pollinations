@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image/constants.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";

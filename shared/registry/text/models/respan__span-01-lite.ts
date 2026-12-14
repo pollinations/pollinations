@@ -9,10 +9,10 @@ export default {
     aliases: [],
     provider: "openrouter",
     publisher: "Respan",
-    category: "text",
+    category: "decision",
     addedDate: new Date("2026-09-30").getTime(),
     priceMultiplier: 1, // Free upstream, so billed at zero.
-    // Free upstream, so Quest Pollen can reach it at no cost.
+    // Free upstream, so Quest balance can reach it at no cost.
     paidOnly: false,
     cost: {
         promptTextTokens: perMillion(0),
@@ -20,12 +20,7 @@ export default {
     },
     title: "Span-01 Lite",
     description:
-        "Free behaviour scoring: the probability that plain-language " +
-        "behaviours are present in an agent or LLM conversation. Accepts " +
-        "only noul questions with plain-string instructions, and Respan " +
-        "retains prompts (no training). Post state and questions to " +
-        "/alpha/decisions, or send the same JSON in the last user " +
-        "message on /v1/chat/completions",
+        "Estimate whether a conversation shows the behavior described in a plain-text yes/no question. Respan retains prompts and excludes them from training.",
     // Same request shape as Jev: decisions route and chat adapter only.
     supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
     inputModalities: ["text"],

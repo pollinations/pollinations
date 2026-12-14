@@ -21,9 +21,9 @@ export default {
         promptTextTokens: perMillion(0.12),
         promptImageTokens: perMillion(0.47),
     },
-    title: "Cohere Embed v4",
+    title: "Embed 4",
     description:
-        "Multilingual text and image vectors. 1536 dimensions, 128K context.",
+        "Match images with descriptions across languages using embeddings of up to 1,536 dimensions.",
     inputModalities: ["text", "image"],
     outputModalities: ["embedding"],
     contextLength: 128000,

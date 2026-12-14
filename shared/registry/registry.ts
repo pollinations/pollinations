@@ -18,6 +18,7 @@ export {
 import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
 import { IMAGE_SERVICES, type ImageModelName } from "./image";
 import type {
+    AspectRatio,
     Category,
     ModelInputModality,
     ModelOutputModality,
@@ -43,6 +44,7 @@ import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
 import { TEXT_SERVICES, type TextModelName } from "./text";
 
 export type {
+    AspectRatio,
     Category,
     ModelInputModality,
     ModelOutputModality,
@@ -52,6 +54,7 @@ export type {
 // (and the code-agent bundle) can validate against it without loading the
 // catalogs. Re-exported here to keep the registry entry point complete.
 export {
+    ASPECT_RATIOS,
     MODEL_CATEGORIES,
     MODEL_INPUT_MODALITIES,
     MODEL_OUTPUT_MODALITIES,
@@ -129,20 +132,6 @@ export type ModelName =
     | Model3dName;
 
 /** Values the media `aspectRatio` parameter accepts. */
-export const ASPECT_RATIOS = [
-    "16:9",
-    "4:3",
-    "1:1",
-    "3:4",
-    "9:16",
-    "21:9",
-    "9:21",
-    "2:1",
-    "adaptive",
-] as const;
-
-export type AspectRatio = (typeof ASPECT_RATIOS)[number];
-
 export type BillingAdjustmentRule = BillingRateDefinition & {
     // Counts billable units from the response output (stream outputs carry a
     // `streamEvents` array). Returning 0 skips the rule for this request.

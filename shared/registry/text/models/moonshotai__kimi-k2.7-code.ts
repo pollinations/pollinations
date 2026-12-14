@@ -14,16 +14,18 @@ export default {
     paidOnly: true,
     priceMultiplier: 1,
     cost: {
-        // OpenRouter Moonshot AI int4 rates (2026-09-23), including the
-        // account's 5.5% credit-purchase fee.
-        promptTextTokens: perMillion(0.95) * 1.055,
-        promptCachedTokens: perMillion(0.19) * 1.055,
-        promptCacheWriteTokens: perMillion(0.95) * 1.055,
-        promptImageTokens: perMillion(0.95) * 1.055,
-        completionTextTokens: perMillion(4.0) * 1.055,
+        // OpenRouter Inceptron int4 rates (2026-12-03), including the
+        // account's 5.5% credit-purchase fee. Same int4 checkpoint as
+        // Moonshot's own endpoint; no separate cache-write rate.
+        promptTextTokens: perMillion(0.63) * 1.055,
+        promptCachedTokens: perMillion(0.15) * 1.055,
+        promptCacheWriteTokens: perMillion(0.63) * 1.055,
+        promptImageTokens: perMillion(0.63) * 1.055,
+        completionTextTokens: perMillion(3.5) * 1.055,
     },
-    title: "Moonshot Kimi K2.7 Code",
-    description: "Agentic coding: plans, reasons and edits code step by step",
+    title: "Kimi K2.7 Code",
+    description:
+        "Plan a code change, reason through it, and edit the code step by step.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     maxReferenceImages: 30,

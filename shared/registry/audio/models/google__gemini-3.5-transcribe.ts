@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "google/gemini-3.5-transcribe";
 
 export default {
@@ -19,8 +20,9 @@ export default {
     },
     title: "Gemini 3.5 Transcribe",
     description:
-        "Speech recognition with word timestamps and speaker labels for up to eight speakers",
+        "Transcribe a discussion and label the voices of up to eight speakers.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

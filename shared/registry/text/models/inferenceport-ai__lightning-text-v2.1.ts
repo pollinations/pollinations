@@ -1,3 +1,4 @@
+import { reportedInferencePortCost } from "../../inferenceport-billing";
 import { perMillion } from "../../price-helpers";
 import type { ModelDefinition } from "../../registry";
 import { CHAT_PARAMETERS } from "../../text-parameters";
@@ -19,9 +20,10 @@ export default {
         promptTextTokens: perMillion(0.75),
         completionTextTokens: perMillion(0.75),
     },
+    billing: { resolveTotalCost: reportedInferencePortCost },
     title: "Lightning Text v2.1",
     description:
-        "Router that picks a fast model per prompt, serving Qwen3.8 27B in place of GPT-OSS, with image input, tools and JSON output",
+        "Route each prompt to a fast model, including Qwen3.8 27B, with support for images, tools, and JSON replies.",
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     tools: true,

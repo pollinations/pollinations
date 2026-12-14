@@ -1,4 +1,5 @@
 import type { ModelDefinition } from "../../registry";
+
 export const id = "openai/gpt-transcribe";
 
 export default {
@@ -18,8 +19,9 @@ export default {
     },
     title: "GPT Transcribe",
     description:
-        "Fast multilingual speech recognition with optional language and prompt context",
+        "Transcribe speech in multiple languages and supply context for names or specialized terms.",
     inputModalities: ["audio"],
+    transcriptionOptions: ["language", "prompt"],
     outputModalities: ["text"],
     supportedEndpoints: ["/v1/audio/transcriptions"],
 } satisfies ModelDefinition;

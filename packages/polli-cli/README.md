@@ -79,6 +79,7 @@ polli gen audio-voice-change talk.mp3 --voice nova
 polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
 polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/
 polli gen transcribe speech.mp3
+polli gen decide --file ask.json                     # typed answers: choice, score, noul
 
 polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 ```

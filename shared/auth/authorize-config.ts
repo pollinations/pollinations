@@ -137,12 +137,11 @@ const PRESELECTABLE_CONSENT_PERMISSIONS: readonly string[] = [
 export function getPreselectedConsentPermissions(
     permissions: string[] | null | undefined,
 ): ConsentPermission[] | null {
-    const preselected = sanitizeAuthorizeAccountPermissions(
-        permissions,
-    )?.filter((permission) =>
-        PRESELECTABLE_CONSENT_PERMISSIONS.includes(permission),
+    return sanitizeAuthorizeAccountPermissions(
+        permissions?.filter((permission) =>
+            PRESELECTABLE_CONSENT_PERMISSIONS.includes(permission),
+        ),
     );
-    return preselected?.length ? preselected : null;
 }
 
 /** A redirect to this computer, e.g. a local MCP client such as Claude Code. */

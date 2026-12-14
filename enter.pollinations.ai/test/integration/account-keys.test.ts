@@ -331,6 +331,7 @@ describe("Account Key Management API", () => {
                 "usage",
             ]);
             expect(child.metadata.createdByApiKeyId).toBe(parentKey.id);
+            expect(child.metadata.fromSignIn).toBeUndefined();
 
             await expireKeyCreationCooldown();
             // The child can mint its own key once the cooldown expires.
@@ -360,23 +361,15 @@ describe("Account Key Management API", () => {
                     name,
                     accountPermissions: ["keys"],
                 });
-            const signIn = await createApiKeyViaApi(accountToken, {
+            const signInOptions = {
                 name: "sign-in",
                 accountPermissions: ["keys"],
-            });
-            const db = drizzle(env.DB, { schema });
-            const row = await db.query.apikey.findFirst({
-                where: eq(schema.apikey.id, signIn.id),
-            });
-            await db
-                .update(schema.apikey)
-                .set({
-                    metadata: JSON.stringify({
-                        ...JSON.parse(row?.metadata ?? "{}"),
-                        createdVia: "redirect-auth",
-                    }),
-                })
-                .where(eq(schema.apikey.id, signIn.id));
+                consent: { redirectOrigin: "http://localhost" },
+            };
+            const signIn = await createApiKeyViaApi(
+                accountToken,
+                signInOptions,
+            );
 
             const child = await createWith(signIn.key, "sign-in-child");
             expect(child.metadata.fromSignIn).toBe(true);
@@ -385,13 +378,6 @@ describe("Account Key Management API", () => {
                 "sign-in-grandchild",
             );
             expect(grandchild.metadata.fromSignIn).toBe(true);
-
-            const owner = await createApiKeyViaApi(accountToken, {
-                name: "owner",
-                accountPermissions: ["keys"],
-            });
-            const ownerChild = await createWith(owner.key, "owner-child");
-            expect(ownerChild.metadata.fromSignIn).toBeUndefined();
         });
 
         test("should keep keys created by a quest-only key quest-only", async ({

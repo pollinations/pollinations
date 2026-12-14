@@ -320,7 +320,7 @@ it("shows configured fallback routes even when they receive no eligible attempts
     );
 });
 
-it("counts a primary-weak model for the next day's digest instead of opening a card", async () => {
+it("posts the day before from one 24-hour read, and no card for a primary-weak model", async () => {
     const stub = watch();
     const route = (provider, ok, total, fallback_used) => ({
         ...row(ok, total),
@@ -329,28 +329,48 @@ it("counts a primary-weak model for the next day's digest instead of opening a c
         fallback_used,
     });
     world.rows = [
-        row(64, 64),
+        { ...row(64, 64), fallback_rescues: 38 },
         route("openrouter", 26, 102, false),
         route("deepinfra", 38, 38, true),
     ];
+    // A new Watch only starts its day.
     await checks(stub, 3);
     expect(posted()).toHaveLength(0);
-    const weak = await stored(stub, "weak");
-    expect(weak.counts).toEqual({ "a/model": 3 });
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await stored(stub, "daily")).toEqual({ day: today });
     // The first check of the next UTC day posts the day before.
     await runInDurableObject(stub, (_, state) =>
-        state.storage.put("weak", { ...weak, day: "2026-12-10" }),
+        state.storage.put("daily", { day: "2026-12-10" }),
     );
-    // Discord refuses it first: the counts wait for the next check.
+    // Discord refuses it first: the card waits, with the numbers it read.
     world.fails = () => true;
     await stub.check();
-    expect((await stored(stub, "weak")).day).toBe("2026-12-10");
+    expect((await stored(stub, "daily")).card).toBeTruthy();
+    world.rows = [row(64, 64)];
     world.fails = () => false;
     await stub.check();
-    const [digest] = posted();
+    const [daily] = posted();
     expect(posted()).toHaveLength(1);
-    expect(digest.text).toContain("Primary weak · 2026-12-10 UTC");
-    expect(digest.text).toContain(`• a/model · 3 min`);
+    expect(daily.text).toContain("DAILY · 10 Dec");
+    expect(daily.text).toContain("FALLBACK SAVED IT");
+    expect(daily.text).toMatch(/a\/model +38 +59%/);
+    expect(await stored(stub, "daily")).toEqual({ day: today });
+    // A card Discord still refused at the next midnight goes out first.
+    world.rows = [{ ...row(64, 64), fallback_rescues: 38 }];
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", {
+            day: "2026-12-11",
+            card: { text: "waiting card", color: 0 },
+        }),
+    );
+    await stub.check();
+    expect(
+        posted()
+            .slice(1)
+            .map((p) => p.text.slice(0, 30)),
+    ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
+    expect(posted()[2].text).toContain("DAILY · 11 Dec");
+    expect(await stored(stub, "daily")).toEqual({ day: today });
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {

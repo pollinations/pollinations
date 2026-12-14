@@ -5,7 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { isD1Overloaded } from "./d1-calls.ts";
+import { d1ErrorKind, isD1Overloaded } from "./d1-calls.ts";
 import {
     getTinybirdDatasourceIngestUrl,
     sendErrorEventToTinybird,
@@ -567,8 +567,10 @@ export function errorCategory(error: Error): string {
             detail,
         ) ||
         isD1Overloaded(error)
-    )
-        return "D1_ERROR";
+    ) {
+        const kind = d1ErrorKind(error);
+        return kind ? `D1_ERROR: ${kind}` : "D1_ERROR";
+    }
     if (/^put: .+\(10001\)$/.test(error.message))
         return "put: R2 error (10001)";
     if (/^put: .+\(10043\)$/.test(error.message))

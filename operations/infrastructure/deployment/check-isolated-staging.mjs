@@ -18,6 +18,15 @@ async function check(url, status = 200, options = {}) {
 
 const { enter, gen, media } = STAGING_WORKERS;
 for (const path of enterPages) {
+    // Enter's static redirects send legal pages to the canonical policies.
+    if (["/privacy", "/terms", "/refunds"].includes(path)) {
+        const response = await check(enter + path, 301);
+        assert.equal(
+            response.headers.get("location"),
+            `https://pollinations.ai${path}`,
+        );
+        continue;
+    }
     const page = await check(enter + path);
     assert.match(page.headers.get("content-type") ?? "", /text\/html/);
     assert.match(page.headers.get("cache-control") ?? "", /no-store/);

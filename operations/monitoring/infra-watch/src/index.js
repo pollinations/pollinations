@@ -728,20 +728,30 @@ export class Watch extends DurableObject {
         }
     }
 
-    // The first check of a UTC day posts the day before from one read of
-    // the last 24 hours. A failed read or post retries on the next check.
-    // A new Watch starts counting from its first day.
+    // The first check of a UTC day reads the last 24 hours once and keeps
+    // that card until Discord accepts it, so a retried post shows the same
+    // numbers. A failed read retries on the next check, over a window that
+    // has moved on by then. A new Watch starts counting from its first day.
     async daily(now, gen, official) {
         const today = new Date(now).toISOString().slice(0, 10);
-        const day = await this.ctx.storage.get("daily");
-        if (day === today || !gen) return;
+        let daily = await this.ctx.storage.get("daily");
         try {
-            const card =
-                day &&
-                dailyDigest(await statusRows(gen, 24 * 60), official, day);
-            if (card && !(await this.writes(() => post(this.env, card))))
+            if (daily?.day !== today) {
+                if (!gen) return;
+                const card =
+                    daily &&
+                    dailyDigest(
+                        await statusRows(gen, 24 * 60),
+                        official,
+                        daily.day,
+                    );
+                daily = card ? { day: today, card } : { day: today };
+                await this.ctx.storage.put("daily", daily);
+            }
+            if (!daily.card) return;
+            if (!(await this.writes(() => post(this.env, daily.card))))
                 throw new Error("post failed");
-            await this.ctx.storage.put("daily", today);
+            await this.ctx.storage.put("daily", { day: today });
         } catch (error) {
             console.error(`daily: ${error.message}`);
         }

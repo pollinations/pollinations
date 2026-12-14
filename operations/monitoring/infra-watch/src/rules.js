@@ -82,27 +82,36 @@ export function modelCondition(info) {
 }
 
 // One post a day for the day before, from one read of its requests: the
-// models whose callers got errors, then those whose primary failed while a
-// fallback answered. Primary-weak models get no card of their own; live
-// outages still do. A model is listed with DAILY_MIN_FAILED failed requests
-// that are 100 or more, or 1% of its requests; most failed first.
-const DAILY_MIN_FAILED = 10;
+// models whose callers got errors, then those a fallback rescued. Rescues
+// come from Gen's `fallback_rescues`: a fallback that failed too saved
+// nothing. A 503 spill handed to a fallback is capacity, not a failing
+// primary, so primary spills are taken off. Primary-weak models get no card
+// of their own; live outages still do. A model is listed with
+// DAILY_MIN_COUNT requests that are 100 or more, or 1% of its requests;
+// most first.
+const DAILY_MIN_COUNT = 10;
 const DAILY_MAX_ROWS = 8;
 const DAILY_NAME = 24;
-const listed = (failed, total) =>
-    failed >= DAILY_MIN_FAILED && (failed >= 100 || failed >= total / 100);
-function dailyRows(heading, models) {
+const listed = (count, total) =>
+    count >= DAILY_MIN_COUNT && (count >= 100 || count >= total / 100);
+// A long name loses its provider prefix first, so the model stays readable.
+function shortName(model) {
+    const name =
+        model.length > DAILY_NAME ? model.slice(model.indexOf("/") + 1) : model;
+    return name.length > DAILY_NAME
+        ? `${name.slice(0, DAILY_NAME - 1)}…`
+        : name;
+}
+function dailyRows(heading, column, models) {
     if (!models.length) return [];
     const shown = models
-        .sort((a, b) => b.failed - a.failed)
+        .sort((a, b) => b.count - a.count)
         .slice(0, DAILY_MAX_ROWS);
-    const name = (n) =>
-        n.length > DAILY_NAME ? `${n.slice(0, DAILY_NAME - 1)}…` : n;
     return [
-        `${heading.padEnd(DAILY_NAME)}${"failed".padStart(8)}`,
+        `${heading.padEnd(DAILY_NAME)}${column.padStart(8)}`,
         ...shown.map(
-            ({ model, failed, total }) =>
-                `${name(model).padEnd(DAILY_NAME)}${failed.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * failed) / total)}%`.padStart(5)}`,
+            ({ model, count, total }) =>
+                `${shortName(model).padEnd(DAILY_NAME)}${count.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * count) / total)}%`.padStart(5)}`,
         ),
         ...(models.length > shown.length
             ? [`+${models.length - shown.length} more`]
@@ -110,22 +119,26 @@ function dailyRows(heading, models) {
     ];
 }
 export function dailyDigest(rows, official, day) {
-    const health = modelHealth(rows);
-    const routes = modelRoutes(rows);
     const users = [];
-    const covered = [];
-    for (const [model, { nonClient, ok }] of Object.entries(health)) {
-        if (!official.has(model)) continue;
-        if (listed(nonClient - ok, nonClient)) {
-            users.push({ model, failed: nonClient - ok, total: nonClient });
+    const rescued = [];
+    for (const r of rows) {
+        if (!r.is_rollup || !official.has(r.model)) continue;
+        const total = r.total_requests - r.errors_4xx;
+        const failed = total - r.status_2xx;
+        if (listed(failed, total)) {
+            users.push({ model: r.model, count: failed, total });
             continue;
         }
-        const primary = primaryOf(routes[model]);
-        const failed = Math.round(primary.attempts * (1 - primary.success));
-        if (listed(failed, primary.attempts))
-            covered.push({ model, failed, total: primary.attempts });
+        const spills = rows
+            .filter(
+                (x) => x.model === r.model && !x.is_rollup && !x.fallback_used,
+            )
+            .reduce((sum, x) => sum + (x.retried_503s ?? 0), 0);
+        const saved = Math.max(0, (r.fallback_rescues ?? 0) - spills);
+        if (listed(saved, total))
+            rescued.push({ model: r.model, count: saved, total });
     }
-    if (!users.length && !covered.length) return null;
+    if (!users.length && !rescued.length) return null;
     const color = users.length ? RED : AMBER;
     const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
         day: "numeric",
@@ -133,9 +146,9 @@ export function dailyDigest(rows, official, day) {
         timeZone: "UTC",
     });
     const lines = [
-        ...dailyRows("USERS GOT ERRORS", users),
-        ...(users.length && covered.length ? [""] : []),
-        ...dailyRows("FALLBACK SAVED IT", covered),
+        ...dailyRows("USERS GOT ERRORS", "failed", users),
+        ...(users.length && rescued.length ? [""] : []),
+        ...dailyRows("FALLBACK SAVED IT", "saved", rescued),
     ];
     return {
         text: panel(

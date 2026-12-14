@@ -126,23 +126,37 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("the daily lists models whose callers got errors, then those a fallback covered", () => {
+test("the daily lists models whose callers got errors, then real fallback rescues", () => {
     const fallback = { fallback_used: true };
     const rows = [
         // 12% of callers failed: no fallback.
         row("a/model", 880, 1000),
         route("a/model", "bfl", 880, 1000),
-        // Callers fine, primary failed 300 of 1000: the fallback answered.
-        row("b/model", 1000, 1000),
+        // Primary failed 300 of 1000; the fallback answered 300.
+        row("b/model", 1000, 1000, { fallback_rescues: 300 }),
         route("b/model", "deepinfra", 700, 1000),
         route("b/model", "groq", 300, 300, fallback),
-        // Under 1% and under 100 failed: not listed.
-        row("c/model", 9950, 10000),
-        route("c/model", "aws", 9950, 10000),
+        // Primary failed every request and so did the fallback, with 4xx:
+        // nothing was saved.
+        row("c/model", 0, 500, { errors_4xx: 500 }),
+        route("c/model", "openrouter", 0, 500),
+        route("c/model", "deepinfra", 0, 500, { ...fallback, errors_4xx: 500 }),
+        // 200 rescues, all of them 503 spills off a full primary queue.
+        row("d/model", 1000, 1000, { fallback_rescues: 200 }),
+        route("d/model", "gpu", 800, 1000, { retried_503s: 200 }),
+        route("d/model", "fal", 200, 200, fallback),
+        // A long name loses its provider first.
+        row("black-forest-labs/flux.1.1-pro", 900, 1000),
         // A community model is never listed.
         row("x/model", 0, 1000),
     ];
-    const official = new Set(["a/model", "b/model", "c/model"]);
+    const official = new Set([
+        "a/model",
+        "b/model",
+        "c/model",
+        "d/model",
+        "black-forest-labs/flux.1.1-pro",
+    ]);
     const card = dailyDigest(rows, official, "2026-12-13");
     assert.deepEqual(
         plain(card.text)
@@ -152,14 +166,15 @@ test("the daily lists models whose callers got errors, then those a fallback cov
         [
             "USERS GOT ERRORS          failed",
             "a/model                      120  12%",
+            "flux.1.1-pro                 100  10%",
             "",
-            "FALLBACK SAVED IT         failed",
+            "FALLBACK SAVED IT          saved",
             "b/model                      300  30%",
         ],
     );
     assert.match(plain(card.text), /DAILY · 13 Dec/);
     // A day without either posts nothing.
-    assert.equal(dailyDigest(rows.slice(5), official, "2026-12-13"), null);
+    assert.equal(dailyDigest(rows.slice(5, 11), official, "2026-12-13"), null);
 });
 
 test("platform drop against the previous 50 minutes", () => {

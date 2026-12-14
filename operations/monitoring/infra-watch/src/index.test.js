@@ -329,7 +329,7 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
         fallback_used,
     });
     world.rows = [
-        row(64, 64),
+        { ...row(64, 64), fallback_rescues: 38 },
         route("openrouter", 26, 102, false),
         route("deepinfra", 38, 38, true),
     ];
@@ -337,23 +337,24 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
     await checks(stub, 3);
     expect(posted()).toHaveLength(0);
     const today = new Date().toISOString().slice(0, 10);
-    expect(await stored(stub, "daily")).toBe(today);
+    expect(await stored(stub, "daily")).toEqual({ day: today });
     // The first check of the next UTC day posts the day before.
     await runInDurableObject(stub, (_, state) =>
-        state.storage.put("daily", "2026-12-10"),
+        state.storage.put("daily", { day: "2026-12-10" }),
     );
-    // Discord refuses it first: the day waits for the next check.
+    // Discord refuses it first: the card waits, with the numbers it read.
     world.fails = () => true;
     await stub.check();
-    expect(await stored(stub, "daily")).toBe("2026-12-10");
+    expect((await stored(stub, "daily")).card).toBeTruthy();
+    world.rows = [row(64, 64)];
     world.fails = () => false;
     await stub.check();
     const [daily] = posted();
     expect(posted()).toHaveLength(1);
     expect(daily.text).toContain("DAILY · 10 Dec");
     expect(daily.text).toContain("FALLBACK SAVED IT");
-    expect(daily.text).toMatch(/a\/model +76 +75%/);
-    expect(await stored(stub, "daily")).toBe(today);
+    expect(daily.text).toMatch(/a\/model +38 +59%/);
+    expect(await stored(stub, "daily")).toEqual({ day: today });
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {

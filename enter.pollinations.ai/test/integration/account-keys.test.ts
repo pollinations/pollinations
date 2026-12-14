@@ -361,15 +361,11 @@ describe("Account Key Management API", () => {
                     name,
                     accountPermissions: ["keys"],
                 });
-            const signInOptions = {
+            const signIn = await createApiKeyViaApi(accountToken, {
                 name: "sign-in",
                 accountPermissions: ["keys"],
                 consent: { redirectOrigin: "http://localhost" },
-            };
-            const signIn = await createApiKeyViaApi(
-                accountToken,
-                signInOptions,
-            );
+            });
 
             const child = await createWith(signIn.key, "sign-in-child");
             expect(child.metadata.fromSignIn).toBe(true);

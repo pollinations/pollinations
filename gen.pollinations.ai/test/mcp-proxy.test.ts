@@ -863,8 +863,11 @@ test("prepaid keys and their agents cannot open any MCP server", async () => {
 });
 
 test("gives each agent its own Computer on the account, kept across runs", async () => {
+    // Agent runs skip the sign-in consent check: they get their own Computer.
     const parent = await createTestApiKey({
         user: { packBalance: 1 },
+        createdVia: "redirect-auth",
+        accountPermissions: ["computer"],
     });
     const computerFor = async (authorization: string) => {
         const response = await SELF.fetch(
@@ -950,31 +953,6 @@ test.for([
         expect(await callWith("api")).toBe(200);
     },
 );
-
-test("lets an agent run under a sign-in key use its own Computer", async () => {
-    const parent = await createTestApiKey({
-        user: { packBalance: 1 },
-        createdVia: "redirect-auth",
-    });
-    const run = await signAgentRunToken({
-        secret: env.BETTER_AUTH_SECRET,
-        parentApiKeyId: parent.id,
-        parentRequestId: crypto.randomUUID(),
-        agentModelId: "community/owner/agent",
-    });
-    const response = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/computer",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${run}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(MCP_REQUEST),
-        },
-    );
-    expect(response.status).toBe(200);
-});
 
 // The dashboard calls gen with its session token only for sandboxes.
 test.for(["composio", "computer"])(

@@ -118,6 +118,7 @@ export const createApiKeyViaApi = async (
         pollenBudget?: number | null;
         accountPermissions?: string[];
         questPollenOnly?: boolean;
+        consent?: { redirectOrigin: string };
     },
 ) => {
     await expireKeyCreationCooldown();

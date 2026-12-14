@@ -125,21 +125,16 @@ export function sanitizeAuthorizeAccountPermissions(
 }
 
 /**
- * Most people click "Allow" without reading, so a link can pre-tick only these
+ * The requested account permissions the consent screen starts with ticked.
+ * Most people click "Allow" without reading, so a link can pre-tick only the
  * read scopes; the user grants every other scope on purpose.
  */
-const PRESELECTABLE_CONSENT_PERMISSIONS: readonly string[] = [
-    "profile",
-    "usage",
-];
-
-/** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(
     permissions: string[] | null | undefined,
 ): ConsentPermission[] | null {
     return sanitizeAuthorizeAccountPermissions(
-        permissions?.filter((permission) =>
-            PRESELECTABLE_CONSENT_PERMISSIONS.includes(permission),
+        permissions?.filter(
+            (permission) => permission === "profile" || permission === "usage",
         ),
     );
 }

@@ -423,14 +423,16 @@ export function memoryKills(rows) {
 // An account that never bought a pack runs HOLD_LIMIT paid requests at once,
 // each holding a wallet_hold row until it ends
 // (shared/billing/wallet-holds.ts). A killed Worker leaves its rows behind,
-// and they count for an hour: the account is refused every paid request.
-// `rows` are the accounts refused at that limit in the last 30 minutes, each
-// with its `holds` older than STRANDED_HOLD_SECONDS. Of 6.3 million billed
-// requests in the week to 11 Dec 2026, 35 ran longer than 15 minutes, so
-// HOLD_LIMIT holds that old are not requests still running. Red at
+// and they count for HOLD_TTL_SECONDS: the account is refused every paid request.
+// `rows` are the accounts refused at that limit in the last 30 minutes, plus
+// accounts already alerted on, each with its `holds` older than
+// STRANDED_HOLD_SECONDS. Of 6.6 million billed
+// requests in the week to 14 Dec 2026, 165 ran longer than 10 minutes, so
+// HOLD_LIMIT holds that old are rarely requests still running. Red at
 // LOCKOUT_SEVERE_ACCOUNTS accounts at once: the platform, not one account.
 export const HOLD_LIMIT = 5;
-export const STRANDED_HOLD_SECONDS = 15 * 60;
+export const HOLD_TTL_SECONDS = 20 * 60;
+export const STRANDED_HOLD_SECONDS = 10 * 60;
 const LOCKOUT_SEVERE_ACCOUNTS = 3;
 export function lockedOut(rows) {
     const accounts = rows.filter((r) => r.holds >= HOLD_LIMIT);
@@ -1262,7 +1264,7 @@ function updateDetail(info) {
     if (info.kind === "MEMORY_EXCEEDED")
         return `${invocations(info.kills)} exceeded memory in 30 min`;
     const n = info.accounts.length;
-    const accounts = `${n} account${n === 1 ? "" : "s"} with ${HOLD_LIMIT}+ holds aged 15 min or more`;
+    const accounts = `${n} account${n === 1 ? "" : "s"} with ${HOLD_LIMIT}+ holds aged ${STRANDED_HOLD_SECONDS / 60} min or more`;
     if (info.accounts.some((a) => a.refusals == null)) return accounts;
     const refusals = total(info.accounts, "refusals");
     return `${accounts}\n${refusals} refusal${refusals === 1 ? "" : "s"} in 30 min`;
@@ -1348,7 +1350,10 @@ function impactRows({ kind, closedAt, info: latest, peak }) {
             ...(info.accounts.length > shown.length
                 ? [["", `+${info.accounts.length - shown.length} more`]]
                 : []),
-            ["", "holds 15+ min old, count for 1 h"],
+            [
+                "",
+                `holds ${STRANDED_HOLD_SECONDS / 60}+ min old, count for ${HOLD_TTL_SECONDS / 60} min`,
+            ],
         ];
     }
 }

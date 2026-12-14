@@ -3,6 +3,7 @@ import {
     collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
+    upstreamRequestIdHeader,
 } from "@shared/error.ts";
 import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
@@ -965,10 +966,13 @@ export async function transcribeWithGpt(opts: {
             diarizedSegments: [],
         },
         responseFormat,
-        usageHeaders: buildUsageHeaders(
-            modelId,
-            createAudioSecondsUsage(transcript.usage.seconds),
-        ),
+        usageHeaders: {
+            ...buildUsageHeaders(
+                modelId,
+                createAudioSecondsUsage(transcript.usage.seconds),
+            ),
+            ...upstreamRequestIdHeader(response.headers),
+        },
     });
 }
 
@@ -3182,6 +3186,7 @@ export async function generateOpenAISpeech(opts: {
             "Content-Type":
                 response.headers.get("content-type") || "audio/mpeg",
             ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
+            ...upstreamRequestIdHeader(response.headers),
         },
     });
 }

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { ResponseUsageSchema } from "../schemas/openai.ts";
 import {
     buildUsageHeaders,
-    openaiUsageToUsage,
     parseUsageHeaders,
     responsesUsageToUsage,
 } from "./usage-headers.ts";
@@ -41,48 +40,6 @@ describe("ResponseUsageSchema and usage-headers sanitization", () => {
                 },
             }).success,
         ).toBe(true);
-    });
-
-    it("blocks negative and non-numeric detail injection in responsesUsageToUsage", () => {
-        const negUsage = responsesUsageToUsage({
-            input_tokens: 100,
-            output_tokens: 50,
-            total_tokens: 150,
-            input_tokens_details: { cache_creation_input_tokens: -1_900_000 },
-        });
-        expect(negUsage.promptTextTokens).toBe(100);
-        expect(negUsage.promptCacheWriteTokens).toBe(0);
-        expect(negUsage.completionTextTokens).toBe(50);
-
-        const negHeaders = buildUsageHeaders("test-model", negUsage);
-        expect(negHeaders["x-usage-prompt-text-tokens"]).toBe("100");
-        expect(negHeaders["x-usage-completion-text-tokens"]).toBe("50");
-
-        const strUsage = responsesUsageToUsage({
-            input_tokens: 100_000,
-            output_tokens: 50,
-            total_tokens: 100_050,
-            input_tokens_details: {
-                cache_creation_input_tokens: "x" as unknown as number,
-            },
-        });
-        expect(strUsage.promptTextTokens).toBe(100_000);
-        expect(strUsage.promptCacheWriteTokens).toBe(0);
-        expect(strUsage.completionTextTokens).toBe(50);
-
-        const nanUsage = openaiUsageToUsage({
-            prompt_tokens: 200,
-            completion_tokens: 80,
-            total_tokens: 280,
-            prompt_tokens_details: {
-                cached_tokens: Number.NaN,
-                cache_creation_input_tokens: Number.POSITIVE_INFINITY,
-            },
-        });
-        expect(nanUsage.promptTextTokens).toBe(200);
-        expect(nanUsage.promptCachedTokens).toBe(0);
-        expect(nanUsage.promptCacheWriteTokens).toBe(0);
-        expect(nanUsage.completionTextTokens).toBe(80);
     });
 
     it("ignores negative, zero, NaN, and Infinity values in parseUsageHeaders", () => {

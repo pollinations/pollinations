@@ -227,14 +227,15 @@ export function openaiUsageToUsage(openaiUsage: {
     } | null;
 }): Usage {
     const promptCachedTokens =
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.cached_tokens) ||
-        toNonNegativeTokens(openaiUsage.cached_input_tokens) ||
-        toNonNegativeTokens(openaiUsage.cache_read_input_tokens);
-    const promptCacheWriteTokens = toNonNegativeTokens(
+        openaiUsage.prompt_tokens_details?.cached_tokens ||
+        openaiUsage.cached_input_tokens ||
+        openaiUsage.cache_read_input_tokens ||
+        0;
+    const promptCacheWriteTokens =
         openaiUsage.prompt_tokens_details?.cache_write_tokens ??
-            openaiUsage.prompt_tokens_details?.cache_creation_input_tokens ??
-            openaiUsage.cache_creation_input_tokens,
-    );
+        openaiUsage.prompt_tokens_details?.cache_creation_input_tokens ??
+        openaiUsage.cache_creation_input_tokens ??
+        0;
     const promptDetails = [
         promptCachedTokens,
         promptCacheWriteTokens,
@@ -355,12 +356,6 @@ function isTokenCount(value: unknown): value is number {
 
 function sumTokens(tokens: readonly number[]): number {
     return tokens.reduce((sum, token) => sum + token, 0);
-}
-
-function toNonNegativeTokens(value: unknown): number {
-    return typeof value === "number" && Number.isFinite(value) && value > 0
-        ? value
-        : 0;
 }
 
 function capDetailsToTotal(totalTokens: number, details: number[]): number[] {

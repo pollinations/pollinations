@@ -1749,8 +1749,9 @@ test("a cold shared-port cache does not buy more time before the lease is nearly
             idleTimeout: 900,
         });
 
-        // Reading the sandbox again inside connect can take time. The
-        // token-only connect must not turn that delay into a lease charge.
+        // Reading the sandbox again inside connect, after the wake lock read
+        // it, can take time. The token-only connect must not turn that delay
+        // into a lease charge.
         const delayedEndAt = inSeconds(120.5);
         e2b.sandboxes.push(
             keptSandbox("latencylease", owner.userId, { endAt: delayedEndAt }),
@@ -1767,7 +1768,7 @@ test("a cold shared-port cache does not buy more time before the lease is nearly
                     request.method === "GET" &&
                     request.url === `${E2B}/sandboxes/latencylease`
                 ) {
-                    if (++reads === 2) vi.setSystemTime(Date.now() + 1000);
+                    if (++reads === 3) vi.setSystemTime(Date.now() + 1000);
                 }
                 return providerFetch(request);
             },
@@ -1775,7 +1776,7 @@ test("a cold shared-port cache does not buy more time before the lease is nearly
         expect((await visit("8080-latencylease.pollinations.app")).status).toBe(
             200,
         );
-        expect(reads).toBe(2);
+        expect(reads).toBe(3);
         expect(e2b.sandboxes[2].endAt).toBe(delayedEndAt);
         expect(await questPollen(owner.userId)).toBe(beforeDelayedVisit);
         expect(e2b.leases()).toHaveLength(1);
@@ -2119,6 +2120,12 @@ test("like E2B's autoResume, any request to a paused sandbox's port resumes it o
     expect(await envd.text()).toBe("port 49983 says hi");
     await vi.waitFor(() => expect(e2b.leases()).toHaveLength(4));
     expect(await questPollen(owner.userId)).toBeCloseTo(10 - 4 * LEASE_300S, 5);
+    // E2B's 502 to a HEAD has no body to say why; it resumes the sandbox too.
+    await post(owner.key, `/sandboxes/${sandboxID}/pause`);
+    const head = await visit(host, "/", { method: "HEAD", ...plain });
+    expect(head.status).toBe(200);
+    expect(e2b.sandboxes[0].state).toBe("running");
+    await vi.waitFor(() => expect(e2b.leases()).toHaveLength(5));
 
     // Only gen names who pays: a caller's own metadata for it is dropped, and
     // a key of someone else never pays (its connect finds no sandbox of its
@@ -2149,8 +2156,16 @@ test("like E2B's autoResume, any request to a paused sandbox's port resumes it o
         "paused",
         "paused",
     ]);
-    expect(e2b.leases()).toHaveLength(5);
+    expect(e2b.leases()).toHaveLength(6);
     expect(await questPollen(other.userId)).toBe(10);
+
+    // A killed sandbox wakes nothing, and its hosts then serve nothing.
+    await call(owner.key, `/sandboxes/${sandboxID}`, { method: "DELETE" });
+    const killed = await visit(host, "/", plain);
+    expect(killed.status).toBe(502);
+    await killed.body?.cancel();
+    expect((await visit(host, "/", plain)).status).toBe(404);
+    expect(e2b.leases()).toHaveLength(6);
 });
 
 test("an idle timeout is opt-in, needs a kept E2B sandbox, and stays until turned off", async () => {

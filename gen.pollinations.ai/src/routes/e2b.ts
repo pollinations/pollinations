@@ -1298,11 +1298,9 @@ export type SharedPort = typeof sandboxPort.$inferSelect;
 type WokenPort = { origin: string; token?: string; until: number };
 
 // ponytail: a per-isolate cache of paid leases, so requests inside one make no
-// enter or E2B call; the share itself is read from D1 on every request. A
-// wake costs nothing more while the lease runs, but simultaneous first
-// requests to a paused sandbox each prepay a lease (a webhook sender with one
-// connection sends none). Move it to a Durable Object per sandbox if that
-// matters.
+// enter or E2B call; the share itself is read from D1 on every request. Wakes
+// run one at a time in the sandbox's AzurePortWake Durable Object, so
+// simultaneous first requests to a paused sandbox buy one lease.
 const wokenPorts = new Map<string, WokenPort>();
 
 export function findSharedPort(
@@ -1511,16 +1509,12 @@ export async function wakePort(
         );
     }
     const connected = await response.json<CreatedSandbox>();
-    const woken = {
+    return {
         origin,
         token: connected.trafficAccessToken ?? undefined,
         // Connect never shortens a running sandbox's lease.
         until: Math.max(now + timeout * 1000, resumed ? 0 : paidUntil),
     };
-    if (!azure) {
-        wokenPorts.set(`${port}-${sandboxID}`, woken);
-    }
-    return woken;
 }
 
 /**
@@ -1601,17 +1595,19 @@ function replayable(request: Request) {
         : null;
 }
 
-// E2B answers 502 "The sandbox was not found" for a paused or killed sandbox.
-const sandboxNotFound = async (response: Response) =>
+// E2B answers 502 "The sandbox was not found" for a paused or killed sandbox,
+// with no body to a HEAD.
+const sandboxNotFound = async (request: Request, response: Response) =>
     response.status === 502 &&
-    (await response.clone().text()).includes("sandbox was not found");
+    (request.method === "HEAD" ||
+        (await response.clone().text()).includes("sandbox was not found"));
 
 // Serves a port that isn't shared, as E2B's own host does. A request to a
 // paused sandbox created with `autoResume` resumes it, as E2B's auto-resume
 // does: paid by the key that created it, serialized so simultaneous visitors
-// buy one lease, and sent again. It never extends a running sandbox's lease,
-// and never carries the wake's traffic token: a private sandbox still needs
-// the caller's own.
+// buy one lease, and sent again. It never extends a running sandbox's lease
+// nor counts as activity, and never carries the wake's traffic token: a
+// private sandbox still needs the caller's own.
 async function sendResuming(
     request: Request,
     env: CloudflareBindings,
@@ -1623,14 +1619,51 @@ async function sendResuming(
     if (!autoResume) return send(request, origin);
     const replay = replayable(request);
     const response = await send(request, origin);
-    if (!(await sandboxNotFound(response))) return response;
+    if (!(await sandboxNotFound(request, response))) return response;
+    let resuming = resumes.get(sandboxID);
+    if (!resuming) {
+        const payer = autoResume === owner ? null : autoResume;
+        resuming = resume(env, sandboxID, port, owner, payer).finally(() =>
+            resumes.delete(sandboxID),
+        );
+        resumes.set(sandboxID, resuming);
+    }
+    const resumed = await resuming;
+    if (resumed === false) return response;
+    if (resumed !== true) return resumed.clone();
+    return replay ? send(request, origin, undefined, replay.body) : response;
+}
+
+// The visitors this isolate has waiting on a sandbox's resume share it.
+const resumes = new Map<string, Promise<Response | boolean>>();
+
+// Resumes a paused sandbox for sendResuming: true once it runs, false if it
+// isn't paused, or the wake's refusal.
+async function resume(
+    env: CloudflareBindings,
+    sandboxID: string,
+    port: number,
+    owner: string,
+    apiKeyId: string | null,
+) {
+    // Only a paused sandbox resumes: not a killed one, nor a running one whose
+    // own app answered like that.
+    const sandbox = await getSandbox(env, sandboxID);
+    if (!sandbox) gensSandboxes.delete(sandboxID);
+    if (sandbox?.state !== "paused") return false;
     const woken = await env.AZURE_PORT_WAKE.getByName(sandboxID).wake({
         sandboxId: sandboxID,
         port,
-        apiKeyId: autoResume === owner ? null : autoResume,
+        apiKeyId,
     });
-    if (woken instanceof Response) return woken;
-    return replay ? send(request, origin, undefined, replay.body) : response;
+    if (!(woken instanceof Response)) return true;
+    // A wake that failed, as for a payer that can't pay, is tried again here
+    // only after a minute.
+    gensSandboxes.set(sandboxID, {
+        sandbox: { owner },
+        until: Date.now() + 60_000,
+    });
+    return woken;
 }
 
 async function forwardPort(
@@ -1686,7 +1719,6 @@ async function forwardPort(
             return notGens();
         }
         gate.served();
-        if (gens.autoResume) noteRequestActivity(env, ctx, sandboxID);
         return sendResuming(request, env, sandboxID, port, gens);
     }
     gate.served();
@@ -1719,7 +1751,12 @@ async function forwardPort(
         return send(new Request(request, { headers }), woken.origin);
     }
     const key = `${port}-${sandboxID}`;
-    const wake = () => wakePort(env, ctx, shared);
+    const wake = async () => {
+        const woken =
+            await env.AZURE_PORT_WAKE.getByName(sandboxID).wake(shared);
+        if (!(woken instanceof Response)) wokenPorts.set(key, woken);
+        return woken;
+    };
     const cached = wokenPorts.get(key);
     let woken =
         cached && cached.until - Date.now() >= WAKE_MARGIN_MS
@@ -1732,7 +1769,7 @@ async function forwardPort(
     // any other, the next one.
     const replay = woken === cached ? replayable(request) : null;
     const response = await send(request, woken.origin, woken.token);
-    if (woken !== cached || !(await sandboxNotFound(response))) {
+    if (woken !== cached || !(await sandboxNotFound(request, response))) {
         return response;
     }
     wokenPorts.delete(key);

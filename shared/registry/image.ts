@@ -45,6 +45,16 @@ export const FLUX31_VIDEO_ASPECT_RATIOS = [
     "9:16",
     "9:21",
 ] as const;
+// Text-to-video's aspect_ratio enum; image-to-video has no such field and
+// instead follows the supplied start image.
+export const KLING_ASPECT_RATIOS = ["16:9", "9:16", "1:1"] as const;
+export const KLING_FLASH_ASPECT_RATIOS = [
+    ...KLING_ASPECT_RATIOS,
+    "4:3",
+    "3:4",
+    "21:9",
+] as const;
+
 // The fal adapter maps each ratio to a fal size preset; adaptive snaps width/height.
 const RECRAFT_FAL_ASPECT_RATIOS = [
     "1:1",
@@ -164,6 +174,9 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
         ],
         maxReferenceImages: 1,
         maxReferenceVideos: 1,
+        // params.ts requires exactly one audio clip plus a photo or video.
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
     } as const satisfies ModelDefinition;
 }
 
@@ -1473,6 +1486,12 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1759,6 +1778,13 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 5,
+        // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
+        audioInputConstraints: {
+            min_seconds: 1,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2638,6 +2664,12 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 10,
+        // Replicate: total 30 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 30,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         maxDuration: 4,
         defaultDuration: 4,
@@ -2685,6 +2717,7 @@ const IMAGE_BASE_SERVICES = {
             completionVideoSeconds: 0.084, // per sec at 720p
             completionAudioSeconds: 0.042, // per sec when audio is enabled
         },
+        aspectRatios: KLING_ASPECT_RATIOS,
         resolutions: ["720p"],
         title: "Kling 3.0 Standard",
         description:
@@ -2709,6 +2742,7 @@ const IMAGE_BASE_SERVICES = {
             completionVideoSeconds: 0.112,
             completionAudioSeconds: 0.056,
         },
+        aspectRatios: KLING_ASPECT_RATIOS,
         resolutions: ["1080p"],
         title: "Kling 3.0 Pro",
         description:
@@ -2734,6 +2768,7 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionVideoSeconds: 0.094,
         },
+        aspectRatios: KLING_FLASH_ASPECT_RATIOS,
         resolutions: ["720p"],
         title: "Kling 4.0 Flash",
         description:
@@ -3173,6 +3208,13 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2,
+        maxReferenceAudios: 3,
+        // fal reference-to-video: 2-15 s per clip, 15 s total.
+        audioInputConstraints: {
+            min_seconds: 2,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3422,6 +3464,7 @@ const IMAGE_BASE_SERVICES = {
                 },
             ],
         ),
+        aspectRatios: [],
         resolutions: ["768p", "480p", "1080p", "2k", "4k"],
         title: "P-Video-2-Pro-Replace",
         description:
@@ -3449,6 +3492,7 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: { completionVideoSeconds: 0.025 },
+        aspectRatios: [],
         resolutions: ["source"],
         title: "P-Video-2-Pro-Lipsync",
         description:
@@ -3462,6 +3506,8 @@ const IMAGE_BASE_SERVICES = {
         ],
         maxReferenceImages: 0,
         maxReferenceVideos: 1,
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
         minDuration: 1,
         maxDuration: 60,
         defaultDuration: 5, // Estimate only. The shorter input sets the output length.
@@ -3502,6 +3548,7 @@ const IMAGE_BASE_SERVICES = {
                 },
             ],
         ),
+        aspectRatios: [],
         resolutions: ["1080p", "720p", "2k", "4k"],
         title: "P-Video Upscale Turbo",
         description:

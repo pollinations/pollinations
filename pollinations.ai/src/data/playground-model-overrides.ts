@@ -24,7 +24,7 @@ type PlaygroundModelOverride = {
     audioGroup?: string;
     durationFromInput?: boolean;
     requiresImage?: boolean;
-    ratios?: string[];
+    ratioPreset?: string;
     defaultRatio?: string;
     soundToggleDefault?: boolean;
     exclusiveReferences?: boolean;

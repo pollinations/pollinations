@@ -1,6 +1,6 @@
 # GPU Instances
 
-Last updated: 2026-12-10
+Last updated: 2026-12-14
 
 ## Capacity Summary
 
@@ -541,8 +541,26 @@ balances requests across them.
 | zimage-vast-01 | 52731560 | 53578 / Florida, US | 0.998059 at qualification | $0.540889/hr | ACTIVE — production |
 
 The active Vast worker costs `$0.540889/hr`, or **$389.44 per 30-day month** in
-Vast credits. Requests beyond its three admitted generation slots receive 503
-and spill to the hidden Fal fallback.
+Vast credits. Instance `52731560` runs [Config D](zimage/README.md) with
+five slots. Its launcher `/root/run-zimage.sh` sets `QUEUE_LIMIT=5` after
+sourcing `.env.zimage`, which still contains the previous value of 3.
+
+**2026-12-14 — Config D rollout ([#22686](https://github.com/pollinations/pollinations/pull/22686))**
+
+- Installed `server.py`, `dimensions.py`, `schedule.py` and `scheduler.py` from
+  `50109186ad`. The supervised model process recovered in 21 seconds at
+  16:40:50 UTC. The existing tunnel retained four connections.
+- Fixed-seed 1024×1024 pixels matched locally and through the tunnel.
+  1536×1536 and 1920×1080 passed. Invalid credentials returned 403 and
+  oversized dimensions returned 422.
+- A six-request 512×512 burst admitted five and returned 503 in 82 ms to
+  the sixth. Production telemetry confirmed a successful fal fallback with
+  a single caller charge. The temporary SSH key was detached and access denied.
+- To roll back this deployment, run
+  `/workspace/zimage-rollout-22686-50109186/restore.sh` on this instance.
+  It restores the previous server and launcher from `backup/` and signals the
+  model under supervisor PID 75. If that PID has changed, restart the model
+  under the current supervisor. Verify queue 3, health and a tunnel render.
 
 **Replacement validation (2026-09-26):**
 

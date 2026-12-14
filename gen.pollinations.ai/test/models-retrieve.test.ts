@@ -909,7 +909,17 @@ test("lists and retrieves the same image output format contracts", async () => {
 });
 
 test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const kling = ["16:9", "9:16", "1:1"];
     const expected = [
+        ["kwaivgi/kling-v3.0-std", { aspect_ratios: kling }],
+        ["kwaivgi/kling-v3.0-pro", { aspect_ratios: kling }],
+        [
+            "kwaivgi/kling-v4.0-flash",
+            { aspect_ratios: [...kling, "4:3", "3:4", "21:9"] },
+        ],
+        ["prunaai/p-video-2-pro-replace", { aspect_ratios: [] }],
+        ["prunaai/p-video-2-pro-lipsync", { aspect_ratios: [] }],
+        ["prunaai/p-video-upscale", { aspect_ratios: [] }],
         ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
         ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
         ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
@@ -947,6 +957,79 @@ test("lists and retrieves the same aspect ratio and size limits", async () => {
             sizes: undefined,
             ...fields,
         });
+    }
+});
+
+test("lists and retrieves the same audio input contracts", async () => {
+    const audioFields = (model?: ModelInfo) => ({
+        max_reference_audios: model?.max_reference_audios,
+        audio_input_constraints: model?.audio_input_constraints,
+        transcription_options: model?.transcription_options,
+    });
+    const expected = [
+        // Rejects language and prompt.
+        [
+            "microsoft/mai-transcribe-2",
+            { ...audioFields(), transcription_options: [] },
+        ],
+        [
+            "openai/gpt-transcribe",
+            { ...audioFields(), transcription_options: ["language", "prompt"] },
+        ],
+        [
+            "elevenlabs/scribe-v2",
+            { ...audioFields(), transcription_options: ["language"] },
+        ],
+        ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+        [
+            "bytedance/seedance-2.0",
+            {
+                ...audioFields(),
+                max_reference_audios: 3,
+                audio_input_constraints: {
+                    max_total_seconds: 15,
+                    requires_reference_visual: true,
+                },
+            },
+        ],
+        [
+            "minimax/minimax-h3-max",
+            {
+                ...audioFields(),
+                max_reference_audios: 3,
+                audio_input_constraints: {
+                    min_seconds: 2,
+                    max_seconds: 15,
+                    max_total_seconds: 15,
+                },
+            },
+        ],
+        // Unverified limits stay unspecified.
+        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
+    ] as const;
+    for (const path of ["/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, fields] of expected) {
+            const entry = entries.find(
+                (m) => ("id" in m ? m.id : m.name) === id,
+            );
+            expect(entry, `${path} ${id}`).toBeDefined();
+            expect(audioFields(entry), `${path} ${id}`).toEqual(fields);
+        }
+    }
+    for (const [id, fields] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(audioFields((await response.json()) as ModelInfo), id).toEqual(
+            fields,
+        );
     }
 });
 

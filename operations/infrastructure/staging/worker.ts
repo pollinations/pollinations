@@ -3,8 +3,8 @@ import {
     createPollinationsAuth,
     type PollinationsAuthConfig,
 } from "@pollinations/auth/server";
+import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
 import mark from "../../../packages/ui/src/brand/mark.svg";
-import { STAGING_GATE } from "../../../shared/public-urls";
 
 const errors = {
     team_required:

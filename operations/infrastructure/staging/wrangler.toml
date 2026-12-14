@@ -1,3 +1,6 @@
+# From the repo root, verify with:
+# npx wrangler deploy --profile myceli-staging-deploy --config operations/infrastructure/staging/wrangler.toml --dry-run
+# Removing --dry-run attaches the apex. First verify Enter migration 0100 and the staging secret.
 name = "staging-gate"
 account_id = "0f99c64825895fe4f322c34c6c9ca0a8"
 main = "worker.ts"

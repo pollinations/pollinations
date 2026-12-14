@@ -1,15 +1,3 @@
-// Only the team gate uses the custom domain. The test services stay isolated.
-export const STAGING_GATE = {
-    origin: "https://pollinations.dev",
-    clientId: "pk_internal_staging",
-} as const;
-
-// Never trust a workers.dev wildcard for auth.
-export const STAGING_WORKERS = {
-    enter: "https://enter.myceli-staging.workers.dev",
-    gen: "https://gen.myceli-staging.workers.dev",
-} as const;
-
 export const PUBLIC_URL_PROFILES = {
     pollinations: {
         root: "https://pollinations.ai",

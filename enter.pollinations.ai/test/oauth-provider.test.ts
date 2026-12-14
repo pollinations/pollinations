@@ -238,6 +238,7 @@ function gate(path: string, init?: RequestInit) {
 test("keeps the staging welcome page private and refuses alternate origins", async () => {
     const home = await gate("/");
     const body = await home.text();
+    expect(body.includes("<svg")).toBe(true);
     expect(body).toContain("Continue with Pollinations");
     expect(body).not.toContain("Welcome to staging");
     expect(home.headers.get("Cache-Control")).toContain("no-store");

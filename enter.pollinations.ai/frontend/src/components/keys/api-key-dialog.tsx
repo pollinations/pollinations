@@ -1,43 +1,12 @@
-import { Button, Dialog } from "@pollinations/ui";
+import { Dialog } from "@pollinations/ui";
 import type { FC } from "react";
 import { useEffect, useState } from "react";
-import { config } from "../../config.ts";
 import { generateFunName } from "../../lib/fun-name.ts";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { KeyDialogContent } from "./key-dialog-content.tsx";
 import { useKeyPermissions } from "./key-permissions.tsx";
 import { DEFAULT_LOCALHOST_REDIRECT } from "./publishable-key-settings.tsx";
 import type { CreateApiKey, CreateApiKeyResponse } from "./types.ts";
-
-// Verify the new key against staging without copying it out of the dialog.
-function TestStagingKey({ created }: { created: CreateApiKeyResponse }) {
-    const [result, setResult] = useState("");
-    async function check() {
-        setResult("Checking…");
-        const info = await fetch(`${config.genBaseUrl}/account/key`, {
-            headers: { Authorization: `Bearer ${created.key}` },
-            redirect: "error",
-        })
-            .then(async (r) =>
-                r.ok
-                    ? ((await r.json()) as { id: string; valid: boolean })
-                    : null,
-            )
-            .catch(() => null);
-        setResult(
-            info?.valid && info.id === created.id
-                ? "Staging key verified"
-                : "Key verification failed",
-        );
-    }
-    return result ? (
-        <span role="status">{result}</span>
-    ) : (
-        <Button type="button" onClick={check}>
-            Test staging key
-        </Button>
-    );
-}
 
 type ApiKeyDialogProps = {
     onSubmit: (state: CreateApiKey) => Promise<CreateApiKeyResponse>;
@@ -177,11 +146,6 @@ export const ApiKeyDialog: FC<ApiKeyDialogProps> = ({
                 earningsEnabled={earningsEnabled}
                 onEarningsEnabledChange={setEarningsEnabled}
                 createdKey={createdKey?.key}
-                footnote={
-                    config.isolatedStaging &&
-                    createdKey &&
-                    !simplified && <TestStagingKey created={createdKey} />
-                }
                 error={error}
                 isSubmitting={isSubmitting}
                 showFields={isOpen}

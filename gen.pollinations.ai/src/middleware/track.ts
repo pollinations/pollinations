@@ -105,16 +105,16 @@ import {
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
 import { UserImageError } from "@/userImage.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
-import {
-    releaseApiKeyBudgetReservation,
-    requiresPaidBalance,
-} from "@/utils/generation-access.ts";
+import { requiresPaidBalance } from "@/utils/generation-access.ts";
 import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseRequestHold } from "../utils/wallet-hold.ts";
+import {
+    releaseRequestHold,
+    takeKeyReservation,
+} from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -498,10 +498,7 @@ export const track = (eventType: EventType) =>
                                   c.var.upstreamRequestId ??
                                   errorUpstreamRequestId(c.get("error")),
                           };
-                if (responseTracking.cacheHit) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                    return;
-                }
+                if (responseTracking.cacheHit) return;
                 // trackResponse consumes SSE text and the JSON bodies it reads
                 // (not timestamped TTS), so for those endTime marks actual
                 // response completion — not time-to-first-byte. Tracking never reads binary media;
@@ -544,8 +541,7 @@ export const track = (eventType: EventType) =>
                         )
                             ? undefined
                             : c.var.auth?.apiKey?.pollenBalance,
-                        apiKeyReservedAmount:
-                            c.var.balance.apiKeyReservation?.amount,
+                        apiKeyReservedAmount: takeKeyReservation(servedHold),
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
                         // Without a hold (a free model, an agent's own
                         // price) the usual Quest-then-Paid order applies.
@@ -564,7 +560,6 @@ export const track = (eventType: EventType) =>
                             responseTracking.servedPrice,
                         ),
                     });
-                    c.var.balance.apiKeyReservation = undefined;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
                         c.set("walletHold", undefined);
@@ -686,17 +681,10 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })()
-                .catch(async (error) => {
-                    if (!billingStarted) {
-                        await releaseApiKeyBudgetReservation(c.var, c.env);
-                    }
-                    throw error;
-                })
-                .finally(() => {
-                    clearTimeout(disconnectTimer);
-                    return releaseRequestHold(c);
-                }),
+            })().finally(() => {
+                clearTimeout(disconnectTimer);
+                return releaseRequestHold(c);
+            }),
         );
     });
 

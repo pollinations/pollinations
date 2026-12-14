@@ -57,7 +57,6 @@ import { toUpstreamError } from "@/model3d/modelUtils.ts";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
 import { arrayBufferToBase64, normalizeSeed } from "@/util.ts";
 import {
-    apiKeyBudgetReservation,
     generationAccess,
     requireGenerationAccess,
 } from "@/utils/generation-access.ts";
@@ -4639,7 +4638,6 @@ export const audioRoutes = new Hono<Env>()
         audioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleVoiceChanger,
     )
     .post(
@@ -4695,7 +4693,6 @@ export const audioRoutes = new Hono<Env>()
         audioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleVoiceIsolator,
     )
     .post(
@@ -4866,7 +4863,6 @@ export const audioRoutes = new Hono<Env>()
         speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSpeech,
     )
     .post(
@@ -4992,7 +4988,6 @@ export const audioRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSpeechWithTimestamps,
     )
     .post(
@@ -5115,7 +5110,6 @@ export const audioRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleTranscription,
     );
 

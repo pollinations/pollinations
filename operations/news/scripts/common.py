@@ -62,11 +62,11 @@ IMAGE_STYLE_SUFFIX = (
     "Use lime green #ecf874 for highlights against soft pastel colors. "
     "Tiny pixel sparkles and glowing particles floating in the air. Magical warm atmosphere. "
     "Lo-fi retro gaming vibes like Stardew Valley or A Short Hike. "
-    "The attached image is a CHARACTER REFERENCE SHEET only — use it for character design, "
-    "proportions, and art style consistency. Do NOT copy the layout or background from it. "
-    "Only draw the characters mentioned in the prompt above, not all characters from the sheet. "
-    "Polli (the bee), the monitor robot and Nomnom are each one unique individual: "
-    "each appears at most once, never twice in the same picture."
+    "Use the reference only for sprite design and proportions. Paint a new scene "
+    "edge to edge, including all four corners, without borders or blank bands. "
+    "Show each named character once, fully in frame. No other characters. "
+    "Use object icons or landscapes on screens and papers, never portraits. "
+    "Never invent specifications, numbers or labels."
 )
 
 # Discord-specific
@@ -393,7 +393,12 @@ def generate_image(
     model = quest_image_model()
     # MAI edits follow the reference aspect ratio, even with explicit dimensions.
     reference = "characters-square.jpg" if width == height else "characters-wide.jpg"
-    prompt = f"{prompt} {load_shared('bee')} {IMAGE_STYLE_SUFFIX}"
+    lettering = (
+        "Render each requested heading exactly once on its own sign in large pixel type. No other text."
+        if width == height
+        else "Wordless illustration. Use pictograms only. No letters, digits or captions anywhere."
+    )
+    prompt = f"{prompt} {load_shared('bee')} {IMAGE_STYLE_SUFFIX} {lettering}"
 
     # Strip single quotes — they cause 400 errors from the image API even when URL-encoded
     sanitized = prompt.replace("'", "")

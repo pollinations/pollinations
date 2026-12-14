@@ -35,7 +35,6 @@ import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { inlineImageIdentity } from "@/userImage.ts";
-import { arrayBufferToBase64 } from "@/util.ts";
 
 /** The most reference images any image model takes in one edit. */
 export const MAX_EDIT_IMAGES = Math.max(

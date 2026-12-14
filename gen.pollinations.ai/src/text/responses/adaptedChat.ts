@@ -144,7 +144,8 @@ function chatMessages(request: CreateResponseRequest): ChatMessage[] {
             // isolate on CPU before the upstream call.
             const previous = messages.at(-1);
             if (previous?.role === "assistant") {
-                (previous.tool_calls ??= []).push(toolCall);
+                if (!previous.tool_calls) previous.tool_calls = [];
+                previous.tool_calls.push(toolCall);
             } else {
                 messages.push({
                     role: "assistant",

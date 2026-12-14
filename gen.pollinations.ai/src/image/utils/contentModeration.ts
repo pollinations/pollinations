@@ -87,6 +87,26 @@ export function firstContentPolicyMessage(
     );
 }
 
+/** Error-body fields a provider might surface its reason in, in scan order. */
+const ERROR_BODY_KEYS = [
+    "error",
+    "details",
+    "detail",
+    "message",
+    "msg",
+    "code",
+    "type",
+] as const;
+
+/**
+ * Maximum nesting walked in a provider error body. Real bodies nest a handful
+ * of levels; a hostile or degenerate publisher can reach thousands of levels
+ * inside a ~30 KiB payload (passing every byte cap), which must not crash the
+ * fallback and settlement funnel — the caller would lose the provider's status
+ * and the already-billed usage instead of a clean classification.
+ */
+const MAX_ERROR_BODY_DEPTH = 64;
+
 /** Inspect error fields, not echoed prompts or inputs; keep the public body untouched. */
 export function providerErrorText(
     body: string | null | undefined,
@@ -98,22 +118,36 @@ export function providerErrorText(
     } catch {
         return body;
     }
-    function messages(value: unknown): string[] {
-        if (typeof value === "string") return [value];
-        if (Array.isArray(value)) return value.flatMap(messages);
-        if (!value || typeof value !== "object") return [];
+    // Walk iteratively with the depth cap above — the recursive form built a
+    // call frame per nesting level and died with a RangeError on deep bodies.
+    // A queue (shift-at-front) preserves the original depth-first,
+    // key-order document order the recursive version produced.
+    const messages: string[] = [];
+    const queue: Array<{ value: unknown; depth: number }> = [
+        { value: parsed, depth: 0 },
+    ];
+    let head = 0;
+    while (head < queue.length) {
+        const entry = queue[head++];
+        const { value, depth } = entry;
+        if (depth > MAX_ERROR_BODY_DEPTH) continue;
+        if (typeof value === "string") {
+            messages.push(value);
+            continue;
+        }
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                queue.push({ value: item, depth: depth + 1 });
+            }
+            continue;
+        }
+        if (!value || typeof value !== "object") continue;
         const error = value as Record<string, unknown>;
-        return [
-            "error",
-            "details",
-            "detail",
-            "message",
-            "msg",
-            "code",
-            "type",
-        ].flatMap((key) => messages(error[key]));
+        for (const key of ERROR_BODY_KEYS) {
+            queue.push({ value: error[key], depth: depth + 1 });
+        }
     }
-    return messages(parsed).join("; ") || undefined;
+    return messages.join("; ") || undefined;
 }
 
 /**

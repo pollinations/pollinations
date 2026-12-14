@@ -484,7 +484,10 @@ const summarize = (markdown: string): string => {
         markdown
             .split(/\n\s*\n/)
             .map((block) => block.trim())
-            .find((block) => /^[A-Za-z*`[]/.test(block)) ?? "";
+            .find(
+                (block) =>
+                    /^[A-Za-z*`[]/.test(block) && !block.startsWith("```"),
+            ) ?? "";
     const text = paragraph
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
         .replace(/[`*_]/g, "")

@@ -93,11 +93,10 @@ export type FetchUserImageOptions = {
     /** Bytes still available for this image. Defaults to the per-image cap. */
     maxBytes?: number;
     /**
-     * `"manual"` refuses redirects outright. Otherwise up to three redirects
-     * are followed, each target checked by the same URL guard; any other
-     * redirect is refused.
+     * `"manual"` refuses redirects outright. By default up to three redirects
+     * are followed, each target checked by the same URL guard.
      */
-    redirect?: "manual";
+    redirect?: RequestRedirect;
     signal?: AbortSignal;
 };
 
@@ -173,7 +172,7 @@ export async function fetchUserImage(
     imageUrl: string,
     options: FetchUserImageOptions = {},
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {
-    const { maxBytes = MAX_IMAGE_SIZE, redirect, signal } = options;
+    const { maxBytes = MAX_IMAGE_SIZE } = options;
 
     if (imageUrl.startsWith("data:")) {
         const bytes = decodeDataUri(
@@ -197,14 +196,7 @@ export async function fetchUserImage(
 
     let response: Response;
     try {
-        response = await fetchUserMedia(
-            url,
-            {
-                headers: { "User-Agent": "Pollinations/1.0" },
-                ...(signal && { signal }),
-            },
-            redirect === "manual" ? 0 : undefined,
-        );
+        response = await fetchUserMedia(url, options);
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));

@@ -278,7 +278,6 @@ async function fetchReferenceAudio(referenceAudioUrl: string): Promise<File> {
     let response: Response;
     try {
         response = await fetchUserMedia(url, {
-            headers: { "User-Agent": "Pollinations/1.0" },
             signal: AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
         });
     } catch (error) {

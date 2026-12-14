@@ -53,22 +53,26 @@ export function validateUserMediaUrl(
 }
 
 /**
- * Fetch a URL that already passed `validateUserMediaUrl`, following up to
- * `maxRedirects` redirects by hand so every target meets the same policy. A
- * redirect whose target fails the policy, or that comes after the last allowed
- * hop, is returned for the caller to refuse.
+ * Fetch a URL that already passed `validateUserMediaUrl`. With `redirect`
+ * "follow" (the default), up to 3 redirects are followed by hand, each target
+ * checked by the same policy. Any other redirect is returned for the caller to
+ * refuse.
  */
 export async function fetchUserMedia(
     url: URL,
-    init: RequestInit,
-    maxRedirects = 3,
+    { signal, redirect = "follow" }: Pick<RequestInit, "signal" | "redirect">,
 ): Promise<Response> {
     for (let hop = 0; ; hop++) {
-        const response = await fetch(url, { ...init, redirect: "manual" });
+        const response = await fetch(url, {
+            redirect: "manual",
+            headers: { "User-Agent": "Pollinations/1.0" },
+            signal,
+        });
         const location = response.headers.get("location");
         const next = location ? validateUserMediaUrl(location, url) : null;
         if (
-            hop >= maxRedirects ||
+            redirect !== "follow" ||
+            hop >= 3 ||
             ![301, 302, 303, 307, 308].includes(response.status) ||
             !next?.ok
         ) {

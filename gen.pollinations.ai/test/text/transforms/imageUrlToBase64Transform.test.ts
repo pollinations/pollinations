@@ -117,10 +117,10 @@ describe("imageUrlToBase64Transform", () => {
     });
 
     it("does not follow redirects when fetching images", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(null, {
                 status: 302,
-                headers: { location: "http://127.0.0.1/image.png" },
+                headers: { location: "https://cdn.example.com/image.png" },
             }),
         );
 
@@ -134,6 +134,7 @@ describe("imageUrlToBase64Transform", () => {
             errorCode: "invalid_image_url",
         });
 
+        expect(fetchSpy).toHaveBeenCalledOnce();
         expect(fetchSpy).toHaveBeenCalledWith(
             new URL("https://example.com/redirect.png"),
             expect.objectContaining({ redirect: "manual" }),

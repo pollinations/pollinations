@@ -980,9 +980,6 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         60,
                     );
                 }
-                // An empty wallet cannot pay for the resume: refuse before
-                // taking a capacity slot, as create does.
-                if (paused) await requireAccountFunds(c, 0);
                 const { timeout, idleTimeout } = await readJson<{
                     timeout: number;
                     idleTimeout: number;
@@ -1820,7 +1817,8 @@ export async function keepSandboxes(
         await failed.body?.cancel().catch(() => {});
         const why = `HTTP ${failed.status}`;
         // A key that may no longer run sandboxes ends the keep. Anything else,
-        // such as a payer out of credit (402), is tried again next time.
+        // such as a payer out of credit (402), is tried again every run until
+        // the keep ends.
         if (failed.status === 403) return end(sandboxID, why);
         log.info("Not renewing sandbox {sandboxID}: {why}", { sandboxID, why });
     };

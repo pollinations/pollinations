@@ -93,6 +93,8 @@ const INPUT_FIELDS = 50;
 // as a data URI string, as before uploads were stored.
 const inputFieldSize = (maxFileSize: number) =>
     Math.max(128 * 1024, Math.ceil(maxFileSize / 3) * 4 + 1024);
+// The parts return to Gen over RPC, which carries at most 32 MiB.
+const INPUT_FIELDS_SIZE = 30 * 1024 * 1024;
 const HOUR_MS = 60 * 60 * 1000;
 
 export type UnlistedMediaUploadResult = {
@@ -579,6 +581,7 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
                 {
                     fieldSize: inputFieldSize(limits.maxFileSize),
                     fields: INPUT_FIELDS,
+                    fieldsSize: INPUT_FIELDS_SIZE,
                     files: limits.maxFiles,
                 },
                 async (field, file, info) => {

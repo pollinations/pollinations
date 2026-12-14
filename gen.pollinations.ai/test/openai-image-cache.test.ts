@@ -358,6 +358,24 @@ describe("OpenAI image cache", () => {
         );
         expect(identities[1]).toBe(identities[0]);
         expect(identities[1]).not.toContain("base64");
+
+        // atob rejects data after the padding, so it must not share the key.
+        const malformed = `data:image/png;base64,${Buffer.from(bytes.subarray(0, 511)).toString("base64")}AAAA`;
+        const valid = `data:image/png;base64,${Buffer.from(bytes.subarray(0, 511)).toString("base64")}`;
+        const keys = await Promise.all(
+            [malformed, valid].map(async (image) => {
+                const response = await app.fetch(
+                    new Request("https://gen.pollinations.ai/v1/images/edits", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ prompt: "make it blue", image }),
+                    }),
+                    env,
+                );
+                return (await response.json<{ identity: string }>()).identity;
+            }),
+        );
+        expect(keys[0]).not.toBe(keys[1]);
     });
 
     it("stores JSON data URIs like multipart files, sharing their cache entry", async () => {

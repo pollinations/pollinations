@@ -355,6 +355,22 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
     expect(daily.text).toContain("FALLBACK SAVED IT");
     expect(daily.text).toMatch(/a\/model +38 +59%/);
     expect(await stored(stub, "daily")).toEqual({ day: today });
+    // A card Discord still refused at the next midnight goes out first.
+    world.rows = [{ ...row(64, 64), fallback_rescues: 38 }];
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", {
+            day: "2026-12-11",
+            card: { text: "waiting card", color: 0 },
+        }),
+    );
+    await stub.check();
+    expect(
+        posted()
+            .slice(1)
+            .map((p) => p.text.slice(0, 30)),
+    ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
+    expect(posted()[2].text).toContain("DAILY · 11 Dec");
+    expect(await stored(stub, "daily")).toEqual({ day: today });
 });
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {

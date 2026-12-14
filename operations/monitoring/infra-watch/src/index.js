@@ -730,28 +730,33 @@ export class Watch extends DurableObject {
 
     // The first check of a UTC day reads the last 24 hours once and keeps
     // that card until Discord accepts it, so a retried post shows the same
-    // numbers. A failed read retries on the next check, over a window that
-    // has moved on by then. A new Watch starts counting from its first day.
+    // numbers, and a card still waiting at the next midnight goes out before
+    // the next one is read. A failed read retries on the next check, over a
+    // window that has moved on by then. A new Watch starts from its first day.
     async daily(now, gen, official) {
         const today = new Date(now).toISOString().slice(0, 10);
         let daily = await this.ctx.storage.get("daily");
         try {
-            if (daily?.day !== today) {
-                if (!gen) return;
-                const card =
-                    daily &&
-                    dailyDigest(
-                        await statusRows(gen, 24 * 60),
-                        official,
-                        daily.day,
-                    );
-                daily = card ? { day: today, card } : { day: today };
+            if (daily?.card) {
+                if (!(await this.writes(() => post(this.env, daily.card))))
+                    throw new Error("post failed");
+                daily = { day: daily.day };
                 await this.ctx.storage.put("daily", daily);
             }
-            if (!daily.card) return;
-            if (!(await this.writes(() => post(this.env, daily.card))))
-                throw new Error("post failed");
-            await this.ctx.storage.put("daily", { day: today });
+            if (daily?.day === today || !gen) return;
+            const card =
+                daily &&
+                dailyDigest(
+                    await statusRows(gen, 24 * 60),
+                    official,
+                    daily.day,
+                );
+            await this.ctx.storage.put(
+                "daily",
+                card ? { day: today, card } : { day: today },
+            );
+            if (card && (await this.writes(() => post(this.env, card))))
+                await this.ctx.storage.put("daily", { day: today });
         } catch (error) {
             console.error(`daily: ${error.message}`);
         }

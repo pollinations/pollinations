@@ -127,3 +127,57 @@ it("caches journals for 24 hours, supports explicit refresh, isolates credential
     vi.restoreAllMocks();
     expect(await readVendorJournals(isolated, true)).not.toBe(newer);
 });
+
+it("rejects traversal Drive file IDs, enforces redirect: error, and guards repeated page tokens", async () => {
+    const keys = await crypto.subtle.generateKey(
+        {
+            name: "RSASSA-PKCS1-v1_5",
+            modulusLength: 2048,
+            publicExponent: new Uint8Array([1, 0, 1]),
+            hash: "SHA-256",
+        },
+        true,
+        ["sign", "verify"],
+    );
+    const privateKey = Buffer.from(
+        await crypto.subtle.exportKey("pkcs8", keys.privateKey),
+    ).toString("base64");
+    const env = {
+        ECONOMICS_GOOGLE_DRIVE_CREDENTIALS: JSON.stringify({
+            client_email: "hardening@example.invalid",
+            private_key: `-----BEGIN PRIVATE KEY-----\n${privateKey}\n-----END PRIVATE KEY-----`,
+        }),
+    };
+
+    const redirects: (RequestRedirect | undefined)[] = [];
+    const fetchMock = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+            redirects.push(init?.redirect);
+            const url = new URL(String(input));
+            if (url.hostname === "oauth2.googleapis.com")
+                return Response.json({ access_token: "test-only-token" });
+            return Response.json({
+                files: [{ id: "../permissions/secret", name: "example.json" }],
+            });
+        },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(readVendorJournals(env, true)).rejects.toThrow(
+        "Invalid Drive file ID",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(redirects).toEqual(["error", "error"]);
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        if (url.hostname === "oauth2.googleapis.com")
+            return Response.json({ access_token: "test-only-token" });
+        return Response.json({
+            files: [],
+            nextPageToken: "loop-token",
+        });
+    });
+    await expect(readVendorJournals(env, true)).rejects.toThrow(
+        "repeated page token",
+    );
+});

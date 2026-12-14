@@ -1,3 +1,4 @@
+import { UpstreamError } from "@shared/error.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { describe, expect, it } from "vitest";
 import { throwTextError } from "../../src/text/errors.js";
@@ -5,6 +6,7 @@ import {
     normalizeOptions,
     prepareMessages,
 } from "../../src/text/textGenerationUtils.js";
+import type { ServiceError } from "../../src/text/types.js";
 
 describe("prepareMessages", () => {
     it("preserves message and content-block provider extensions", () => {
@@ -74,6 +76,26 @@ describe("local request validation", () => {
         }
         expect(error).toBeInstanceOf(ValidationError);
         expect(() => throwTextError(error as ValidationError)).toThrow(error);
+    });
+});
+
+describe("throwTextError", () => {
+    it("reports an Azure account block as busy, without the provider's text", () => {
+        let thrown: UpstreamError | undefined;
+        try {
+            throwTextError({
+                status: 403,
+                message:
+                    "Your resource has been temporarily blocked because we detected behavior that may violate our content policy.",
+            } as ServiceError);
+        } catch (e) {
+            thrown = e as UpstreamError;
+        }
+        expect(thrown).toBeInstanceOf(UpstreamError);
+        expect(thrown?.status).toBe(503);
+        expect(thrown?.message).toMatch(/busy/);
+        expect(thrown?.responseBody).toBeUndefined();
+        expect(thrown?.requestUrl).toBeUndefined();
     });
 });
 

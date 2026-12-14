@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
     CONTENT_POLICY_STATUS,
+    isAccountLevelBlock,
     isContentPolicyViolation,
 } from "../image/utils/contentModeration.ts";
 import type { ServiceError } from "./types.js";
@@ -86,6 +87,20 @@ export function throwTextError(
             : typeof error.code === "number"
               ? error.code
               : 500;
+    const responseBody =
+        error.responseBody ??
+        serializeDetails(error.details || error.response?.data);
+
+    // A provider block on our account fails every prompt alike. Report it as
+    // busy, without the provider's content-policy text or host, which would
+    // read as the caller's fault. 5xx still moves the request to a fallback.
+    if (isAccountLevelBlock(`${error.message ?? ""} ${responseBody ?? ""}`))
+        throw new UpstreamError(503, {
+            message:
+                "This model is busy right now. Please retry in a few minutes or choose another model.",
+            upstreamStatus: error.upstreamStatus,
+            cause: error,
+        });
 
     throw new UpstreamError(status as ContentfulStatusCode, {
         message: error.message || "Text generation failed",
@@ -93,9 +108,7 @@ export function throwTextError(
         errorCode: error.errorCode,
         requestUrl: error.requestUrl,
         upstreamStatus: error.upstreamStatus,
-        responseBody:
-            error.responseBody ??
-            serializeDetails(error.details || error.response?.data),
+        responseBody,
         upstreamHeaders: error.upstreamHeaders,
         cause: error,
         ...providerCharge,

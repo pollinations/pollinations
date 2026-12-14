@@ -68,10 +68,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -120,6 +116,11 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 [[migrations]]
 tag = "v9"
 deleted_classes = ["GenerationCoordinator"]
+
+# The community catalog is rebuilt by the minute cron into KV only.
+[[migrations]]
+tag = "v10"
+deleted_classes = ["CommunityCatalog"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -319,10 +320,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.production.durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -371,6 +368,11 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 [[env.production.migrations]]
 tag = "v9"
 deleted_classes = ["GenerationCoordinator"]
+
+# The community catalog is rebuilt by the minute cron into KV only.
+[[env.production.migrations]]
+tag = "v10"
+deleted_classes = ["CommunityCatalog"]
 
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -558,10 +560,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.staging.durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -620,6 +618,11 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 [[env.staging.migrations]]
 tag = "v11"
 deleted_classes = ["GenerationCoordinator"]
+
+# The community catalog is rebuilt by the minute cron into KV only.
+[[env.staging.migrations]]
+tag = "v12"
+deleted_classes = ["CommunityCatalog"]
 
 [[env.staging.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -747,10 +750,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.test.durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -800,6 +799,11 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 tag = "v9"
 deleted_classes = ["GenerationCoordinator"]
 
+# The community catalog is rebuilt by the minute cron into KV only.
+[[env.test.migrations]]
+tag = "v10"
+deleted_classes = ["CommunityCatalog"]
+
 [env.test.vars]
 ENVIRONMENT = "test"
 LOG_LEVEL = "trace"
@@ -816,6 +820,7 @@ AWS_ACCESS_KEY_ID = "not-a-secret-workers-test-only"
 AWS_SECRET_ACCESS_KEY = "not-a-secret-workers-test-only"
 AWS_REGION = "us-east-1"
 AZURE_MYCELI_PROD_API_KEY = "not-a-secret-workers-test-only"
+AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_EASTUS2_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_IMG_WESTUS3_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY = "not-a-secret-workers-test-only"

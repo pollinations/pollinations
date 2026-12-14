@@ -171,7 +171,6 @@ export async function callGeminiOmniAPI(
         duration,
         resolution,
         aspectRatio,
-        usage,
     });
 
     return {

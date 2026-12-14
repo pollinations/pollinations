@@ -24,6 +24,34 @@ import {
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
 
+describe("Cloudflare Clef 2 decision route", () => {
+    it("registers a paid OpenRouter decision model without aliases", () => {
+        const model = TEXT_SERVICES["cloudflare/clef-2"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "openrouter",
+            paidOnly: true,
+            contextLength: 65536,
+            inputModalities: ["text", "image"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        const route = findModelByName("cloudflare/clef-2");
+        expect(route?.useSystemOneApi).toBe(true);
+        expect(route?.config()).toMatchObject({
+            model: "cloudflare/clef-2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["cloudflare"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+});
+
 describe("Liquid d1.3 Ultra decision routes", () => {
     it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
         const model = TEXT_SERVICES["liquid/d1.3-ultra"];
@@ -1302,6 +1330,43 @@ describe("static provider fallbacks", () => {
         }
     });
 
+    it("keeps the Fireworks quote when Vercel serves MiniMax M3.1 Flash", () => {
+        const model = "minimax/minimax-m3.1-flash";
+        const fallbackId = `${model}:vercel:inference-net` as const;
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[fallbackId];
+
+        expect(primary).toMatchObject({
+            provider: "fireworks",
+            paidOnly: true,
+            fallbacks: [fallbackId],
+        });
+        expect(fallback).toMatchObject({
+            provider: "vercel",
+            fallbackOnly: true,
+            fallbackOnStatuses: [429],
+        });
+        expect(findModelByName(fallbackId)?.config()).toMatchObject({
+            model,
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["inference-net"] } },
+            },
+        });
+
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.000151, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.000213, 12);
+    });
+
     it("keeps the Azure GPT-5 Nano quote when OpenAI serves it", () => {
         const model = "openai/gpt-5-nano";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([`${model}:openai`]);
@@ -1705,28 +1770,6 @@ describe("static provider fallbacks", () => {
         ).toBe(true);
     });
 
-    it.each([
-        ["deepseek/deepseek-v4.1-flash", 0.000546],
-        ["deepseek/deepseek-v4.1-flash:fireworks", 0.000546],
-    ] as const)(
-        "bills DeepSeek V4.1 Flash at the Azure quote when %s serves",
-        (route, cost) => {
-            const billing = calculateUsageBilling({
-                model: "deepseek/deepseek-v4.1-flash",
-                servedBy: TEXT_SERVICES[route],
-                quotedBy: TEXT_SERVICES["deepseek/deepseek-v4.1-flash"],
-                usage: {
-                    promptTextTokens: 1000,
-                    promptCachedTokens: 1000,
-                    completionTextTokens: 100,
-                    completionReasoningTokens: 100,
-                },
-            });
-            expect(billing.cost.totalCost).toBeCloseTo(cost, 12);
-            expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
-        },
-    );
-
     it("bills Azure DeepSeek Flash 1017 image tokens at its input rate", () => {
         const model = "deepseek/deepseek-v4.1-flash-1017";
         const billing = calculateUsageBilling({
@@ -1991,13 +2034,6 @@ describe("static provider fallbacks", () => {
         ]);
         expect(TEXT_SERVICES["x-ai/grok-4.6:aws"].priceMultiplier).toBe(1);
 
-        expect(
-            TEXT_SERVICES["deepseek/deepseek-v4-flash:deepinfra"].cost,
-        ).toMatchObject({
-            promptTextTokens: 0.06 / 1_000_000,
-            promptCachedTokens: 0.015 / 1_000_000,
-            completionTextTokens: 0.18 / 1_000_000,
-        });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
             promptTextTokens: (0.034 / 1_000_000) * 1.055,
             promptCachedTokens: (0.0034 / 1_000_000) * 1.055,
@@ -2897,12 +2933,6 @@ describe("static provider fallbacks", () => {
             directEndpoint:
                 "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
             model: "global.xai.grok-4.6",
-        });
-        expect(
-            findModelByName("deepseek/deepseek-v4-flash:deepinfra")?.config(),
-        ).toMatchObject({
-            "custom-host": "https://api.deepinfra.com/v1/openai",
-            model: "deepseek-ai/DeepSeek-V4-Flash-0731",
         });
         expect(
             findModelByName("xiaomi/mimo-v2.6-flash:deepinfra")?.config(),

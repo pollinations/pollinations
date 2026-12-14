@@ -598,19 +598,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "deepseek/deepseek-v4-flash": {
-        "deepseek/deepseek-v4-flash:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                // DeepInfra standard-tier rates (2026-09-21).
-                promptTextTokens: perMillion(0.06),
-                promptCachedTokens: perMillion(0.015),
-                completionTextTokens: perMillion(0.18),
-            },
-        },
-    },
     "openai/gpt-5.6-terra": {
         "openai/gpt-5.6-terra:aws": {
             provider: "aws",
@@ -619,19 +606,6 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-5.6-terra:openai": {
             provider: "openai",
             priceMultiplier: 1,
-        },
-    },
-    "deepseek/deepseek-v4.1-flash": {
-        "deepseek/deepseek-v4.1-flash:fireworks": {
-            supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
-            provider: "fireworks",
-            addedDate: new Date("2026-10-12").getTime(),
-            cost: {
-                // Fireworks Standard rates (2026-10-12).
-                promptTextTokens: perMillion(0.3),
-                promptCachedTokens: perMillion(0.006),
-                completionTextTokens: perMillion(1.2),
-            },
         },
     },
     "deepseek/deepseek-v4.1-flash-1017": {
@@ -656,6 +630,19 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.28),
                 promptCachedTokens: perMillion(0.056),
                 completionTextTokens: perMillion(1.1),
+            },
+        },
+    },
+    "minimax/minimax-m3.1-flash": {
+        "minimax/minimax-m3.1-flash:vercel:inference-net": {
+            provider: "vercel",
+            fallbackOnStatuses: [429],
+            contextLength: 1_000_000,
+            maxCompletionTokens: 524_288,
+            cost: {
+                promptTextTokens: perMillion(0.1),
+                promptCachedTokens: perMillion(0.005),
+                completionTextTokens: perMillion(0.5),
             },
         },
     },

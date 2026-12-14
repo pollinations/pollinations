@@ -4,11 +4,17 @@ import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
+import {
+    hashRateLimitKey,
+    limit,
+    rateLimit,
+    recordDenial,
+} from "@shared/rate-limit.ts";
 import { createCookieGetter } from "better-auth/cookies";
 import { parseCookies } from "better-call";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { api } from "./api.ts";
@@ -75,6 +81,7 @@ const app = new Hono<Env>()
         }),
     )
     .use("*", requestId())
+    .use("*", recordDenial)
     .use("*", nameD1Caller)
     .use("*", logger)
     // Prevent search engines from indexing API responses (except docs)
@@ -84,6 +91,21 @@ const app = new Hono<Env>()
             c.header("X-Robots-Tag", "noindex, nofollow");
         }
     })
+    // Webhooks and the public token endpoints read the whole body before
+    // they can refuse it. The largest real body is a 5 MB inline site
+    // deploy, which keeps its own limit and message; files of bigger sites
+    // go straight to Cloudflare.
+    .use(
+        "/api/*",
+        bodyLimit({
+            maxSize: 8 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Request body exceeds the 8 MiB limit.",
+                });
+            },
+        }),
+    )
     .use("/api/*", rateLimit({ byIp: false }))
     .use("/api/*", async (c, next) => {
         const route = PUBLIC_D1_ROUTES.find((prefix) =>

@@ -1,4 +1,4 @@
-import { ensureUpstreamOk } from "@shared/error.ts";
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
 import type {
@@ -38,9 +38,14 @@ export function extractModalityUsage(result: GeminiEmbedResponse): Usage {
     }
     const usage: Usage = {};
     for (const { modality, tokenCount } of details) {
-        if (!modality || !tokenCount) continue;
-        const key = MODALITY_TO_USAGE_KEY[modality];
-        if (key) usage[key] = (usage[key] ?? 0) + tokenCount;
+        if (!tokenCount) continue;
+        const key = modality && MODALITY_TO_USAGE_KEY[modality];
+        if (!key) {
+            throw UpstreamError.fromProvider(502, {
+                message: `Vertex embed response returned unbillable modality "${modality}"`,
+            });
+        }
+        usage[key] = (usage[key] ?? 0) + tokenCount;
     }
     return usage;
 }

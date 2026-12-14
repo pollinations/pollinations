@@ -340,7 +340,7 @@ export interface GenerationValue<A extends unknown[], T> {
     error: Error | null;
     /** Start a request. A request still in flight is cancelled. */
     run: (...args: A) => Promise<void>;
-    /** Run again with the arguments of the last `run`. */
+    /** Run again with the last inputs and options, but a fresh signal. */
     rerun: () => Promise<void>;
     /** Abort the request in flight. The last result is kept. */
     cancel: () => void;
@@ -419,13 +419,16 @@ function useGeneration<
         [apiKey, logout, request],
     );
 
-    const rerun = useCallback(
-        () =>
-            lastArgsRef.current
-                ? run(...lastArgsRef.current)
-                : Promise.resolve(),
-        [run],
-    );
+    const rerun = useCallback(() => {
+        const previous = lastArgsRef.current;
+        if (!previous) return Promise.resolve();
+        const args = [...previous] as A;
+        if (args[1]?.signal) {
+            // A caller signal only controls the original invocation.
+            args[1] = { ...args[1], signal: undefined };
+        }
+        return run(...args);
+    }, [run]);
 
     return useMemo(
         () => ({ data, isLoading, error, run, rerun, cancel }),

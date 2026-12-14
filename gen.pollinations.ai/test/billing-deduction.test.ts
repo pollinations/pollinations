@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { getLogger } from "@logtape/logtape";
 import {
     createBalanceCheckResult,
     getAvailableBalance,
@@ -25,9 +26,9 @@ import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vitest";
-import { reserveApiKeyBudget } from "../src/utils/generation-access.ts";
+import { describe, expect, it, vi } from "vitest";
 import { requireFunds } from "../src/utils/refusals.ts";
+import { reserveKeyBudget } from "../src/utils/wallet-hold.ts";
 
 const db = drizzle(env.DB);
 
@@ -169,6 +170,31 @@ describe("billing deduction", () => {
         });
     });
 
+    it("sends a spent prepaid key to buy a new one", async () => {
+        const c = {
+            env,
+            var: {
+                auth: {
+                    apiKey: {
+                        id: "prepaid-key",
+                        pollenBalance: 0,
+                        metadata: { createdVia: "x402" },
+                    },
+                },
+            },
+        } as Parameters<typeof requireFunds>[0];
+        await expect(
+            requireFunds(c, 0.01, async () => ({
+                tierBalance: 0,
+                packBalance: 1,
+            })),
+        ).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+            fixUrl: expect.stringContaining("/api/x402/keys"),
+            message: expect.stringContaining("Buy a new prepaid key ("),
+        });
+    });
+
     it("explains which balance a free request needs", async () => {
         const budgetedKey = { id: "test-key", pollenBalance: -0.01 };
         const c = { env, var: { auth: { apiKey: budgetedKey } } } as Parameters<
@@ -187,6 +213,19 @@ describe("billing deduction", () => {
         await expect(
             requireFunds(c, 0, funded, { free: true }),
         ).resolves.toEqual(await funded());
+        const paidOnly = { free: true, paidOnly: true, reservesFunds: true };
+        await expect(
+            requireFunds(c, 0, funded, paidOnly),
+        ).rejects.toMatchObject({
+            errorCode: "INSUFFICIENT_BALANCE",
+            message: expect.stringContaining(
+                "Free requests need a positive paid balance.",
+            ),
+        });
+        const paid = { tierBalance: 0, packBalance: 0.001 };
+        await expect(
+            requireFunds(c, 0, async () => paid, paidOnly),
+        ).resolves.toEqual(paid);
         await expect(
             requireFunds(
                 c,
@@ -572,11 +611,12 @@ describe("billing deduction", () => {
         );
 
         expect(results.filter((result) => result.ok)).toHaveLength(3);
-        const vars = {
-            auth: { apiKey: { id: apiKeyId } },
-            balance: { apiKeyBudgetEstimate: 3 },
-        } as Parameters<typeof reserveApiKeyBudget>[0];
-        await expect(reserveApiKeyBudget(vars, env)).rejects.toMatchObject({
+        const c = {
+            env,
+            var: { auth: { apiKey: { id: apiKeyId, pollenBalance: 10 } } },
+        } as unknown as Parameters<typeof reserveKeyBudget>[0];
+        const hold = { id: "hold", bucket: "tier" as const, amount: 3 };
+        await expect(reserveKeyBudget(c, hold, 3)).rejects.toMatchObject({
             errorCode: "KEY_BUDGET_EXHAUSTED",
             message: expect.stringContaining(
                 "Your other requests in progress on this key are using the rest of its budget.",
@@ -735,6 +775,7 @@ describe("billing deduction", () => {
 
         // Delete the API key row to simulate reconciliation failure
         await db.delete(apiKeyTable).where(eq(apiKeyTable.id, apiKeyId));
+        const errors = vi.spyOn(getLogger(["track", "helpers"]), "error");
 
         const result = await handleBalanceDeduction({
             db,
@@ -750,6 +791,12 @@ describe("billing deduction", () => {
         expect(result.billedPrice).toBe(3);
         expect(result.payerBucket).toBe("tier");
         expect((await getUserBalance(db, userId)).tierBalance).toBe(97);
+        expect(errors).toHaveBeenCalledWith(expect.any(String), {
+            keyId: apiKeyId,
+        });
+        expect(JSON.stringify(errors.mock.calls)).not.toContain(
+            "affected 0 rows",
+        );
     });
 
     it("preserves committed debit when community reward credit fails", async () => {

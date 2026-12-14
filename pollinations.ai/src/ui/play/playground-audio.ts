@@ -3,6 +3,7 @@ import type {
     Pollinations,
     StemSeparationOptions,
 } from "@pollinations/sdk";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import {
     type AudioCatalogMetadata,
     playgroundModelOverride,
@@ -43,7 +44,7 @@ export function supportsAudioLength(model: {
     allowedDurations: number[];
 }) {
     if (model.allowedDurations.length) return model.allowedDurations.length > 1;
-    return !playgroundModelOverride(model.id)?.durationFromInput;
+    return !mediaInputs(model.id)?.duration;
 }
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];
@@ -53,6 +54,18 @@ export const isVideo = (file: File) =>
     file.type
         ? file.type.startsWith("video/")
         : VIDEO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
+
+export function audioFilesForModelSwitch(
+    files: readonly File[],
+    task: string,
+    inputModalities: readonly string[],
+): File[] {
+    return task === "transcription"
+        ? files.filter((file) =>
+              inputModalities.includes(isVideo(file) ? "video" : "audio"),
+          )
+        : [];
+}
 
 export function audioInputError(
     model: AudioModel,

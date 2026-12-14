@@ -519,7 +519,7 @@ describe("tracking observability", () => {
                 headers: {
                     "content-type": "application/json",
                     "cf-connecting-ip": "203.0.113.42",
-                    referer: "https://example.com/app",
+                    referer: "https://example.com/app?query=private-marker",
                 },
                 body: JSON.stringify({
                     model: "openai/gpt-5.4-nano",
@@ -568,13 +568,59 @@ describe("tracking observability", () => {
             isBilledUsage: true,
             tokenCountPromptText: 1000,
             tokenCountCompletionText: 500,
-            referrerUrl: "https://example.com/app",
-            referrerDomain: "example.com",
             ipSubnet: "203.0.113.0",
         });
+        expect(event).not.toHaveProperty("referrerUrl");
+        expect(event).not.toHaveProperty("referrerDomain");
         expect(event).not.toHaveProperty("cacheHit");
         expect(event).not.toHaveProperty("cacheKey");
         expect(event.totalPrice).toBeGreaterThan(0);
+    });
+
+    it("records the provider's request ID on the generation event", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        // Handlers that return only a Response pass the ID on this header.
+        const app = createHeaderApp({
+            "x-upstream-request-id": "azure-request-1",
+        });
+
+        const ctx = createExecutionContext();
+        const response = await app.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    stream: false,
+                    messages: [{ role: "user", content: "test" }],
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        expect(response.headers.has("x-upstream-request-id")).toBe(false);
+        expect(tinybirdRequests).toHaveLength(1);
+        await expect(tinybirdRequests[0].json()).resolves.toMatchObject({
+            upstreamRequestId: "azure-request-1",
+        });
     });
 
     it("tracks provider work but not coalesced cache hits", async () => {
@@ -666,6 +712,7 @@ describe("tracking observability", () => {
         await createTestApp(trackingUser, undefined, undefined, {}, undefined, {
             parentApiKeyId: "parent-key-id",
             parentRequestId: "req-parent",
+            depth: 1,
             issuedAt: 0,
             expiresAt: 0,
         }).fetch(
@@ -848,7 +895,6 @@ describe("tracking observability", () => {
             upstream_status: 200,
             error_code: "usage_missing",
             error_class: "UpstreamUsageError",
-            upstream_body: expect.any(String),
         });
         expect(event.modelUsed).toBe("openai/gpt-5.4-nano");
     });
@@ -933,35 +979,18 @@ describe("tracking observability", () => {
             upstream_status: 200,
             error_code: "upstream_finish_reason_error",
             error_class: "UpstreamFinishReasonError",
-            message: "Upstream ended generation with finish_reason=error",
             model_requested: "openai/gpt-5.4-nano",
             resolved_model_requested: "openai/gpt-5.4-nano",
-            request_inputs: expect.any(String),
-            upstream_body: expect.any(String),
         });
-        expect(JSON.parse(errorEvent.request_inputs as string)).toMatchObject({
-            body: {
-                model: "openai/gpt-5.4-nano",
-                stream: true,
-                messages: [{ role: "user", content: "test" }],
-            },
-        });
-        const loggedOutput = JSON.parse(errorEvent.upstream_body as string) as {
-            streamEvents: unknown[];
-        };
-        expect(loggedOutput).toMatchObject({ chunks: 3, doneSeen: true });
-        expect(loggedOutput.streamEvents).toHaveLength(3);
-        expect(loggedOutput.streamEvents[1]).toMatchObject({
-            choices: [
-                {
-                    finish_reason: "error",
-                    native_finish_reason: "UPSTREAM_ERROR",
-                },
-            ],
+        expect(errorEvent).not.toHaveProperty("request_inputs");
+        expect(errorEvent).not.toHaveProperty("upstream_body");
+        expect(JSON.parse(errorEvent.message as string)).toEqual({
+            chunks: 3,
+            doneSeen: true,
         });
     });
 
-    it("logs the head and tail of a long stream that ends without usage", async () => {
+    it("logs only counts and completion state for a long stream that ends without usage", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
@@ -1038,15 +1067,11 @@ describe("tracking observability", () => {
             string,
             unknown
         >;
-        const loggedOutput = JSON.parse(errorEvent.upstream_body as string) as {
-            streamEvents: { id: string }[];
-        };
-        expect(loggedOutput).toMatchObject({ chunks: 50, doneSeen: true });
-        expect(loggedOutput.streamEvents.map((event) => event.id)).toEqual([
-            "chunk-0",
-            "chunk-1",
-            ...Array.from({ length: 30 }, (_, index) => `chunk-${index + 20}`),
-        ]);
+        expect(JSON.parse(errorEvent.message as string)).toEqual({
+            chunks: 50,
+            doneSeen: true,
+        });
+        expect(JSON.stringify(errorEvent)).not.toContain("chunk-");
     });
 
     it.each([
@@ -1406,7 +1431,11 @@ describe("tracking observability", () => {
                 choices: [
                     { message: { content: "secret" }, finish_reason: "stop" },
                 ],
-                usage: { prompt_tokens: 0, completion_tokens: 0 },
+                usage: {
+                    prompt_tokens: 0,
+                    completion_tokens: 0,
+                    details: "private-marker",
+                },
             },
         ).fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -3047,6 +3076,7 @@ describe("tracking observability", () => {
                     prices: communityEndpointPrices(endpoint),
                 }),
             });
+            await resetGenerationModelRegistryCache(env);
             const model = endpoint.modelId;
             const events: Record<string, unknown>[] = [];
             let upstreamCalls = 0;
@@ -3289,6 +3319,68 @@ describe("tracking observability", () => {
         });
     });
 
+    it("keeps video input and image output tokens reported by a Chat stream", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "anthropic/claude-haiku-4.5";
+        const usage = {
+            prompt_tokens: 1_000,
+            prompt_tokens_details: { video_tokens: 900 },
+            completion_tokens: 600,
+            completion_tokens_details: { image_tokens: 500 },
+            total_tokens: 1_600,
+        };
+        const ctx = createExecutionContext();
+        await createTrackedResponseApp(
+            "generate.text",
+            new Response(
+                `data: ${JSON.stringify({ model, choices: [], usage })}\n\ndata: [DONE]\n\n`,
+                {
+                    headers: {
+                        "content-type": "text/event-stream",
+                        "x-model-used": model,
+                    },
+                },
+            ),
+            model,
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    model,
+                    messages: [{ role: "user", content: "test" }],
+                    stream: true,
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(tinybirdRequests).toHaveLength(1);
+        expect(await tinybirdRequests[0].json()).toMatchObject({
+            tokenCountPromptText: 100,
+            tokenCountPromptVideo: 900,
+            tokenCountCompletionText: 100,
+            tokenCountCompletionImage: 500,
+        });
+    });
+
     it("bills direct Responses stream terminal usage exactly once", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -3449,10 +3541,9 @@ describe("tracking observability", () => {
             totalPrice: 0,
             errorResponseCode: "usage_missing",
         });
-        const error = (await tinybirdRequests[1].json()) as {
-            upstream_body: string;
-        };
-        expect(JSON.parse(error.upstream_body)).toHaveProperty("streamEvents");
+        const error = await tinybirdRequests[1].json();
+        expect(error).toMatchObject({ error_code: "usage_missing" });
+        expect(error).not.toHaveProperty("upstream_body");
 
         const [after] = await db
             .select({ tierBalance: userTable.tierBalance })
@@ -3500,7 +3591,6 @@ function requestTrackingFixture(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
-        referrerData: {},
     };
 }
 
@@ -3512,6 +3602,51 @@ function candidateFixture(
         definition: getRegistryModelDefinition(model),
     };
 }
+
+describe("trackResponse provider-charged failures", () => {
+    it("bills a failed Vercel search at the charge Vercel reported", async () => {
+        const model = await resolveModelDefinition(
+            "gemini-search",
+            "generate.text",
+            env,
+        );
+        const candidate = fallbackCandidates(model).find(
+            (entry) => entry.definition?.provider === "vercel",
+        );
+        if (!candidate?.definition) throw new Error("Missing Vercel route");
+        const search = {
+            choices: [{ message: { role: "assistant", content: "" } }],
+            usage: {
+                prompt_tokens: 100,
+                completion_tokens: 20,
+                total_tokens: 120,
+                cost: 0.007,
+            },
+        };
+        const tracking = await trackResponse(
+            "generate.text",
+            {
+                ...requestTrackingFixture(
+                    false,
+                    "google/gemini-2.5-flash-lite:search",
+                ),
+                modelRequested: model.requested,
+            },
+            new Response(null, { status: 502 }),
+            candidate,
+            undefined,
+            new UpstreamError(502, {
+                message: "Vercel search returned no answer to format",
+                billedUsage: openaiUsageToUsage(search.usage),
+                billedOutput: search,
+            }),
+        );
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.cost?.totalCost).toBeCloseTo(0.007, 12);
+        // The listing marks up the reported charge by OpenRouter's 5.5% fee.
+        expect(tracking.price?.totalPrice).toBeCloseTo(0.007 * 1.055, 12);
+    });
+});
 
 describe("trackResponse modelUsed", () => {
     it("bills the caller-selected model at its own price, not the first model's", async () => {
@@ -3716,9 +3851,9 @@ describe("trackResponse modelUsed", () => {
             isBilledUsage: false,
             errorTracking: {
                 errorResponseCode: "upstream_stream_error",
-                errorMessage: error.message,
+                errorMessage: expect.not.stringContaining(error.message),
             },
-            errorOutput: { streamEvents: events },
+            streamSummary: { chunks: events.length },
         });
     });
 
@@ -3768,14 +3903,14 @@ describe("trackResponse modelUsed", () => {
                     isBilledUsage: false,
                     errorTracking: {
                         errorResponseCode: "agent_error",
-                        errorMessage: "Request rejected",
+                        errorMessage: "agent_error",
                     },
                 });
             }
         },
     );
 
-    it("keeps choice.error.message when finish_reason is error", async () => {
+    it("classifies choice errors without keeping their messages", async () => {
         const error = {
             message: "tool call aborted: rate limited",
             code: "agent_error",
@@ -3801,16 +3936,16 @@ describe("trackResponse modelUsed", () => {
             isBilledUsage: false,
             errorTracking: {
                 errorResponseCode: "agent_error",
-                errorMessage: error.message,
+                errorMessage: expect.not.stringContaining(error.message),
             },
         });
     });
 
-    it("keeps the code and message of any terminal stream error", async () => {
+    it("discards free-form codes and messages on terminal stream errors", async () => {
         const error = {
             message: "Agent reused a tool call ID",
             type: "upstream_error",
-            code: "agent_error",
+            code: "private-marker",
         };
         const body = `data: ${JSON.stringify({
             choices: [],
@@ -3832,50 +3967,25 @@ describe("trackResponse modelUsed", () => {
             responseStatus: 502,
             isBilledUsage: false,
             errorTracking: {
-                errorResponseCode: "agent_error",
-                errorMessage: error.message,
+                errorResponseCode: "upstream_finish_reason_error",
+                errorMessage:
+                    "Upstream ended generation with finish_reason=error",
             },
         });
     });
 
-    it("keeps terminal diagnostics within the log budget despite oversized earlier chunks", () => {
-        const error = {
-            error: { code: "upstream_stream_error", message: "socket closed" },
-        };
+    it("only keeps stream counts and completion state, even for oversized terminal errors", () => {
         const streamEvents = [
             { content: "x".repeat(20_000) },
-            ...Array.from({ length: 40 }, () => ({
-                content: "y".repeat(1_000),
-            })),
-            error,
+            { error: { message: "terminal detail" } },
         ];
-        const original = JSON.stringify(streamEvents);
-        const summary = summarizeStreamForLog({
-            streamEvents,
+        expect(summarizeStreamForLog({ streamEvents })).toEqual({
+            chunks: 2,
             doneSeen: false,
         });
-        const logged = JSON.stringify(summary);
-        expect(logged.length).toBeLessThanOrEqual(16_000);
-        expect(JSON.parse(logged).streamEvents.at(-1)).toEqual(error);
-        expect(JSON.parse(logged)).toMatchObject({
-            chunks: 42,
-            doneSeen: false,
-        });
-        expect(JSON.stringify(streamEvents)).toBe(original);
-    });
-
-    it("retains the ending of a single oversized terminal chunk as valid JSON", () => {
-        const summary = summarizeStreamForLog({
-            streamEvents: [
-                { error: { message: `${'\\"'.repeat(20_000)}socket closed` } },
-            ],
-        });
-        const logged = JSON.stringify(summary);
-        expect(logged.length).toBeLessThanOrEqual(16_000);
-        expect(JSON.parse(logged).streamEvents[0]).toMatchObject({
-            truncated: true,
-        });
-        expect(logged).toContain("socket closed");
+        expect(
+            summarizeStreamForLog({ error: "provider detail" }),
+        ).toBeUndefined();
     });
 
     it("does not attribute a model to a cache hit", async () => {
@@ -4067,7 +4177,7 @@ describe("trackResponse missing usage", () => {
         expect(tracking.isBilledUsage).toBe(false);
         expect(tracking.cost?.totalCost).toBeGreaterThan(0);
         expect(tracking.errorTracking?.errorResponseCode).toBe("usage_missing");
-        expect(summarizeStreamForLog(tracking.errorOutput)).toMatchObject({
+        expect(tracking.streamSummary).toMatchObject({
             chunks: 2,
             doneSeen: false,
         });
@@ -4091,7 +4201,7 @@ describe("trackResponse missing usage", () => {
         );
         expect(tracking.responseStatus).toBe(502);
         expect(tracking.errorTracking?.errorResponseCode).toBe("usage_missing");
-        expect(summarizeStreamForLog(tracking.errorOutput)).toMatchObject({
+        expect(tracking.streamSummary).toMatchObject({
             chunks: 2,
             doneSeen: true,
         });
@@ -4283,8 +4393,6 @@ describe("trackResponse community proxy usage", () => {
                 isBilledUsage: false,
                 usage: {},
                 errorTracking: { errorResponseCode: "usage_invalid" },
-                // The claim itself is kept for the error log.
-                errorOutput: { usage: expect.any(Object) },
             });
             expect(tracking.price).toBeUndefined();
         },

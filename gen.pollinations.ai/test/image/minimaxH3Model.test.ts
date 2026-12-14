@@ -155,7 +155,7 @@ describe("callMinimaxH3API", () => {
                 seed: 42,
             },
         });
-        expect(result.buffer).toEqual(Buffer.from(VIDEO_BYTES));
+        expect(await new Response(result.stream).bytes()).toEqual(VIDEO_BYTES);
         expect(result.mimeType).toBe("video/mp4");
         expect(result.durationSeconds).toBe(5);
         expect(result.trackingData).toEqual({
@@ -216,8 +216,10 @@ describe("callMinimaxH3MaxTurboAPI", () => {
                     prompt_expansion_mode: "balanced",
                 },
             });
+            expect(await new Response(result.stream).bytes()).toEqual(
+                VIDEO_BYTES,
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from(VIDEO_BYTES),
                 mimeType: "video/mp4",
                 durationSeconds: duration,
                 trackingData: {
@@ -444,8 +446,10 @@ describe("callMinimaxH3MaxAPI", () => {
                     prompt_expansion_mode: "balanced",
                 },
             });
+            expect(await new Response(result.stream).bytes()).toEqual(
+                VIDEO_BYTES,
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from(VIDEO_BYTES),
                 mimeType: "video/mp4",
                 durationSeconds: duration,
                 trackingData: {

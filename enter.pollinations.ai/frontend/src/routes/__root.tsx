@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Analytics } from "../components/analytics.tsx";
+import { config } from "../config.ts";
 import { metaTags, NOT_FOUND_META, pageMeta } from "../page-meta.ts";
 
 type RouterContext = {};
@@ -18,7 +19,8 @@ function RootLayout() {
     });
     useEffect(() => {
         const meta = pageMeta(pathname) ?? NOT_FOUND_META;
-        if (meta === NOT_FOUND_META) document.title = meta.title;
+        if (config.isolatedStaging) document.title = "Pollinations Staging";
+        else if (meta === NOT_FOUND_META) document.title = meta.title;
         for (const [tag, key, name, attribute, value] of metaTags(meta)) {
             let element = document.querySelector(`${tag}[${key}="${name}"]`);
             if (value === null) {
@@ -42,7 +44,7 @@ function RootLayout() {
     return (
         <>
             <HeadContent />
-            <Analytics />
+            {!config.isolatedStaging && <Analytics />}
             <Outlet />
         </>
     );

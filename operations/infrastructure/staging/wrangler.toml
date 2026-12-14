@@ -1,0 +1,31 @@
+# Build @pollinations/ui first (npm run build --workspace @pollinations/ui). From the root:
+# npx wrangler deploy --profile myceli-staging-deploy --config operations/infrastructure/staging/wrangler.toml --dry-run
+# Removing --dry-run attaches the apex and the private image hostname. First verify Enter migration 0100 and the staging secret.
+name = "staging-gate"
+account_id = "0f99c64825895fe4f322c34c6c9ca0a8"
+main = "worker.ts"
+compatibility_date = "2026-07-15"
+workers_dev = false
+preview_urls = false
+routes = [
+    { pattern = "pollinations.dev", custom_domain = true },
+    { pattern = "media.pollinations.dev", custom_domain = true },
+]
+
+[secrets]
+required = ["POLLINATIONS_AUTH_SESSION_SECRET"]
+
+[build]
+command = "npx --no-install vite build operations/infrastructure/staging"
+
+# Only public login assets exist here. The website is behind the Worker.
+[assets]
+directory = "./dist"
+
+[[services]]
+binding = "WEBSITE"
+service = "website"
+
+[[services]]
+binding = "MEDIA"
+service = "media"

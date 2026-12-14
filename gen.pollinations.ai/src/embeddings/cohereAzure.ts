@@ -1,4 +1,8 @@
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import type { OpenAIEmbeddingResponse } from "./openai.ts";
 
@@ -84,7 +88,10 @@ async function callCohereAzure(
     });
 
     await ensureUpstreamOk(response, endpoint);
-    return response.json() as Promise<OpenAIEmbeddingResponse>;
+    return {
+        ...((await response.json()) as OpenAIEmbeddingResponse),
+        upstreamRequestId: upstreamRequestId(response.headers),
+    };
 }
 
 export function extractCohereAzureUsage(

@@ -763,21 +763,6 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
-        name: "deepseek/deepseek-v4-flash",
-        config: portkeyConfig["DeepSeek-V4-Flash-0731"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash",
-        config: portkeyConfig["DeepSeek-V4.1-Flash"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash:fireworks",
-        config: portkeyConfig["accounts/fireworks/models/deepseek-v4p1-flash"],
-        transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,
@@ -788,11 +773,6 @@ const models: ModelDefinition[] = [
             "accounts/fireworks/models/deepseek-v4p1-flash-1017"
         ],
         transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
-        name: "deepseek/deepseek-v4-flash:deepinfra",
-        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Flash-0731"],
-        transform: fireworksThinking,
     },
     {
         name: "deepseek/deepseek-v4-flash-vision-exp",
@@ -1287,6 +1267,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "cloudflare/clef-2",
+        config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1716,6 +1701,12 @@ const models: ModelDefinition[] = [
         name: "minimax/minimax-m3.1-flash",
         config: portkeyConfig["accounts/fireworks/models/minimax-m3p1-flash"],
         transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m3.1-flash:vercel:inference-net",
+        config: portkeyConfig[
+            "minimax/minimax-m3.1-flash:vercel:inference-net"
+        ],
     },
     {
         name: "meta/muse-glimmer-30b",

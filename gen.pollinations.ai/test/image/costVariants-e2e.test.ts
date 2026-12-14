@@ -449,6 +449,85 @@ test("Pro Replace bills the 4K boundary clip once from the provider receipt", as
     expect(balance.tierBalance).toBe(100);
 });
 
+const referenceUrls = (count: number) =>
+    Array.from(
+        { length: count },
+        (_, i) => `https://media.example.test/${i}`,
+    ).join("|");
+
+test.for([
+    [
+        "bytedance/seedance-2.0",
+        "video",
+        {
+            reference_images: INPUT_IMAGE_URL,
+            reference_audios: referenceUrls(4),
+        },
+        "at most 3 reference audio clips",
+    ],
+    [
+        "bytedance/seedance-2.0",
+        "video",
+        { reference_images: referenceUrls(10) },
+        "at most 9 reference images",
+    ],
+    [
+        "bytedance/seedance-2.0",
+        "image",
+        { reference_videos: referenceUrls(4) },
+        "at most 3 reference videos",
+    ],
+    [
+        "bytedance/seedance-2.0",
+        "image",
+        { image: INPUT_IMAGE_URL, reference_images: referenceUrls(1) },
+        "cannot combine",
+    ],
+    [
+        "alibaba/happywan",
+        "video",
+        { image: INPUT_IMAGE_URL, reference_videos: referenceUrls(1) },
+        "cannot combine",
+    ],
+    [
+        "alibaba/happywan-prime",
+        "image",
+        { image: INPUT_IMAGE_URL, reference_audios: referenceUrls(1) },
+        "cannot combine",
+    ],
+] as const)(
+    "%s rejects invalid /%s references %j before submitting to Replicate",
+    async ([model, route, references, message], { mocks }) => {
+        await mocks.enable("tinybird", "replicate", "media");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const url = new URL(
+            `https://gen.pollinations.ai/${route}/reference-limit`,
+        );
+        url.searchParams.set("model", model);
+        for (const [field, urls] of Object.entries(references))
+            url.searchParams.set(field, urls);
+        const context = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(url, {
+                headers: { authorization: `Bearer ${key}` },
+            }),
+            withInlineGenerationCoordinator(env),
+            context,
+        );
+        await waitOnExecutionContext(context);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain(message);
+        expect(mocks.replicate.state.calls).toHaveLength(0);
+        const balance = await getUserBalance(drizzle(env.DB), userId);
+        expect(balance.packBalance).toBe(100);
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+    },
+);
+
 test("Pro Replace rejects an oversized source before submitting to Replicate", async ({
     paidApiKey,
     mocks,

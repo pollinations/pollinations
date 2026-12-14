@@ -129,7 +129,7 @@ const mergedPrQuest: QuestDefinition = {
 const reportedIssueQuest: QuestDefinition = {
     id: "reported_merged_issue",
     title: "Report an issue that gets fixed",
-    description: `[Report a bug or suggest an improvement](https://github.com/${REPO}/issues/new/choose) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. App submissions do not count.`,
+    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. App submissions do not count.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each fixed issue is its own reward (github:reported_issue:N).
@@ -1071,9 +1071,11 @@ export async function evaluateUser(
         )
             return [];
 
+        // The reward links the PR, so earnedUrls stops it paying again when
+        // the issues it closes change after merge.
         const definition =
             quest && !quest.rewardPerPr
-                ? toIssueQuestDefinition(quest)
+                ? { ...toIssueQuestDefinition(quest), url: pr.url }
                 : {
                       ...mergedPrQuest,
                       id: prId,

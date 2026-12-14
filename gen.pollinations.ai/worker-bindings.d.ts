@@ -86,6 +86,7 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_GUARDRAIL_VERSION?: string;
     BEDROCK_SHIELD_INLINE?: "on";
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
+    AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY: string;
@@ -120,7 +121,6 @@ interface CloudflareBindings {
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
     XAI_API_KEY: string;
-    COMMUNITY_CATALOG: DurableObjectNamespace;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
     ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;

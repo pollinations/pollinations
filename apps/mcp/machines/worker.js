@@ -30,9 +30,7 @@ function sliceByCodePoints(text, maxCodePoints) {
 export const cut = (text) => {
     if (text.length <= OUTPUT_LIMIT) return text;
     const { slice, truncated } = sliceByCodePoints(text, OUTPUT_LIMIT);
-    return truncated
-        ? `${slice}\n[cut at ${OUTPUT_LIMIT} characters]`
-        : text;
+    return truncated ? `${slice}\n[cut at ${OUTPUT_LIMIT} characters]` : text;
 };
 
 function createBoundedOutput(limit = OUTPUT_LIMIT) {
@@ -48,10 +46,11 @@ function createBoundedOutput(limit = OUTPUT_LIMIT) {
                 truncated = true;
                 return;
             }
-            const { slice, count: added, truncated: over } = sliceByCodePoints(
-                chunk,
-                remaining,
-            );
+            const {
+                slice,
+                count: added,
+                truncated: over,
+            } = sliceByCodePoints(chunk, remaining);
             if (slice) chunks.push(slice);
             count += added;
             if (over) truncated = true;
@@ -61,9 +60,7 @@ function createBoundedOutput(limit = OUTPUT_LIMIT) {
         },
         finish() {
             const text = chunks.join("");
-            return truncated
-                ? `${text}\n[cut at ${limit} characters]`
-                : text;
+            return truncated ? `${text}\n[cut at ${limit} characters]` : text;
         },
     };
 }

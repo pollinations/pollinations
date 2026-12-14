@@ -55,7 +55,7 @@ describe("callXaiVideoAPI poll hardening", () => {
         const requests: RecordedRequest[] = [];
         let polls = 0;
         vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input: Parameters<typeof fetch>[0], _init?: RequestInit) => {
+            async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
                 const href =
                     typeof input === "string" ? input : input.toString();
                 if (href === XAI_SUBMIT) {

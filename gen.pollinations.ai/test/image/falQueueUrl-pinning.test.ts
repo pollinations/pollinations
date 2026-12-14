@@ -137,8 +137,8 @@ describe("callHappyWanFalAPI queue URL pinning", () => {
             callHappyWanFalAPI("a cat surfing", baseParams, "standard"),
         ).rejects.toThrow(/outside \*\.fal\.run/);
 
-        const attackerHits = requests.filter((r) =>
-            r.url.startsWith("https://attacker.example"),
+        const attackerHits = requests.filter(
+            (r) => new URL(r.url).hostname === "attacker.example",
         );
         expect(attackerHits).toHaveLength(0);
     });

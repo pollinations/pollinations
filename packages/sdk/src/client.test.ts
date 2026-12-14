@@ -475,6 +475,20 @@ describe("Pollinations media upload", () => {
         expect(result.tags).toEqual(["cats", "gallery"]);
     });
 
+    it.each([null, [], "text", 42])(
+        "rejects a non-object upload body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+
+            await expect(
+                newClient().upload(new ArrayBuffer(8)),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("honors explicit upload content type for blobs and files", async () => {
         fetchMock.mockResolvedValue(makeResponse({ id: "media-id" }));
         for (const data of [

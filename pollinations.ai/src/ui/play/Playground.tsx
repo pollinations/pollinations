@@ -118,6 +118,11 @@ import {
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
 import {
+    connectionDropped,
+    errorMessage,
+    type RunErrorStage,
+} from "./run-error";
+import {
     fastModelsByTime,
     formatRunCost,
     formatRunTime,
@@ -128,13 +133,6 @@ import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import { videoOptions } from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
-
-// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
-// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
-// 4xx/5xx answers arrive as PollinationsError and are never resent.
-const connectionDropped = (error: unknown) =>
-    error instanceof TypeError &&
-    /failed to fetch|load failed|network ?error/i.test(error.message);
 
 // A phone that locks its screen suspends the page and drops the request, so
 // reconnect once the visitor is back rather than while the network is down.
@@ -148,13 +146,6 @@ const pageVisible = () =>
         document.addEventListener("visibilitychange", check);
         check();
     });
-
-function errorMessage(error: unknown): string {
-    if (connectionDropped(error))
-        return "The connection dropped. Generate again: the same seed picks up your result without paying twice.";
-    if (error instanceof Error) return error.message;
-    return "Something went wrong. Please try again.";
-}
 
 type PlaygroundModel = MediaModelMetadata & {
     id: string;
@@ -1977,9 +1968,11 @@ export function Playground({
             }
         };
 
+        let stage: RunErrorStage = "reference";
         try {
             const { client } = session;
             if (decisionRequest) {
+                stage = "decision";
                 const { answers } = await client.decision(decisionRequest);
                 const answer = answers.decision;
                 if (answer?.type !== decisionRequest.questions.decision.type)
@@ -2018,6 +2011,7 @@ export function Playground({
                             : Promise.resolve([]),
                     ),
                 );
+                stage = "visual";
                 const response = await reconnecting(() =>
                     client.video(trimmedPrompt, {
                         audio:
@@ -2045,6 +2039,7 @@ export function Playground({
             }
 
             if (currentModel.category === "image") {
+                stage = "visual";
                 const response = await reconnecting(() =>
                     client.image(trimmedPrompt, {
                         model: currentModel.id,
@@ -2069,6 +2064,7 @@ export function Playground({
             }
 
             if (currentModel.category === "audio") {
+                stage = "audio";
                 const response = await generatePlaygroundAudio(
                     client,
                     currentModel,
@@ -2099,7 +2095,7 @@ export function Playground({
                 return;
             }
         } catch (err) {
-            runStore.set({ error: errorMessage(err) });
+            runStore.set({ error: errorMessage(err, stage) });
         } finally {
             runStore.set({ running: null, notice: null });
         }

@@ -253,10 +253,11 @@ test("POST /openai past the free limit gets gen's error body and the challenge",
     expect(response.headers.get("payment-required")).not.toBeNull();
 });
 
-/** The DailyQuota object of an IP today, with `used` free replies */
+/** The DailyQuota object of an IPv4 address's /24 today, with `used` free replies */
 async function quotaOf(ip, used) {
     const day = new Date().toISOString().slice(0, 10);
-    const quota = env.DAILY_QUOTA.getByName(`${day} ${ip}`);
+    const network = ip.replace(/\.\d+$/, ".0/24");
+    const quota = env.DAILY_QUOTA.getByName(`${day} ${network}`);
     if (used !== undefined) {
         await runInDurableObject(quota, (_quota, state) =>
             state.storage.put("used", used),
@@ -268,7 +269,7 @@ async function quotaOf(ip, used) {
 }
 
 const DAILY_NOTICE =
-    /^Free limit reached: 100 replies a day per IP\. It resets at 00:00 UTC, in \d+ hours?, or \[get unlimited replies\]\(https:\/\/enter\.pollinations\.ai\/\?ref=text\) now\./;
+    /^Free limit reached: 100 replies a day per network\. It resets at 00:00 UTC, in \d+ hours?, or \[get unlimited replies\]\(https:\/\/enter\.pollinations\.ai\/\?ref=text\) now\./;
 
 test("the 100th free reply of the day is served and counted, the 101st goes to the paywall until midnight", async () => {
     const ip = nextIp();
@@ -321,6 +322,21 @@ test("the 100th free reply of the day is served and counted, the 101st goes to t
     // A model we don't serve gets its 404, not the daily paywall
     const unknown = await call("/quota?model=gpt-5", { ip, headers: CURL });
     expect(unknown.response.status).toBe(404);
+});
+
+test("the addresses of one /24 share its daily quota", async () => {
+    const ip = nextIp();
+    await quotaOf(ip, 100);
+    const neighbour = ip.replace(/\.\d+$/, ".2");
+    const refused = await call("/quota%20neighbour", {
+        ip: neighbour,
+        headers: CURL,
+    });
+    expect(refused.response.status).toBe(402);
+    expect(refused.text).toMatch(DAILY_NOTICE);
+    // The next /24 has its own
+    const other = await call("/quota%20other", { headers: CURL });
+    expect(other.response.status).toBe(200);
 });
 
 test("a reply gen fails to make gives its count back", async () => {
@@ -389,7 +405,7 @@ test("a reply booked on either side of midnight counts on its own UTC day", asyn
     const used = (at) =>
         runInDurableObject(
             env.DAILY_QUOTA.getByName(
-                `${new Date(at).toISOString().slice(0, 10)} ${ip}`,
+                `${new Date(at).toISOString().slice(0, 10)} ${ip.replace(/\.\d+$/, ".0/24")}`,
             ),
             (_quota, state) => state.storage.get("used"),
         );
@@ -412,7 +428,7 @@ test("a JSON request past the daily quota gets gen's error body", async () => {
     const { error } = JSON.parse(text);
     expect(error.code).toBe("FREE_LIMIT");
     expect(error.message).toMatch(
-        /^Free limit reached: 100 replies a day per IP\. It resets at 00:00 UTC, in \d+ hours?\. Get unlimited replies with a Pollinations API key at /,
+        /^Free limit reached: 100 replies a day per network\. It resets at 00:00 UTC, in \d+ hours?\. Get unlimited replies with a Pollinations API key at /,
     );
 });
 

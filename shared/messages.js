@@ -41,9 +41,9 @@ const hoursUntil = (seconds) => {
 
 // The daily quota's answer, for scripts and as a notice apps show as is
 const dailyError = (perDay, wait) =>
-    `Free limit reached: ${perDay} replies a day per IP. It resets at 00:00 UTC, in ${hoursUntil(wait)}. Get unlimited replies with a Pollinations API key at ${ENTER.text}`;
+    `Free limit reached: ${perDay} replies a day per network. It resets at 00:00 UTC, in ${hoursUntil(wait)}. Get unlimited replies with a Pollinations API key at ${ENTER.text}`;
 const dailyNotice = (perDay, wait) =>
-    `Free limit reached: ${perDay} replies a day per IP. It resets at 00:00 UTC, in ${hoursUntil(wait)}, or [get unlimited replies](${ENTER.text}) now.\n\n` +
+    `Free limit reached: ${perDay} replies a day per network. It resets at 00:00 UTC, in ${hoursUntil(wait)}, or [get unlimited replies](${ENTER.text}) now.\n\n` +
     "If you're using someone else's app, ask whoever runs it to switch to a Pollinations API key.";
 
 // What a browser reads on each screen, the page built by screens/render.js;

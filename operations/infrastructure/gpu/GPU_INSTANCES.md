@@ -545,7 +545,7 @@ Vast credits. Production `zimage-vast-01` (`52731560`) currently runs the
 512×512 + 2x SPAN pipeline with `QUEUE_LIMIT=3` in `.env.zimage`, shedding
 requests beyond three admitted slots with `503` to the hidden Fal fallback.
 
-Config D (768×768 max generation, 6-step `res_2m` + `bong_tangent`, Lanczos
+Config D (768×768 max generation, 6-step AB2 + single-stage shifted-tangent sigmas, Lanczos
 upscale, and `QUEUE_LIMIT=5` without SPAN) is **pending rollout**: update
 `zimage/server.py`, `dimensions.py`, `schedule.py`, `scheduler.py`, and
 `QUEUE_LIMIT=5` in `.env.zimage`, then confirm five concurrent admissions, a

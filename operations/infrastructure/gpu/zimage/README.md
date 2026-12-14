@@ -4,7 +4,7 @@ FastAPI server for Z-Image-Turbo (6B parameter text-to-image model from Tongyi-M
 
 ## Performance
 
-- **1024×1024** (768×768 Config D: 6-step `res_2m` + `bong_tangent` + Lanczos): ~1.27 s on RTX 5090 (~47.4 RPM sustained)
+- **1024×1024** (768×768 Config D: 6-step AB2 + single-stage shifted-tangent sigmas + Lanczos): ~1.27 s on RTX 5090 (~47.4 RPM sustained)
 - **VRAM**: ~22.6 GB peak (`MAX_GEN_PIXELS=589824`, `MAX_FINAL_PIXELS=2359296`)
 
 ## Vast.ai deployment
@@ -14,7 +14,7 @@ Production migration uses a verified single-GPU Vast instance with at least
 runtime installed by `setup-vast.sh`; the older cu124 Dockerfile is not
 Blackwell-compatible. The setup also disables cuDNN's v8 API because its VAE
 decode path exits with signal 11 on the tested RTX 5090 / driver 570 stack;
-the legacy cuDNN API keeps the decode GPU-accelerated and stable. Larger requests generate up to `768×768` (`MAX_GEN_PIXELS=589824`) using 6-step `res_2m` with `bong_tangent` sigmas and Lanczos upscaling to the requested size (up to `1536×1536`).
+the legacy cuDNN API keeps the decode GPU-accelerated and stable. Larger requests generate up to `768×768` (`MAX_GEN_PIXELS=589824`) using 6-step variable-step 2nd-order Adams-Bashforth (AB2) with single-stage shifted-tangent sigmas (`shift=3.0`, `slope=1.6`) and Lanczos upscaling to the requested size (up to `1536×1536`).
 
 Create a remotely managed Cloudflare Tunnel whose public hostname routes to
 `http://localhost:10002`, then provision each worker with the same tunnel token

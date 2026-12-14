@@ -19,6 +19,7 @@ interface AudioOptions {
     model?: string;
     duration?: string;
     instrumental?: boolean;
+    instructions?: string;
     seed?: string;
 }
 
@@ -32,6 +33,8 @@ async function generateSimple(
     if (opts.model) params.set("model", opts.model);
     if (opts.duration) params.set("duration", opts.duration);
     if (opts.instrumental) params.set("instrumental", "true");
+    if (opts.instructions !== undefined)
+        params.set("instructions", opts.instructions);
     if (opts.seed) params.set("seed", opts.seed);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
@@ -89,6 +92,10 @@ export function createAudioCommand() {
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
+        .option(
+            "--instructions <text>",
+            "Speech delivery style (Gemini TTS or Qwen instruct speech)",
+        )
         .option("--seed <n>", "Seed for deterministic output")
         .option("--output <path>", "Save to file")
         .option("--play", "Play the audio after saving (platform player)")
@@ -97,6 +104,13 @@ export function createAudioCommand() {
             "Also save character-level timing as JSON next to the audio",
         )
         .action(async (textArg, opts) => {
+            if (opts.timestamps && opts.instructions !== undefined) {
+                printError(
+                    "--timestamps cannot be combined with --instructions",
+                );
+                throw new ExitSignal(1);
+            }
+
             if (opts.timestamps && (opts.duration || opts.instrumental)) {
                 printError(
                     "--timestamps cannot be combined with --duration or --instrumental (timestamps are only available for speech models)",

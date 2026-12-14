@@ -21,6 +21,64 @@ afterEach(() => {
     process.chdir(originalCwd);
 });
 
+describe("gen audio instructions", () => {
+    it("sends delivery style as a query parameter for a compatible voice model", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            const fetchMock = vi.fn(
+                async (_url: string) => new Response(new Uint8Array([1, 2, 3])),
+            );
+            vi.stubGlobal("fetch", fetchMock);
+            const output = join(folder, "speech.wav");
+            const instructions = "Read gently & slowly, with a café accent.";
+            await createAudioCommand()
+                .exitOverride()
+                .parseAsync(
+                    [
+                        "Hello!",
+                        "--model",
+                        "google/gemini-3.8-flash-tts",
+                        "--instructions",
+                        instructions,
+                        "--output",
+                        output,
+                    ],
+                    { from: "user" },
+                );
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            const request = new URL(fetchMock.mock.calls[0][0]);
+            expect(decodeURIComponent(request.pathname)).toBe("/audio/Hello!");
+            expect(request.searchParams.get("instructions")).toBe(instructions);
+            expect([...readFileSync(output)]).toEqual([1, 2, 3]);
+        } finally {
+            rmSync(folder, { recursive: true });
+        }
+    });
+
+    it("rejects instructions with timestamps before sending a request", async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+        const stderr = vi
+            .spyOn(process.stderr, "write")
+            .mockImplementation(() => true);
+        await expect(
+            createAudioCommand()
+                .exitOverride()
+                .parseAsync(
+                    ["Hello", "--timestamps", "--instructions", "Read gently"],
+                    { from: "user" },
+                ),
+        ).rejects.toThrow(ExitSignal);
+        expect(stderr.mock.calls.flat().join("")).toContain(
+            "--timestamps cannot be combined with --instructions",
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
+
 describe("gen audio output", () => {
     it("rejects a directory at the timestamps sidecar before fetching", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));

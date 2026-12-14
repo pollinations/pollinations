@@ -63,6 +63,18 @@ export const textBodyLimit = bodyLimit({
     },
 });
 
+// Audio and image-edit uploads go up to 50 MB; the extra MiB leaves room for
+// the multipart fields. resolveModel parses the body before auth, so this
+// runs first on every route that accepts uploads.
+export const mediaBodyLimit = bodyLimit({
+    maxSize: 51 * 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Request body must be 50 MB or smaller.",
+        });
+    },
+});
+
 export const simpleAudioQuerySchema = z.object({
     voice: z.string().min(1).default("alloy").meta({
         description:

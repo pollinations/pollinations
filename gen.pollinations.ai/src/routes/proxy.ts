@@ -115,6 +115,7 @@ import {
     generateModel3d,
     generateSimpleText,
     generateTextContent,
+    mediaBodyLimit,
     simpleAudioQuerySchema,
     textBodyLimit,
     textRequestCost,
@@ -494,6 +495,11 @@ async function resolveVisibleModelEntry(
 export const proxyRoutes = new Hono<Env>()
     // Edge rate limiter: first line of defense (10 req/s per IP)
     .use("*", edgeRateLimit)
+    // These routes parse the body before auth, so cap it first.
+    .use("/v1/images/edits", mediaBodyLimit)
+    .use("/v1/images/generations", textBodyLimit)
+    .use("/3d/*", textBodyLimit)
+    .use("/register", textBodyLimit)
     // Optional auth for models endpoints - doesn't require auth but uses it if provided
     .use("/v1/models", auth())
     // Canonical IDs contain slashes (`openai/gpt-5-nano`), so match the rest

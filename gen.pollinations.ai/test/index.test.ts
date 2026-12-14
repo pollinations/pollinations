@@ -208,6 +208,41 @@ describe("gen worker routing", () => {
         });
     });
 
+    // These routes read the body before authentication, so an anonymous
+    // caller must not be able to make the isolate buffer an oversized one.
+    const oversizedBody = new Uint8Array(51 * 1024 * 1024 + 1);
+    it.for([
+        "/v1/audio/voice-changer",
+        "/v1/audio/speech",
+        "/v1/audio/speech/with-timestamps",
+        "/alpha/audio/stem-separation",
+        "/v1/images/edits",
+        "/v1/images/generations",
+        "/3d/cube",
+        "/register",
+    ])("refuses an oversized anonymous body on %s", async (path) => {
+        const response = await fetchWorker(path, env, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Content-Length": String(oversizedBody.byteLength),
+            },
+            body: oversizedBody,
+        });
+
+        expect(response.status).toBe(413);
+    });
+
+    it("refuses an oversized upload streamed without Content-Length", async () => {
+        const response = await fetchWorker("/v1/images/edits", env, {
+            method: "POST",
+            headers: { "Content-Type": "multipart/form-data; boundary=x" },
+            body: new Blob([oversizedBody]).stream(),
+        });
+
+        expect(response.status).toBe(413);
+    });
+
     it("serves root metadata for social previews", async () => {
         const response = await fetchWorker("/");
 

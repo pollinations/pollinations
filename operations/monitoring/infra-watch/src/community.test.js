@@ -650,7 +650,7 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
     const shared = ["community/a/x", "community/b/y", "community/c/z"];
     const catalog = shared.map((n) => model(n));
     for (const delivered of [true, false]) {
-        // Working 4 hours ago, then broken alike from NOW for 30 hours, each
+        // Working 12 hours ago, then broken alike from NOW for 30 hours, each
         // probed on its own backoff by the half-hourly cycle.
         const schedule = Object.fromEntries(
             shared.map((n) => [
@@ -659,7 +659,7 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
                     ok: true,
                     status: 200,
                     modelUsed: n,
-                    timestamp: NOW - 4 * HOUR,
+                    timestamp: NOW - 12 * HOUR,
                 }),
             ]),
         );

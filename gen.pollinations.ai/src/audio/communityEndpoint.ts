@@ -15,7 +15,10 @@ import {
     createAudioSecondsUsage,
     createAudioTokenUsage,
 } from "@shared/registry/usage-headers.ts";
-import { readResponseText } from "@shared/response-bytes.ts";
+import {
+    limitResponseBytes,
+    readResponseText,
+} from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
@@ -92,7 +95,17 @@ export async function callCommunitySpeechEndpoint(
         });
     }
 
-    return new Response(response.body, {
+    // The audio is relayed and written to the media cache, so bound it here.
+    const audio = limitResponseBytes(
+        response,
+        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+        () =>
+            new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Community speech response is too large",
+                requestUrl: new URL(upstreamUrl),
+            }),
+    );
+    return new Response(audio.body, {
         status: 200,
         headers: {
             "Content-Type": contentType,

@@ -67,6 +67,7 @@ import {
     parseListingPayload,
     resolveEffectiveProxyListing,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import {
     communityEndpoint as communityEndpointTable,
     user as userTable,
@@ -773,6 +774,31 @@ describe("community text header deadline", () => {
         await expect(response.text()).resolves.toBe("data: token\n\n");
         caller.abort();
         expect(signal?.aborted).toBe(true);
+    });
+
+    it("fails a body over the response cap and cancels the upstream", async () => {
+        let sent = 0;
+        let cancelled = false;
+        const chunk = new Uint8Array(1024 * 1024);
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (sent > MAX_COMMUNITY_MEDIA_RESPONSE_BYTES) {
+                    controller.close();
+                    return;
+                }
+                sent += chunk.byteLength;
+                controller.enqueue(chunk);
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+        const response = await communityEndpointFetch("https://provider.test");
+        await expect(response.text()).rejects.toThrow(
+            "Community endpoint response is too large",
+        );
+        expect(cancelled).toBe(true);
     });
 });
 
@@ -2575,6 +2601,29 @@ describe("community endpoint helpers", () => {
             expect(
                 Array.from(new Uint8Array(await response.arrayBuffer())),
             ).toEqual(TEST_MP3_BYTES);
+        });
+
+        it("fails audio over the community response cap", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(
+                    async () =>
+                        new Response(
+                            new Uint8Array(
+                                MAX_COMMUNITY_MEDIA_RESPONSE_BYTES + 1,
+                            ),
+                            { headers: { "Content-Type": "audio/mpeg" } },
+                        ),
+                ),
+            );
+
+            await expect(
+                callCommunitySpeechEndpoint(
+                    await speechEndpoint(),
+                    { input: "Hello", voice: "alloy", responseFormat: "mp3" },
+                    secret,
+                ).then((response) => response.arrayBuffer()),
+            ).rejects.toThrow("Community speech response is too large");
         });
 
         it("uses the existing UTF-16 character count for billing", async () => {

@@ -9,11 +9,35 @@ import {
     normalizeCommunityEndpointBearerToken,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
+import { MAX_UPSTREAM_ERROR_BODY_BYTES, UpstreamError } from "@shared/error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { limitResponseBytes } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import type { RequestData, TransformOptions } from "./types.js";
 
-/** Bound the wait for headers on each external community text attempt. */
+/**
+ * Fail a publisher's response body once it outgrows what gen may buffer. Bodies
+ * are read whole (JSON, errors) or kept whole by the text cache (streams).
+ */
+export function limitCommunityTextBody(response: Response): Response {
+    return limitResponseBytes(
+        response,
+        response.ok
+            ? MAX_COMMUNITY_MEDIA_RESPONSE_BYTES
+            : MAX_UPSTREAM_ERROR_BODY_BYTES,
+        () =>
+            UpstreamError.fromProvider(502, {
+                message: "Community endpoint response is too large",
+            }),
+    );
+}
+
+/**
+ * Bound the wait for headers and the body size of each external community
+ * text attempt. Every chat, Responses, stream and error read of a community
+ * text body goes through this fetcher.
+ */
 export const communityEndpointFetch: typeof fetch = async (input, init) => {
     const deadline = new AbortController();
     const callerSignal = init?.signal;
@@ -29,7 +53,7 @@ export const communityEndpointFetch: typeof fetch = async (input, init) => {
         );
     }, COMMUNITY_ENDPOINT_TIMEOUT_MS);
     try {
-        return await fetch(input, { ...init, signal });
+        return limitCommunityTextBody(await fetch(input, { ...init, signal }));
     } finally {
         // Once headers arrive, let the response body finish streaming.
         clearTimeout(timer);

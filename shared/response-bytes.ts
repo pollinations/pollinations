@@ -55,6 +55,38 @@ export async function readResponseBytes(
     return bytes;
 }
 
+/**
+ * Return the response with a body that fails once more than `maxBytes` arrive,
+ * for an untrusted body that is relayed or read later rather than here.
+ */
+export function limitResponseBytes(
+    response: Response,
+    maxBytes: number,
+    tooLarge: (total: number) => Error,
+): Response {
+    if (!response.body) return response;
+    const declaredSize = Number.parseInt(
+        response.headers.get("content-length") ?? "",
+        10,
+    );
+    if (declaredSize > maxBytes) {
+        void response.body.cancel().catch(() => undefined);
+        throw tooLarge(declaredSize);
+    }
+    let total = 0;
+    // A throwing transform errors the result and cancels the upstream body.
+    const body = response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+                total += chunk.byteLength;
+                if (total > maxBytes) throw tooLarge(total);
+                controller.enqueue(chunk);
+            },
+        }),
+    );
+    return new Response(body, response);
+}
+
 /** Read a bounded response as UTF-8 text without buffering an untrusted body. */
 export async function readResponseText(
     response: Response,

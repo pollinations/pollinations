@@ -107,7 +107,7 @@ export function collectUpstreamHeaders(
     return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
-const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
+export const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
 
 export async function ensureUpstreamOk(
     response: Response,

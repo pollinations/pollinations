@@ -30,4 +30,5 @@ export default {
         },
         "720p",
     ),
+    selectableAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
 } satisfies FallbackDefinition;

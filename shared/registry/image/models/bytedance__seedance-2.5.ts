@@ -78,7 +78,7 @@ export default {
     resolutions: ["480p", "720p"],
     title: "Seedance 2.5",
     description:
-        "Create a four-second clip with synchronized sound, or use a reference video to guide an edit.",
+        "Create a four-second clip with synchronized sound. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
     inputModalities: ["text", "image", "video", "audio"],
     outputModalities: ["video", "audio"],
     videoCapabilities: [
@@ -102,4 +102,5 @@ export default {
     maxDuration: 4,
     defaultDuration: 4,
     billedSecondsFollowReference: true,
+    selectableAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
 } satisfies ModelDefinition;

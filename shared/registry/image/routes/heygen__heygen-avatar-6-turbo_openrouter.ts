@@ -20,4 +20,5 @@ export default {
         },
         "1080p",
     ),
+    selectableAspectRatios: [],
 } satisfies FallbackDefinition;

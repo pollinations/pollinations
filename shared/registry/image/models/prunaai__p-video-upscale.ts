@@ -42,7 +42,7 @@ export default {
     resolutions: ["1080p", "720p", "2k", "4k"],
     title: "P-Video Upscale Turbo",
     description:
-        "Upscale a clip to 4K, preserve its aspect ratio and audio, and optionally interpolate to 60 fps.",
+        "Upscale a clip to 4K while preserving its length, aspect ratio and audio. Optionally increase the frame rate to 60 fps.",
     inputModalities: ["video"],
     outputModalities: ["video", "audio"],
     videoCapabilities: ["reference_videos", "audio_output"],

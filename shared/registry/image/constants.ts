@@ -172,6 +172,7 @@ export function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
             "audio_output",
         ],
         frameConflicts: "images",
+        selectableAspectRatios: [],
         maxReferenceImages: 1,
         maxReferenceVideos: 1,
         // params.ts requires exactly one audio clip plus a photo or video.

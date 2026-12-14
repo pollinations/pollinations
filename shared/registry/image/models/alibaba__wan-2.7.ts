@@ -74,7 +74,7 @@ export default {
     resolutions: ["720p", "1080p"],
     title: "Wan 2.7",
     description:
-        "Create video with sound using opening and closing images or visual references from pictures and clips.",
+        "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["video", "audio"],
     videoCapabilities: [
@@ -88,4 +88,5 @@ export default {
     minDuration: 2,
     maxDuration: 15,
     defaultDuration: 5,
+    selectableAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
 } satisfies ModelDefinition;

@@ -45,7 +45,7 @@ export default {
     resolutions: ["768p", "480p", "1080p", "2k", "4k"],
     title: "P-Video-2-Pro-Replace",
     description:
-        "Use reference photos to replace up to two people in a clip of 10 seconds or less while preserving the scene, motion, and soundtrack.",
+        "Use photos to replace up to two people in a clip of 10 seconds or less. The result keeps the original length, scene, motion and soundtrack.",
     inputModalities: ["text", "image", "video"],
     outputModalities: ["video"],
     videoCapabilities: ["reference_images", "reference_videos", "audio_output"],

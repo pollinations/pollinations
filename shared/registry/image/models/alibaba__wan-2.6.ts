@@ -26,4 +26,5 @@ export default {
     maxDuration: 15,
     defaultDuration: 5,
     allowedDurations: [5, 10, 15],
+    selectableAspectRatios: ["16:9", "9:16"],
 } satisfies ModelDefinition;

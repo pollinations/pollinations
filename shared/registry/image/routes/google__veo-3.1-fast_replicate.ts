@@ -13,4 +13,5 @@ export default {
         completionVideoSeconds: 0.1,
         completionAudioSeconds: 0.05,
     },
+    selectableAspectRatios: ["16:9", "9:16"],
 } satisfies FallbackDefinition;

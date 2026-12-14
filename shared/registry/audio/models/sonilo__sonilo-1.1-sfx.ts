@@ -17,7 +17,7 @@ export default {
     },
     title: "Sonilo 1.1 SFX",
     description:
-        "Add sound effects that follow the action in a video and download them as a separate track.",
+        "Generate a separate sound effects track that follows the action and matches the length of the input video.",
     inputModalities: ["text", "video"],
     outputModalities: ["audio"],
 } satisfies ModelDefinition;

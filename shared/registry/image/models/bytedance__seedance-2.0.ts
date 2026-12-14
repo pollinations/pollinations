@@ -52,7 +52,7 @@ export default {
     resolutions: ["720p"],
     title: "Seedance 2.0",
     description:
-        "Create a 720p video with synchronized sound. Guide it with reference images, video, or audio.",
+        "Create 720p video with synchronized sound. With a reference video, leave the aspect ratio, dimensions and duration unset to let the model choose the length.",
     inputModalities: ["text", "image", "video", "audio"],
     outputModalities: ["video", "audio"],
     videoCapabilities: [
@@ -75,4 +75,5 @@ export default {
     minDuration: 4,
     maxDuration: 15,
     defaultDuration: 5,
+    selectableAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
 } satisfies ModelDefinition;

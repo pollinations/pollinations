@@ -81,6 +81,7 @@ export const ModelFileSchema = z.strictObject({
     supportedEndpoints: z.array(z.string()).optional(),
     resolutions: z.array(z.string()).optional(),
     aspectRatios: z.array(z.enum(ASPECT_RATIOS)).optional(),
+    selectableAspectRatios: z.array(z.enum(ASPECT_RATIOS)).optional(),
     sizes: z.array(z.string()).optional(),
     outputFormats: z.any().optional(),
     videoCapabilities: z.array(z.enum(VIDEO_CAPABILITIES)).optional(),

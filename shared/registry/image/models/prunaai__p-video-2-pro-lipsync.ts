@@ -15,7 +15,7 @@ export default {
     resolutions: ["source"],
     title: "P-Video-2-Pro-Lipsync",
     description:
-        "Dub an existing talking video with supplied speech while preserving the original framing and background.",
+        "Dub a video with new speech while preserving the original framing and background. The clip ends at 60 seconds or when either input ends, whichever comes first.",
     inputModalities: ["video", "audio"],
     outputModalities: ["video", "audio"],
     videoCapabilities: ["reference_videos", "reference_audios", "audio_output"],

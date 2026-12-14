@@ -7,4 +7,6 @@ export const order = 0;
 export default {
     provider: "replicate",
     addedDate: new Date("2026-09-01").getTime(),
+    description:
+        "Provide at least one source image and describe what to change, such as the background or colors.",
 } satisfies FallbackDefinition;

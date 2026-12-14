@@ -17,4 +17,5 @@ export default {
             completionVideoTokens: perMillion(4.3 * 1.055),
         },
     },
+    selectableAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
 } satisfies FallbackDefinition;

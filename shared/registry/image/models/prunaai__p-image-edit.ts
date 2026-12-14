@@ -15,7 +15,7 @@ export default {
     },
     title: "P-Image-Edit",
     description:
-        "Quickly edit a photo by describing what to change, such as a color or background.",
+        "Provide at least one source image and describe what to change, such as the background or colors.",
     inputModalities: ["text", "image"],
     outputModalities: ["image"],
     maxReferenceImages: 5, // Pollinations route cap.

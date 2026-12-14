@@ -17,7 +17,7 @@ export default {
     },
     title: "Lyria 3.5",
     description:
-        "Compose a full song with vocals or instruments and describe how each section should sound.",
+        "Compose a song with vocals or instruments. Describe the approximate length and how each section should sound in the prompt.",
     inputModalities: ["text"],
     outputModalities: ["audio"],
 } satisfies ModelDefinition;

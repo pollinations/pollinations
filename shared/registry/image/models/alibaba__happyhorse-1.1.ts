@@ -25,4 +25,13 @@ export default {
     defaultDuration: 5,
     // OpenRouter bills at least 5 seconds per clip.
     minBilledSeconds: 5,
+    selectableAspectRatios: [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9",
+        "9:21",
+    ],
 } satisfies ModelDefinition;

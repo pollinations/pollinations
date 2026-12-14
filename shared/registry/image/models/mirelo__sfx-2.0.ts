@@ -28,4 +28,5 @@ export default {
     maxDuration: 120,
     defaultDuration: 120,
     billedSecondsFollowReference: true,
+    selectableAspectRatios: [],
 } satisfies ModelDefinition;

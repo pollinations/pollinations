@@ -8,4 +8,5 @@ export default {
     provider: "openrouter",
     cost: { completionVideoSeconds: 0.1 * 1.055 },
     costVariants: { "2k": { completionVideoSeconds: 0.145 * 1.055 } },
+    selectableAspectRatios: [],
 } satisfies FallbackDefinition;

@@ -8,4 +8,5 @@ export default {
     provider: "fal",
     // fal lists Alibaba's per-second rates and also bills input video
     // seconds, so the route inherits the Alibaba cost sheet.
+    selectableAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
 } satisfies FallbackDefinition;

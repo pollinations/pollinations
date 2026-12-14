@@ -283,8 +283,7 @@ async function syncCodeAgent(c: Context<Env & AuthEnv>, id: string) {
             message: "Agent sync is limited to once every 30 seconds",
         });
     }
-    // Every deploy spends the shared GitHub installation's quota, so all
-    // accounts together get one total, counted only for claimed syncs.
+    // Limit claimed syncs across accounts to protect the shared GitHub quota.
     await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
 
     const repository = await resolveCodeAgentRepository(

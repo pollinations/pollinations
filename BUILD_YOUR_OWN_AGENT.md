@@ -99,7 +99,7 @@ To deploy the newest default-branch revision after a push, save an API key with 
       https://gen.pollinations.ai/account/agents/AGENT_ID/sync
 ```
 
-The sync route accepts only the agent's owner and cannot change which repository is deployed. It redeploys the current commit with the latest bundled runtime even when the source is unchanged, and is limited to once every 30 seconds.
+The sync route accepts only the agent's owner. It redeploys the current commit with the latest bundled runtime even when the source is unchanged, and is limited to once every 30 seconds.
 
 ## Code agent examples
 
@@ -111,7 +111,7 @@ Fork an example, then enter **your fork's URL** when creating a code agent in th
 
 [Browse the example repositories](https://github.com/orgs/pollinations/repositories?q=topic%3Apollinations-code-agent-example).
 
-Edit `agent.ts` in your fork to customize it. For automatic sync after a push, enable GitHub Actions and set the repository variable `POLLINATIONS_SYNC_URL` to `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync` (use `https://staging.gen.pollinations.ai` for staging) and the repository secret `POLLINATIONS_API_KEY` to an API key with `account:keys`. Without the variable, the example workflows skip deployment.
+Edit `agent.ts` in your fork to customize it. For automatic sync after a push, enable GitHub Actions and set the repository variable `POLLINATIONS_SYNC_URL` to `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync` (use `https://staging.gen.pollinations.ai` for staging) and the `POLLINATIONS_API_KEY` secret as above. Without the variable, the example workflows skip deployment.
 
 ## Create with the CLI
 

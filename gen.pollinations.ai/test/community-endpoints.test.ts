@@ -73,6 +73,7 @@ import {
 } from "@shared/db/better-auth.ts";
 import { handleError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
 import { DEFAULT_EMBEDDING_MODEL } from "@shared/registry/embeddings.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
@@ -1758,7 +1759,7 @@ describe("community endpoint helpers", () => {
                 vi.stubGlobal(
                     "fetch",
                     vi.fn(async (input) =>
-                        new Request(input).url === TEST_INPUT_IMAGE_URL
+                        String(input) === TEST_INPUT_IMAGE_URL
                             ? new Response(new Uint8Array(TEST_PNG_BYTES))
                             : Response.json({
                                   data: [{ b64_json: "iVBORw0KGgo=" }],
@@ -2371,43 +2372,26 @@ describe("community endpoint helpers", () => {
             await expect(call).rejects.toMatchObject({ status: 502 });
         });
 
-        // 200 seconds of 8-bit mono WAV at 100 Hz: 20,044 bytes, so 0.8 kbit/s.
-        const quietAudio = () => {
-            const bytes = new Uint8Array(44 + 20_000).fill(128);
-            const view = new DataView(bytes.buffer);
-            bytes.set(new TextEncoder().encode("RIFF"), 0);
-            view.setUint32(4, 36 + 20_000, true);
-            bytes.set(new TextEncoder().encode("WAVEfmt "), 8);
-            for (const [offset, value] of [
-                [16, 16],
-                [24, 100],
-                [28, 100],
-            ]) {
-                view.setUint32(offset, value, true);
-            }
-            for (const [offset, value] of [
-                [20, 1],
-                [22, 1],
-                [32, 1],
-                [34, 8],
-            ]) {
-                view.setUint16(offset, value, true);
-            }
-            bytes.set(new TextEncoder().encode("data"), 36);
-            view.setUint32(40, 20_000, true);
-            return bytes;
+        // Each upload may report its measured audio plus a 30-second window,
+        // at most 24 hours; unreadable bytes may report what they hold at
+        // 2 kbit/s (4,000 bytes: 16 seconds).
+        const uploads = {
+            "4,000 unreadable bytes": new Uint8Array(4_000),
+            "1-second WAV": pcmToWav(new Uint8Array(32_000), 16_000),
+            "quiet 200-second WAV": pcmToWav(new Uint8Array(20_000), 50),
+            "100,000-second WAV": pcmToWav(new Uint8Array(200_000), 1),
         };
-
-        // Each upload may report its audio plus a 30-second window. 4,000
-        // unreadable bytes hold 16 seconds at 2 kbit/s; the quiet WAV is
-        // smaller than 2 kbit/s, so its 200 seconds are measured.
         it.each([
-            ["4,000-byte", 46, "bills"],
-            ["4,000-byte", 46.5, "rejects"],
-            ["quiet 200-second", 230, "bills"],
-            ["quiet 200-second", 230.5, "rejects"],
-        ])(
-            "%s upload reporting %s seconds: %s",
+            ["4,000 unreadable bytes", 46, "bills"],
+            ["4,000 unreadable bytes", 46.5, "rejects"],
+            ["1-second WAV", 31, "bills"],
+            ["1-second WAV", 31.5, "rejects"],
+            ["quiet 200-second WAV", 230, "bills"],
+            ["quiet 200-second WAV", 230.5, "rejects"],
+            ["100,000-second WAV", 86_430, "bills"],
+            ["100,000-second WAV", 86_430.5, "rejects"],
+        ] as const)(
+            "%s reporting %s seconds: %s",
             async (upload, seconds, outcome) => {
                 vi.stubGlobal(
                     "fetch",
@@ -2419,15 +2403,9 @@ describe("community endpoint helpers", () => {
                 const call = callCommunityTranscriptionEndpoint(
                     await transcriptionEndpoint(),
                     {
-                        file: new File(
-                            [
-                                upload === "4,000-byte"
-                                    ? new Uint8Array(4_000)
-                                    : quietAudio(),
-                            ],
-                            "sample.wav",
-                            { type: "audio/wav" },
-                        ),
+                        file: new File([uploads[upload]], "sample.wav", {
+                            type: "audio/wav",
+                        }),
                     },
                     secret,
                 );

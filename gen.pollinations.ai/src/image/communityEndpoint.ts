@@ -223,11 +223,11 @@ function communityImageUsage(
         4096 ** 2,
         Math.max(1024 ** 2, width * height),
     );
-    const withinRequest =
-        text_tokens <= new TextEncoder().encode(prompt).length + 1024 &&
-        image_tokens <= image.length * 65_536 &&
-        openaiUsage.output_tokens <= outputPixels / 64;
-    if (!withinRequest) {
+    if (
+        text_tokens > Buffer.byteLength(prompt) + 1024 ||
+        image_tokens > image.length * 65_536 ||
+        openaiUsage.output_tokens > outputPixels / 64
+    ) {
         throw UpstreamError.fromProvider(502, {
             message:
                 "Community image endpoint reported more tokens than this request can use",

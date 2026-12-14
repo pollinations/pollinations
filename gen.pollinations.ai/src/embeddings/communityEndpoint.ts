@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { communityEmbeddingsUrl } from "@shared/community-endpoint-urls.ts";
 import {
     COMMUNITY_ENDPOINT_TIMEOUT_MS,
@@ -143,12 +144,11 @@ export async function generateCommunityEmbeddings(
     }
     // Never bill more than a token per input byte plus 64 special or
     // instruction tokens per input.
-    const encoder = new TextEncoder();
     const limit = inputs.reduce(
-        (sum, input) => sum + encoder.encode(input).length + 64,
+        (sum, input) => sum + Buffer.byteLength(input) + 64,
         0,
     );
-    if (!(usage.prompt_tokens <= limit)) {
+    if (usage.prompt_tokens > limit) {
         throw invalidResponse(
             upstreamUrl,
             `Community embedding endpoint reported ${usage.prompt_tokens} prompt tokens, more than its input can hold (${limit})`,

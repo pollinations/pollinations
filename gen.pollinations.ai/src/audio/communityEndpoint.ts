@@ -106,16 +106,19 @@ export async function callCommunitySpeechEndpoint(
 }
 
 const MIN_AUDIO_BYTES_PER_SECOND = 250;
+const MAX_TRANSCRIPTION_SECONDS = 86_400;
 
 async function audioSeconds(file: Blob): Promise<number> {
+    const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BlobSource(file),
+    });
     try {
-        const source = new BlobSource(file);
-        return await new Input({
-            formats: ALL_FORMATS,
-            source,
-        }).computeDuration();
+        return await input.computeDuration();
     } catch {
         return Number.NaN;
+    } finally {
+        input.dispose();
     }
 }
 
@@ -216,14 +219,15 @@ export async function callCommunityTranscriptionEndpoint(
             }),
     );
     const transcript = parseCommunityTranscription(text);
-    // The endpoint's owner earns from the seconds it reports, so more than the
-    // upload holds, plus one 30-second whisper window, is never billed. Most
-    // uploads pass the cheap 2 kbit/s size check; quieter compressed audio is
-    // measured, and audio that cannot be measured fails.
-    const fits = (seconds: number) => transcript.duration <= seconds + 30;
+    // Never bill more than the upload's measured duration (or, when it cannot
+    // be read, what its size holds at 2 kbit/s), at most 24 hours, plus one
+    // 30-second whisper window.
+    const uploadSeconds =
+        (await audioSeconds(options.file)) ||
+        options.file.size / MIN_AUDIO_BYTES_PER_SECOND;
     if (
-        !fits(options.file.size / MIN_AUDIO_BYTES_PER_SECOND) &&
-        !fits(await audioSeconds(options.file))
+        transcript.duration >
+        Math.min(uploadSeconds, MAX_TRANSCRIPTION_SECONDS) + 30
     ) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message: `Community transcription endpoint reported ${transcript.duration} seconds, more than the uploaded audio holds`,

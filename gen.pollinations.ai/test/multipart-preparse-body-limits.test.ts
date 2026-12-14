@@ -1,19 +1,21 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import audioSrc from "../src/routes/audio.ts?raw";
+import proxySrc from "../src/routes/proxy.ts?raw";
 
-function assertBodyLimitPrecedesResolveModel(
-    relPath: string,
-    marker: string,
-) {
-    const src = readFileSync(resolve(import.meta.dirname, "..", relPath), "utf8");
+const SOURCES: Record<string, string> = {
+    "src/routes/audio.ts": audioSrc,
+    "src/routes/proxy.ts": proxySrc,
+};
+
+function assertBodyLimitPrecedesResolveModel(relPath: string, marker: string) {
+    const src = SOURCES[relPath];
+    expect(src).toBeDefined();
     const markerIdx = src.indexOf(marker);
     expect(markerIdx).toBeGreaterThan(-1);
     const windowBefore = src.slice(Math.max(0, markerIdx - 450), markerIdx);
     expect(windowBefore).toContain("bodyLimit({");
     expect(windowBefore).toContain("51 * 1024 * 1024");
 }
-
 describe("pre-parse bodyLimit precedes resolveModel on multipart routes", () => {
     it("protects /v1/audio/voice-changer", () => {
         assertBodyLimitPrecedesResolveModel(

@@ -414,6 +414,23 @@ describe("polli gen chat session lifecycle", () => {
         }
     });
 
+    it("creates missing parent folders for an interactive /save path", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const folder = mkdtempSync(join(tmpdir(), "polli-chat-save-nested-"));
+        try {
+            const path = join(folder, "exports", "today", "chat.txt");
+            const line = await startSession();
+            await line("hello");
+            await line(`/save ${path}`);
+            await line("/exit");
+
+            expect(readFileSync(path, "utf-8")).toBe("You: hello\n\nAI: hi");
+            expect(fetch).toHaveBeenCalledTimes(1);
+        } finally {
+            rmSync(folder, { recursive: true, force: true });
+        }
+    });
+
     it("saves the conversation, without /exit, when /exit meets --save", async () => {
         prepare(
             async () =>

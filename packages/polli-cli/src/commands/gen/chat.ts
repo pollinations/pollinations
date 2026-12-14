@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -167,6 +168,7 @@ export function createChatCommand() {
                     )
                     .join("\n\n");
                 try {
+                    mkdirSync(dirname(path), { recursive: true });
                     writeFileSync(path, transcript, "utf-8");
                 } catch (err) {
                     printError(

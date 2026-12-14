@@ -93,6 +93,16 @@ export const docsCommand = new Command("docs")
                         sections[sections.length - 1] += line;
                     }
                     const needle = endpoint.replace(/^\//, "").toLowerCase();
+                    // An explicitly named operation takes precedence over paths
+                    // beginning with the same text (e.g. speech/with-timestamps).
+                    const codePath = `\`/${needle}\``;
+                    const headingOf = (section: string) =>
+                        section.split("\n", 1)[0].toLowerCase();
+                    const hasExactPath =
+                        endpoint.startsWith("/") &&
+                        sections.some((section) =>
+                            headingOf(section).includes(codePath),
+                        );
                     // The preamble before the first heading is not a section title.
                     const headingMatches: string[] = [];
                     let selectedLevel = 0;
@@ -104,10 +114,9 @@ export const docsCommand = new Command("docs")
                             headingMatches[headingMatches.length - 1] +=
                                 section;
                         } else if (
-                            section
-                                .split("\n")[0]
-                                .toLowerCase()
-                                .includes(needle)
+                            headingOf(section).includes(
+                                hasExactPath ? codePath : needle,
+                            )
                         ) {
                             selectedLevel = level;
                             headingMatches.push(section);

@@ -56,6 +56,25 @@ it.each(["/v1/chat/completions", "/v1/models", "models"])(
     },
 );
 
+it("prefers the exact operation path over longer operation paths", async () => {
+    const speech =
+        "#### `POST` `/v1/audio/speech` — Generate Speech\nPlain speech.\n";
+    const timestamps =
+        "#### `POST` `/v1/audio/speech/with-timestamps` — Speech with Timestamps\nTimed speech.\n";
+    vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response(speech + timestamps)),
+    );
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+
+    await docsCommand.parseAsync(["/v1/audio/speech"], { from: "user" });
+
+    expect(JSON.parse(String(write.mock.calls[0][0])).content).toBe(speech);
+});
+
 it("keeps raw Markdown when piped", async () => {
     const markdown = "## Chat\nUse `model` to select a model.\n";
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(markdown)));

@@ -1100,6 +1100,33 @@ test("product_lifecycle returns releases newest first, one release, or a clear m
     assert.equal(urls.length, 3);
 });
 
+test("product_lifecycle accepts an upstream alias with underscores", async (t) => {
+    const upstream = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(
+            url,
+            "https://endoflife.date/api/v1/products/apache_hbase",
+        );
+        assert.equal(init.redirect, "follow");
+        return Response.json({
+            result: {
+                name: "hbase",
+                label: "Apache HBase",
+                category: "database",
+                releases: [{ name: "2.6", isEol: false }],
+            },
+        });
+    });
+
+    const client = await clientFor(t);
+    const data = await call(client, "product_lifecycle", {
+        product: "Apache_HBase",
+        release: "2.6",
+    });
+    assert.equal(upstream.mock.callCount(), 1);
+    assert.equal(data.product, "hbase");
+    assert.deepEqual(data.releases, [{ name: "2.6", isEol: false }]);
+});
+
 test("spdx_license parses expressions, normalizes case, lists exceptions and unknown IDs from one cached list", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url, init) => {

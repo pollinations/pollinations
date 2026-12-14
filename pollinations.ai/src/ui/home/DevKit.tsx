@@ -17,6 +17,7 @@ import {
     type IconProps,
     IconTile,
     ImageIcon,
+    InlineLink,
     LinkCard,
     LockIcon,
     McpIcon,
@@ -365,9 +366,12 @@ function FeatureCard({
     );
 }
 
+const modelCategoryUrl = (category: ModelCategory) =>
+    `https://enter.pollinations.ai/models?category=${category}`;
+
 /**
  * The models section: one card per official kind, then one for the
- * community, each linking to the matching filter on enter. Laid out like the
+ * community, with a link to each matching filter on Enter. Laid out like the
  * wallet's balance cards, tinted with the modality colors and the wallet's
  * gold. Counts and the two newest models are live.
  */
@@ -377,7 +381,8 @@ function Models() {
         ...MODEL_KINDS.map(({ label, icon, categories }) => ({
             label,
             icon,
-            href: `https://enter.pollinations.ai/models?category=${categories[0]}`,
+            href: modelCategoryUrl(categories[0]),
+            categories,
             count: stats
                 ? categories.reduce(
                       (sum, category) => sum + (stats.kinds[category] ?? 0),
@@ -394,6 +399,7 @@ function Models() {
             label: "Community",
             icon: SproutIcon,
             href: "https://enter.pollinations.ai/models?q=source:community",
+            categories: [],
             count: stats?.community ?? null,
             names: stats?.newest.community ?? [],
             // The wallet's Paid card colors: the brand gold, softened.
@@ -413,17 +419,14 @@ function Models() {
                         label,
                         icon: Icon,
                         href,
+                        categories,
                         count,
                         names,
                         color,
                         background,
-                    }) => (
-                        <li key={label}>
-                            <LinkCard
-                                href={href}
-                                surfaceClassName="gap-0 p-3.5 sm:p-5"
-                                tint={background}
-                            >
+                    }) => {
+                        const content = (
+                            <>
                                 <span
                                     className="flex items-center gap-2"
                                     style={{ color }}
@@ -455,9 +458,49 @@ function Models() {
                                         </>
                                     ) : null}
                                 </Text>
-                            </LinkCard>
-                        </li>
-                    ),
+                            </>
+                        );
+
+                        return (
+                            <li key={label}>
+                                {categories.length > 1 ? (
+                                    <Surface
+                                        variant="card"
+                                        className="flex h-full flex-col gap-0 p-3.5 sm:p-5"
+                                        style={{ backgroundColor: background }}
+                                    >
+                                        {content}
+                                        <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 pt-3">
+                                            {categories.map((category) => (
+                                                <InlineLink
+                                                    key={category}
+                                                    href={modelCategoryUrl(
+                                                        category,
+                                                    )}
+                                                    size="sm"
+                                                >
+                                                    {category === "3d"
+                                                        ? "3D"
+                                                        : category
+                                                              .charAt(0)
+                                                              .toUpperCase() +
+                                                          category.slice(1)}
+                                                </InlineLink>
+                                            ))}
+                                        </div>
+                                    </Surface>
+                                ) : (
+                                    <LinkCard
+                                        href={href}
+                                        surfaceClassName="gap-0 p-3.5 sm:p-5"
+                                        tint={background}
+                                    >
+                                        {content}
+                                    </LinkCard>
+                                )}
+                            </li>
+                        );
+                    },
                 )}
             </ul>
             <ExternalLinkButton

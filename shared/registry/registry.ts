@@ -714,6 +714,14 @@ export const isFreeModel = (definition: ModelDefinition): boolean =>
         Object.values(sheet).every((rate) => rate === 0),
     );
 
+// Agents can bill the caller for delegated work even when their own price is zero.
+export function sharesFreeModelLimits(
+    definition: ModelDefinition,
+    agent = false,
+): boolean {
+    return !agent && isFreeModel(definition);
+}
+
 /** Why the registry refuses this duration for the model, or undefined when it accepts it. */
 export function durationError(
     model: string,

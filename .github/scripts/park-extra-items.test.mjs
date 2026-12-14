@@ -19,19 +19,26 @@ const item = (number, day, extra = {}) => ({
     ...extra,
 });
 const pr = (number, day, body) => item(number, day, { pull_request: {}, body });
-const parked = { labels: [{ name: LABEL }] };
+const review = { labels: [{ name: LABEL }] };
 const numbers = (items) => items.map((i) => i.number);
 
-test("keeps the oldest item active and parks the rest", () => {
+test("labels only the oldest item and leaves the rest waiting", () => {
     const result = plan([item(5, 5), item(1, 1), item(3, 3)]);
-    assert.deepEqual(numbers(result.park), [5, 3]);
-    assert.deepEqual(result.unpark, []);
+    assert.deepEqual(numbers(result.label), [1]);
+    assert.deepEqual(numbers(result.waiting), [5, 3]);
+    assert.deepEqual(result.unlabel, []);
 });
 
-test("the next item moves up once the active one is gone", () => {
-    const result = plan([item(3, 3, parked), item(4, 4, parked)]);
-    assert.deepEqual(result.park, []);
-    assert.deepEqual(numbers(result.unpark), [3]);
+test("the next item gets the label once the active one is gone", () => {
+    const result = plan([item(3, 3), item(4, 4)]);
+    assert.deepEqual(numbers(result.label), [3]);
+});
+
+test("a labelled item stays as is, and a reopened older one takes the label", () => {
+    assert.deepEqual(plan([item(1, 1, review), item(2, 2)]).label, []);
+    const result = plan([item(1, 1), item(2, 2, review)]);
+    assert.deepEqual(numbers(result.label), [1]);
+    assert.deepEqual(numbers(result.unlabel), [2]);
 });
 
 test("an issue and the PR that fixes it count as one", () => {
@@ -41,7 +48,9 @@ test("an issue and the PR that fixes it count as one", () => {
         item(3, 3),
         pr(4, 4, "closes: #3"),
     ];
-    assert.deepEqual(numbers(plan(items).park), [3, 4]);
+    const result = plan(items);
+    assert.deepEqual(numbers(result.label), [1, 2]);
+    assert.deepEqual(numbers(result.waiting), [3, 4]);
 });
 
 test("fixedIssue only follows the author's own open issues", () => {
@@ -54,10 +63,12 @@ test("fixedIssue only follows the author's own open issues", () => {
     );
 });
 
-test("exempt items neither count nor get parked", () => {
+test("exempt items neither count nor get the label", () => {
     const submission = item(1, 1, { labels: [{ name: "APP-SUBMISSION" }] });
     const access = item(2, 2, { title: "[Community Publisher Access]: me" });
-    assert.deepEqual(plan([submission, access, item(3, 3)]).park, []);
+    const result = plan([submission, access, item(3, 3)]);
+    assert.deepEqual(numbers(result.label), [3]);
+    assert.deepEqual(result.waiting, []);
 });
 
 test("isExempt covers the team and bots", () => {

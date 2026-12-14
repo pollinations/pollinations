@@ -1,8 +1,8 @@
 name: Repo / Park extra items
 
-# Reviews one open issue or PR per person at a time; newer ones wait with the
-# WAITING label. New items are parked as they open, and a daily run moves the
-# next one up once the active one is merged or closed.
+# Reviews one open issue or PR per person at a time: the active one has the
+# REVIEW label and newer ones wait unlabelled. A daily run labels the next one
+# once the active one is merged or closed.
 on:
   issues:
     types: [opened, reopened]
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       author:
-        description: "GitHub login (empty: everyone with a waiting item)"
+        description: "GitHub login (empty: everyone with an open item)"
         required: false
       dry_run:
         description: "Log the plan without labelling"

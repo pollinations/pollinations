@@ -441,7 +441,7 @@ Defaults are applied by the API; the SDK sends only options you provide.
 | `height` | number | `1024` | Height in pixels |
 | `seed` | number | random | Reproducible results |
 | `safe` | boolean | `false` | Safety filter |
-| `quality` | string | `'medium'` | `'low'`, `'medium'`, `'high'`, `'hd'` |
+| `quality` | string | `'medium'` | `'low'`, `'medium'`, `'high'`, `'hd'`, `'auto'` |
 | `referenceImage` | string | - | URL for image-to-image |
 | `transparent` | boolean | `false` | Transparent background (PNG) |
 | `guidanceScale` | number | - | Prompt strictness (1-20) |

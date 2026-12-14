@@ -133,9 +133,9 @@ export async function resolveMediaModel(
     return model;
 }
 
-/** Why the API refuses this duration for this model, or undefined when it
- * accepts it. The 1-120 s schema is only the outer bound: the catalog narrows
- * it per model with `min_duration`, `max_duration` and `allowed_durations`. */
+/** Why the API would refuse this duration for this model, or undefined when
+ * it accepts it. Used by `--estimate` only: generation lets the API validate
+ * per-model rules, but an estimate has no server round trip to defer to. */
 export function durationRejection(
     model: MediaModel,
     duration: number,
@@ -151,16 +151,19 @@ export function durationRejection(
 }
 
 /** Reads catalog pricing for `--estimate` without generating media. */
-export async function printEstimate(
-    modelName: string,
-    req: MediaRequest,
-    known?: MediaModel,
-) {
-    const model = known ?? (await resolveMediaModel(modelName));
+export async function printEstimate(modelName: string, req: MediaRequest) {
+    const model = await resolveMediaModel(modelName);
     if (!model)
         fail(
             `Unknown ${req.kind} model: ${modelName}. Run: polli models --type ${req.kind}`,
         );
+    // Generation leaves per-model duration rules to the API. An estimate has
+    // no such round trip, so don't quote a price for a duration that would be
+    // rejected — we already have the model here, at no extra request.
+    if (req.kind === "video" && req.duration !== undefined) {
+        const rejected = durationRejection(model as MediaModel, req.duration);
+        if (rejected) fail(rejected);
+    }
     const { lines, unpriced, total } = estimateMediaCost(
         model as MediaModel,
         req,

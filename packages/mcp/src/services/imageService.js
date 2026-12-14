@@ -188,9 +188,7 @@ const videoParamsSchema = {
         .min(1)
         .max(120)
         .optional()
-        .describe(
-            "Video duration in seconds (integer 1–120). Omit to use the model default; Gen may still apply model-specific limits.",
-        ),
+        .describe("Video duration in seconds"),
     aspectRatio: z
         .string()
         .optional()

@@ -22,23 +22,36 @@ test("generateImage still accepts standard and hd", () => {
     }
 });
 
-test("generateVideo accepts omitted duration and integer bounds", () => {
-    assert.equal(videoSchema.parse({ prompt: "a bee" }).duration, undefined);
-    assert.equal(
-        videoSchema.parse({ prompt: "a bee", duration: 1 }).duration,
-        1,
-    );
-    assert.equal(
-        videoSchema.parse({ prompt: "a bee", duration: 120 }).duration,
-        120,
-    );
+test("generateVideo accepts omitted duration and Gen's integer 1–120 bounds", () => {
+    const omitted = videoSchema.safeParse({ prompt: "a bee" });
+    assert.equal(omitted.success, true);
+    assert.equal(omitted.data.duration, undefined);
+
+    for (const duration of [1, 60, 120]) {
+        const parsed = videoSchema.safeParse({ prompt: "a bee", duration });
+        assert.equal(parsed.success, true, `expected duration ${duration}`);
+        assert.equal(parsed.data.duration, duration);
+    }
 });
 
 test("generateVideo rejects durations outside Gen's integer 1–120 range", () => {
-    for (const duration of [-1, 0, 0.5, 121, 120.5, Number.NaN]) {
-        assert.throws(
-            () => videoSchema.parse({ prompt: "a bee", duration }),
-            (error) => error instanceof z.ZodError,
+    for (const duration of [
+        -1,
+        0,
+        0.5,
+        121,
+        120.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        null,
+        "5",
+        true,
+    ]) {
+        const parsed = videoSchema.safeParse({ prompt: "a bee", duration });
+        assert.equal(
+            parsed.success,
+            false,
+            `expected reject for ${String(duration)}`,
         );
     }
 });

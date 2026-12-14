@@ -1,3 +1,4 @@
+import { getCurrentAuthEndpointContext } from "@better-auth/core/context";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import {
     authAdditionalFields,
@@ -80,7 +81,6 @@ export function createAuth(
     env: Cloudflare.Env,
     ctx?: ExecutionContext,
     onError?: (message: string) => void,
-    silentStaging = false,
 ) {
     const db = drizzle(env.DB);
     const isolatedStaging =
@@ -169,8 +169,18 @@ export function createAuth(
         loginPage: "/app/sign-in",
         selectAccount: {
             page: "/app/sign-in",
-            // The silent staging check still goes through postLogin and UserInfo.
-            shouldRedirect: () => !silentStaging,
+            // Better Auth has validated the client, callback and PKCE here.
+            // Silent access still goes through postLogin and UserInfo.
+            shouldRedirect: () => {
+                const { method, query } = getCurrentAuthEndpointContext();
+                return (
+                    method !== "GET" ||
+                    query?.prompt !== "none" ||
+                    query.client_id !== STAGING_GATE.clientId ||
+                    query.redirect_uri !==
+                        `${STAGING_GATE.origin}/auth/callback`
+                );
+            },
         },
         // The registered OAuth clients are internal. A GitHub session can
         // still use the public product, but cannot continue to these apps.

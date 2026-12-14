@@ -1,7 +1,9 @@
+import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import {
     isPrepaidKey,
+    isSignInKey,
     PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
@@ -67,7 +69,7 @@ function requestForMcp(
     headers.delete("cookie");
     headers.delete(MCP_USER_ID_HEADER);
     headers.delete(MCP_USER_GITHUB_HEADER);
-    if (server.userScoped) {
+    if (server.permission) {
         // Each agent gets its own state on the account, apart from the
         // account owner's.
         headers.set(
@@ -334,6 +336,15 @@ export const mcpRoutes = new Hono<Env>()
             throw new HTTPException(403, {
                 message: `Agents can't use ${server.name}`,
             });
+        }
+        // An app the user signed in to needs their consent for their own
+        // accounts and files. Agent runs get their own Computer.
+        if (
+            server.permission &&
+            !c.var.auth.agentRun &&
+            isSignInKey(c.var.auth.apiKey)
+        ) {
+            requireAccountPermission(c, server.permission);
         }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.

@@ -352,6 +352,65 @@ describe("Account Key Management API", () => {
             expect(grandchild.permissions?.account ?? []).not.toContain("keys");
         });
 
+        test("should mark keys created by a sign-in key, across generations", async ({
+            accountToken,
+        }) => {
+            const createWith = async (bearer: string, name: string) => {
+                await expireKeyCreationCooldown();
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${bearer}`,
+                        },
+                        body: JSON.stringify({
+                            name,
+                            accountPermissions: ["keys"],
+                        }),
+                    },
+                );
+                expect(response.status).toBe(200);
+                return (await response.json()) as {
+                    key: string;
+                    metadata: Record<string, unknown>;
+                };
+            };
+            const signIn = await createApiKeyViaApi(accountToken, {
+                name: "sign-in",
+                accountPermissions: ["keys"],
+            });
+            const db = drizzle(env.DB, { schema });
+            const row = await db.query.apikey.findFirst({
+                where: eq(schema.apikey.id, signIn.id),
+            });
+            await db
+                .update(schema.apikey)
+                .set({
+                    metadata: JSON.stringify({
+                        ...JSON.parse(row?.metadata ?? "{}"),
+                        createdVia: "redirect-auth",
+                    }),
+                })
+                .where(eq(schema.apikey.id, signIn.id));
+
+            const child = await createWith(signIn.key, "sign-in-child");
+            expect(child.metadata.fromSignIn).toBe(true);
+            const grandchild = await createWith(
+                child.key,
+                "sign-in-grandchild",
+            );
+            expect(grandchild.metadata.fromSignIn).toBe(true);
+
+            const owner = await createApiKeyViaApi(accountToken, {
+                name: "owner",
+                accountPermissions: ["keys"],
+            });
+            const ownerChild = await createWith(owner.key, "owner-child");
+            expect(ownerChild.metadata.fromSignIn).toBeUndefined();
+        });
+
         test("should keep keys created by a quest-only key quest-only", async ({
             accountToken,
         }) => {

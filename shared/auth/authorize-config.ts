@@ -79,12 +79,17 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  * - `keys`: account admin; create, list, and revoke API keys, plus My Models
  *   access where enabled.
  * - `machines`: create and run hosted sandboxes.
+ * - `computer`: run commands and read or modify files on the user's private
+ *   Computer.
+ * - `connectors`: act on the user's connected accounts (Gmail, GitHub, Slack).
  */
 export const CONSENT_PERMISSIONS = [
     "profile",
     "usage",
     "keys",
     "machines",
+    "computer",
+    "connectors",
 ] as const;
 
 export type ConsentPermission = (typeof CONSENT_PERMISSIONS)[number];
@@ -120,10 +125,16 @@ export function sanitizeAuthorizeAccountPermissions(
 }
 
 /**
- * Most people click "Allow" without reading, so a link can request `keys` and
- * `machines` but never tick them: the user has to grant those on purpose.
+ * Most people click "Allow" without reading, so a link can request `keys`,
+ * `machines`, `computer` and `connectors` but never tick them: the user has to
+ * grant those on purpose.
  */
-const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = ["keys", "machines"];
+const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = [
+    "keys",
+    "machines",
+    "computer",
+    "connectors",
+];
 
 /** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(

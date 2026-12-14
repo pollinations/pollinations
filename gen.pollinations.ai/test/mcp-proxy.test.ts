@@ -8,6 +8,7 @@ import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { apikey as apikeyTable } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
@@ -21,6 +22,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, onTestFinished } from "vitest";
 import worker from "../src/index.ts";
@@ -902,6 +904,89 @@ test("gives each agent its own Computer on the account, kept across runs", async
         await computerFor(await runOf("community/owner/agent-two")),
     ).not.toBe(agentOne);
     expect(await computerFor(parent.key)).not.toBe(agentOne);
+});
+
+// A website the user signed in to gets generation; their Computer and
+// connected accounts need consent, also for keys such a key creates.
+test.for([
+    ["composio", "connectors"],
+    ["computer", "computer"],
+])(
+    "asks a key an app got at sign-in for consent to %s",
+    async ([serverId, permission]) => {
+        const callWith = async (
+            createdVia: string,
+            { granted = false, child = false } = {},
+        ) => {
+            const { id, key, userId } = await createTestApiKey({
+                user: { packBalance: 1 },
+                createdVia,
+                accountPermissions: granted ? [permission] : undefined,
+            });
+            if (child) {
+                // Enter marks keys a sign-in key creates.
+                await drizzle(env.DB)
+                    .update(apikeyTable)
+                    .set({
+                        metadata: JSON.stringify({
+                            createdVia,
+                            fromSignIn: true,
+                        }),
+                    })
+                    .where(eq(apikeyTable.id, id));
+            }
+            const response = await SELF.fetch(
+                `https://gen.pollinations.ai/mcp/${serverId}`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(MCP_REQUEST),
+                },
+            );
+            const text = await response.text();
+            if (response.status === 403) {
+                expect(text).toContain(`account:${permission}`);
+                expect(text).toContain("/grant");
+                expect(text).not.toContain(userId);
+            }
+            return response.status;
+        };
+
+        expect(await callWith("redirect-auth")).toBe(403);
+        expect(await callWith("api", { child: true })).toBe(403);
+        expect(await callWith("redirect-auth", { granted: true })).toBe(200);
+        expect(await callWith("api", { child: true, granted: true })).toBe(200);
+        expect(await callWith("dashboard")).toBe(200);
+        expect(await callWith("api")).toBe(200);
+    },
+);
+
+test("lets an agent run under a sign-in key use its own Computer", async () => {
+    const parent = await createTestApiKey({
+        user: { packBalance: 1 },
+        createdVia: "redirect-auth",
+    });
+    const run = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: parent.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent",
+    });
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/computer",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${run}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+    expect(response.status).toBe(200);
 });
 
 // The dashboard calls gen with its session token only for sandboxes.

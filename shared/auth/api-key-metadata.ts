@@ -10,6 +10,17 @@ export function isPrepaidKey(
 export const PREPAID_KEY_REFUSAL =
     "x402 prepaid keys can only generate text, images, audio and video through gen.pollinations.ai. Sign in at https://enter.pollinations.ai and create a key there for media uploads, MCP servers, Realtime and account features.";
 
+// A key a user gave an app at sign-in, or a key such a key created (Enter
+// marks those fromSignIn).
+export function isSignInKey(
+    apiKey: { metadata?: Record<string, unknown> } | undefined,
+): boolean {
+    return (
+        apiKey?.metadata?.createdVia === "redirect-auth" ||
+        apiKey?.metadata?.fromSignIn === true
+    );
+}
+
 export function parseMetadata(
     raw: string | null | undefined,
 ): Record<string, unknown> {

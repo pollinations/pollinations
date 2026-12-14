@@ -171,12 +171,19 @@ describe("getAuthorizeInitialPermissions", () => {
         });
     });
 
-    // A link can ask for key management or sandboxes, but the user must tick
-    // them: people tend to click "Allow" without reading.
-    it("leaves keys and machines unticked when a link requests them", () => {
+    // A link can ask for key management, sandboxes, the Computer or
+    // connected accounts, but the user must tick them: people tend to click
+    // "Allow" without reading.
+    it("leaves keys, machines, computer and connectors unticked when a link requests them", () => {
         expect(
             getAuthorizeInitialPermissions({
-                permissions: ["usage", "keys", "machines"],
+                permissions: [
+                    "usage",
+                    "keys",
+                    "machines",
+                    "computer",
+                    "connectors",
+                ],
             }).accountPermissions,
         ).toEqual(["usage"]);
         expect(

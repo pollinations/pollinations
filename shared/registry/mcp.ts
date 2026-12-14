@@ -1,3 +1,4 @@
+import type { ConsentPermission } from "../auth/authorize-config.ts";
 import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 import {
     type BillingRateDefinition,
@@ -39,7 +40,11 @@ type McpServerDefinitionBase = {
     forwardAuthorization?: true;
     binding: McpBindingName;
     pricing: McpPricingDefinition;
-    userScoped?: boolean;
+    /**
+     * Acts on the user's own state: gets their id, and a key the user gave an
+     * app at sign-in needs this account scope.
+     */
+    permission?: ConsentPermission;
     /** Agents run code their author wrote, so their run tokens are refused. */
     agents?: false;
     accountPath?: string;
@@ -304,7 +309,7 @@ export const MCP_SERVERS = [
         priceMultiplier: COMPOSIO_TOOL_CALL_PRICE / COMPOSIO_TOOL_CALL_COST,
         billing: "usage_receipt",
         provider: "composio",
-        userScoped: true,
+        permission: "connectors",
         agents: false,
         accountPath: "/account#connectors",
         pricing: COMPOSIO_MCP_PRICING,
@@ -321,7 +326,7 @@ export const MCP_SERVERS = [
         priceMultiplier: COMPUTER_TOOL_CALL_PRICE / COMPUTER_TOOL_CALL_COST,
         billing: "usage_receipt",
         provider: "cloudflare",
-        userScoped: true,
+        permission: "computer",
         pricing: COMPUTER_MCP_PRICING,
     },
     {

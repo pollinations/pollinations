@@ -575,6 +575,8 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+    /** Output format for voice-changer. Default: "mp3" */
+    responseFormat?: "mp3" | "opus" | "aac" | "wav" | "pcm";
 }
 
 /** Multipart options for the stem separation endpoint. */

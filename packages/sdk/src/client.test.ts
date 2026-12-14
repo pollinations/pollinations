@@ -603,6 +603,7 @@ describe("audio inputs", () => {
                 operation,
                 model: "catalog-model",
                 voice: "alloy",
+                responseFormat: "wav",
             });
             const [url, init] = fetchMock.mock.calls[0];
             expect(url).toBe(`https://example.test/v1/audio/${operation}`);
@@ -611,6 +612,9 @@ describe("audio inputs", () => {
             expect(init.body.get("model")).toBe("catalog-model");
             expect(init.body.get("voice")).toBe(
                 operation === "voice-changer" ? "alloy" : null,
+            );
+            expect(init.body.get("response_format")).toBe(
+                operation === "voice-changer" ? "wav" : null,
             );
             const uploaded = init.body.get("audio") as File;
             expect(uploaded.name).toBe("sample.wav");

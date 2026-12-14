@@ -241,6 +241,18 @@ export async function generateVideo(
  */
 export async function generateText(
     prompt: string,
+    options: TextGenerateOptions & { raw: true },
+): Promise<ChatResponseExt>;
+export async function generateText(
+    prompt: string,
+    options?: TextGenerateOptions & { raw?: false },
+): Promise<string>;
+export async function generateText(
+    prompt: string,
+    options?: TextOptionsWithRaw,
+): Promise<string | ChatResponseExt>;
+export async function generateText(
+    prompt: string,
     options?: TextOptionsWithRaw,
 ): Promise<string | ChatResponseExt> {
     const { raw = false, ...textOptions } = options || {};

@@ -449,18 +449,21 @@ Defaults are applied by the API; the SDK sends only options you provide.
 
 ## Image Editing
 
+Choose a model that accepts reference images. FLUX.2 Klein 4B supports both single- and multiple-image edits.
+
 ```javascript
 import { editImage } from '@pollinations/sdk';
 
 const result = await editImage('Make the sky purple', {
   image: 'https://example.com/photo.jpg',
-  model: 'black-forest-labs/flux.1-schnell',
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 await result.saveToFile('edited.png');
 
 // Multiple source images
 const result2 = await editImage('Combine these two scenes', {
   image: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 ```
 

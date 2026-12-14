@@ -553,10 +553,7 @@ async function fetchGen(
 // The account API is bearer-only: the dashboard calls it with a short-lived
 // session token, signed here for the user.
 async function sessionAuthorization(userId: string): Promise<string> {
-    return `Bearer ${await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    })}`;
+    return `Bearer ${await signSessionToken(env, userId)}`;
 }
 
 async function expectCommunityChatRequest(
@@ -4018,19 +4015,24 @@ fixtureTest(
                 "private, no-store",
             );
         }
-        const { key: fundedCallerKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
+        const { key: fundedCallerKey, userId: fundedId } =
+            await createTestApiKey({
+                user: { tierBalance: 0.001, packBalance: 0 },
+            });
         const freePublicResponse = await callFreePublicModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
         });
         expect(privateModelFlags().at(-1)).toBe(false);
+        expect(await getUserBalance(db, fundedId)).toMatchObject({
+            tierBalance: 0.001,
+            packBalance: 0,
+        });
         // Its charge is known to be 0, so a key with no budget left may call
         // it; a new prompt keeps the text cache out of it.
         const { key: noBudgetKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
         const noBudgetResponse = await callFreePublicModel(

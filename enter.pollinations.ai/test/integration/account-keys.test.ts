@@ -357,72 +357,46 @@ describe("Account Key Management API", () => {
         test("should mark keys created by an app sign-in key", async ({
             accountToken,
         }) => {
-            const own = await createApiKeyViaApi(accountToken, {
-                name: "own-parent",
-                accountPermissions: ["keys"],
-            });
-            const signIn = await createApiKeyViaApi(accountToken, {
-                name: "sign-in-parent",
-                accountPermissions: ["keys"],
-            });
-            const app = await createApiKeyViaApi(accountToken, {
-                name: "app",
-                type: "publishable",
-            });
-            const otherApp = await createApiKeyViaApi(accountToken, {
-                name: "other-app",
-                type: "publishable",
-            });
-            const bind = (id: string, values: object) =>
-                drizzle(env.DB, { schema })
+            const create = (bearer: string, name: string) =>
+                createApiKeyViaApi(bearer, {
+                    name,
+                    accountPermissions: ["keys"],
+                });
+            const signInAs = (id: string, appKeyId: string) =>
+                drizzle(env.DB)
                     .update(schema.apikey)
-                    .set(values)
-                    .where(eq(schema.apikey.id, id));
-            await bind(signIn.id, {
-                byopClientKeyId: app.id,
-                metadata: JSON.stringify({
-                    ...(signIn as { metadata?: object }).metadata,
-                    createdVia: "redirect-auth",
-                }),
-            });
-
-            const createWith = async (key: string, name: string) => {
-                await expireKeyCreationCooldown();
-                const response = await SELF.fetch(
-                    "http://localhost:3000/api/account/keys",
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            Authorization: `Bearer ${key}`,
-                        },
-                        body: JSON.stringify({
-                            name,
-                            accountPermissions: ["keys"],
+                    .set({
+                        byopClientKeyId: appKeyId,
+                        metadata: JSON.stringify({
+                            createdVia: "redirect-auth",
                         }),
-                    },
-                );
-                expect(response.status).toBe(200);
-                return response.json();
-            };
+                    })
+                    .where(eq(schema.apikey.id, id));
 
-            const ownChild = await createWith(own.key, "own-child");
-            expect(ownChild.metadata.originCreatedVia).toBeUndefined();
-            const child = await createWith(signIn.key, "sign-in-child");
-            expect(child.metadata).toMatchObject({
-                originCreatedVia: "redirect-auth",
-                originAppKeyId: app.id,
-            });
-            // A child that names another app at creation keeps its origin.
-            await bind(child.id, { byopClientKeyId: otherApp.id });
-            const grandchild = await createWith(
-                child.key,
-                "sign-in-grandchild",
-            );
-            expect(grandchild.metadata).toMatchObject({
-                originCreatedVia: "redirect-auth",
-                originAppKeyId: app.id,
-            });
+            const own = await create(accountToken, "own");
+            const theirs = await create(accountToken, "theirs");
+            await signInAs(theirs.id, "third-party-app");
+            const polli = await create(accountToken, "polli");
+            await signInAs(polli.id, "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0");
+
+            expect(
+                (await create(own.key, "own-child")).metadata,
+            ).not.toHaveProperty("fromThirdPartyApp");
+            const theirChild = await create(theirs.key, "their-child");
+            expect(theirChild.metadata.fromThirdPartyApp).toBe(true);
+            expect(
+                (await create(theirChild.key, "their-grandchild")).metadata
+                    .fromThirdPartyApp,
+            ).toBe(true);
+
+            const polliChild = await create(polli.key, "polli-child");
+            expect(polliChild.metadata).not.toHaveProperty("fromThirdPartyApp");
+            // polli handed this child to another app at sign-in.
+            await signInAs(polliChild.id, "third-party-app");
+            expect(
+                (await create(polliChild.key, "polli-grandchild")).metadata
+                    .fromThirdPartyApp,
+            ).toBe(true);
         });
 
         test("should keep keys created by a quest-only key quest-only", async ({

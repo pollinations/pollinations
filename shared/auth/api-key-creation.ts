@@ -40,8 +40,8 @@ type CreateApiKeyForUserInput = {
     defaultCreatedVia: string;
     createdByApiKeyId?: string;
     originAppKeyId?: string;
-    /** "redirect-auth" when an app sign-in key is among the creating keys. */
-    originCreatedVia?: string;
+    /** The creating key can't use the user's accounts and files. */
+    fromThirdPartyApp?: boolean;
 };
 
 type CreateApiKeyAuthClient = {
@@ -247,7 +247,7 @@ export async function createApiKeyForUser({
     defaultCreatedVia,
     createdByApiKeyId,
     originAppKeyId,
-    originCreatedVia,
+    fromThirdPartyApp,
 }: CreateApiKeyForUserInput) {
     const db = drizzle(dbBinding, { schema });
     const attribution = await validateClientRedirectBinding(
@@ -297,7 +297,7 @@ export async function createApiKeyForUser({
         createdVia: defaultCreatedVia,
         ...(createdByApiKeyId && { createdByApiKeyId }),
         ...(originAppKeyId && { originAppKeyId }),
-        ...(originCreatedVia && { originCreatedVia }),
+        ...(fromThirdPartyApp && { fromThirdPartyApp }),
     };
 
     const created = await authClient.api.createApiKey({

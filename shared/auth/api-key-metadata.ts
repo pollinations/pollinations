@@ -11,38 +11,34 @@ export const PREPAID_KEY_REFUSAL =
     "x402 prepaid keys can only generate text, images, audio and video through gen.pollinations.ai. Sign in at https://enter.pollinations.ai and create a key there for media uploads, MCP servers, Realtime and account features.";
 
 /** Pollinations' own apps, by App Key row id: polli CLI, Open WebUI. */
-export const FIRST_PARTY_APP_KEY_IDS: readonly string[] = [
+const FIRST_PARTY_APP_KEY_IDS: readonly unknown[] = [
     "jF3QOFUCn0ipcgRqkTU2kiSFMwZtm7v0",
     "S43dqgKr3939Is9pr2Vroe9RGohvpn9i",
 ];
 
-const isOurApp = (id: unknown) =>
-    typeof id === "string" && FIRST_PARTY_APP_KEY_IDS.includes(id);
-
-type AppBoundKey =
-    | { byopClientKeyId?: string | null; metadata?: Record<string, unknown> }
-    | undefined;
-
-// The app a key was given to. A key created by another key names its own
-// client id, so only the app it inherited counts.
-export function appKeyIdOf(apiKey: AppBoundKey): string | undefined {
-    const app = apiKey?.metadata?.createdByApiKeyId
-        ? apiKey.metadata.originAppKeyId
-        : apiKey?.byopClientKeyId;
-    return typeof app === "string" ? app : undefined;
-}
-
-// A key a user gave another app at sign-in, or a key such a key created.
-export function isThirdPartyAppKey(apiKey: AppBoundKey): boolean {
+// A key a user gave another app at sign-in, or a key such a key created
+// (Enter marks those fromThirdPartyApp).
+export function isThirdPartyAppKey(
+    apiKey:
+        | {
+              byopClientKeyId?: string | null;
+              metadata?: Record<string, unknown>;
+          }
+        | undefined,
+): boolean {
     const byop = apiKey?.byopClientKeyId;
     const meta = apiKey?.metadata ?? {};
-    const fromApp =
-        byop ||
-        meta.originAppKeyId ||
-        meta.createdVia === "redirect-auth" ||
-        meta.originCreatedVia === "redirect-auth";
-    if (!fromApp) return false;
-    return !isOurApp(appKeyIdOf(apiKey)) || (byop != null && !isOurApp(byop));
+    if (meta.fromThirdPartyApp === true) return true;
+    if (!byop && !meta.originAppKeyId && meta.createdVia !== "redirect-auth") {
+        return false;
+    }
+    // A key created by another key names its own client id, so only the
+    // app it inherited counts.
+    const app = meta.createdByApiKeyId ? meta.originAppKeyId : byop;
+    return (
+        !FIRST_PARTY_APP_KEY_IDS.includes(app) ||
+        (byop != null && !FIRST_PARTY_APP_KEY_IDS.includes(byop))
+    );
 }
 
 /** Connectors and Computer act on the user's own accounts and files. */

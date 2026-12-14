@@ -17,8 +17,8 @@ import {
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import {
-    appKeyIdOf,
     isPrepaidKey,
+    isThirdPartyAppKey,
     parseMetadata,
 } from "@shared/auth/api-key-metadata.ts";
 import {
@@ -2176,15 +2176,13 @@ export const accountRoutes = new Hono<Env>()
                 metadata,
                 defaultCreatedVia: createdVia,
                 createdByApiKeyId: c.var.auth.apiKey?.id,
-                originAppKeyId: appKeyIdOf(c.var.auth.apiKey),
-                // A key that an app sign-in key creates stays marked, so it
-                // can't reach what the sign-in key can't.
-                originCreatedVia: [
-                    c.var.auth.apiKey?.metadata?.createdVia,
-                    c.var.auth.apiKey?.metadata?.originCreatedVia,
-                ].includes("redirect-auth")
-                    ? "redirect-auth"
-                    : undefined,
+                originAppKeyId:
+                    c.var.auth.apiKey?.byopClientKeyId ??
+                    (c.var.auth.apiKey?.metadata?.originAppKeyId as
+                        | string
+                        | undefined),
+                // A key can't hand on what Gen refuses it.
+                fromThirdPartyApp: isThirdPartyAppKey(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.
                 if (callerKey && budgetTaken) {

@@ -88,6 +88,55 @@ describe("gen audio output", () => {
         }
     });
 
+    it.each([false, true])(
+        "forwards explicitly requested MP3 even though it is the default extension (timestamps: %s)",
+        async (timestamps) => {
+            setKeyOverride("sk_test");
+            vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+            const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+                const format = timestamps
+                    ? JSON.parse(String(init.body)).response_format
+                    : new URL(url).searchParams.get("response_format");
+                return format === "mp3"
+                    ? Response.json(
+                          {
+                              error: {
+                                  message: "Output format not supported.",
+                              },
+                          },
+                          { status: 400 },
+                      )
+                    : timestamps
+                      ? Response.json({ audio_base64: "AQID" })
+                      : new Response("RIFF", {
+                            headers: { "Content-Type": "audio/wav" },
+                        });
+            });
+            vi.stubGlobal("fetch", fetchMock);
+            const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+            const output = join(folder, "explicit.mp3");
+            try {
+                await expect(
+                    createAudioCommand().parseAsync(
+                        [
+                            "Hello",
+                            "--format",
+                            "mp3",
+                            "--output",
+                            output,
+                            ...(timestamps ? ["--timestamps"] : []),
+                        ],
+                        { from: "user" },
+                    ),
+                ).rejects.toThrow(ExitSignal);
+                expect(fetchMock).toHaveBeenCalledTimes(1);
+                expect(() => readFileSync(output)).toThrow(/ENOENT/);
+            } finally {
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
+
     it.each(["mp3", "opus", "aac", "flac", "wav"])(
         "uses the requested %s format for the default filename",
         async (format) => {
@@ -158,7 +207,9 @@ describe("gen audio output", () => {
                 from: "user",
             });
 
-            expect(new URL(requestUrl).searchParams.get("voice")).toBe(voice);
+            const params = new URL(requestUrl).searchParams;
+            expect(params.get("voice")).toBe(voice);
+            expect(params.has("response_format")).toBe(false);
             expect(JSON.parse(output.join("")).voice).toBe(voice ?? undefined);
         } finally {
             process.chdir(originalCwd);

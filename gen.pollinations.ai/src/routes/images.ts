@@ -483,9 +483,8 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
-        // Tracking reads image usage from headers. Left to clone the JSON
-        // below, it would hold an unread copy of the whole output, cache
-        // hits included.
+        // Tracking reads image usage from headers; it must not clone the
+        // JSON built below, which carries the whole output.
         c.var.track?.overrideResponseTracking(new Response(null, response));
         const body = c.req.valid("json" as never) as CreateImageRequest;
         const mediaLink = response.headers.get("Link");

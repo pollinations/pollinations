@@ -2,12 +2,11 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
 
-const PART_SIZE = 8 * 1024 * 1024;
-const INITIAL_BUFFER_SIZE = 64 * 1024;
-
-type UploadBody =
-    | { bytes: Uint8Array; temporaryKey?: never }
-    | { temporaryKey: string; bytes?: never };
+import {
+    multipartUploadError,
+    stageFile,
+    type UploadBody,
+} from "./upload-parts.ts";
 
 export type StagedMultipartUpload = UploadBody & {
     size: number;
@@ -16,83 +15,6 @@ export type StagedMultipartUpload = UploadBody & {
     requestedId?: string;
     rawTags: string[];
 };
-
-export function multipartUploadError(status: 400 | 413, message: string) {
-    return Object.assign(new Error(message), { status });
-}
-
-async function stageFile(
-    file: Readable,
-    bucket: R2Bucket,
-    maxSize: number,
-): Promise<{ size: number } & UploadBody> {
-    let part = new Uint8Array(INITIAL_BUFFER_SIZE);
-    let partSize = 0;
-    let size = 0;
-    let upload: R2MultipartUpload | undefined;
-    const uploadedParts: R2UploadedPart[] = [];
-    const temporaryKey = `pending/${crypto.randomUUID()}`;
-
-    try {
-        for await (const chunk of file) {
-            const bytes = chunk as Uint8Array;
-            size += bytes.byteLength;
-            if (size > maxSize) {
-                throw multipartUploadError(
-                    413,
-                    `File too large. Max size: ${maxSize / 1024 / 1024}MB`,
-                );
-            }
-
-            let offset = 0;
-            while (offset < bytes.byteLength) {
-                if (partSize === PART_SIZE) {
-                    upload ??= await bucket.createMultipartUpload(temporaryKey);
-                    uploadedParts.push(
-                        await upload.uploadPart(uploadedParts.length + 1, part),
-                    );
-                    part = new Uint8Array(INITIAL_BUFFER_SIZE);
-                    partSize = 0;
-                }
-                const length = Math.min(
-                    PART_SIZE - partSize,
-                    bytes.byteLength - offset,
-                );
-                if (part.length < partSize + length) {
-                    const next = new Uint8Array(
-                        Math.min(
-                            PART_SIZE,
-                            Math.max(part.length * 2, partSize + length),
-                        ),
-                    );
-                    next.set(part.subarray(0, partSize));
-                    part = next;
-                }
-                part.set(bytes.subarray(offset, offset + length), partSize);
-                partSize += length;
-                offset += length;
-            }
-        }
-
-        if (size === 0) throw multipartUploadError(400, "Empty file");
-        if (!upload) return { size, bytes: part.slice(0, partSize) };
-
-        if (partSize > 0) {
-            uploadedParts.push(
-                await upload.uploadPart(
-                    uploadedParts.length + 1,
-                    part.subarray(0, partSize),
-                ),
-            );
-        }
-        await upload.complete(uploadedParts);
-        return { size, temporaryKey };
-    } catch (error) {
-        if (upload) await upload.abort().catch(() => {});
-        await bucket.delete(temporaryKey).catch(() => {});
-        throw error;
-    }
-}
 
 /** Parse the same one-request FormData API without retaining the file in memory. */
 export async function stageMultipartUpload(

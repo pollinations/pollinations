@@ -1,12 +1,13 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const AZURE_MODEL = "lightricks/ltx-2.5-pro:azure";
 type LtxResult = { video?: { url?: string; duration?: number } };
@@ -14,7 +15,7 @@ type LtxResult = { video?: { url?: string; duration?: number } };
 export async function callLtxVideo(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const [start, end] = params.image;
     const duration = params.duration ?? 6;
     const resolution = params.resolution ?? "720p";
@@ -94,8 +95,7 @@ export async function callLtxVideo(
         "Failed to download LTX Pro video",
     );
     return {
-        buffer: Buffer.from(await video.arrayBuffer()),
-        mimeType: "video/mp4",
+        ...videoBody(video),
         durationSeconds: seconds,
         trackingData: {
             actualModel: params.model,

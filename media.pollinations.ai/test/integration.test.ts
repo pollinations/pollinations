@@ -475,6 +475,32 @@ describe("media.pollinations.ai", () => {
         await waitOnExecutionContext(ctx);
     });
 
+    it("keeps the previous generation when a later multipart write breaks", async () => {
+        const id = "a".repeat(64);
+        const ctx = createExecutionContext();
+        const storage = new MediaUpload(ctx, env);
+        await storage.put(id, new Response(TINY_PNG));
+        const multipart = vi.spyOn(env.MEDIA_BUCKET, "createMultipartUpload");
+        let chunks = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (++chunks <= 10)
+                    controller.enqueue(new Uint8Array(1024 * 1024));
+                else controller.error(new Error("Interrupted upload"));
+            },
+        });
+        try {
+            await expect(storage.put(id, new Response(body))).rejects.toThrow(
+                "Interrupted upload",
+            );
+            expect(multipart).toHaveBeenCalledOnce();
+            expect(await (await storage.get(id))?.bytes()).toEqual(TINY_PNG);
+        } finally {
+            multipart.mockRestore();
+            await waitOnExecutionContext(ctx);
+        }
+    });
+
     it.each([
         ["10043", 3],
         ["10012", 1],

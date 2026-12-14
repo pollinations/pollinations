@@ -1,7 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
@@ -9,6 +9,7 @@ import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:kling:ops");
 
@@ -148,7 +149,7 @@ export async function callKlingVideoAPI(
     model:
         | KlingModel
         | "kwaivgi/kling-v3.0-pro:azure" = "kwaivgi/kling-v3.0-std",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const isFlash = model === "kwaivgi/kling-v4.0-flash";
     const generateAudio = !isFlash && safeParams.audio === true;
@@ -237,7 +238,7 @@ export async function callKlingVideoAPI(
     });
 
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        ...videoBody(videoResponse),
         mimeType:
             result.video.content_type ||
             videoResponse.headers.get("content-type") ||

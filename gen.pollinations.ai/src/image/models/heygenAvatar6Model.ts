@@ -1,11 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { rejectVideoDownload, videoBody } from "../utils/videoBody.ts";
 import { generateOpenRouterVideo } from "./openRouterVideoModel.ts";
 
 const STANDARD = "heygen/heygen-avatar-6";
@@ -52,7 +53,7 @@ export function buildHeygenAvatarRequest(prompt: string, params: ImageParams) {
 export async function callHeygenAvatar6(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const request = buildHeygenAvatarRequest(prompt, params);
     const model = IMAGE_SERVICES[request.openrouter.model];
     const rate =
@@ -61,7 +62,7 @@ export async function callHeygenAvatar6(
             : model.cost.completionVideoSeconds;
     if (!rate) throw new Error("Missing Avatar 6 rate");
     if (params.model === `${request.openrouter.model}:openrouter`) {
-        const { buffer, providerCost } = await generateOpenRouterVideo(
+        const { response, providerCost } = await generateOpenRouterVideo(
             request.openrouter,
             25 * 60 * 1000,
         );
@@ -70,15 +71,15 @@ export async function callHeygenAvatar6(
             !Number.isFinite(providerCost) ||
             providerCost <= 0
         ) {
-            throw UpstreamError.fromProvider(502, {
-                message:
-                    "OpenRouter Avatar 6 cost receipt is missing or invalid",
-            });
+            // Streaming opened the download before this check.
+            rejectVideoDownload(
+                response,
+                "OpenRouter Avatar 6 cost receipt is missing or invalid",
+            );
         }
         const seconds = providerCost / rate;
         return {
-            buffer,
-            mimeType: "video/mp4",
+            ...videoBody(response),
             durationSeconds: seconds,
             trackingData: {
                 actualModel: params.model,
@@ -116,7 +117,7 @@ export async function callHeygenAvatar6(
                 ? payload.video.duration
                 : (units * unitCost) / rate;
         return {
-            buffer: Buffer.from(await downloaded.arrayBuffer()),
+            ...videoBody(downloaded),
             mimeType:
                 payload.video.content_type ||
                 downloaded.headers.get("content-type") ||

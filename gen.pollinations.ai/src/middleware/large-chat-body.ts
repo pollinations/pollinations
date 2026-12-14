@@ -209,37 +209,44 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const stream = c.req.raw.body;
     if (!stream) return next();
 
-    const user = c.var.auth.requireUser();
-    if (c.var.auth.agentRun) {
-        throw new HTTPException(403, {
-            message:
-                "Large inline media offload requires a secret (sk_) API key",
-        });
-    }
-    const allowedModels = c.var.auth.apiKey?.permissions?.models;
-    if (Array.isArray(allowedModels) && allowedModels.length === 0) {
-        throw new HTTPException(403, {
-            message:
-                "API key has no model permissions for large inline media offload",
-        });
-    }
-    const keyBudget = c.var.auth.apiKey?.pollenBalance;
-    if (typeof keyBudget === "number" && keyBudget <= 0) {
-        throw new HTTPException(402, {
-            message: "API key pollen budget is exhausted",
-        });
-    }
-    const userBalance = await c.var.balance.getBalance(user.id);
-    const availableBalance = c.var.auth.apiKey?.questPollenOnly
-        ? userBalance.tierBalance
-        : userBalance.tierBalance + userBalance.packBalance;
-    if (!Number.isFinite(availableBalance) || availableBalance <= 0) {
-        throw new HTTPException(402, {
-            message: "Insufficient balance for large inline media offload",
-        });
-    }
+    let authorizedUser: { id: string } | null = null;
+    const ensureOffloadAuthorized = async () => {
+        if (authorizedUser) return authorizedUser;
+        const user = c.var.auth.requireUser();
+        if (c.var.auth.agentRun) {
+            throw new HTTPException(403, {
+                message:
+                    "Large inline media offload requires a secret (sk_) API key",
+            });
+        }
+        const allowedModels = c.var.auth.apiKey?.permissions?.models;
+        if (Array.isArray(allowedModels) && allowedModels.length === 0) {
+            throw new HTTPException(403, {
+                message:
+                    "API key has no model permissions for large inline media offload",
+            });
+        }
+        const keyBudget = c.var.auth.apiKey?.pollenBalance;
+        if (typeof keyBudget === "number" && keyBudget <= 0) {
+            throw new HTTPException(402, {
+                message: "API key pollen budget is exhausted",
+            });
+        }
+        const userBalance = await c.var.balance.getBalance(user.id);
+        const availableBalance = c.var.auth.apiKey?.questPollenOnly
+            ? userBalance.tierBalance
+            : userBalance.tierBalance + userBalance.packBalance;
+        if (!Number.isFinite(availableBalance) || availableBalance <= 0) {
+            throw new HTTPException(402, {
+                message: "Insufficient balance for large inline media offload",
+            });
+        }
+        authorizedUser = user;
+        return user;
+    };
 
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
+        const user = await ensureOffloadAuthorized();
         // An app's key keeps its inputs apart from the account's other apps.
         const appKeyId = c.var.auth.apiKey?.byopClientKeyId ?? null;
         const match =

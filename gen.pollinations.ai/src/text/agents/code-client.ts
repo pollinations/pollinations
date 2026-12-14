@@ -1,7 +1,6 @@
 import type { CodeAgentCommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
-import { limitCommunityTextBody } from "../communityEndpoint.js";
 import type { DirectResponsesTarget } from "../responses/client.ts";
 
 type CodeAgentResponsesClient = {
@@ -49,14 +48,12 @@ export function createCodeAgentResponsesClient(
     };
     // Credentials belong only in the trusted outbound context, never the user
     // isolate. Both Chat and Responses dispatch a JSON request here.
-    const fetcher: typeof fetch = async (input, init) =>
-        limitCommunityTextBody(
-            await worker.fetch(
-                new Request(input, {
-                    ...init,
-                    headers: { "Content-Type": "application/json" },
-                }),
-            ),
+    const fetcher: typeof fetch = (input, init) =>
+        worker.fetch(
+            new Request(input, {
+                ...init,
+                headers: { "Content-Type": "application/json" },
+            }),
         );
     return { fetcher, target };
 }

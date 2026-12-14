@@ -125,6 +125,7 @@ import {
     communityEndpointFetch,
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
+import { generateTextPortkey } from "../src/text/generateTextPortkey.ts";
 import {
     resetGenerationModelRegistryCache,
     startCatalogInterval,
@@ -774,31 +775,6 @@ describe("community text header deadline", () => {
         await expect(response.text()).resolves.toBe("data: token\n\n");
         caller.abort();
         expect(signal?.aborted).toBe(true);
-    });
-
-    it("fails a body over the response cap and cancels the upstream", async () => {
-        let sent = 0;
-        let cancelled = false;
-        const chunk = new Uint8Array(1024 * 1024);
-        const body = new ReadableStream<Uint8Array>({
-            pull(controller) {
-                if (sent > MAX_COMMUNITY_MEDIA_RESPONSE_BYTES) {
-                    controller.close();
-                    return;
-                }
-                sent += chunk.byteLength;
-                controller.enqueue(chunk);
-            },
-            cancel() {
-                cancelled = true;
-            },
-        });
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
-        const response = await communityEndpointFetch("https://provider.test");
-        await expect(response.text()).rejects.toThrow(
-            "Community endpoint response is too large",
-        );
-        expect(cancelled).toBe(true);
     });
 });
 
@@ -2792,6 +2768,66 @@ describe("community endpoint helpers", () => {
         });
         expect(context.modelDef).toBe(modelDefinition);
         expect(context).not.toHaveProperty("messages");
+    });
+
+    it("fails a community answer read whole once it outgrows the JSON cap", async () => {
+        const secret = "test-secret";
+        const endpoint: CommunityEndpointRuntime = {
+            type: "proxy",
+            id: "community-endpoint-id",
+            ownerUserId: "owner-id",
+            modelId: "voodoohop/openai",
+            name: "openai",
+            title: "OpenAI",
+            description: null,
+            modality: "text",
+            imagePricing: "request",
+            inputModalities: null,
+            baseUrl: "https://api.example.com/v1/chat/completions",
+            api: "chat_completions",
+            upstreamModel: "gpt-4.1-mini",
+            visibility: "public",
+            paidOnly: false,
+            perUserRpm: null,
+            fallbacks: [],
+            bearerTokenCiphertext: await encryptSecret("sk_saved", secret),
+            ...communityEndpointPrices({ promptTextPrice: 0.1 }),
+        };
+        const modelDefinition = communityModelDefinition(endpoint);
+        const requestData = {
+            model: endpoint.modelId,
+            messages: [{ role: "user", content: "hi" }],
+        };
+        const context = await communityEndpointGatewayContext({
+            endpoint,
+            modelDefinition,
+            requestData,
+            secret,
+            portkeyGatewayUrl: "https://portkey.test",
+            userApiKey: "sk_user_key",
+            parentRequestId: "parent-request-id",
+        });
+        // 3 MiB: over the cap for an answer read whole, under the stream cap.
+        let sent = 0;
+        let cancelled = false;
+        const body = new ReadableStream<Uint8Array>(
+            {
+                pull(controller) {
+                    if (sent++ === 3) return controller.close();
+                    controller.enqueue(new Uint8Array(1024 * 1024).fill(32));
+                },
+                cancel() {
+                    cancelled = true;
+                },
+            },
+            { highWaterMark: 0 },
+        );
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+
+        await expect(
+            generateTextPortkey(requestData.messages, context),
+        ).rejects.toThrow("Community endpoint response is too large");
+        await vi.waitFor(() => expect(cancelled).toBe(true));
     });
 
     describe("endpoint agents", () => {

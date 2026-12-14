@@ -30,6 +30,7 @@ import { requireChatStreamUsage } from "../chat/usage.js";
 import {
     communityEndpointFetch,
     communityEndpointModelConfig,
+    limitCommunityBody,
 } from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
@@ -110,6 +111,7 @@ function directResponsesCandidates(
 async function responsesClientForAttempt(
     c: ResponsesContext,
     attempt: DirectResponsesCandidate,
+    stream: boolean,
 ): Promise<{ target: DirectResponsesTarget; fetcher?: typeof fetch }> {
     if (attempt.responsesTarget) return { target: attempt.responsesTarget };
     const endpoint = attempt.communityEndpoint;
@@ -130,9 +132,14 @@ async function responsesClientForAttempt(
         if (typeof apiKey !== "string" || !apiKey) {
             throw new Error("Managed agent request has no agent run token");
         }
-        return endpoint.type === "prompt_agent"
-            ? createPromptAgentResponsesClient(c, endpoint, apiKey)
-            : createCodeAgentResponsesClient(c, endpoint, apiKey);
+        const client =
+            endpoint.type === "prompt_agent"
+                ? await createPromptAgentResponsesClient(c, endpoint, apiKey)
+                : createCodeAgentResponsesClient(c, endpoint, apiKey);
+        return {
+            target: client.target,
+            fetcher: limitCommunityBody(client.fetcher, stream),
+        };
     }
     const target = responsesTargetFromConfig(endpoint.upstreamModel, config);
     if (!target) {
@@ -140,7 +147,10 @@ async function responsesClientForAttempt(
             `Model ${attempt.id} does not support the stateless Responses API`,
         );
     }
-    return { target, fetcher: communityEndpointFetch };
+    return {
+        target,
+        fetcher: limitCommunityBody(communityEndpointFetch, stream),
+    };
 }
 
 /**
@@ -232,6 +242,7 @@ async function handleDirectResponse(
                 const responsesClient = await responsesClientForAttempt(
                     c,
                     attempt,
+                    request.stream === true && !buffered,
                 );
                 const result = await callDirectResponses(
                     buffered ? { ...request, stream: false } : request,

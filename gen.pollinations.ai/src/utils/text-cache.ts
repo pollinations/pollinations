@@ -264,6 +264,11 @@ export async function getCachedResponse<TEnv extends TextCacheEnv>(
     });
 }
 
+// A stream is relayed as it arrives; only its cache copy grows with its length
+// and chunk count, so an outsized stream is relayed but not cached.
+const MAX_CACHED_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_CACHED_STREAM_CHUNKS = 32_768;
+
 /**
  * Create a transform stream that captures chunks for caching
  * Works for both streaming (SSE) and non-streaming (JSON) responses
@@ -281,7 +286,10 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
         throw new Error("Cannot cache a response without a body");
     }
     const log = c.get("log");
-    let chunks: Uint8Array[] = [];
+    const streaming = response.headers
+        .get("content-type")
+        ?.includes("text/event-stream");
+    let chunks: Uint8Array[] | null = [];
     let totalSize = 0;
     let resolveWrite!: () => void;
     let rejectWrite!: (error: unknown) => void;
@@ -295,14 +303,23 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
             resolveWrite();
         },
         transform(chunk, controller) {
-            // Save a copy of the chunk for caching later
-            chunks.push(chunk.slice());
             totalSize += chunk.byteLength;
+            if (
+                streaming &&
+                chunks &&
+                (totalSize > MAX_CACHED_STREAM_BYTES ||
+                    chunks.length >= MAX_CACHED_STREAM_CHUNKS)
+            ) {
+                chunks = null;
+            }
+            // Save a copy of the chunk for caching later
+            chunks?.push(chunk.slice());
 
             // Pass the chunk through unchanged to the client
             controller.enqueue(chunk);
         },
         flush(_controller) {
+            if (!chunks) return resolveWrite();
             // This runs when the stream is complete
             log?.debug(
                 "[TEXT-CACHE] Response streaming complete ({chunks} chunks, {size} bytes)",

@@ -10,34 +10,13 @@ import {
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
 import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
-import { MAX_UPSTREAM_ERROR_BODY_BYTES, UpstreamError } from "@shared/error.ts";
+import { UpstreamError } from "@shared/error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { limitResponseBytes } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import type { RequestData, TransformOptions } from "./types.js";
 
-/**
- * Fail a publisher's response body once it outgrows what gen may buffer. Bodies
- * are read whole (JSON, errors) or kept whole by the text cache (streams).
- */
-export function limitCommunityTextBody(response: Response): Response {
-    return limitResponseBytes(
-        response,
-        response.ok
-            ? MAX_COMMUNITY_MEDIA_RESPONSE_BYTES
-            : MAX_UPSTREAM_ERROR_BODY_BYTES,
-        () =>
-            UpstreamError.fromProvider(502, {
-                message: "Community endpoint response is too large",
-            }),
-    );
-}
-
-/**
- * Bound the wait for headers and the body size of each external community
- * text attempt. Every chat, Responses, stream and error read of a community
- * text body goes through this fetcher.
- */
+/** Bound the wait for headers on each external community text attempt. */
 export const communityEndpointFetch: typeof fetch = async (input, init) => {
     const deadline = new AbortController();
     const callerSignal = init?.signal;
@@ -53,12 +32,40 @@ export const communityEndpointFetch: typeof fetch = async (input, init) => {
         );
     }, COMMUNITY_ENDPOINT_TIMEOUT_MS);
     try {
-        return limitCommunityTextBody(await fetch(input, { ...init, signal }));
+        return await fetch(input, { ...init, signal });
     } finally {
         // Once headers arrive, let the response body finish streaming.
         clearTimeout(timer);
     }
 };
+
+// JSON.parse can need ~20x a hostile body's size, so a body read whole stays
+// small; 2 MiB is twice the largest billable answer (200k completion tokens).
+const MAX_COMMUNITY_JSON_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Fail a community or agent response body once it outgrows what gen may hold.
+ * An answer or error is read whole and parsed at once; a successful stream is
+ * parsed per event and may run longer.
+ */
+export function limitCommunityBody(
+    fetcher: typeof fetch,
+    stream: boolean,
+): typeof fetch {
+    return async (input, init) => {
+        const response = await fetcher(input, init);
+        return limitResponseBytes(
+            response,
+            stream && response.ok
+                ? MAX_COMMUNITY_MEDIA_RESPONSE_BYTES
+                : MAX_COMMUNITY_JSON_BYTES,
+            () =>
+                UpstreamError.fromProvider(502, {
+                    message: "Community endpoint response is too large",
+                }),
+        );
+    };
+}
 
 /**
  * The run token a delegating endpoint authenticates with, or undefined.

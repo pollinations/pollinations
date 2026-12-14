@@ -72,6 +72,7 @@ type Threads = Record<string, AgentTurn[]>;
 // Conversations are kept for this browser tab, so a reload does not lose them.
 // Tab storage goes when the tab closes; disconnecting clears it sooner.
 const STORAGE_KEY = "play-agent-threads";
+const DRAFT_KEY = "play-agent-drafts";
 
 /** Names the account that owns the saved conversations without storing its key. */
 function ownerTag(apiKey: string) {
@@ -83,6 +84,22 @@ function ownerTag(apiKey: string) {
 
 function tabStorage() {
     return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
+}
+
+// Guest drafts survive Connect. A signed-in draft belongs to that account.
+function loadDrafts(
+    apiKey: string | null | undefined,
+): Record<string, string> | undefined {
+    try {
+        const saved = JSON.parse(tabStorage()?.getItem(DRAFT_KEY) ?? "null");
+        // Before auth hydrates, leave an account's drafts untouched.
+        if (saved?.owner && !apiKey) return;
+        if (saved?.owner && apiKey && saved.owner !== ownerTag(apiKey))
+            return {};
+        return saved?.drafts;
+    } catch {
+        return undefined;
+    }
 }
 
 /** This account's saved conversations. A reply that was still arriving when
@@ -154,10 +171,38 @@ export function useAgentChat(
     // Conversations belong to the signed-in account: they go when it changes.
     const { apiKey } = useAuthState();
     const [threads, setThreads] = useState(() => loadThreads(apiKey));
+    const [drafts, setDrafts] = useState(() => loadDrafts(apiKey));
     const [owner, setOwner] = useState(apiKey);
     if (owner !== apiKey) {
         setOwner(apiKey);
         setThreads(loadThreads(apiKey));
+        if (owner) setDrafts({});
+        else if (!drafts) setDrafts(loadDrafts(apiKey));
+    }
+    useEffect(() => {
+        if (!drafts) return;
+        try {
+            if (Object.keys(drafts).length)
+                tabStorage()?.setItem(
+                    DRAFT_KEY,
+                    JSON.stringify({
+                        owner: apiKey && ownerTag(apiKey),
+                        drafts,
+                    }),
+                );
+            else tabStorage()?.removeItem(DRAFT_KEY);
+        } catch {
+            // Keep the draft in memory when tab storage is unavailable.
+        }
+    }, [apiKey, drafts]);
+    function setDraft(value: string) {
+        if (!agent) return;
+        setDrafts((previous) => {
+            const next = { ...previous };
+            if (value) next[agent] = value;
+            else delete next[agent];
+            return next;
+        });
     }
     const signedIn = useRef(apiKey);
     useEffect(() => {
@@ -322,8 +367,11 @@ export function useAgentChat(
     return {
         turns,
         busy,
+        draft: (agent && drafts?.[agent]) || "",
+        setDraft,
         send(prompt: string, files: File[] = []) {
             if (!agent || busy) return;
+            setDraft("");
             const next: AgentTurn[] = [
                 ...turns,
                 {
@@ -348,6 +396,7 @@ export function useAgentChat(
             if (!agent) return;
             requests.current[agent]?.abort();
             delete requests.current[agent];
+            setDraft("");
             setThreads(({ [agent]: _cleared, ...rest }) => rest);
         },
     };
@@ -490,9 +539,13 @@ export function Reply({
                     intent={turn.status === "interrupted" ? "danger" : "info"}
                 >
                     <span className="flex flex-wrap items-center justify-between gap-2">
-                        {turn.status === "interrupted"
-                            ? (turn.error ?? "The reply was interrupted.")
-                            : "Reply stopped."}
+                        <span>
+                            {turn.status === "interrupted"
+                                ? (turn.error ?? "The reply was interrupted.")
+                                : "Reply stopped."}{" "}
+                            Work already completed may still be charged.
+                            {onRetry && " Retrying starts a new run."}
+                        </span>
                         {onRetry && (
                             <Button
                                 size="sm"

@@ -39,6 +39,7 @@ function Page({ agent }: { agent?: string }) {
         <Reply
             key={turn.id}
             turn={turn}
+            onRetry={chat.retry}
             renderMedia={(url) => <span data-media={url} />}
         />
     ));
@@ -69,6 +70,15 @@ async function ask(response: Response): Promise<ReactTestRenderer> {
     await act(async () => chat.send("hi"));
     await settled(() => expect(chat.busy).toBe(false));
     return renderer;
+}
+
+function stubTabStorage() {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => saved.set(key, value),
+        removeItem: (key: string) => saved.delete(key),
+    });
 }
 
 afterEach(() => {
@@ -122,14 +132,52 @@ it("keeps a conversation across tabs and clears it on disconnect", async () => {
     expect(chat.turns).toHaveLength(0);
 });
 
-it("brings a conversation back after a reload, until disconnect", async () => {
-    const saved = new Map<string, string>();
-    vi.stubGlobal("sessionStorage", {
-        getItem: (key: string) => saved.get(key) ?? null,
-        setItem: (key: string, value: string) => saved.set(key, value),
-        removeItem: (key: string) => saved.delete(key),
+it("keeps drafts per agent across Connect and clears them on send and logout", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply("Hello"));
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+        renderer = create(page(AGENT));
     });
+    await act(async () => chat.setDraft("private"));
+    await act(async () => renderer.update(page("community/test/other")));
+    expect(chat.draft).toBe("");
+    await act(async () => chat.setDraft("other"));
+    await act(async () => auth.setApiKey("sk_test"));
+    expect(chat.draft).toBe("other");
+    await act(async () => chat.send(chat.draft));
+    expect(chat.draft).toBe("");
+    await act(async () => renderer.update(page(AGENT)));
+    expect(chat.draft).toBe("private");
+    await act(async () => auth.logout());
+    expect(chat.draft).toBe("");
+});
+
+it("clears the last signed-out draft across a reload", async () => {
+    stubTabStorage();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+        renderer = create(page(AGENT));
+    });
+    await act(async () => chat.setDraft("unsent"));
+    await act(async () => renderer.unmount());
+    await act(async () => {
+        renderer = create(page(AGENT));
+    });
+    expect(chat.draft).toBe("unsent");
+    await act(async () => chat.setDraft(""));
+    await act(async () => renderer.unmount());
+    await act(async () => {
+        renderer = create(page(AGENT));
+    });
+    expect(chat.draft).toBe("");
+});
+
+it("brings a conversation back after a reload, until disconnect", async () => {
+    stubTabStorage();
     const first = await ask(reply("Hello"));
+    await act(async () => chat.setDraft("next message"));
     await act(async () => first.unmount());
 
     // A reload: a new page that reads its key after the first render.
@@ -138,6 +186,7 @@ it("brings a conversation back after a reload, until disconnect", async () => {
         reloaded = create(page(AGENT));
     });
     await act(async () => auth.setApiKey("sk_test"));
+    expect(chat.draft).toBe("next message");
     expect(chat.turns).toMatchObject([
         { prompt: "hi", status: "done", items: [{ text: "Hello" }] },
     ]);
@@ -165,8 +214,9 @@ it("stops a reply while its files are still uploading", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.spyOn(globalThis, "fetch");
     upload = () => new Promise(() => {});
+    let renderer!: ReactTestRenderer;
     await act(async () => {
-        create(page(AGENT));
+        renderer = create(page(AGENT));
     });
     await act(async () => auth.setApiKey("sk_test"));
     await act(async () =>
@@ -175,16 +225,14 @@ it("stops a reply while its files are still uploading", async () => {
     expect(chat.busy).toBe(true);
     await act(async () => chat.stop());
     await settled(() => expect(chat.turns[0].status).toBe("stopped"));
+    const rendered = JSON.stringify(renderer.toJSON());
+    expect(rendered).toContain("Work already completed may still be charged.");
+    expect(rendered).toContain("Retrying starts a new run.");
     expect(fetch).not.toHaveBeenCalled();
 });
 
 it("leaves out a turn whose files were still uploading at reload", async () => {
-    const saved = new Map<string, string>();
-    vi.stubGlobal("sessionStorage", {
-        getItem: (key: string) => saved.get(key) ?? null,
-        setItem: (key: string, value: string) => saved.set(key, value),
-        removeItem: (key: string) => saved.delete(key),
-    });
+    stubTabStorage();
     const first = await ask(reply("Hello"));
     upload = () => new Promise(() => {});
     await act(async () =>

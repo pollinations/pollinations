@@ -337,7 +337,10 @@ function Transcribe() {
 user's key. Text arrives as text parts, server-run tool calls arrive as tool
 parts, with their results when the agent reports them, and
 `message.metadata.usage` holds the usage of the reply. `file` parts with an
-image media type are sent as image input. Assistant output is kept in `message.metadata.output` and sent back on
+image media type are sent as image input. For other files, upload them first
+and set `url` to a public HTTPS link. The transport rejects local non-image
+files before sending the request. Assistant output is kept in
+`message.metadata.output` and sent back on
 later turns, preserving server tool results. Stream failures become `error`
 chunks. A rejected request makes the send
 fail, which `useChat` reports as an error. Caller-run function tools are not

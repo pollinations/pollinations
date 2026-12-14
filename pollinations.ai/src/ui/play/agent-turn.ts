@@ -40,7 +40,10 @@ export type AgentTurn = {
  * sees an image but not its link, so with `linkImages` the image is followed
  * by a plain file part that gives its tools the link.
  */
-export function userParts(turn: AgentTurn, linkImages = false) {
+export function userParts(
+    turn: Pick<AgentTurn, "prompt" | "attachments">,
+    linkImages = false,
+) {
     return [
         { type: "text", text: turn.prompt },
         ...(turn.attachments ?? []).flatMap(({ url, mediaType, filename }) => [
@@ -50,6 +53,37 @@ export function userParts(turn: AgentTurn, linkImages = false) {
                 : []),
         ]),
     ];
+}
+
+/** Mirror the current turn without uploading files or disclosing local names. */
+export function agentExampleInput(
+    prompt: string,
+    files: File[],
+    linkImages: boolean,
+) {
+    if (!files.length) return prompt || "your-message-here";
+    const attachments = files.map(({ type }, index) => {
+        const filename = `${type.split("/")[0] || "file"}-${index + 1}`;
+        return {
+            mediaType: type,
+            filename,
+            url: `https://example.com/${filename}`,
+        };
+    });
+    const parts = userParts({ prompt, attachments }, linkImages);
+    const content = parts
+        .filter((part) => part.type !== "text" || prompt)
+        .map((part) => {
+            if ("text" in part) return { type: "input_text", text: part.text };
+            if (part.mediaType?.startsWith("image/"))
+                return { type: "input_image", image_url: part.url };
+            return {
+                type: "input_file",
+                file_url: part.url,
+                filename: part.filename,
+            };
+        });
+    return [{ role: "user", content }];
 }
 
 export function replyText(turn: AgentTurn): string {

@@ -1,12 +1,44 @@
 import { expect, it } from "vitest";
 import {
     type AgentItem,
+    agentExampleInput,
     finalMedia,
     replyMedia,
     toolMedia,
     userParts,
     withoutMedia,
 } from "./agent-turn";
+
+it("shows attachment placeholders in the same order as the agent request", () => {
+    const image = new File([], "private.png", { type: "image/png" });
+    const audio = new File([], "secret.mp3", { type: "audio/mpeg" });
+    const picture = {
+        type: "input_image",
+        image_url: "https://example.com/image-1",
+    };
+    expect(agentExampleInput("Describe", [image, audio], true)).toEqual([
+        {
+            role: "user",
+            content: [
+                { type: "input_text", text: "Describe" },
+                picture,
+                {
+                    type: "input_file",
+                    file_url: picture.image_url,
+                    filename: "image-1",
+                },
+                {
+                    type: "input_file",
+                    file_url: "https://example.com/audio-2",
+                    filename: "audio-2",
+                },
+            ],
+        },
+    ]);
+    expect(agentExampleInput("", [image], false)).toEqual([
+        { role: "user", content: [picture] },
+    ]);
+});
 
 it("treats only files on the media host as reply media", () => {
     const text = [

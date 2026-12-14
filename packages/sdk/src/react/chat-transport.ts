@@ -119,20 +119,26 @@ function toResponsesInput(messages: ChatMessage[]): unknown[] {
                         ...(content
                             ? [{ type: "input_text", text: content }]
                             : []),
-                        ...files.map((part) =>
-                            part.mediaType?.startsWith("image/")
-                                ? { type: "input_image", image_url: part.url }
-                                : {
-                                      type: "input_file",
-                                      // useChat attaches local files as data URLs.
-                                      ...(part.url?.startsWith("data:")
-                                          ? { file_data: part.url }
-                                          : { file_url: part.url }),
-                                      ...(part.filename
-                                          ? { filename: part.filename }
-                                          : {}),
-                                  },
-                        ),
+                        ...files.map(({ mediaType, url, filename }) => {
+                            if (mediaType?.startsWith("image/"))
+                                return { type: "input_image", image_url: url };
+                            if (
+                                !url ||
+                                !URL.canParse(url) ||
+                                new URL(url).protocol !== "https:"
+                            ) {
+                                throw new PollinationsError(
+                                    "Upload non-image attachments first and provide a public HTTPS URL.",
+                                    "INVALID_FILE_URL",
+                                    400,
+                                );
+                            }
+                            return {
+                                type: "input_file",
+                                file_url: url,
+                                ...(filename ? { filename } : {}),
+                            };
+                        }),
                     ],
                 },
             ];
@@ -450,6 +456,7 @@ export type ResponsesTransport = ReturnType<typeof createResponsesTransport>;
 
 /**
  * `useChat` transport that sends `/v1/responses` with the signed-in user's key.
+ * Non-image attachments require a public HTTPS URL. The transport does not upload files.
  * Pass `model` to choose the text model. Sends fail until the user logs in,
  * and a key change or unmount aborts the streams still in flight.
  *

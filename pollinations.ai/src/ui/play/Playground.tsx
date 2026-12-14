@@ -56,10 +56,7 @@ import {
     modalityBgVar,
     modalityTextColor,
 } from "@pollinations/ui/gen";
-import {
-    WalletKindIcon,
-    type WalletKindIconProps,
-} from "@pollinations/ui/wallet";
+import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     Fragment,
@@ -78,7 +75,6 @@ import {
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
-import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import {
@@ -89,6 +85,7 @@ import {
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
+import { agentExampleInput } from "./agent-turn";
 import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
@@ -135,6 +132,7 @@ import {
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
 import { RunAnnouncement } from "./RunAnnouncement";
+import { RunStatBadge } from "./RunStatBadge";
 import {
     fastModelsByTime,
     formatRunCost,
@@ -1024,134 +1022,6 @@ function ModelPicker({
     );
 }
 
-function RunStatBadge({
-    agentName,
-    cost,
-    time,
-    walletKind,
-    costDetail,
-    pricingHref,
-}: {
-    agentName?: string;
-    cost?: string;
-    time?: string;
-    walletKind: WalletKindIconProps["kind"];
-    costDetail: string;
-    pricingHref: string;
-}) {
-    const id = useId();
-    const panel = useRef<HTMLDivElement>(null);
-    const anchor = `--stat-${id}`;
-    const hidePanel = () => panel.current?.hidePopover();
-
-    return (
-        // Inline: it opens the sentence that the description continues.
-        <div
-            className="inline"
-            onPointerEnter={(event) => {
-                if (event.pointerType === "mouse") panel.current?.showPopover();
-            }}
-            onPointerLeave={(event) => {
-                if (
-                    event.pointerType === "mouse" &&
-                    !panel.current?.contains(document.activeElement)
-                ) {
-                    hidePanel();
-                }
-            }}
-        >
-            <button
-                type="button"
-                popoverTarget={id}
-                popoverTargetAction="show"
-                style={{ anchorName: anchor }}
-                aria-label={`${agentName ? `Typical ${agentName} run, ` : ""}Median cost ${cost ?? "unavailable"}, average time ${time ?? "unavailable"}`}
-                className="inline-flex cursor-help items-baseline gap-1 rounded-sm tabular-nums"
-            >
-                {agentName && (
-                    <span className="text-theme-text-muted">
-                        Typical {agentName} run ·
-                    </span>
-                )}
-                {cost || time ? (
-                    <>
-                        <span
-                            className={
-                                walletKind === "paid"
-                                    ? "polli-wallet-text-paid"
-                                    : "polli-wallet-text-tier"
-                            }
-                        >
-                            {cost ?? "—"}
-                        </span>
-                        <WalletKindIcon
-                            kind={walletKind}
-                            className="self-center"
-                        />
-                        <span
-                            aria-hidden="true"
-                            className="text-theme-text-muted"
-                        >
-                            ·
-                        </span>
-                        {time ?? "—"}
-                        {!agentName && (
-                            <span className="text-theme-text-muted">
-                                on average
-                            </span>
-                        )}
-                    </>
-                ) : (
-                    <>
-                        <span className="text-theme-text-muted">
-                            Measuring…
-                        </span>
-                        <WalletKindIcon
-                            kind={walletKind}
-                            className="self-center"
-                        />
-                    </>
-                )}
-            </button>
-            <div
-                ref={panel}
-                id={id}
-                popover="auto"
-                style={{ positionAnchor: anchor }}
-                className="play-stat-popover w-64 max-w-[calc(100vw-1.5rem)] space-y-2 rounded-lg bg-surface-menu px-3 py-2 text-xs text-theme-text-base shadow-lg"
-            >
-                <p>
-                    <strong>Cost.</strong>{" "}
-                    {cost || agentName
-                        ? costDetail
-                        : "No estimate available yet."}{" "}
-                    <InlineLink
-                        href={pricingHref}
-                        tone="quiet"
-                        style={{ fontWeight: "inherit" }}
-                    >
-                        Pricing
-                    </InlineLink>
-                </p>
-                <p>
-                    <strong>Time.</strong>{" "}
-                    {time
-                        ? "Average time to complete a successful request over the last 7 days."
-                        : "No estimate available yet."}{" "}
-                    <InlineLink
-                        href="https://model-monitor.pollinations.ai"
-                        onBlur={hidePanel}
-                        tone="quiet"
-                        style={{ fontWeight: "inherit" }}
-                    >
-                        Model Monitor
-                    </InlineLink>
-                </p>
-            </div>
-        </div>
-    );
-}
-
 /** Results are local blob or data URLs, so a plain download link works. */
 function ResultDownloadButton({
     result,
@@ -1807,9 +1677,20 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             : (currentModel.voices[0] ?? "");
 
     useEffect(() => {
-        lastInputs = { ...params, tab: activeCategory, voice: selectedVoice };
+        lastInputs =
+            isAgent && currentModel
+                ? { tab: activeCategory, task: task.id, model: currentModel.id }
+                : { ...params, tab: activeCategory, voice: selectedVoice };
         showInUrl(lastInputs);
-    }, [showInUrl, params, activeCategory, selectedVoice]);
+    }, [
+        showInUrl,
+        params,
+        activeCategory,
+        selectedVoice,
+        isAgent,
+        currentModel,
+        task.id,
+    ]);
 
     useEffect(() => {
         fetch(`${API_BASE_URL}/models/stats`, {
@@ -1908,13 +1789,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             : currentModel?.category !== "audio" ||
               (transcription?.prompt ??
                   currentModel.inputModalities.includes("text")));
+    const linkImages =
+        isAgent && !!currentModel && takesFileLinks(currentModel);
     const agentChat = useAgentChat(
         isAgent ? currentModel?.id : undefined,
         async (file) => {
             if (!session) throw new Error("Connect to attach images.");
             return uploadReference(session.client, file, session.referenceUrls);
         },
-        isAgent && !!currentModel && takesFileLinks(currentModel),
+        linkImages,
     );
     const promptLabel = isAgent
         ? "Message"
@@ -1943,6 +1826,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
               (media) => media !== "image" && agentKinds.includes(media),
           )
         : videoReferenceMedia;
+    const agentFiles = isAgent
+        ? [
+              ...(agentKinds.includes("image") ? referenceImages : []),
+              ...referenceQueue
+                  .filter(({ media }) => queueMedia.includes(media))
+                  .map(({ file }) => file),
+          ]
+        : [];
     const hasReferenceMedia = videoReferenceMedia.some(
         (media) => videoReferences[media].length > 0,
     );
@@ -2113,7 +2004,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             : isAgent && currentModel
               ? {
                     model: currentModel.id,
-                    input: prompt.trim() || "your-message-here",
+                    input: agentExampleInput(
+                        agentChat.draft.trim(),
+                        agentFiles,
+                        linkImages,
+                    ),
                     stream: true,
                 }
               : decisionRequest;
@@ -2269,6 +2164,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         setAudioFiles((files) =>
             audioFilesForModelSwitch(files, task.id, model.inputModalities),
         );
+        if (isAgent) setReferenceImages([]);
         setReferenceQueue([]);
     }
 
@@ -2529,10 +2425,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           )
         : undefined;
     const missingInput = isAgent
-        ? !agentChat.busy &&
-          !prompt.trim() &&
-          referenceImages.length === 0 &&
-          referenceQueue.length === 0
+        ? !agentChat.busy && !agentChat.draft.trim() && agentFiles.length === 0
             ? `Add ${promptLabel.toLowerCase()} first`
             : undefined
         : videoWithoutPrompt
@@ -2599,11 +2492,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     }
     function sendToAgent() {
         if (agentChat.busy) return agentChat.stop();
-        agentChat.send(prompt.trim(), [
-            ...(agentKinds.includes("image") ? referenceImages : []),
-            ...referenceQueue.map(({ file }) => file),
-        ]);
-        setParam("prompt", "");
+        agentChat.send(agentChat.draft.trim(), agentFiles);
         setReferenceImages([]);
         setReferenceQueue([]);
     }
@@ -2960,12 +2849,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             >
                                 {isAgent && currentModel && (
                                     <AgentChat
+                                        key={currentModel.id}
                                         agentTitle={currentModel.title}
                                         turns={agentChat.turns}
-                                        draft={prompt}
-                                        onDraftChange={(value) =>
-                                            setParam("prompt", value)
-                                        }
+                                        draft={agentChat.draft}
+                                        onDraftChange={agentChat.setDraft}
                                         onSubmit={() => {
                                             if (
                                                 !blockedReason &&
@@ -3549,18 +3437,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                     }
                                     cost={cost}
                                     time={time}
-                                    walletKind={
-                                        currentModel.paidOnly ? "paid" : "tier"
-                                    }
-                                    costDetail={
-                                        cost === "Free"
-                                            ? freeModelAccess(
-                                                  currentModel.paidOnly,
-                                              )
-                                            : isAgent
-                                              ? "Median cost of successful paid runs over the last 7 days. The price depends on which models and tools the agent uses and how many times it calls them."
-                                              : "Median cost of a successful paid request over the last 7 days. Your settings can change the price."
-                                    }
+                                    paidOnly={currentModel.paidOnly}
                                     pricingHref={`${ENTER_URL}/models?${new URLSearchParams({ category: currentModel.category, q: currentModel.id })}`}
                                 />
                             </Text>

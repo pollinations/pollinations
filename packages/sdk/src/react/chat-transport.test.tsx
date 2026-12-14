@@ -400,7 +400,38 @@ describe("responses chat transport", () => {
         ]);
     });
 
-    it("sends other attached files as input_file links or data", async () => {
+    it.each([
+        "data:application/pdf;base64,JVBERi0=",
+        "blob:https://example.com/local",
+        "http://example.com/a.pdf",
+    ])(
+        "rejects a non-image attachment without a public HTTPS link before sending (%s)",
+        async (url) => {
+            const fetchMock = vi.spyOn(globalThis, "fetch");
+            await expect(
+                transportWithKey().sendMessages({
+                    messages: [
+                        {
+                            role: "user",
+                            parts: [
+                                {
+                                    type: "file",
+                                    mediaType: "application/pdf",
+                                    url,
+                                },
+                            ],
+                        },
+                    ],
+                }),
+            ).rejects.toMatchObject({
+                code: "INVALID_FILE_URL",
+                message: expect.stringContaining("public HTTPS"),
+            });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it("sends non-image files as input_file links alongside inline images", async () => {
         const fetchMock = vi
             .spyOn(globalThis, "fetch")
             .mockResolvedValue(
@@ -429,9 +460,8 @@ describe("responses chat transport", () => {
                             },
                             {
                                 type: "file",
-                                mediaType: "application/pdf",
-                                url: "data:application/pdf;base64,JVBERi0=",
-                                filename: "a.pdf",
+                                mediaType: "image/png",
+                                url: "data:image/png;base64,iVBORw0KGgo=",
                             },
                         ],
                     },
@@ -449,9 +479,8 @@ describe("responses chat transport", () => {
             },
             { type: "input_file", file_url: "https://media.example/film" },
             {
-                type: "input_file",
-                file_data: "data:application/pdf;base64,JVBERi0=",
-                filename: "a.pdf",
+                type: "input_image",
+                image_url: "data:image/png;base64,iVBORw0KGgo=",
             },
         ]);
     });

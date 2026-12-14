@@ -662,11 +662,10 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
     ): Promise<string> {
         return storeInput(this.env, id, contentType, async (options) => {
             const upload = new FixedLengthStream(size);
-            const [stored] = await Promise.all([
+            await Promise.all([
                 this.env.MEDIA_BUCKET.put(id, upload.readable, options),
                 body.pipeTo(upload.writable),
             ]);
-            return stored;
         });
     }
 

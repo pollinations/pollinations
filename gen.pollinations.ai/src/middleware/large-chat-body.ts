@@ -209,12 +209,8 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
             );
-        if (!match) {
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
-        }
         if (
+            !match ||
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
             (type === "video_url" && !match[1].startsWith("video/"))

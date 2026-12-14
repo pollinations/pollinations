@@ -1436,7 +1436,12 @@ export const proxyRoutes = new Hono<Env>()
             }),
         ),
         track("generate.image"),
-        every(prepareOpenAIImageEdit, formatOpenAIImageResponse),
+        // Raised after tracking starts, so a refusal counts for the model.
+        every(
+            raiseInputError,
+            prepareOpenAIImageEdit,
+            formatOpenAIImageResponse,
+        ),
         prepareGenerationRequest,
         imageCache,
         every(mediaRequestPrice, generationAccess),

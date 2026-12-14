@@ -103,13 +103,9 @@ export function ingestInputs(limits: {
 export type StoredInput = { sha256: string; contentType: string };
 
 /** Raises Media's refusal of the request's inputs, if it refused them. */
-export function throwInputError(c: Context<Env>): void {
+export const raiseInputError = createMiddleware<Env>(async (c, next) => {
     const error = c.var.inputError;
     if (error)
         throw new UpstreamError(error.status, { message: error.message });
-}
-
-export const raiseInputError = createMiddleware<Env>(async (c, next) => {
-    throwInputError(c);
     await next();
 });

@@ -434,14 +434,11 @@ export async function resolveEditDimensionsForImage(
             signal,
             prefixBytes: EDIT_IMAGE_PROBE_BYTES,
         });
-        const source =
-            readImageDimensions(probe.bytes, probe.mimeType) ??
-            (probe.bytes.byteLength < EDIT_IMAGE_PROBE_BYTES
-                ? undefined
-                : await fetchUserImage(imageUrls[0], { signal }).then(
-                      ({ bytes, mimeType }) =>
-                          readImageDimensions(bytes, mimeType),
-                  ));
+        let source = readImageDimensions(probe.bytes, probe.mimeType);
+        if (!source && probe.bytes.byteLength >= EDIT_IMAGE_PROBE_BYTES) {
+            const full = await fetchUserImage(imageUrls[0], { signal });
+            source = readImageDimensions(full.bytes, full.mimeType);
+        }
         if (!source) return safeParams;
 
         const targetLongEdge = Math.max(safeParams.width, safeParams.height);

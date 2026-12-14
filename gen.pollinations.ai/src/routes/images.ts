@@ -35,7 +35,6 @@ import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { inlineImageIdentity } from "@/userImage.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
-import { throwInputError } from "../middleware/multipart-inputs.ts";
 
 /** The most reference images any image model takes in one edit. */
 export const MAX_EDIT_IMAGES = Math.max(
@@ -177,7 +176,6 @@ async function parseEditInput(c: Context): Promise<{
     response_format: "url" | "b64_json";
     extra: Record<string, unknown>;
 }> {
-    throwInputError(c);
     const contentType = c.req.header("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
@@ -471,14 +469,10 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
                         : c.var.model.resolved,
                     ...resolved,
                     ...collectPassthrough(body, ...CACHE_PARAMS),
-                    ...(body.image !== undefined && {
-                        image:
-                            typeof body.image === "string"
-                                ? inputIdentity(c, body.image)
-                                : body.image.map((url) =>
-                                      inputIdentity(c, url),
-                                  ),
-                    }),
+                    image:
+                        typeof body.image === "string"
+                            ? inputIdentity(c, body.image)
+                            : body.image?.map((url) => inputIdentity(c, url)),
                 }),
             ),
         );

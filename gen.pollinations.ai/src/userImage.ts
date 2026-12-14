@@ -149,7 +149,7 @@ export function inlineImageIdentity(imageUrl: string) {
         (data.endsWith("=") && data.length % 4 !== 0)
     )
         return;
-    const declared = imageUrl.slice(5, comma).replace(/;base64$/i, "");
+    const declared = imageUrl.slice(5, comma);
     const hash = createHash("sha256");
     let contentType: string | null = null;
     // Whole 4-character groups decode alone, so the image is never copied whole.

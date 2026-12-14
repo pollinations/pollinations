@@ -178,11 +178,6 @@ async function* scanJson(
     // parser reports; inside a data URL it ends without its "end" event.
 }
 
-/**
- * Stores each base64 data URL under `keys` with `store`, which must read its
- * bytes to the end, and returns the JSON with each one replaced by its URL.
- * Everything else is copied, up to `maxText` bytes.
- */
 const JSON_STRING = /"(?:[^"\\]|\\.)*"/y;
 const JSON_STRING_VALUE = /\s*:\s*("(?:[^"\\]|\\.)*")/y;
 
@@ -206,6 +201,11 @@ function topLevelModel(text: string): string | undefined {
     }
 }
 
+/**
+ * Stores each base64 data URL under `keys` with `store`, which must read its
+ * bytes to the end, and returns the JSON with each one replaced by its URL.
+ * Everything else is copied, up to `maxText` bytes.
+ */
 export async function rewriteJsonDataUrls(
     body: AsyncIterable<Uint8Array>,
     {
@@ -232,9 +232,8 @@ export async function rewriteJsonDataUrls(
         }
     }
     try {
-        while (true) {
-            const { value, done } = await events.next();
-            if (done) break;
+        // Leaving the loop early cancels the body.
+        for await (const value of events) {
             if (value.kind === "text") {
                 textSize += value.bytes.byteLength;
                 if (textSize > maxText)
@@ -255,9 +254,6 @@ export async function rewriteJsonDataUrls(
         const model = topLevelModel(Buffer.concat(parts).toString());
         if (model && error instanceof Error) Object.assign(error, { model });
         throw error;
-    } finally {
-        // Cancels the body when a refused or failed image stops the scan.
-        await events.return(undefined);
     }
     return Buffer.concat(parts).toString();
 }

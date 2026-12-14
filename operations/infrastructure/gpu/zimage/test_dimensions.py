@@ -28,6 +28,39 @@ class ZImageDimensionsTest(unittest.TestCase):
             (256, 1024, 256, 1024, False),
         )
 
+    def test_native_rounding_near_gen_cap_is_clamped(self):
+        # 640x921 fits MAX_GEN_PIXELS (589,440 <= 589,824), but snapping 921 -> 928
+        # would push 640x928 (593,920) over MAX_GEN_PIXELS without post-snap clamping.
+        gen_w, gen_h, final_w, final_h, upscale = (
+            dimensions.calculate_generation_dimensions(640, 921)
+        )
+        self.assertEqual((gen_w, gen_h, final_w, final_h, upscale), (640, 912, 640, 912, False))
+        self.assertLessEqual(gen_w * gen_h, dimensions.MAX_GEN_PIXELS)
+
+    def test_all_sizes_respect_alignment_and_gen_pixel_cap(self):
+        for requested in [
+            (640, 921),
+            (512, 512),
+            (768, 768),
+            (256, 1024),
+            (1024, 1024),
+            (1024, 1280),
+            (1920, 1080),
+            (512, 1280),
+            (768, 1152),
+            (1536, 1024),
+            (2304, 1024),
+        ]:
+            gen_w, gen_h, final_w, final_h, _ = (
+                dimensions.calculate_generation_dimensions(*requested)
+            )
+            self.assertEqual(gen_w % dimensions.DIM_MULTIPLE, 0)
+            self.assertEqual(gen_h % dimensions.DIM_MULTIPLE, 0)
+            self.assertGreaterEqual(gen_w, dimensions.MIN_GEN_DIM)
+            self.assertGreaterEqual(gen_h, dimensions.MIN_GEN_DIM)
+            self.assertLessEqual(gen_w * gen_h, dimensions.MAX_GEN_PIXELS)
+            self.assertLessEqual(final_w * final_h, dimensions.MAX_FINAL_PIXELS)
+
     def test_portrait_768x1152_scales_to_gen_cap_and_preserves_target(self):
         gen_w, gen_h, final_w, final_h, upscale = (
             dimensions.calculate_generation_dimensions(768, 1152)

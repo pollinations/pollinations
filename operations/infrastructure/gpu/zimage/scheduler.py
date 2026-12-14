@@ -1,4 +1,4 @@
-"""1-NFE 2nd-order multistep (res_2m) flow-matching scheduler for Z-Image."""
+"""1-NFE variable-step 2nd-order Adams-Bashforth (AB2) flow-matching scheduler."""
 
 import torch
 from diffusers import FlowMatchEulerDiscreteScheduler
@@ -6,11 +6,11 @@ from diffusers.schedulers.scheduling_flow_match_euler_discrete import (
     FlowMatchEulerDiscreteSchedulerOutput,
 )
 
-from schedule import res2m_ab2_coefficients
+from schedule import ab2_coefficients
 
 
-class Res2MFlowMatchScheduler(FlowMatchEulerDiscreteScheduler):
-    """Variable-step 2nd-order Adams-Bashforth flow-matching scheduler."""
+class AB2FlowMatchScheduler(FlowMatchEulerDiscreteScheduler):
+    """Variable-step 2nd-order Adams-Bashforth flow-matching scheduler on velocity."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -52,7 +52,7 @@ class Res2MFlowMatchScheduler(FlowMatchEulerDiscreteScheduler):
         sigma_next = float(self.sigmas[self.step_index + 1])
         h = sigma_next - sigma
 
-        w_cur, w_prev = res2m_ab2_coefficients(h, self._prev_h, sigma_next)
+        w_cur, w_prev = ab2_coefficients(h, self._prev_h, sigma_next)
         if self._prev_model_output is None or w_prev == 0.0:
             prev_sample = sample_f + h * v_cur
         else:

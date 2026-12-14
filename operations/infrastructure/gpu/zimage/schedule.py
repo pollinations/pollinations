@@ -1,4 +1,9 @@
-"""Pure-Python schedule and multistep math for Z-Image Config D."""
+"""Pure-Python shifted-tangent schedule and variable-step AB2 math for Z-Image Config D.
+
+These are lightweight Diffusers-native variants: a single-stage shifted tangent
+sigma schedule and variable-step 2nd-order Adams-Bashforth (AB2) on velocity,
+distinct from RES4LYF's two-stage `bong_tangent` and exponential `res_2m`.
+"""
 
 import math
 
@@ -7,12 +12,12 @@ DEFAULT_SHIFT = 3.0
 DEFAULT_SLOPE = 1.6
 
 
-def make_bong_tangent_sigmas(
+def make_shifted_tangent_sigmas(
     num_steps: int = DEFAULT_STEPS,
     shift: float = DEFAULT_SHIFT,
     slope: float = DEFAULT_SLOPE,
 ) -> list[float]:
-    """Build a flow-matching bong-tangent sigma schedule on [1.0, ..., 0.0]."""
+    """Build a single-stage shifted-tangent flow-matching schedule on [1.0, ..., 0.0]."""
     if num_steps < 1:
         raise ValueError("num_steps must be at least 1")
 
@@ -30,10 +35,10 @@ def make_bong_tangent_sigmas(
     return sigmas
 
 
-def res2m_ab2_coefficients(
+def ab2_coefficients(
     h: float, prev_h: float | None, sigma_next: float
 ) -> tuple[float, float]:
-    """Return (cur_weight, prev_weight) for 2nd-order Adams-Bashforth (res_2m).
+    """Return (cur_weight, prev_weight) for variable-step 2nd-order Adams-Bashforth.
 
     Falls back to 1st-order Euler on the first step and the terminal zero step.
     """

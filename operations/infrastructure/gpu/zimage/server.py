@@ -20,8 +20,8 @@ from utility import StableDiffusionSafetyChecker, replace_numpy_with_python, rep
 from transformers import AutoFeatureExtractor
 from dimensions import MAX_FINAL_PIXELS, calculate_generation_dimensions
 from generation_queue import GenerationQueue
-from schedule import DEFAULT_STEPS, make_bong_tangent_sigmas
-from scheduler import Res2MFlowMatchScheduler
+from schedule import DEFAULT_STEPS, make_shifted_tangent_sigmas
+from scheduler import AB2FlowMatchScheduler
 
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TQDM_DISABLE"] = "1"
@@ -88,7 +88,7 @@ MODEL_ID = "Tongyi-MAI/Z-Image-Turbo"
 MODEL_CACHE = os.getenv("MODEL_CACHE", "model_cache")
 SAFETY_NSFW_MODEL = "CompVis/stable-diffusion-safety-checker"
 # Diffusers appends terminal 0.0 automatically, so pass the first num_steps sigmas.
-CONFIG_D_SIGMAS = make_bong_tangent_sigmas(DEFAULT_STEPS)[:-1]
+CONFIG_D_SIGMAS = make_shifted_tangent_sigmas(DEFAULT_STEPS)[:-1]
 QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "5"))
 
 generate_lock = threading.Lock()
@@ -148,7 +148,8 @@ async def lifespan(app: FastAPI):
             cache_dir=MODEL_CACHE,
             low_cpu_mem_usage=False,  # Faster loading
         ).to("cuda")
-        pipe.scheduler = Res2MFlowMatchScheduler.from_config(dict(pipe.scheduler.config))
+        # CONFIG_D_SIGMAS already includes shift=3.0; keep scheduler shift=1.0 to avoid double-shifting.
+        pipe.scheduler = AB2FlowMatchScheduler(shift=1.0)
         
         # Initialize NSFW safety checker
         if not is_safety_checker_enabled():

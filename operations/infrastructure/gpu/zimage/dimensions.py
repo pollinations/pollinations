@@ -12,6 +12,22 @@ def _snap_multiple(value: float) -> int:
     return max(round(value / DIM_MULTIPLE) * DIM_MULTIPLE, MIN_GEN_DIM)
 
 
+def _fit_gen_dimensions(raw_w: float, raw_h: float) -> tuple[int, int]:
+    """Snap dimensions to DIM_MULTIPLE and shrink if rounding exceeds MAX_GEN_PIXELS."""
+    gen_w = _snap_multiple(raw_w)
+    gen_h = _snap_multiple(raw_h)
+    while gen_w * gen_h > MAX_GEN_PIXELS:
+        can_shrink_w = gen_w > MIN_GEN_DIM
+        can_shrink_h = gen_h > MIN_GEN_DIM
+        if not can_shrink_w and not can_shrink_h:
+            break
+        if can_shrink_w and (not can_shrink_h or (gen_w - raw_w) >= (gen_h - raw_h)):
+            gen_w -= DIM_MULTIPLE
+        else:
+            gen_h -= DIM_MULTIPLE
+    return gen_w, gen_h
+
+
 def calculate_generation_dimensions(
     requested_width: int, requested_height: int
 ) -> tuple[int, int, int, int, bool]:
@@ -36,21 +52,8 @@ def calculate_generation_dimensions(
 
     if should_upscale:
         scale = math.sqrt(MAX_GEN_PIXELS / final_pixels)
-        raw_w = final_w * scale
-        raw_h = final_h * scale
-        gen_w = _snap_multiple(raw_w)
-        gen_h = _snap_multiple(raw_h)
-        while gen_w * gen_h > MAX_GEN_PIXELS:
-            can_shrink_w = gen_w > MIN_GEN_DIM
-            can_shrink_h = gen_h > MIN_GEN_DIM
-            if not can_shrink_w and not can_shrink_h:
-                break
-            if can_shrink_w and (not can_shrink_h or (gen_w - raw_w) >= (gen_h - raw_h)):
-                gen_w -= DIM_MULTIPLE
-            else:
-                gen_h -= DIM_MULTIPLE
+        gen_w, gen_h = _fit_gen_dimensions(final_w * scale, final_h * scale)
         return gen_w, gen_h, final_w, final_h, True
 
-    gen_w = _snap_multiple(final_w)
-    gen_h = _snap_multiple(final_h)
+    gen_w, gen_h = _fit_gen_dimensions(final_w, final_h)
     return gen_w, gen_h, gen_w, gen_h, False

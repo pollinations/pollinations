@@ -74,6 +74,7 @@ import {
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
 import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { API_BASE_URL, ENTER_URL } from "../../config";
 import {
     type AudioCatalogMetadata,
@@ -129,7 +130,11 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
-import { videoOptions, videoReferenceOptions } from "./video-options";
+import {
+    videoDurationMode,
+    videoOptions,
+    videoReferenceOptions,
+} from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
 
@@ -352,13 +357,11 @@ function uploadMediaForModel(model: PlaygroundModel): UploadMedia[] {
     );
 }
 
-function exampleReferenceUrls(media: UploadMedia, files: File[]) {
-    return files
-        .map(
-            (_, index) =>
-                `YOUR_UPLOADED_${media.toUpperCase()}_URL_${index + 1}`,
-        )
-        .join("|");
+function exampleReferenceUrls(media: UploadMedia, count: number) {
+    return Array.from(
+        { length: count },
+        (_, index) => `YOUR_UPLOADED_${media.toUpperCase()}_URL_${index + 1}`,
+    ).join("|");
 }
 
 function supportsTask(model: PlaygroundModel, task: Task) {
@@ -1642,12 +1645,20 @@ export function Playground({
             videoReferences[media].length >
             (mediaDisabled(media) ? 0 : (limits[media] ?? Infinity)),
     );
-    const modelOverride = playgroundModelOverride(currentModel?.id ?? "");
+    const inputs = mediaInputs(currentModel?.id ?? "");
+    const requiresImage =
+        format !== "gif" &&
+        currentModel?.category === "image" &&
+        ((inputs?.requiresImage && inputModalities?.includes("image")) ||
+            (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
+                !currentModel.supportedEndpoints.includes(
+                    "/v1/images/generations",
+                )));
     const mediaSettings = mediaModelSettings(currentModel, {
         resolution: selectedResolution,
         duration,
         durationLimit: hasReferenceMedia
-            ? modelOverride?.maxDurationWithReference
+            ? inputs?.maxReferenceSeconds
             : undefined,
     });
     const selectedAudioClips =
@@ -1720,13 +1731,16 @@ export function Playground({
                 ? pickedRatio
                 : defaultVideoRatio
             : undefined;
-    const autoVideoDuration =
-        modelOverride?.autoDurationWithReferenceVideo &&
-        videoReferenceMedia.includes("video") &&
-        videoReferences.video.length > 0 &&
-        (!videoAspectRatio || videoAspectRatio === "adaptive");
+    const durationMode =
+        currentModel?.category === "video"
+            ? videoDurationMode(
+                  currentModel.id,
+                  videoReferences.video.length > 0,
+                  videoAspectRatio,
+              )
+            : undefined;
     const videoDuration =
-        currentModel?.category === "video" && !autoVideoDuration
+        currentModel?.category === "video" && !durationMode
             ? mediaSettings.duration
             : undefined;
     const isVisualModel =
@@ -1817,7 +1831,8 @@ export function Playground({
                                 image: acceptsImageParam
                                     ? exampleReferenceUrls(
                                           "image",
-                                          referenceImages,
+                                          referenceImages.length ||
+                                              (requiresImage ? 1 : 0),
                                       )
                                     : undefined,
                                 ...Object.fromEntries(
@@ -1825,7 +1840,7 @@ export function Playground({
                                         REFERENCE_CAPABILITY[media],
                                         exampleReferenceUrls(
                                             media,
-                                            videoReferences[media],
+                                            videoReferences[media].length,
                                         ),
                                     ]),
                                 ),
@@ -2133,14 +2148,6 @@ export function Playground({
         }
     }
 
-    const requiresImage =
-        format !== "gif" &&
-        currentModel?.category === "image" &&
-        ((modelOverride?.requiresImage && inputModalities?.includes("image")) ||
-            (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
-                !currentModel.supportedEndpoints.includes(
-                    "/v1/images/generations",
-                )));
     const editsImage =
         currentModel?.category === "image" &&
         (requiresImage || (acceptsImageParam && referenceImages.length > 0));
@@ -2617,7 +2624,11 @@ export function Playground({
                                                 ["image"],
                                                 `Use up to ${maxReferenceImages === 1 ? "1 image" : `${maxReferenceImages} images`}.`,
                                             )}
-                                            label="Image"
+                                            label={
+                                                requiresImage
+                                                    ? "Image (required)"
+                                                    : "Image"
+                                            }
                                         />
                                         {maxReferenceImages > 1 &&
                                             referenceImages.length > 0 && (
@@ -2868,15 +2879,16 @@ export function Playground({
                                             }
                                         />
                                     )}
-                                    {autoVideoDuration && (
+                                    {durationMode && (
                                         <FieldStack
                                             label="Duration"
                                             orientation="inline"
                                             className="min-w-0"
                                         >
                                             <Text size="sm" tone="muted">
-                                                Replicate chooses the duration.
-                                                Billing uses the output seconds.
+                                                {durationMode === "input"
+                                                    ? "Length follows the uploaded media."
+                                                    : "The model chooses the length. Billing uses the output seconds."}
                                             </Text>
                                         </FieldStack>
                                     )}

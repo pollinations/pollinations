@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.54] - 2026-12-14
+
+### Changed
+
+- Video `aspect_ratios` now lists selectable shapes even when a model accepts other inputs. An empty list means the source determines the shape. Generation validation is unchanged.
+
 ## [5.1.0-alpha.53] - 2026-12-14
 
 ### Added

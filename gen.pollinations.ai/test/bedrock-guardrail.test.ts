@@ -54,11 +54,10 @@ describe("checkShield hardening", () => {
 
     it("rejects oversized inline check responses and cancels the body stream", async () => {
         let cancelled = false;
-        const oversized = "x".repeat(MAX_SHIELD_RESPONSE_BYTES + 1024);
+        const chunk = new TextEncoder().encode("x".repeat(64 * 1024));
         const stream = new ReadableStream({
-            start(controller) {
-                controller.enqueue(new TextEncoder().encode(oversized));
-                controller.close();
+            pull(controller) {
+                controller.enqueue(chunk);
             },
             cancel() {
                 cancelled = true;

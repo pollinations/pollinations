@@ -2166,3 +2166,91 @@ test("Tinybird event total equals actual wallet debit with BYOP markup and ledge
     expect(telemetry.markupRate).toBeGreaterThan(0);
     expect(telemetry.totalPrice).toBe(roundPollenLedgerAmount(actualDebit));
 });
+
+test("allows Quest-only balance for gpt-realtime-2.1-mini and deducts from Quest pollen", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-realtime-2-1-mini-quest-only-key",
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1-mini",
+        {
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Upgrade: "websocket",
+            },
+        },
+    );
+
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                input_tokens: 100,
+                output_tokens: 50,
+                input_token_details: { text_tokens: 100 },
+                output_token_details: { text_tokens: 50 },
+            },
+        },
+    });
+    upstream.server.send(usageEvent);
+    await closeAndReadTelemetry({ client, ctx, upstream });
+
+    const balances = await getUserBalances(userId);
+    const expectedCharge = roundPollenLedgerAmount(
+        (100 * 0.0000006 + 50 * 0.0000024) * 0.75,
+    );
+    expect(balances?.tierBalance).toBeCloseTo(1 - expectedCharge, 8);
+    expect(balances?.packBalance).toBe(0);
+});
+
+test("spends Quest pollen before paid pollen for gpt-realtime-2.1-mini when both balances exist", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-realtime-2-1-mini-quest-before-paid-key",
+        user: { tierBalance: 1, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1-mini",
+        {
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Upgrade: "websocket",
+            },
+        },
+    );
+
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                input_tokens: 100,
+                output_tokens: 50,
+                input_token_details: { text_tokens: 100 },
+                output_token_details: { text_tokens: 50 },
+            },
+        },
+    });
+    upstream.server.send(usageEvent);
+    await closeAndReadTelemetry({ client, ctx, upstream });
+
+    const balances = await getUserBalances(userId);
+    const expectedCharge = roundPollenLedgerAmount(
+        (100 * 0.0000006 + 50 * 0.0000024) * 0.75,
+    );
+    expect(balances?.tierBalance).toBeCloseTo(1 - expectedCharge, 8);
+    expect(balances?.packBalance).toBe(1);
+});

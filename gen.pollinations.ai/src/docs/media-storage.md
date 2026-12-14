@@ -17,13 +17,15 @@ Stored image, video, audio, and 3D files are linked through `Link: <https://medi
 | `POST /media/{id}/extend` | Extend a library item using its listed `storedAt` timestamp (secret `sk_` key) |
 | `DELETE /media/{id}` | Delete a tagged or custom-ID upload you own (secret `sk_` key) |
 
-Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it. Three upload formats are accepted:
+Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it.
+
+The three upload examples below read your secret key from `POLLINATIONS_API_KEY`.
 
 Raw file body (streams to storage and returns a random, unlisted ID). To upload a `.json` file, use the multipart `file` field. A request with `Content-Type: application/json` is parsed as the base64 JSON upload format.
 
 ```bash
 curl -X POST "https://media.pollinations.ai/upload" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H "Content-Type: video/mp4" \
   -H "X-File-Name: video.mp4" \
   --data-binary @path/to/video.mp4
@@ -33,7 +35,7 @@ Multipart form (browsers, files on disk):
 
 ```bash
 curl -X POST "https://media.pollinations.ai/upload" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -F file=@path/to/image.png
 ```
 
@@ -41,7 +43,7 @@ Base64 JSON (programmatic callers that already hold the bytes):
 
 ```bash
 curl -X POST "https://media.pollinations.ai/upload" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"data": "<base64-or-data-uri>", "contentType": "image/png", "name": "image.png"}'
 ```

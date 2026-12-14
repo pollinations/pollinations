@@ -1751,8 +1751,10 @@ test("chat streaming without usage fails closed and remains unbilled", async ({
         status: 502,
         upstream_status: 200,
         error_code: "usage_missing",
-        upstream_body: expect.any(String),
     });
+    expect(mocks.tinybird.state.errorEvents[0]).not.toHaveProperty(
+        "upstream_body",
+    );
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
 
@@ -2156,7 +2158,7 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
         isBilledUsage: false,
         totalPrice: 0,
         errorResponseCode: "upstream_error",
-        errorMessage: "provider failed",
+        errorMessage: expect.not.stringContaining("provider failed"),
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });

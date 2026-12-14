@@ -65,6 +65,11 @@ const daysBetween = (start, end) =>
     (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
     86_400_000;
 
+// Frankfurter answers a future date with the latest available rate, not 404.
+// A future day has no ECB rate yet, so reject it instead of returning a stale one.
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+const isFuture = (day) => day > todayUtc();
+
 export const currencyTools = [
     [
         "currency_convert",
@@ -77,6 +82,7 @@ export const currencyTools = [
         },
         async ({ amount, from, to, date }) => {
             if (from === to) return failure("from and to must differ.");
+            if (date && isFuture(date)) return failure(NO_RATES);
             const found = await frankfurter(date ?? "latest", {
                 base: from,
                 symbols: to,
@@ -120,6 +126,7 @@ export const currencyTools = [
                     return failure("symbols are required for a time series.");
                 }
             }
+            if (date && isFuture(date)) return failure(NO_RATES);
             const found = await frankfurter(
                 range ? `${start}..${end}` : (date ?? "latest"),
                 { base, ...(symbols && { symbols: symbols.join(",") }) },

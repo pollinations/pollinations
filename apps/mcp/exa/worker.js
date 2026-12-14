@@ -221,7 +221,7 @@ export function createWorker({ fetchImpl }) {
                     buildServer(env, fetchImpl, (reportedUsage) => {
                         usage = reportedUsage;
                     }),
-                { onerror: (error) => console.error(error) },
+                { onerror: () => console.error("MCP transport failed") },
             );
             const response = await handler.fetch(request, requestBody);
             const body = await response.arrayBuffer();

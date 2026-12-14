@@ -240,20 +240,7 @@ async function generateWanVideo(
         input = config.buildInput(frameMode, prompt, safeParams, frames);
     }
 
-    logOps(`${config.displayName} (${mode}) input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image: input.image ? "[data uri]" : undefined,
-        first_frame: input.first_frame ? "[data uri]" : undefined,
-        last_image: input.last_image ? "[data uri]" : undefined,
-        last_frame: input.last_frame ? "[data uri]" : undefined,
-        reference_images: input.reference_images
-            ? `[${(input.reference_images as string[]).length} urls]`
-            : undefined,
-        reference_videos: input.reference_videos
-            ? `[${(input.reference_videos as string[]).length} urls]`
-            : undefined,
-    });
+    logOps(`${config.displayName} (${mode}) request`);
 
     let videoUrl: string;
     let actualDurationSeconds: number | undefined;
@@ -266,12 +253,11 @@ async function generateWanVideo(
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
         logOps(`${config.displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             video_output_duration: actualDurationSeconds,
         });
     } catch (err) {
-        logError(`${config.displayName} prediction call failed:`, err);
+        logError(`${config.displayName} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${config.displayName} generation failed`,

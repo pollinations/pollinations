@@ -21,6 +21,13 @@ async function listMcpServers(_params, context) {
     return createMCPResponse([createTextContent(catalog, true)]);
 }
 
+async function listSkills() {
+    const index = await fetchJsonWithAuth(
+        buildUrl("/.well-known/agent-skills/index.json"),
+    );
+    return createMCPResponse([createTextContent(index, true)]);
+}
+
 async function getModelStatus(params, context) {
     const status = await fetchJsonWithAuth(
         buildUrl("/models/status", { minutes: params.minutes }),
@@ -98,5 +105,11 @@ export const discoveryTools = [
         "List the other MCP servers Pollinations hosts, with their endpoints and pricing, so the host can offer them next to this one. Fetch this before telling the user that Pollinations has no server for a task.",
         {},
         listMcpServers,
+    ],
+    [
+        "listSkills",
+        "List Pollinations' published Agent Skills with their descriptions, artifact URLs, and SHA-256 digests.",
+        {},
+        listSkills,
     ],
 ];

@@ -1,10 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLLI_CLIENT } from "../../lib/client.js";
 import { setKeyOverride } from "../../lib/config.js";
-import { setOutputMode } from "../../lib/output.js";
+import { ExitSignal, setOutputMode } from "../../lib/output.js";
 import { createChatCommand } from "./chat.js";
 
 const STREAM_OK =
@@ -108,6 +114,48 @@ describe("polli gen chat session lifecycle", () => {
         expect(process.stderr.write).toHaveBeenCalledWith(
             expect.stringContaining("Session ended. 14 tokens used."),
         );
+    });
+
+    it("emits one compact JSON object per turn in JSON mode", async () => {
+        prepare(async () =>
+            Response.json({
+                choices: [
+                    {
+                        message: { role: "assistant", content: "hi" },
+                        finish_reason: "stop",
+                    },
+                ],
+                model: "test-model",
+                usage: { total_tokens: 7 },
+            }),
+        );
+        setOutputMode("json");
+
+        const line = await startSession();
+        await line("hello");
+        await line("again");
+        await line("/exit");
+
+        const output = vi
+            .mocked(process.stdout.write)
+            .mock.calls.map(([chunk]) => String(chunk))
+            .join("");
+        const lines = output.trim().split("\n");
+        expect(lines).toHaveLength(2);
+        expect(lines.map((value) => JSON.parse(value))).toEqual([
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+            {
+                role: "assistant",
+                content: "hi",
+                model: "test-model",
+                tokens: 7,
+            },
+        ]);
     });
 
     it.each(["human", "json"] as const)(
@@ -339,6 +387,33 @@ describe("polli gen chat session lifecycle", () => {
         expect(process.exitCode).toBe(0);
     });
 
+    it("only treats /save as a standalone slash command", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-command-"));
+        const path = join(dir, "chat.txt");
+        try {
+            const line = await startSession();
+            const prompt = `/save${path}`;
+            await line(prompt);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            const body = vi.mocked(globalThis.fetch).mock.calls[0][1]
+                ?.body as string;
+            expect(JSON.parse(body).messages).toEqual([
+                { role: "user", content: prompt },
+            ]);
+            expect(existsSync(path)).toBe(false);
+
+            await line(`/save ${path}`);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(readFileSync(path, "utf-8")).toBe(
+                `You: ${prompt}\n\nAI: hi`,
+            );
+            await line("/exit");
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("saves the conversation, without /exit, when /exit meets --save", async () => {
         prepare(
             async () =>
@@ -363,6 +438,24 @@ describe("polli gen chat session lifecycle", () => {
 });
 
 describe("polli gen chat transcript errors", () => {
+    it("rejects an unusable --save path before the first billed turn", async () => {
+        const fetch = vi.fn();
+        prepare(fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-early-"));
+        try {
+            await expect(startSession(["--save", dir])).rejects.toThrow(
+                ExitSignal,
+            );
+
+            expect(fetch).not.toHaveBeenCalled();
+            expect(process.stderr.write).toHaveBeenCalledWith(
+                expect.stringContaining("it is a directory, not a file"),
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("allows retry after a failed /save and reports failed autosave on close", async () => {
         prepare(
             async () =>
@@ -388,16 +481,27 @@ describe("polli gen chat transcript errors", () => {
             expect(readFileSync(path, "utf-8")).toBe("You: hello\n\nAI: hi");
             await line("/exit");
             expect(process.exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 
-            const autosave = await startSession(["--save", dir]);
-            await autosave("hello");
-            vi.mocked(process.stderr.write).mockClear();
-            h.fakeRl.close();
+    it("rejects a --save path whose parent is a file before any turn", async () => {
+        const fetch = vi.fn();
+        prepare(fetch);
+        const dir = mkdtempSync(join(tmpdir(), "polli-chat-save-parent-"));
+        try {
+            const blocker = join(dir, "chat.txt");
+            writeFileSync(blocker, "");
+
+            await expect(
+                startSession(["--save", join(blocker, "transcript.txt")]),
+            ).rejects.toThrow(ExitSignal);
+
+            expect(fetch).not.toHaveBeenCalled();
             expect(process.stderr.write).toHaveBeenCalledWith(
-                expect.stringContaining("EISDIR"),
+                expect.stringContaining("Cannot prepare output path"),
             );
-            expect(process.exitCode).toBe(1);
-            expect(h.state.promptsAfterClose).toBe(0);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

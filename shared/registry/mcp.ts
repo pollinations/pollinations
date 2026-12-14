@@ -21,6 +21,13 @@ export const MCP_USER_ID_HEADER = "x-pollinations-user-id";
 // noreply address. Gen overwrites it too.
 export const MCP_USER_GITHUB_HEADER = "x-pollinations-user-github";
 
+export const COMPOSIO_ROUTER_TOOLS = new Set([
+    "COMPOSIO_SEARCH_TOOLS",
+    "COMPOSIO_GET_TOOL_SCHEMAS",
+    "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
+]);
+
 type McpServerDefinitionBase = {
     id: string;
     name: string;

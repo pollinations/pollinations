@@ -14,8 +14,12 @@ import { fail } from "./output.js";
  */
 export const prepareOutputPath = (path: string): void => {
     if (!path.trim()) fail("Cannot write to an empty output path");
-    const stats = statSync(path, { throwIfNoEntry: false });
-    if (stats?.isDirectory())
-        fail(`Cannot write to ${path}: it is a directory, not a file`);
-    mkdirSync(dirname(path), { recursive: true });
+    try {
+        const stats = statSync(path, { throwIfNoEntry: false });
+        if (stats?.isDirectory())
+            fail(`Cannot write to ${path}: it is a directory, not a file`);
+        mkdirSync(dirname(path), { recursive: true });
+    } catch (error) {
+        fail(`Cannot prepare output path ${path}`, error);
+    }
 };

@@ -82,7 +82,8 @@ describe("fallback multiplier parity — post-sweep legs (issues 153/164)", () =
     );
 
     it("records servedPrice at cost for a request served by the MAI image OpenRouter leg", () => {
-        const fallback = IMAGE_SERVICES["microsoft/mai-image-2.6-flash:openrouter"];
+        const fallback =
+            IMAGE_SERVICES["microsoft/mai-image-2.6-flash:openrouter"];
         const parent = IMAGE_SERVICES["microsoft/mai-image-2.6-flash"];
         const billing = calculateUsageBilling({
             model: "microsoft/mai-image-2.6-flash",

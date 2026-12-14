@@ -344,6 +344,8 @@ describe("ssh connections", () => {
             "utf8",
         );
         expect(config).toContain("ServerAliveInterval 30");
+        // ssh skips the block for names that could break the quoting.
+        expect(config).toContain(`Host *.polli "!*'*" !*!*`);
         // SHARES_CONNECTIONS is false on win32: Windows' ssh cannot reuse one
         // connection between ssh, scp and rsync, so the file must not offer it.
         if (process.platform === "win32") {
@@ -351,22 +353,8 @@ describe("ssh connections", () => {
         } else {
             expect(config).toContain("ControlMaster auto");
             expect(config).toContain("ControlPersist 10m");
-        }
-    });
-
-    it.skipIf(process.platform === "win32")(
-        "passes a host name with shell syntax to the proxy unchanged",
-        async () => {
-            const { setupSsh } = await import("./ssh.js");
-
-            setupSsh();
-
-            const config = readFileSync(
-                join(home, ".pollinations", "ssh", "config"),
-                "utf8",
-            );
-            // ssh skips the block for names that could break the quoting.
-            expect(config).toContain(`Host *.polli "!*'*" !*!*`);
+            // The shell that runs ProxyCommand passes a host name with shell
+            // syntax to the proxy unchanged.
             const host = '$(echo a)`echo b`;echo c|"\\x.polli';
             const command = config
                 .match(/ProxyCommand (.*)/)?.[1]
@@ -383,8 +371,8 @@ describe("ssh connections", () => {
                 host,
                 "",
             ]);
-        },
-    );
+        }
+    });
 
     it("doesn't share connections when the socket path would be too long", async () => {
         const long = join(home, "a-long-company-managed-account-name");

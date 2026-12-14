@@ -22,14 +22,8 @@ type PlaygroundModelOverride = {
     audioTask?: string;
     audioCatalog?: AudioCatalogMetadata;
     audioGroup?: string;
-    durationFromInput?: boolean;
-    requiresImage?: boolean;
-    ratios?: string[];
     defaultRatio?: string;
     soundToggleDefault?: boolean;
-    exclusiveReferences?: boolean;
-    autoDurationWithReferenceVideo?: boolean;
-    maxDurationWithReference?: number;
 };
 
 const overrides = new Map<string, PlaygroundModelOverride>(

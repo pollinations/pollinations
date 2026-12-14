@@ -3,6 +3,7 @@ import {
     collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
+    upstreamRequestIdHeader,
 } from "@shared/error.ts";
 import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
@@ -32,10 +33,8 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -75,7 +74,11 @@ import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
-import type { SimpleAudioQuery } from "./generation-handlers.ts";
+import {
+    mediaBodyLimit,
+    type SimpleAudioQuery,
+    urlOnlyBodyLimit,
+} from "./generation-handlers.ts";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -963,10 +966,13 @@ export async function transcribeWithGpt(opts: {
             diarizedSegments: [],
         },
         responseFormat,
-        usageHeaders: buildUsageHeaders(
-            modelId,
-            createAudioSecondsUsage(transcript.usage.seconds),
-        ),
+        usageHeaders: {
+            ...buildUsageHeaders(
+                modelId,
+                createAudioSecondsUsage(transcript.usage.seconds),
+            ),
+            ...upstreamRequestIdHeader(response.headers),
+        },
     });
 }
 
@@ -2003,7 +2009,7 @@ export async function generateSoundEffect(opts: {
             await fetch(data.audio.url),
             data.audio.url,
         );
-        return new Response(await audio.arrayBuffer(), {
+        return new Response(audio.body, {
             headers: {
                 "Content-Type": "audio/mpeg",
                 ...buildUsageHeaders(
@@ -2030,19 +2036,12 @@ export async function generateSoundEffect(opts: {
         modelName === "elevenlabs/eleven-text-to-sound-v3"
             ? Number(body.duration_seconds ?? 5)
             : getElevenLabsMeteredInputSeconds(response, log);
-    const audioBuffer = await response.arrayBuffer();
-
     const usageHeaders = buildUsageHeaders(
         modelName,
         createCompletionAudioSecondsUsage(meteredSeconds),
     );
 
-    log.info("Sound effect success: {bytes} bytes, {duration}s metered", {
-        bytes: audioBuffer.byteLength,
-        duration: meteredSeconds,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(response.body, {
         status: 200,
         headers: { "Content-Type": contentType, ...usageHeaders },
     });
@@ -2480,7 +2479,6 @@ export async function generateQwenTts(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await audioResponse.arrayBuffer();
 
     const usageHeaders = {
         ...buildUsageHeaders(
@@ -2490,12 +2488,7 @@ export async function generateQwenTts(opts: {
         "x-tts-voice": qwenVoice,
     };
 
-    log.info("Qwen TTS success: {bytes} bytes, {chars} chars", {
-        bytes: audioBuffer.byteLength,
-        chars: data.usage?.characters ?? text.length,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(audioResponse.body, {
         status: 200,
         headers: { "Content-Type": "audio/wav", ...usageHeaders },
     });
@@ -3193,6 +3186,7 @@ export async function generateOpenAISpeech(opts: {
             "Content-Type":
                 response.headers.get("content-type") || "audio/mpeg",
             ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
+            ...upstreamRequestIdHeader(response.headers),
         },
     });
 }
@@ -3296,7 +3290,7 @@ const STABLE_AUDIO_3_LARGE_A2A_ENDPOINT =
 const STABILITY_RESULTS_ENDPOINT = "https://api.stability.ai/v2beta/results";
 
 // fal returns the generated file as a URL (or {url}) on a fal.media CDN, not
-// inline bytes — we fetch it and stream the bytes back to the caller.
+// inline bytes — we fetch it and stream the bytes into Media.
 type FalAudioOutput = {
     audio?: string | { url?: string; content_type?: string };
     seed?: number;
@@ -3386,7 +3380,6 @@ export async function generateStableAudio3Medium(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await fileResponse.arrayBuffer();
     // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
     // application/octet-stream — only trust the header when it's a real audio/*
     // type, otherwise label it audio/mpeg so clients play it correctly.
@@ -3406,11 +3399,7 @@ export async function generateStableAudio3Medium(opts: {
         },
     );
 
-    log.info("Stable Audio 3 Medium success: {bytes} bytes", {
-        bytes: audioBuffer.byteLength,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(fileResponse.body, {
         status: 200,
         headers: {
             "Content-Type": contentType,
@@ -3550,16 +3539,11 @@ export async function generateStableAudio3Large(opts: {
             continue;
         }
 
-        const audioBuffer = await pollResponse.arrayBuffer();
         const usageHeaders = buildUsageHeaders("stability-ai/stable-audio-3", {
             completionAudioTokens: 1,
         });
 
-        log.info("Stable Audio 3 Large success: {bytes} bytes", {
-            bytes: audioBuffer.byteLength,
-        });
-
-        return new Response(audioBuffer, {
+        return new Response(pollResponse.body, {
             status: 200,
             headers: {
                 "Content-Type":
@@ -4567,6 +4551,14 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
+    // resolveModel parses the body before auth, so cap it first: JSON speech
+    // requests at the URL-only limit, uploads at the media limit.
+    .use("*", (c, next) =>
+        (c.req.path.includes("/speech") ? urlOnlyBodyLimit : mediaBodyLimit)(
+            c,
+            next,
+        ),
+    )
     .use("*", auth(), balance)
     .post(
         "/voice-changer",
@@ -5109,17 +5101,6 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
-            },
-        }),
-        // resolveModel parses the multipart body into memory, so the cap
-        // comes first. 50 MB of audio, like the voice changer and isolator
-        // uploads, plus room for the multipart fields.
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Transcription audio must be 50 MB or smaller.",
-                });
             },
         }),
         resolveModel("generate.audio", {

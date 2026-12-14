@@ -1,4 +1,4 @@
-import { collectUpstreamHeaders } from "@shared/error.ts";
+import { collectUpstreamHeaders, upstreamRequestId } from "@shared/error.ts";
 import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.ts";
 import debug from "debug";
 import { createParser } from "eventsource-parser";
@@ -27,12 +27,16 @@ const DONE_EVENT_PATTERN = /data:\s*\[DONE\]/;
 export function withUpstreamRequestUrl(
     completion: ChatCompletion,
     requestUrl: URL,
+    requestId?: string,
 ): ChatCompletion {
+    const hidden = { enumerable: false, configurable: true, writable: true };
     Object.defineProperty(completion, "upstreamRequestUrl", {
         value: requestUrl,
-        enumerable: false,
-        configurable: true,
-        writable: true,
+        ...hidden,
+    });
+    Object.defineProperty(completion, "upstreamRequestId", {
+        value: requestId,
+        ...hidden,
     });
     return completion;
 }
@@ -573,6 +577,7 @@ export async function genericOpenAIClient(
                     ],
                 },
                 requestUrl,
+                upstreamRequestId(response.headers),
             );
         }
 
@@ -634,6 +639,7 @@ export async function genericOpenAIClient(
                 choices,
             },
             requestUrl,
+            upstreamRequestId(response.headers),
         );
     } catch (thrown: unknown) {
         const error = toServiceError(thrown);

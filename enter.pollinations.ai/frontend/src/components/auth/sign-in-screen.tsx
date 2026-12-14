@@ -2,6 +2,7 @@ import { Button, OutageNotice, XIcon } from "@pollinations/ui";
 import { GitHubSignInButton, GoogleSignInButton } from "@pollinations/ui/auth";
 import type { ReactNode } from "react";
 import { authClient } from "../../auth.ts";
+import { config } from "../../config.ts";
 import { useSocialSignIn } from "../../hooks/use-social-sign-in.ts";
 import { isOutageStatus, useOutageRetry } from "../../lib/outage.ts";
 import { AuthFlowScreen } from "./auth-flow-screen.tsx";
@@ -13,6 +14,7 @@ export function SignInScreen({
     description,
     children,
     onCancel,
+    googleOnly = false,
     callbackURL,
 }: {
     title: string;
@@ -20,6 +22,7 @@ export function SignInScreen({
     description?: string;
     children?: ReactNode;
     onCancel?: () => void;
+    googleOnly?: boolean;
     callbackURL?: string;
 }) {
     const { signIn, signingInWith, error } = useSocialSignIn(callbackURL);
@@ -46,12 +49,14 @@ export function SignInScreen({
             onClose={onCancel}
             actions={
                 <>
-                    <GitHubSignInButton
-                        className="w-full"
-                        onClick={() => void signIn("github")}
-                        isSigningIn={signingInWith === "github"}
-                        disabled={signingInWith === "google"}
-                    />
+                    {!googleOnly && !config.isolatedStaging && (
+                        <GitHubSignInButton
+                            className="w-full"
+                            onClick={() => void signIn("github")}
+                            isSigningIn={signingInWith === "github"}
+                            disabled={signingInWith === "google"}
+                        />
+                    )}
                     <GoogleSignInButton
                         className="w-full"
                         onClick={() => void signIn("google")}

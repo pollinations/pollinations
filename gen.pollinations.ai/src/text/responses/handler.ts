@@ -124,7 +124,7 @@ async function responsesClientForAttempt(
         secret: c.env.BETTER_AUTH_SECRET,
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
-        parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
+        parentRun: c.var.auth?.agentRun,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;
@@ -156,6 +156,7 @@ async function callAdaptedChat(
 ): Promise<DirectResponsesResult> {
     const completion = await generateChatAttempt(c, chatRequest, attempt);
     const requestUrl = completion.upstreamRequestUrl ?? new URL(c.req.url);
+    const requestId = completion.upstreamRequestId;
     if (request.stream) {
         if (!completion.responseStream) {
             throw new UpstreamError(502, {
@@ -171,6 +172,7 @@ async function callAdaptedChat(
                 chatStreamToResponsesStream(client, request, attempt.id),
             ),
             requestUrl,
+            requestId,
             usage: null,
             trackingBody: tracking,
         };
@@ -179,6 +181,7 @@ async function callAdaptedChat(
     return {
         response: Response.json(data),
         requestUrl,
+        requestId,
         usage: data.usage,
         trackingBody: JSON.stringify(completion),
     };
@@ -296,6 +299,7 @@ async function handleDirectResponse(
             (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", result.requestUrl);
+        c.set("upstreamRequestId", result.requestId);
 
         const headers = new Headers({
             "Content-Type": request.stream

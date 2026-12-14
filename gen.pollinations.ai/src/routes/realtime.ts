@@ -21,8 +21,13 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import {
     type BillingAdjustment,
     type CostDefinition,
@@ -119,6 +124,8 @@ type RealtimeCacheUsage = {
 };
 type RealtimeBillingContext = {
     servingRoute?: { id: string; definition: ModelDefinition };
+    /** The provider's own ID for the session's connection. */
+    upstreamRequestId?: string;
     // Spread verbatim into the event, so an identity column added to UserData
     // reaches a realtime row without touching this file.
     identity: UserData & { userId: string };
@@ -147,6 +154,8 @@ type RealtimeBillingContext = {
     deductionAttempted: boolean;
     walletHold?: WalletHold & { renewedAt: number };
     funding: boolean;
+    /** The hold raise in flight; settlement waits for it. */
+    funded?: Promise<void>;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
@@ -164,7 +173,7 @@ async function connectOpenAIRealtime(
     userId: string,
     model: AzureRealtimeModelName,
     direct: boolean,
-): Promise<{ socket: WebSocket; deployment: string }> {
+): Promise<{ socket: WebSocket; deployment: string; requestId?: string }> {
     const route = REALTIME_ROUTES[model];
     const apiKey = c.env[direct ? "OPENAI_API_KEY" : route.apiKeyEnv];
     if (!apiKey) {
@@ -200,7 +209,11 @@ async function connectOpenAIRealtime(
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
         upstreamSocket.binaryType = "arraybuffer";
-        return { socket: upstreamSocket, deployment };
+        return {
+            socket: upstreamSocket,
+            deployment,
+            requestId: upstreamRequestId(response.headers),
+        };
     }
 
     await ensureUpstreamOk(response, endpoint);
@@ -816,6 +829,7 @@ function createRealtimeTrackingEvent(args: {
             args.tracking.servingRoute?.definition ??
             args.tracking.modelDefinition
         ).provider,
+        upstreamRequestId: args.tracking.upstreamRequestId,
         isBilledUsage: true,
         ...getPostDeductionBalances(args.payerBucket, args.balances),
         ...priceToEventParams(args.tracking.modelPriceDefinition),
@@ -843,6 +857,8 @@ async function settleRealtimeSession(
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     if (tracking.settled) return;
+    // Settle what the session reserved, including a raise still in flight.
+    await tracking.funded;
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
@@ -937,14 +953,20 @@ async function settleRealtimeSession(
 }
 
 const UNFUNDED_MESSAGE = "Session ended: the balance cannot cover more usage.";
-// Renew a hold well before its hour ends, so an open session keeps its funds
-// and its concurrency slot.
+// Renew a hold well before it stops counting, so an open session keeps its funds
+// and its concurrency slot. Renewal happens when a usage report arrives (even an
+// empty one, such as Scribe's empty commit): a session with no report for a
+// whole TTL loses both until its next one.
 const HOLD_RENEW_MS = (HOLD_TTL_SECONDS / 2) * 1000;
 
 /**
- * A session's hold covers what it has spent plus one more UNSIZED_HOLD. When
- * the balance cannot cover that, or the hold cannot be checked, the session
- * ends, so it overruns its funds by at most the last usage report.
+ * Raises a session's hold to what it has spent plus one more UNSIZED_HOLD when
+ * spending passes the hold or the hold is due for renewal, and a budgeted key's
+ * reservation to that hold, or all the key has left down to what was spent,
+ * when spending passes the reservation. When the balance or the key cannot
+ * cover that, or the hold cannot be checked, the session ends. Reports that arrive while a raise is pending, and
+ * balance other requests spend after an idle session's hold expires, can
+ * still leave the final settlement above the hold.
  */
 async function fundSession(
     c: Context<Env>,
@@ -954,34 +976,51 @@ async function fundSession(
     if (!hold || tracking.funding) return;
     tracking.funding = true;
     try {
-        while (!tracking.deductionAttempted) {
+        // Once settlement starts, it takes the hold and the key as they are.
+        while (!tracking.deductionAttempted && !tracking.settlementInFlight) {
             const spent = withByopMarkup(
                 sessionBilling(tracking, positiveEntries(tracking.usage)).price
                     .totalPrice,
                 Boolean(c.var.auth.apiKey?.byopMarkupApplies),
             );
             const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
-            if (spent <= hold.amount && !renew) return;
-            const amount = Math.max(
-                hold.amount,
-                roundPollenLedgerAmount(spent + UNSIZED_HOLD),
-            );
-            const raised = await raiseWalletHold(drizzle(c.env.DB), {
-                ...hold,
-                userId: tracking.identity.userId,
-                amount,
-            });
-            // Settlement may have taken the hold while this raise ran.
-            if (!raised) return stopSession(tracking);
-            hold.amount = amount;
-            hold.renewedAt = Date.now();
+            const keyShort =
+                tracking.apiKeyReservedAmount !== undefined &&
+                roundPollenLedgerAmount(spent) > tracking.apiKeyReservedAmount;
+            if (spent <= hold.amount && !renew && !keyShort) return;
+            if (spent > hold.amount || renew) {
+                const amount = Math.max(
+                    hold.amount,
+                    roundPollenLedgerAmount(spent + UNSIZED_HOLD),
+                );
+                const raised = await raiseWalletHold(drizzle(c.env.DB), {
+                    ...hold,
+                    userId: tracking.identity.userId,
+                    amount,
+                });
+                if (!raised) return stopSession(tracking);
+                hold.amount = amount;
+                hold.renewedAt = Date.now();
+            }
+            if (keyShort) {
+                c.var.balance.apiKeyBudgetEstimate = Math.min(
+                    hold.amount,
+                    Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
+                );
+                await reserveApiKeyBudget(c.var, c.env);
+                tracking.apiKeyReservedAmount =
+                    c.var.balance.apiKeyReservation?.amount;
+            }
         }
     } catch (error) {
-        c.get("log")
-            .getChild("realtime")
-            .error("Realtime wallet hold not raised: {error}", {
-                error: error instanceof Error ? error.message : String(error),
-            });
+        // A key out of budget ends the session like an empty wallet.
+        if (!(error instanceof PaymentRequiredError))
+            c.get("log")
+                .getChild("realtime")
+                .error("Realtime session not funded: {error}", {
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                });
         stopSession(tracking);
     } finally {
         tracking.funding = false;
@@ -992,14 +1031,16 @@ function stopSession(tracking: RealtimeBillingContext): void {
     if (!tracking.deductionAttempted) tracking.stop?.();
 }
 
-/** Returns once the session's hold covers the usage, or the session ended. */
+/** Records the usage and funds the session for it unless a raise is already pending. */
 function addSessionUsage(
     c: Context<Env>,
     tracking: RealtimeBillingContext,
     usage: Usage,
 ): Promise<void> {
     addUsage(tracking.usage, usage);
+    const raising = tracking.funding;
     const funded = fundSession(c, tracking);
+    if (!raising && tracking.funding) tracking.funded = funded;
     c.executionCtx.waitUntil(funded);
     return funded;
 }
@@ -1268,7 +1309,7 @@ function proxyScribeOpenAIRealtime(
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
-        // hold grows, so a session overruns its funds by one chunk at most.
+        // hold grows, so a session sends no more audio until it is funded.
         if (tracking.funding) {
             queue.push(input);
             return;
@@ -1619,7 +1660,8 @@ async function releaseSessionHold(
     const hold = tracking.walletHold;
     tracking.walletHold = undefined;
     if (!hold) return;
-    // A failed release locks the hold for its hour; never hide the caller's error.
+    // A failed release keeps the hold counting until it expires (HOLD_TTL_SECONDS
+    // after creation or its last raise); never hide the caller's error.
     await releaseWalletHold(
         drizzle(c.env.DB),
         tracking.identity.userId,
@@ -1636,9 +1678,8 @@ async function releaseSessionHold(
 }
 
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
-    // Prepaid keys share one wallet. A session grows its wallet hold as it
-    // runs without checking the key's budget again, so it could spend other
-    // buyers' credit.
+    // Prepaid keys share one wallet. A session can overrun its key budget by
+    // its last usage report, which would spend other buyers' credit.
     if (isPrepaidKey(c.var.auth.apiKey))
         throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
@@ -1720,6 +1761,7 @@ export async function handleRealtimeWebSocket(
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
         );
         ({ socket: upstream, deployment } = result);
+        tracking.upstreamRequestId = result.requestId;
         if (candidate.id === directRoute && candidate.definition) {
             tracking.servingRoute = {
                 id: candidate.id,

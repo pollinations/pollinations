@@ -1,8 +1,22 @@
 import { env, SELF } from "cloudflare:test";
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
+import { inputIdKey, storedInputId } from "@shared/stored-input.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { describe, expect, it, vi } from "vitest";
 import { readLargeChatBody } from "../src/middleware/large-chat-body.ts";
+
+// The id the chat offload gives an input stored without an app key.
+function chatInputId(
+    userId: string,
+    contentType: string,
+    bytes: Uint8Array,
+): string {
+    return storedInputId(
+        inputIdKey(env.BETTER_AUTH_SECRET, userId, null),
+        contentType,
+        createHash("sha256").update(bytes).digest("hex"),
+    );
+}
 
 describe("large chat bodies", () => {
     it("offloads URL-shaped media without changing other fields", async () => {
@@ -207,12 +221,7 @@ describe("large chat route", () => {
         } finally {
             fetch.mockRestore();
         }
-        const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
-            .update("chat-input\0")
-            .update(userId)
-            .update("\0\0application/pdf\0")
-            .update(bytes)
-            .digest("hex");
+        const id = chatInputId(userId, "application/pdf", bytes);
         expect(await env.MEDIA.has(id)).toBe(true);
         const forwardedParts = (
             forwarded as {
@@ -270,12 +279,7 @@ describe("large chat route", () => {
         } finally {
             fetch.mockRestore();
         }
-        const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
-            .update("chat-input\0")
-            .update(userId)
-            .update("\0audio/ogg\0")
-            .update(bytes)
-            .digest("hex");
+        const id = chatInputId(userId, "audio/ogg", bytes);
         expect(await env.MEDIA.has(id)).toBe(false);
     });
 
@@ -323,12 +327,7 @@ describe("large chat route", () => {
             "video/mp4",
             "application/pdf",
         ]) {
-            const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
-                .update("chat-input\0")
-                .update(userId)
-                .update(`\0\0${contentType}\0`)
-                .update(imageBytes)
-                .digest("hex");
+            const id = chatInputId(userId, contentType, imageBytes);
             expect(await env.MEDIA.has(id)).toBe(true);
         }
     });

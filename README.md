@@ -5,6 +5,7 @@
   </picture>
   
   <p><strong>Open-source AI for people who make things.</strong></p>
+  <p>Pollinations.ai is an open-source AI platform: one OpenAI-compatible API for image, text, video, audio, 3D, realtime and embedding models, plus a playground, SDK, CLI and MCP server. Pay as you go.</p>
 
 [![Stars](https://img.shields.io/github/stars/pollinations/pollinations?style=for-the-badge&logo=github)](https://github.com/pollinations/pollinations/stargazers)
 [![License](https://img.shields.io/github/license/pollinations/pollinations?style=for-the-badge)](LICENSE)

@@ -55,6 +55,28 @@ export async function readResponseBytes(
     return bytes;
 }
 
+/** Read the first `maxBytes` of a body and cancel the rest. */
+export async function readResponsePrefix(
+    response: Response,
+    maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+    const prefix = new Uint8Array(maxBytes);
+    let filled = 0;
+    const reader = response.body?.getReader();
+    try {
+        while (reader && filled < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const take = Math.min(value.byteLength, maxBytes - filled);
+            prefix.set(value.subarray(0, take), filled);
+            filled += take;
+        }
+    } finally {
+        await reader?.cancel().catch(() => undefined);
+    }
+    return prefix.slice(0, filled);
+}
+
 /** Read a bounded response as UTF-8 text without buffering an untrusted body. */
 export async function readResponseText(
     response: Response,

@@ -17,6 +17,7 @@ export interface MediaModel {
     }[];
     flat_rate?: boolean;
     default_duration?: number;
+    min_billed_seconds?: number;
     // Video and audio: the duration values the model accepts, which the API
     // rejects anything outside of.
     min_duration?: number;
@@ -52,7 +53,11 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
         req.kind === "image"
             ? (model.flat_rate ?? rate("promptTextTokens") === undefined)
             : rate("completionVideoTokens") === undefined;
-    const duration = req.duration ?? model.default_duration;
+    const requestedDuration = req.duration ?? model.default_duration;
+    const duration =
+        req.kind === "video" && requestedDuration !== undefined
+            ? Math.max(requestedDuration, model.min_billed_seconds ?? 0)
+            : requestedDuration;
 
     const lines: EstimateLine[] = [];
     const unpriced: string[] = [];

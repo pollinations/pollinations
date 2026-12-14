@@ -107,11 +107,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-gen"
       ]
-    },
-    "22763": {
-      "merge_sha": "2edb7d3b2b7421175606204815ee75de31630268",
-      "merged_at": "2026-12-14T20:10:05Z",
-      "required": []
     }
   },
   "production": "0396531bd700155a9bf6cf7f9351f29604aa9df3",

@@ -238,28 +238,20 @@ export function openaiUsageToUsage(openaiUsage: {
     const promptDetails = [
         promptCachedTokens,
         promptCacheWriteTokens,
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.audio_tokens),
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.image_tokens),
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.video_tokens),
+        openaiUsage.prompt_tokens_details?.audio_tokens || 0,
+        openaiUsage.prompt_tokens_details?.image_tokens || 0,
+        openaiUsage.prompt_tokens_details?.video_tokens || 0,
     ];
 
     const rawCompletionReasoningTokens =
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.reasoning_tokens,
-        ) || toNonNegativeTokens(openaiUsage.reasoning_tokens);
+        openaiUsage.completion_tokens_details?.reasoning_tokens ||
+        openaiUsage.reasoning_tokens ||
+        0;
     const completionDetails = [
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.accepted_prediction_tokens,
-        ),
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.rejected_prediction_tokens,
-        ),
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.audio_tokens,
-        ),
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.image_tokens,
-        ),
+        openaiUsage.completion_tokens_details?.accepted_prediction_tokens || 0,
+        openaiUsage.completion_tokens_details?.rejected_prediction_tokens || 0,
+        openaiUsage.completion_tokens_details?.audio_tokens || 0,
+        openaiUsage.completion_tokens_details?.image_tokens || 0,
         rawCompletionReasoningTokens,
     ];
 
@@ -273,23 +265,20 @@ export function openaiUsageToUsage(openaiUsage: {
             rawCompletionReasoningTokens,
         );
 
-    const promptTokens = toNonNegativeTokens(openaiUsage.prompt_tokens);
-    const completionTokens = toNonNegativeTokens(openaiUsage.completion_tokens);
-
     const cappedPromptDetails = promptDetailsAreAdditive
         ? promptDetails
-        : capDetailsToTotal(promptTokens, promptDetails);
+        : capDetailsToTotal(openaiUsage.prompt_tokens, promptDetails);
     const cappedCompletionDetails = completionDetailsAreAdditive
         ? completionDetails
-        : capDetailsToTotal(completionTokens, completionDetails);
+        : capDetailsToTotal(openaiUsage.completion_tokens, completionDetails);
 
     const promptTextTokens = promptDetailsAreAdditive
-        ? promptTokens
-        : Math.max(0, promptTokens - sumTokens(cappedPromptDetails));
+        ? openaiUsage.prompt_tokens
+        : openaiUsage.prompt_tokens - sumTokens(cappedPromptDetails);
 
     const completionTextTokens = completionDetailsAreAdditive
-        ? completionTokens
-        : Math.max(0, completionTokens - sumTokens(cappedCompletionDetails));
+        ? openaiUsage.completion_tokens
+        : openaiUsage.completion_tokens - sumTokens(cappedCompletionDetails);
 
     const [
         cappedPromptCachedTokens,
@@ -375,9 +364,9 @@ function toNonNegativeTokens(value: unknown): number {
 }
 
 function capDetailsToTotal(totalTokens: number, details: number[]): number[] {
-    let remaining = toNonNegativeTokens(totalTokens);
+    let remaining = totalTokens;
     return details.map((token) => {
-        const capped = Math.min(toNonNegativeTokens(token), remaining);
+        const capped = Math.min(token, remaining);
         remaining -= capped;
         return capped;
     });

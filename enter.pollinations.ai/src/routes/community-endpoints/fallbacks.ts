@@ -46,9 +46,21 @@ function missingTargetMessage(modelId: string): string {
 
 // Private rows owned by someone else must look identical to a
 // missing row. Distinct validation errors would expose whether a model exists.
+export type FallbackCandidateRow = Pick<
+    CommunityEndpointRow,
+    | "ownerUserId"
+    | "name"
+    | "type"
+    | "visibility"
+    | "pendingVisibility"
+    | "pendingAt"
+    | "payload"
+    | "pendingPayload"
+>;
+
 function shouldConcealTarget(
     ownerUserId: string,
-    target: CommunityEndpointRow,
+    target: FallbackCandidateRow,
 ): boolean {
     return (
         target.ownerUserId !== ownerUserId &&
@@ -64,7 +76,7 @@ function shouldConcealTarget(
 export function fallbackTargetRejection(
     primary: FallbackPrimary,
     modelId: string,
-    target: CommunityEndpointRow,
+    target: FallbackCandidateRow,
 ): string | null {
     if (modelId === primary.modelId) return SELF_FALLBACK_MESSAGE;
     if (shouldConcealTarget(primary.ownerUserId, target))

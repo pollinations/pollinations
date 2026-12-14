@@ -48,6 +48,9 @@ import type {
     ModelStatusResponse,
     PollinationsConfig,
     RequestOptions,
+    ResponsesRequest,
+    ResponsesResponse,
+    ResponsesStreamEvent,
     Site,
     SiteFile,
     SitesResponse,
@@ -1206,13 +1209,33 @@ export class Pollinations {
             },
         );
 
+        let completed = false;
+        for await (const data of this.sseData(response, options.signal)) {
+            if (data.trim() === "[DONE]") return;
+            const chunk = parseChatStreamData(data);
+            completed ||= chunk.choices.some((c) => c.finish_reason);
+            yield chunk;
+        }
+        if (!completed) {
+            throw new PollinationsError(
+                "Chat completion stream closed before completion",
+                "INCOMPLETE_STREAM",
+                502,
+            );
+        }
+    }
+
+    /** Yield each non-empty SSE `data` payload; cancelling or exiting early releases the body. */
+    private async *sseData(
+        response: Response,
+        signal?: AbortSignal,
+    ): AsyncGenerator<string> {
         const reader = response.body?.getReader();
         if (!reader) {
             throw new PollinationsError("No response body", "NO_BODY", 500);
         }
 
         const decoder = new TextDecoder();
-        let completed = false;
         let events: string[] = [];
         const parser = createParser({
             onEvent: ({ data }) => events.push(data),
@@ -1220,34 +1243,23 @@ export class Pollinations {
         const cancelReader = () => {
             void reader.cancel().catch(() => undefined);
         };
-        options.signal?.addEventListener("abort", cancelReader, { once: true });
+        signal?.addEventListener("abort", cancelReader, { once: true });
 
         try {
-            options.signal?.throwIfAborted();
+            signal?.throwIfAborted();
             while (true) {
                 const { done, value } = await reader.read();
-                options.signal?.throwIfAborted();
+                signal?.throwIfAborted();
                 parser.feed(decoder.decode(value, { stream: !done }));
                 for (const data of events) {
-                    options.signal?.throwIfAborted();
-                    if (data.trim() === "[DONE]") return;
-                    if (!data) continue;
-                    const chunk = parseChatStreamData(data);
-                    completed ||= chunk.choices.some((c) => c.finish_reason);
-                    yield chunk;
+                    signal?.throwIfAborted();
+                    if (data) yield data;
                 }
                 events = [];
-                if (done) {
-                    if (completed) return;
-                    throw new PollinationsError(
-                        "Chat completion stream closed before completion",
-                        "INCOMPLETE_STREAM",
-                        502,
-                    );
-                }
+                if (done) return;
             }
         } catch (error) {
-            if (options.signal?.aborted) {
+            if (signal?.aborted) {
                 throw new PollinationsError(
                     "Request was cancelled",
                     "CANCELLED",
@@ -1256,11 +1268,133 @@ export class Pollinations {
             }
             throw error;
         } finally {
-            options.signal?.removeEventListener("abort", cancelReader);
+            signal?.removeEventListener("abort", cancelReader);
             // Release the connection on [DONE], early exit, or error.
             await reader.cancel().catch(() => undefined);
             reader.releaseLock();
         }
+    }
+
+    // ============================================================================
+    // Responses API
+    // ============================================================================
+
+    private postResponses(
+        request: ResponsesRequest,
+        stream: boolean,
+        signal?: AbortSignal,
+    ): Promise<Response> {
+        return fetchWithTimeout(
+            `${this.baseUrl}/v1/responses`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify({ ...request, stream }),
+            },
+            this.textTimeout,
+            signal,
+            async (response) => {
+                if (!response.ok) {
+                    await this.handleErrorResponse(response);
+                }
+                // Streaming owns body cancellation; this timeout covers headers only.
+                return response;
+            },
+        );
+    }
+
+    /**
+     * Create a response with the Responses API. Run function calls yourself and
+     * send each result back as a `function_call_output` item with its `call_id`.
+     *
+     * @example
+     * ```ts
+     * const first = await pollinations.responses({ input: 'Weather in Paris?', tools });
+     * const call = first.output.find((item) => item.type === 'function_call');
+     * const final = await pollinations.responses({
+     *   input: [
+     *     { role: 'user', content: 'Weather in Paris?' },
+     *     ...first.output,
+     *     { type: 'function_call_output', call_id: call.call_id, output: '18C' },
+     *   ],
+     *   tools,
+     * });
+     * ```
+     */
+    async responses(
+        request: ResponsesRequest,
+        options: RequestOptions = {},
+    ): Promise<ResponsesResponse> {
+        const response = await this.postResponses(
+            request,
+            false,
+            options.signal,
+        );
+        const data = (await response.json()) as ResponsesResponse;
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new PollinationsError(
+                "Invalid responses response",
+                "INVALID_RESPONSE",
+                502,
+            );
+        }
+        return data;
+    }
+
+    /**
+     * Stream a response as native Responses events. The final
+     * `response.completed` event carries the full response and its usage.
+     *
+     * @example
+     * ```ts
+     * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
+     *   if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+     * }
+     * ```
+     */
+    async *responsesStream(
+        request: ResponsesRequest,
+        options: RequestOptions = {},
+    ): AsyncGenerator<ResponsesStreamEvent> {
+        const response = await this.postResponses(
+            request,
+            true,
+            options.signal,
+        );
+        for await (const data of this.sseData(response, options.signal)) {
+            if (data.trim() === "[DONE]") break;
+            let event: ResponsesStreamEvent;
+            try {
+                event = JSON.parse(data);
+            } catch {
+                throw new PollinationsError(
+                    "Invalid JSON in responses stream",
+                    "MALFORMED_STREAM",
+                    502,
+                );
+            }
+            if (event.type === "error" || event.type === "response.failed") {
+                const message =
+                    event.response?.error?.message ??
+                    (typeof event.message === "string" ? event.message : "");
+                throw new PollinationsError(
+                    message || "Responses stream failed",
+                    "RESPONSES_FAILED",
+                    502,
+                );
+            }
+            yield event;
+            if (
+                event.type === "response.completed" ||
+                event.type === "response.incomplete"
+            )
+                return;
+        }
+        throw new PollinationsError(
+            "Responses stream closed before completion",
+            "INCOMPLETE_STREAM",
+            502,
+        );
     }
 
     // ============================================================================

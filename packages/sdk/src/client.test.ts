@@ -1632,6 +1632,142 @@ describe("Pollinations chat streaming", () => {
     });
 });
 
+describe("Pollinations Responses API", () => {
+    const sse = (...events: object[]) =>
+        new Response(
+            `${events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("")}data: [DONE]\n\n`,
+        );
+    const done = {
+        type: "response.completed",
+        response: {
+            id: "resp_1",
+            object: "response",
+            output: [],
+            usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
+        },
+    };
+    const stream = (request = { input: "hi" }, signal?: AbortSignal) =>
+        newClient().responsesStream(request, { signal });
+
+    it("posts the request and returns the response with usage", async () => {
+        fetchMock.mockResolvedValue(Response.json(done.response));
+        const tools = [{ type: "function", name: "weather", parameters: {} }];
+
+        const response = await newClient().responses({
+            model: "openai",
+            input: "hi",
+            tools,
+        });
+
+        expect(response.usage?.total_tokens).toBe(5);
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("https://example.test/v1/responses");
+        expect(JSON.parse(init.body)).toEqual({
+            model: "openai",
+            input: "hi",
+            tools,
+            stream: false,
+        });
+    });
+
+    it("sends a function result back with its call id", async () => {
+        const call = {
+            type: "function_call",
+            call_id: "call_1",
+            name: "weather",
+            arguments: "{}",
+        };
+        fetchMock
+            .mockResolvedValueOnce(
+                Response.json({ ...done.response, output: [call] }),
+            )
+            .mockResolvedValueOnce(Response.json(done.response));
+        const client = newClient();
+
+        const first = await client.responses({ input: "weather?" });
+        await client.responses({
+            input: [
+                ...first.output,
+                {
+                    type: "function_call_output",
+                    call_id: "call_1",
+                    output: "18C",
+                },
+            ],
+        });
+
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body).input).toEqual([
+            call,
+            { type: "function_call_output", call_id: "call_1", output: "18C" },
+        ]);
+    });
+
+    it("throws the typed error for an HTTP failure", async () => {
+        fetchMock.mockResolvedValue(
+            Response.json({ error: { message: "bad key" } }, { status: 401 }),
+        );
+
+        await expect(
+            newClient().responses({ input: "hi" }),
+        ).rejects.toMatchObject({ status: 401 });
+    });
+
+    it("streams native events and keeps the final usage", async () => {
+        const delta = { type: "response.output_text.delta", delta: "Hello" };
+        fetchMock.mockResolvedValue(sse(delta, done));
+
+        const events = [];
+        for await (const event of stream()) events.push(event);
+
+        expect(events).toEqual([delta, done]);
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body).stream).toBe(true);
+    });
+
+    it("throws a stream error event instead of yielding it", async () => {
+        fetchMock.mockResolvedValue(
+            sse({ type: "error", message: "model overloaded" }),
+        );
+
+        await expect(stream().next()).rejects.toMatchObject({
+            code: "RESPONSES_FAILED",
+            message: "model overloaded",
+        });
+    });
+
+    it("throws when the stream closes before completion", async () => {
+        fetchMock.mockResolvedValue(
+            new Response(
+                'data: {"type":"response.output_text.delta","delta":"Hi"}\n\n',
+            ),
+        );
+        const events = stream();
+
+        await events.next();
+        await expect(events.next()).rejects.toMatchObject({
+            code: "INCOMPLETE_STREAM",
+        });
+    });
+
+    it("cancels an open stream through the caller's signal", async () => {
+        let cancelled = false;
+        const body = new ReadableStream<Uint8Array>({
+            cancel() {
+                cancelled = true;
+            },
+        });
+        fetchMock.mockResolvedValue(new Response(body));
+        const controller = new AbortController();
+
+        const pending = stream({ input: "hi" }, controller.signal).next();
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve));
+        controller.abort();
+
+        await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+        expect(cancelled).toBe(true);
+    });
+});
+
 describe("Pollinations simple text facade", () => {
     it("maps every simple text option to one canonical chat request", async () => {
         const client = newClient();

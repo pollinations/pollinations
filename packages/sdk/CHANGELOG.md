@@ -2,6 +2,19 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.56] - 2026-12-15
+
+### Added
+
+- `responses()` and `responsesStream()` call the Responses API from Node.
+  Streams yield native events, with the final response and usage on
+  `response.completed`; function results go back as `function_call_output`
+  items with their `call_id`. Both accept the caller's abort signal (#22482).
+
+### Changed
+
+- `chatStream()` and `responsesStream()` share one SSE reader.
+
 ## [5.1.0-alpha.55] - 2026-12-14
 
 ### Changed

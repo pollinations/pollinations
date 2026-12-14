@@ -466,6 +466,50 @@ export interface ChatResponse {
     citations?: string[];
 }
 
+/** Request body for `POST /v1/responses`. Fields pass through unchanged. */
+export interface ResponsesRequest {
+    model?: string;
+    /** A prompt, or input items such as messages and `function_call_output`. */
+    input: string | Array<Record<string, unknown>>;
+    instructions?: string;
+    tools?: Array<Record<string, unknown>>;
+    tool_choice?: unknown;
+    [key: string]: unknown;
+}
+
+/** Token usage reported by the Responses API. */
+export interface ResponsesUsage {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    [key: string]: unknown;
+}
+
+/** A Responses API response. `output` holds messages and `function_call` items. */
+export interface ResponsesResponse {
+    id: string;
+    object: "response";
+    status?: string;
+    model?: string;
+    output: Array<Record<string, unknown>>;
+    usage?: ResponsesUsage | null;
+    error?: { message?: string } | null;
+    incomplete_details?: { reason?: string } | null;
+    [key: string]: unknown;
+}
+
+/**
+ * A native Responses stream event. `response.completed` and
+ * `response.incomplete` carry the final response with its usage.
+ */
+export interface ResponsesStreamEvent {
+    type: string;
+    response?: ResponsesResponse;
+    delta?: string;
+    item?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+
 /** A chunk in streaming response */
 export interface ChatStreamChunk {
     id: string;

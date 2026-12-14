@@ -1600,7 +1600,21 @@ function replayable(request: Request) {
 const sandboxNotFound = async (request: Request, response: Response) =>
     response.status === 502 &&
     (request.method === "HEAD" ||
-        (await response.clone().text()).includes("sandbox was not found"));
+        (await firstBytes(response)).includes("sandbox was not found"));
+
+// E2B's answer is a line; an app's own 502 can be long, or never end.
+async function firstBytes(response: Response) {
+    const reader = response.clone().body?.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (reader && text.length < 4096) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+    }
+    await reader?.cancel();
+    return text;
+}
 
 // Serves a port that isn't shared, as E2B's own host does. A request to a
 // paused sandbox created with `autoResume` resumes it, as E2B's auto-resume
@@ -1629,16 +1643,15 @@ async function sendResuming(
         resumes.set(sandboxID, resuming);
     }
     const resumed = await resuming;
-    if (resumed === false) return response;
     if (resumed !== true) return resumed.clone();
     return replay ? send(request, origin, undefined, replay.body) : response;
 }
 
 // The visitors this isolate has waiting on a sandbox's resume share it.
-const resumes = new Map<string, Promise<Response | boolean>>();
+const resumes = new Map<string, Promise<Response | true>>();
 
-// Resumes a paused sandbox for sendResuming: true once it runs, false if it
-// isn't paused, or the wake's refusal.
+// Resumes a paused sandbox for sendResuming: true once it runs, or the
+// refusal to send instead.
 async function resume(
     env: CloudflareBindings,
     sandboxID: string,
@@ -1649,8 +1662,19 @@ async function resume(
     // Only a paused sandbox resumes: not a killed one, nor a running one whose
     // own app answered like that.
     const sandbox = await getSandbox(env, sandboxID);
-    if (!sandbox) gensSandboxes.delete(sandboxID);
-    if (sandbox?.state !== "paused") return false;
+    if (!sandbox) {
+        gensSandboxes.delete(sandboxID);
+        return notGens();
+    }
+    if (sandbox.state === "running") {
+        // Resumed by another visitor since, or its app answered like that:
+        // send once more, and look again only after 30 seconds.
+        gensSandboxes.set(sandboxID, {
+            sandbox: { owner },
+            until: Math.min(Date.parse(sandbox.endAt), Date.now() + 30_000),
+        });
+        return true;
+    }
     const woken = await env.AZURE_PORT_WAKE.getByName(sandboxID).wake({
         sandboxId: sandboxID,
         port,

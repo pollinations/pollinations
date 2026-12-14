@@ -2161,9 +2161,7 @@ test("like E2B's autoResume, any request to a paused sandbox's port resumes it o
 
     // A killed sandbox wakes nothing, and its hosts then serve nothing.
     await call(owner.key, `/sandboxes/${sandboxID}`, { method: "DELETE" });
-    const killed = await visit(host, "/", plain);
-    expect(killed.status).toBe(502);
-    await killed.body?.cancel();
+    expect((await visit(host, "/", plain)).status).toBe(404);
     expect((await visit(host, "/", plain)).status).toBe(404);
     expect(e2b.leases()).toHaveLength(6);
 });

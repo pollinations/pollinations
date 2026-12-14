@@ -31,9 +31,10 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | Parameter | Effect |
 |-----------|--------|
 | `query` | Case-insensitive search of the name, aliases, title, description and publisher; every word must match |
-| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`) |
+| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
+| `free` | `true`/`1` for zero-price models that accept a Quest balance and have no surcharges. Excludes agents. |
 | `limit` | At most this many models (1-500), in catalog order |
 
 They apply after the access, source and reliability rules above, so `limit`
@@ -118,7 +119,7 @@ Community models and agents use a canonical `community/owner/model` id and appea
 
 The old `owner/model` IDs remain generation aliases in each model's `aliases` array.
 
-API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime` or `decision`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. A model ID or alias allows only that model and is stored as its canonical ID.
+API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime` or `decision`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. A model ID or alias allows only that model and is stored as its canonical ID. Fallback models configured by a community publisher are skipped unless the key also allows them. Internal provider routes use the public model’s permission.
 
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
@@ -127,9 +128,19 @@ For registration, publishing, pricing, fallbacks, and health monitoring, see [Pu
 
 ## Pollinations-imposed limits
 
-Pollinations sometimes exposes stricter limits than an upstream provider.
-Discovery responses carry the authoritative fields, so clients do not have to
-infer them from provider docs.
+Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
+require a **positive Quest or paid balance** that the API key can use.
+The filter excludes paid-only models, which require a positive paid balance
+even at zero price. Free requests do not reserve or deduct credit.
+
+All zero-price models, including paid-only models, share two limits per account
+across all API keys. Agents are excluded because they can bill for delegated work.
+
+- **20 requests per minute**. An account can start up to 20 requests at once and regains one slot every 3 seconds.
+- **2,000 requests per rolling 24 hours**. Each admitted request counts for exactly 24 hours. There is no midnight reset.
+
+Individual models can have lower rates. Switching keys or models does not
+reset the shared limits. On `429`, wait for the delay in `Retry-After`.
 
 ## How to read limits from the API
 
@@ -139,7 +150,7 @@ On `GET /models`, `GET /image/models`, `GET /text/models`, and related lists:
 | --- | --- |
 | `max_duration` / `min_duration` / `allowed_durations` | Video length caps in seconds |
 | `resolutions` | Allowed output resolutions when Pollinations restricts them |
-| `per_user_rpm` | Per-user request rate limit (null/omit = no Pollinations RPM cap) |
+| `per_user_rpm` | Maximum requests per minute per account for this model, including the shared ceiling for free models |
 | `max_reference_images` | Max images accepted as references / vision inputs |
 
 Generation rejects values outside these ranges. Upstream may advertise wider

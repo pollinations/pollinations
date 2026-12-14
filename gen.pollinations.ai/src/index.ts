@@ -20,7 +20,8 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
-import { getPublicOrigin } from "@shared/public-origin.ts";
+import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
+import { recordDenial } from "@shared/rate-limit.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -71,10 +72,7 @@ import { serveSite } from "./sites.ts";
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
-export {
-    GenerationCoordinator,
-    GenerationCoordinatorV2,
-} from "./durable-objects/GenerationCoordinator.ts";
+export { GenerationCoordinatorV2 } from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();
@@ -151,6 +149,7 @@ function sitemapXml(c: Context<Env>): Response {
 
 function llmsTxt(c: Context<Env>): Response {
     const origin = getPublicOrigin(c);
+    const enterOrigin = siblingOrigin(origin, "enter");
     return new Response(
         `# Pollinations
 
@@ -191,9 +190,9 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Account
 
-- [Create a secret key](https://enter.pollinations.ai/keys): Sign in and manage keys.
+- [Create a secret key](${enterOrigin}/keys): Sign in and manage keys.
 - [Buy a prepaid key with USDC (x402)](${origin}/docs/llm.txt?section=x402): No account or sign-in; pay from $0.01 on Base.
-- [Balance](https://enter.pollinations.ai/pollen): Check your available balance.
+- [Balance](${enterOrigin}/pollen): Check your available balance.
 `,
         {
             headers: {
@@ -232,6 +231,7 @@ function redirectLegacyDocs(c: Context<Env>): Response {
 
 app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .use("*", requestId())
+    .use("*", recordDenial)
     .use("*", nameD1Caller)
     .use("*", logger)
     .use("*", async (c, next) => {

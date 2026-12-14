@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   auto-fix:
-    if: github.event.label.name == 'POLLI'
+    if: github.event.label.name == 'POLLI' && github.triggering_actor == github.actor && github.event.sender.login == github.actor
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -117,7 +117,7 @@ jobs:
           GIT_COMMITTER_EMAIL: "${{ steps.setup.outputs.user-id }}+${{ steps.token.outputs.app-slug }}[bot]@users.noreply.github.com"
         with:
           anthropic_api_key: "ccr-pollinations"
-          show_full_output: true
+          show_full_output: false
           github_token: ${{ steps.token.outputs.token }}
           prompt: |
             Issue #${{ github.event.issue.number }}

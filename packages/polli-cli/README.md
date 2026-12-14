@@ -70,8 +70,8 @@ polli gen image "enhance this" --image https://media.pollinations.ai/abc --model
 polli gen audio "Hello world" --voice nova --output speech.mp3
 polli gen audio "read it to me" --play                # plays back after saving (blocks until done)
 polli gen audio "Hello world" --timestamps            # also saves speech.mp3.json with character timings
-polli gen video "a waterfall in slow motion" --duration 5 --output clip.mp4
-polli gen video "a waterfall in slow motion" --duration 5 --estimate  # cost estimate only, nothing generated
+polli gen video "a waterfall in slow motion" --duration 4 --output clip.mp4
+polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost estimate only, nothing generated
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
@@ -168,7 +168,10 @@ Bloom is key-only and keeps its own model selection.
 ```bash
 polli harness --help              # supported harnesses
 polli harness bloom on            # creates a dedicated key for Bloom CLI
+polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
+polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
+polli harness crumb on            # dedicated key for Crumb's default models and connectors
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration
 polli harness hermes on           # adds the Pollinations provider + Polli skill to Hermes Agent
@@ -185,7 +188,13 @@ polli harness <harness> off
 ```
 
 Bloom stores its dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`).
+Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic
+Messages API; launch with `claude --settings` so native Claude login stays
+untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
+provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
+Crumb reads its dedicated key from `~/.crumb/pollinations.key` (Crumb 1.7.1+); its
+`agent.json` and model packs are left as they are.
 The DSH adapter configures the Pollinations provider, hosted Pollinations MCP,
 and Polli CLI skill globally under `$DSH_HOME` (default `~/.dsh`). Hermes Agent
 stores its provider and skill under `$HERMES_HOME` (default `~/.hermes`, or

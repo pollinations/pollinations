@@ -4,6 +4,7 @@ import {
     rewards as rewardsTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect } from "vitest";
@@ -69,7 +70,10 @@ async function finishOAuth(
     });
 }
 
-async function signIn(provider: "github" | "google"): Promise<Response> {
+async function signIn(
+    provider: "github" | "google",
+    callbackProvider: string = provider,
+): Promise<Response> {
     const start = await SELF.fetch(
         "http://localhost:3000/api/auth/sign-in/social",
         {
@@ -79,7 +83,7 @@ async function signIn(provider: "github" | "google"): Promise<Response> {
         },
     );
     expect(start.status).toBe(200);
-    return finishOAuth(start, provider);
+    return finishOAuth(start, callbackProvider);
 }
 
 function sessionCookieFrom(response: Response): string {
@@ -379,6 +383,41 @@ test("checks staging access against the Google email", () => {
     );
 });
 
+test("the preview accepts either invite and rechecks an existing session after removal", async ({
+    sessionToken,
+}) => {
+    const url = STAGING_WORKERS.enter;
+    const readSession = (emails: string) => {
+        const auth = createAuth({
+            ...env,
+            ENVIRONMENT: "staging",
+            BETTER_AUTH_URL: url,
+            STAGING_ALLOWED_GITHUB_IDS: "",
+            STAGING_ALLOWED_EMAILS: emails,
+        } as unknown as Cloudflare.Env);
+        return auth.handler(
+            new Request(`${url}/api/auth/get-session`, {
+                headers: {
+                    Cookie: `__Secure-better-auth.session_token=${sessionToken}`,
+                },
+            }),
+        );
+    };
+    for (const invites of [
+        "other@example.com, TEST@example.com ",
+        "test@example.com,other@example.com",
+    ]) {
+        const session = await readSession(invites);
+        expect(session.status).toBe(200);
+        expect(
+            ((await session.json()) as { user?: { email: string } } | null)
+                ?.user?.email,
+        ).toBe("test@example.com");
+    }
+    expect((await readSession("other@example.com")).status).toBe(403);
+    expect((await readSession("")).status).toBe(403);
+});
+
 test("links a Discord identity to the signed-in GitHub account", async ({
     mocks,
     sessionToken,
@@ -632,4 +671,27 @@ test("rejects Discord as a standalone sign-in provider", async () => {
         message:
             "Discord can only be connected to an existing Pollinations account.",
     });
+});
+
+test("a sign-in state never completes a Discord callback", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    await mocks.enable("github", "discord", "tinybird");
+    // Someone else's Discord account claims the address, unverified.
+    mocks.discord.state.email = "test@example.com";
+
+    // A GitHub sign-in state replayed with a Discord code.
+    const implicitLink = await signIn("github", "discord");
+    expect(() => sessionCookieFrom(implicitLink)).toThrow();
+    expect(
+        (await providersByEmail("test@example.com")).map(
+            (account) => account.providerId,
+        ),
+    ).toEqual(["github"]);
+
+    // An already connected Discord account does not sign in either.
+    await seedDiscordAccount(mocks.discord.state.userId);
+    const connected = await signIn("github", "discord");
+    expect(() => sessionCookieFrom(connected)).toThrow();
 });

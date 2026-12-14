@@ -48,6 +48,9 @@ import type {
     ModelStatusResponse,
     PollinationsConfig,
     RequestOptions,
+    ResponsesEvent,
+    ResponsesOptions,
+    ResponsesResponse,
     Site,
     SiteFile,
     SitesResponse,
@@ -244,6 +247,32 @@ function chatCompletionError(chunk: unknown): PollinationsError | null {
         }
     }
     return new PollinationsError(message, code, status);
+}
+
+function parseResponsesEvent(data: string): ResponsesEvent {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(data);
+    } catch {
+        throw new PollinationsError(
+            "Invalid JSON in responses stream",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        typeof (parsed as { type?: unknown }).type !== "string"
+    ) {
+        throw new PollinationsError(
+            "Invalid responses stream event",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    return parsed as ResponsesEvent;
 }
 
 function parseChatStreamData(data: string): ChatStreamChunk {
@@ -1699,6 +1728,192 @@ export class Pollinations {
                 return data;
             },
         );
+    }
+
+    // ============================================================================
+    // Responses (stateless, OpenAI-compatible)
+    // ============================================================================
+
+    /** Build the shared Responses request body. */
+    private buildResponsesBody(
+        options: ResponsesOptions,
+        stream: boolean,
+    ): Record<string, unknown> {
+        return this.stripUndefined({
+            model: options.model,
+            input: options.input,
+            instructions: options.instructions,
+            tools: options.tools,
+            tool_choice: options.toolChoice,
+            max_output_tokens: options.maxOutputTokens,
+            temperature: options.temperature,
+            top_p: options.topP,
+            stream,
+        });
+    }
+
+    /** A string or a list item is required, and the list cannot be empty. */
+    private checkResponsesInput(input: unknown): void {
+        if (!input || (Array.isArray(input) && input.length === 0)) {
+            throw new PollinationsError(
+                "Input is required and cannot be empty",
+                "INVALID_INPUT",
+                400,
+            );
+        }
+    }
+
+    /**
+     * Create a Response (OpenAI-compatible, POST /v1/responses).
+     *
+     * @example
+     * ```ts
+     * const response = await pollinations.responses({
+     *   input: 'What is the capital of France?',
+     * });
+     * console.log(response.output?.[0]);
+     * ```
+     */
+    async responses(options: ResponsesOptions): Promise<ResponsesResponse> {
+        this.checkResponsesInput(options?.input);
+        const body = this.buildResponsesBody(options, false);
+        return fetchWithTimeout(
+            `${this.baseUrl}/v1/responses`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify(body),
+            },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) {
+                    await this.handleErrorResponse(response);
+                }
+                const data = (await response.json()) as ResponsesResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid response object",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                if (data.error) {
+                    throw new PollinationsError(
+                        data.error.message ?? "The response failed",
+                        data.error.code ?? "RESPONSE_ERROR",
+                        502,
+                    );
+                }
+                return data;
+            },
+        );
+    }
+
+    /**
+     * Stream a Response. The generator yields the native Responses events,
+     * including `response.completed` with the final response and its usage.
+     *
+     * @example
+     * ```ts
+     * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
+     *   if (event.type === 'response.output_text.delta') {
+     *     process.stdout.write(event.delta as string);
+     *   }
+     * }
+     * ```
+     */
+    async *responsesStream(
+        options: ResponsesOptions,
+    ): AsyncGenerator<ResponsesEvent> {
+        this.checkResponsesInput(options?.input);
+        const body = this.buildResponsesBody(options, true);
+        const response = await fetchWithTimeout(
+            `${this.baseUrl}/v1/responses`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify(body),
+            },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) {
+                    await this.handleErrorResponse(response);
+                }
+                return response;
+            },
+        );
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+            throw new PollinationsError("No response body", "NO_BODY", 500);
+        }
+
+        const decoder = new TextDecoder();
+        let events: string[] = [];
+        const parser = createParser({
+            onEvent: ({ data }) => events.push(data),
+        });
+        const cancelReader = () => {
+            void reader.cancel().catch(() => undefined);
+        };
+        options.signal?.addEventListener("abort", cancelReader, { once: true });
+
+        try {
+            options.signal?.throwIfAborted();
+            while (true) {
+                const { done, value } = await reader.read();
+                options.signal?.throwIfAborted();
+                parser.feed(decoder.decode(value, { stream: !done }));
+                for (const data of events) {
+                    options.signal?.throwIfAborted();
+                    if (!data || data.trim() === "[DONE]") continue;
+                    const event = parseResponsesEvent(data);
+                    if (event.type === "error") {
+                        throw new PollinationsError(
+                            String(event.message ?? "The response failed"),
+                            "STREAM_ERROR",
+                            502,
+                        );
+                    }
+                    if (event.type === "response.failed") {
+                        const failed = event.response as ResponsesResponse;
+                        throw new PollinationsError(
+                            failed?.error?.message ?? "The response failed",
+                            failed?.error?.code ?? "RESPONSE_FAILED",
+                            502,
+                        );
+                    }
+                    const terminal =
+                        event.type === "response.completed" ||
+                        event.type === "response.incomplete";
+                    yield event;
+                    if (terminal) return;
+                }
+                events = [];
+                if (done) {
+                    throw new PollinationsError(
+                        "The response stream closed before completion",
+                        "INCOMPLETE_STREAM",
+                        502,
+                    );
+                }
+            }
+        } catch (error) {
+            if (options.signal?.aborted) {
+                throw new PollinationsError(
+                    "Request was cancelled",
+                    "CANCELLED",
+                    499,
+                );
+            }
+            throw error;
+        } finally {
+            options.signal?.removeEventListener("abort", cancelReader);
+            await reader.cancel().catch(() => undefined);
+            reader.releaseLock();
+        }
     }
 
     // ============================================================================

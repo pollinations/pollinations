@@ -2,6 +2,15 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.52] - 2026-12-14
+
+### Added
+
+- `responses()` and `responsesStream()` call `POST /v1/responses`. The stream
+  yields the native Responses events and ends on `response.completed` with the
+  final response and its usage; a function result goes back as a
+  `function_call_output` item with its `call_id` (#22482).
+
 ## [5.1.0-alpha.51] - 2026-12-12
 
 ### Fixed

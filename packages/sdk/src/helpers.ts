@@ -52,6 +52,9 @@ import type {
     Message,
     ModelInfo,
     ModelKind,
+    ResponsesEvent,
+    ResponsesOptions,
+    ResponsesResponse,
     Site,
     SiteFile,
     SitesResponse,
@@ -436,6 +439,42 @@ export async function upload(
     options?: UploadOptions,
 ): Promise<UploadResponse> {
     return getClient().upload(data, options);
+}
+
+// ============================================================================
+// Responses
+// ============================================================================
+
+/**
+ * Create a Response (OpenAI-compatible, POST /v1/responses).
+ *
+ * @example
+ * ```ts
+ * const response = await responses({ input: 'Name three colors.' });
+ * console.log(response.usage?.total_tokens);
+ * ```
+ */
+export async function responses(
+    options: ResponsesOptions,
+): Promise<ResponsesResponse> {
+    return getClient().responses(options);
+}
+
+/**
+ * Stream a Response. Native Responses events, ending with
+ * `response.completed` (carries the final response and its usage).
+ *
+ * @example
+ * ```ts
+ * for await (const event of responsesStream({ input: 'Tell me a joke' })) {
+ *     if (event.type === 'response.output_text.delta') process.stdout.write(event.delta as string);
+ * }
+ * ```
+ */
+export async function* responsesStream(
+    options: ResponsesOptions,
+): AsyncGenerator<ResponsesEvent> {
+    yield* getClient().responsesStream(options);
 }
 
 // ============================================================================

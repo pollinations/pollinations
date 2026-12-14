@@ -785,6 +785,108 @@ export interface UploadResponse {
 }
 
 // ============================================================================
+// Responses (stateless, OpenAI-compatible)
+// ============================================================================
+
+/**
+ * One input item: a message, a `function_call` the model asked for, or the
+ * `function_call_output` the caller sends back. The API is stateless, so a
+ * second turn resends the items of the first turn plus its output.
+ */
+export interface ResponsesInputItem {
+    /** `message` (default), `function_call` or `function_call_output`. */
+    type?: string;
+    /** `id` of a `function_call` item from an earlier response. */
+    id?: string;
+    role?: "user" | "assistant" | "system" | "developer";
+    /** Text content of a message. */
+    content?: string;
+    /** `call_id` of the function call an output answers. */
+    call_id?: string;
+    /** Name of the function the model called. */
+    name?: string;
+    /** JSON arguments of a function call, as a string. */
+    arguments?: string;
+    /** The function result, as a string. */
+    output?: string;
+}
+
+/** A function tool the model may call. */
+export interface ResponsesTool {
+    type: "function";
+    name: string;
+    description?: string;
+    parameters?: Record<string, unknown>;
+}
+
+/** Options for POST /v1/responses. */
+export interface ResponsesOptions extends RequestOptions {
+    /** Text model to use (server default: 'openai/gpt-5.4-nano') */
+    model?: TextModel;
+    /**
+     * A prompt, or the items so far. Send a function result back as
+     * `{ type: "function_call_output", call_id, output }`.
+     */
+    input: string | ResponsesInputItem[];
+    /** System-level guidance for the model. */
+    instructions?: string;
+    /** Function tools the model may call. */
+    tools?: ResponsesTool[];
+    toolChoice?:
+        | "auto"
+        | "none"
+        | "required"
+        | { type: "function"; name: string };
+    /** Maximum tokens to generate. */
+    maxOutputTokens?: number;
+    /** Temperature 0-2 (default: 1) */
+    temperature?: number;
+    /** Top P sampling 0-1 (default: 1) */
+    topP?: number;
+}
+
+/** Token usage of a Responses call. */
+export interface ResponsesUsage {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    input_tokens_details?: { cached_tokens?: number };
+    output_tokens_details?: { reasoning_tokens?: number };
+}
+
+/** One output item: a message, a function call, or a reasoning block. */
+export interface ResponsesOutputItem {
+    type?: string;
+    role?: string;
+    content?: { type?: string; text?: string; refusal?: string }[];
+    /** Present on a function call. */
+    call_id?: string;
+    name?: string;
+    /** JSON arguments of a function call, as a string. */
+    arguments?: string;
+    [key: string]: unknown;
+}
+
+/** A complete Response object. */
+export interface ResponsesResponse {
+    id?: string;
+    object?: string;
+    model?: string;
+    status?: string;
+    output?: ResponsesOutputItem[];
+    usage?: ResponsesUsage;
+    incomplete_details?: { reason?: string };
+    error?: { message?: string; code?: string } | null;
+    [key: string]: unknown;
+}
+
+/** One streamed Responses event, for example `response.output_text.delta`. */
+export interface ResponsesEvent {
+    type: string;
+    [key: string]: unknown;
+}
+
+// ============================================================================
 // Decisions (TypeSafe / Jev)
 // ============================================================================
 

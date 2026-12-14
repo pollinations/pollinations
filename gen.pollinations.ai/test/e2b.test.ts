@@ -880,10 +880,7 @@ test("a timeout over 10 minutes keeps the sandbox, paying 10 minutes at a time",
     expect(await questPollen(owner.userId)).toBeCloseTo(10 - 2 * LEASE_300S, 8);
 
     // Kept from the dashboard's session, the owner pays the renewals.
-    const token = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId: owner.userId,
-    });
+    const token = await signSessionToken(env, owner.userId);
     expect((await createSandbox(token, { timeout: week })).status).toBe(201);
     expect((await keeps())[1]).toMatchObject({
         sandboxId: e2b.sandboxes[1].sandboxID,
@@ -1226,10 +1223,7 @@ test("the cron keeps the keeps while E2B blocks our team, and renews them after"
 test("the account owner's session token runs sandboxes without a key scope", async () => {
     stubE2b();
     const { userId } = await createTestApiKey({ user: { tierBalance: 10 } });
-    const token = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    });
+    const token = await signSessionToken(env, userId);
 
     expect((await call(token, "/v2/sandboxes")).status).toBe(200);
     expect((await createSandbox(token)).status).toBe(201);

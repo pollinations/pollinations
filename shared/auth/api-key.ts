@@ -24,7 +24,11 @@ import {
 import { parseMetadata } from "./api-key-metadata.ts";
 import { isUserBanned } from "./ban.ts";
 import { parseGithubIdList } from "./github-id-list.ts";
-import { SESSION_TOKEN_PREFIX, verifySessionToken } from "./session-token.ts";
+import {
+    SESSION_TOKEN_PREFIX,
+    type SessionTokenEnv,
+    verifySessionToken,
+} from "./session-token.ts";
 
 const PUBLISHABLE_KEY_PREFIX = "pk";
 const PUBLISHABLE_KEY_REFUSAL =
@@ -57,12 +61,10 @@ export interface ApiKeyAuthResult {
     agentRun?: AgentRunClaims;
 }
 
-export interface ApiKeyAuthBindings {
+export interface ApiKeyAuthBindings extends SessionTokenEnv {
     DB: D1Database;
-    ENVIRONMENT?: string;
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
-    BETTER_AUTH_SECRET?: string;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
     KEY_LOOKUP_BUDGET?: RateLimit;
 }
@@ -548,11 +550,9 @@ async function authenticateSessionToken(
     rawToken: string,
     env: ApiKeyAuthBindings,
 ): Promise<ApiKeyAuthResult | null> {
-    if (!env.BETTER_AUTH_SECRET) return null;
-
     let userId: string;
     try {
-        userId = await verifySessionToken(rawToken, env.BETTER_AUTH_SECRET);
+        userId = await verifySessionToken(rawToken, env);
     } catch {
         return null;
     }

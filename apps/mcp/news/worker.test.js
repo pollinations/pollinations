@@ -1469,6 +1469,26 @@ test("earthquake_search excludes midnight of the day after end_date", async (t) 
     );
 });
 
+test("earthquake_event accepts the official ids of major earthquakes", async (t) => {
+    const id = "official20110311054624120_30";
+    t.mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).searchParams.get("eventid"), id);
+        return Response.json({
+            id,
+            geometry: { coordinates: [142.373, 38.297, 29] },
+            properties: { time: Date.parse("2011-03-11T05:46:24Z"), mag: 9.1 },
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_event",
+        arguments: { id },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).id, id);
+});
+
 test("earthquake_event accepts longer historical catalogue identifiers", async (t) => {
     const id = "iscgemsup16957820";
     const feature = {

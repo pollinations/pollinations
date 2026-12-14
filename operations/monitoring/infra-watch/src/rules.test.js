@@ -126,7 +126,7 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("the daily lists models whose callers got errors, then real fallback rescues", () => {
+test("the daily lists models whose callers got errors, a failed fallback included, then real fallback rescues", () => {
     const fallback = { fallback_used: true };
     const rows = [
         // 12% of callers failed: no fallback.
@@ -136,8 +136,8 @@ test("the daily lists models whose callers got errors, then real fallback rescue
         row("b/model", 1000, 1000, { fallback_rescues: 300 }),
         route("b/model", "deepinfra", 700, 1000),
         route("b/model", "groq", 300, 300, fallback),
-        // Primary failed every request and so did the fallback, with 4xx:
-        // nothing was saved.
+        // Primary failed every request and the fallback answered with 4xx:
+        // callers got errors, and nothing was saved.
         row("c/model", 0, 500, { errors_4xx: 500 }),
         route("c/model", "openrouter", 0, 500),
         route("c/model", "deepinfra", 0, 500, { ...fallback, errors_4xx: 500 }),
@@ -165,6 +165,7 @@ test("the daily lists models whose callers got errors, then real fallback rescue
             .map((line) => line.slice(2, -2).trimEnd()),
         [
             "USERS GOT ERRORS          failed",
+            "c/model                      500 100%",
             "a/model                      120  12%",
             "flux.1.1-pro                 100  10%",
             "",
@@ -174,7 +175,7 @@ test("the daily lists models whose callers got errors, then real fallback rescue
     );
     assert.match(plain(card.text), /DAILY · 13 Dec/);
     // A day without either posts nothing.
-    assert.equal(dailyDigest(rows.slice(5, 11), official, "2026-12-13"), null);
+    assert.equal(dailyDigest(rows.slice(8, 11), official, "2026-12-13"), null);
 });
 
 test("platform drop against the previous 50 minutes", () => {

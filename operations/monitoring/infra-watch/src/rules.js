@@ -82,7 +82,9 @@ export function modelCondition(info) {
 }
 
 // One post a day for the day before, from one read of its requests: the
-// models whose callers got errors, then those a fallback rescued. Rescues
+// models whose callers got errors, then those a fallback rescued. A 4xx
+// from a fallback answers a request its primary already failed, so it
+// counts as an error the caller saw, not the caller's mistake. Rescues
 // come from Gen's `fallback_rescues`: a fallback that failed too saved
 // nothing. A 503 spill handed to a fallback is capacity, not a failing
 // primary, so primary spills are taken off. Primary-weak models get no card
@@ -123,17 +125,28 @@ export function dailyDigest(rows, official, day) {
     const rescued = [];
     for (const r of rows) {
         if (!r.is_rollup || !official.has(r.model)) continue;
-        const total = r.total_requests - r.errors_4xx;
+        const routes = rows.filter((x) => x.model === r.model && !x.is_rollup);
+        const sum = (list, field) =>
+            list.reduce((n, x) => n + (x[field] ?? 0), 0);
+        const fallback4xx =
+            sum(
+                routes.filter((x) => x.fallback_used),
+                "errors_4xx",
+            ) -
+            sum(
+                routes.filter((x) => x.fallback_used),
+                "errors_402",
+            );
+        const total = r.total_requests - r.errors_4xx + fallback4xx;
         const failed = total - r.status_2xx;
         if (listed(failed, total)) {
             users.push({ model: r.model, count: failed, total });
             continue;
         }
-        const spills = rows
-            .filter(
-                (x) => x.model === r.model && !x.is_rollup && !x.fallback_used,
-            )
-            .reduce((sum, x) => sum + (x.retried_503s ?? 0), 0);
+        const spills = sum(
+            routes.filter((x) => !x.fallback_used),
+            "retried_503s",
+        );
         const saved = Math.max(0, (r.fallback_rescues ?? 0) - spills);
         if (listed(saved, total))
             rescued.push({ model: r.model, count: saved, total });

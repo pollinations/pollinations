@@ -104,7 +104,8 @@ const createKey = (
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const SITE_NAME_PATTERN = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 
-const revokeKey = ({ id }, context) => {
+const revokeKey = async ({ id }, context) => {
+    requireApiKey(context);
     if (!KEY_ID_PATTERN.test(id)) {
         throw new Error("Invalid API key id");
     }
@@ -125,8 +126,10 @@ const listSites = (_params, context) => callAccount("/account/sites", context);
 const deploySite = ({ name, files }, context) =>
     callAccount(sitePath(name), context, { method: "PUT", body: { files } });
 
-const deleteSite = ({ name }, context) =>
-    callAccount(sitePath(name), context, { method: "DELETE" });
+const deleteSite = async ({ name }, context) => {
+    requireApiKey(context);
+    return callAccount(sitePath(name), context, { method: "DELETE" });
+};
 
 const siteName = z
     .string()
@@ -272,7 +275,12 @@ export const accountTools = [
         "revokeKey",
         "Revoke an API key by id (`polli keys revoke`). Get ids from listKeys; the key making the request cannot be revoked. " +
             "Requires 'account:keys' permission.",
-        { id: z.string().regex(KEY_ID_PATTERN, "Invalid API key id").describe("Key id from listKeys") },
+        {
+            id: z
+                .string()
+                .regex(KEY_ID_PATTERN, "Invalid API key id")
+                .describe("Key id from listKeys"),
+        },
         revokeKey,
     ],
     [

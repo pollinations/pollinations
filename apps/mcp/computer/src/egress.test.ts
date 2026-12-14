@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import { test } from "vitest";
 import { fetchEgress, isAllowedEgressUrl } from "./egress.ts";
 
 test("wrangler.jsonc enables global_fetch_strictly_public", () => {
@@ -25,7 +25,11 @@ test("isAllowedEgressUrl blocks loopback, metadata, RFC1918, credentialed, and i
     for (const url of blocked) {
         assert.equal(isAllowedEgressUrl(url), null, `expected blocked: ${url}`);
     }
-    assert.ok(isAllowedEgressUrl("https://api.github.com/repos/pollinations/pollinations"));
+    assert.ok(
+        isAllowedEgressUrl(
+            "https://api.github.com/repos/pollinations/pollinations",
+        ),
+    );
 });
 
 test("fetchEgress blocks private URLs without invoking fetchImpl", async () => {

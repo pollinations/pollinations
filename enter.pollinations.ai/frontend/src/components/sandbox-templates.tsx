@@ -6,6 +6,7 @@ import {
     type SandboxProvider,
 } from "@shared/registry/sandbox.ts";
 import type { FC, ReactNode } from "react";
+import { cliCommand } from "../config.ts";
 import { CatalogCard } from "./catalog-card.tsx";
 import { BalanceAccessChip } from "./models/model-status-chips.tsx";
 
@@ -102,7 +103,9 @@ export const SandboxTemplateList: FC<{
                 }
                 copy={
                     create && {
-                        value: `polli sandbox create ${template.id}`,
+                        value: cliCommand(
+                            `polli sandbox create ${template.id}`,
+                        ),
                         label: `Copy the command that creates a ${template.id} sandbox`,
                         wrap: true,
                     }

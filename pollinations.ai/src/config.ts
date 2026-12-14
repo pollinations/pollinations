@@ -7,6 +7,10 @@
  * https://staging.pollinations.ai/play, https://pollinations.ai/play and
  * https://pollinations-ai-website-v2.elliot-b6e.workers.dev/play.
  */
-export const POLLI_APP_KEY = "pk_5F0qxjbCjlgBODHa";
+// The public site key is registered for production redirect URIs only.
+// Isolated Play uses the SDK's built-in keyless PKCE flow.
+export const POLLI_APP_KEY = import.meta.env.VITE_ISOLATED_STAGING
+    ? undefined
+    : "pk_5F0qxjbCjlgBODHa";
 export const ENTER_URL = "https://enter.pollinations.ai";
 export const API_BASE_URL = "https://gen.pollinations.ai";

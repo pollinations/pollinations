@@ -1,5 +1,26 @@
 # Deployment
 
+## Isolated staging
+
+Deploy manually from the repository root. Start with a dry run by leaving
+off `--publish`. Use the `myceli-staging-deploy` Wrangler profile throughout.
+
+- Enter and Gen use `npm run deploy:isolated-staging -- --generation --publish`.
+  Omitting `--generation` disables inference. Test credits can incur real costs.
+- Deploy Website, Media or the private Composio Worker separately with
+  `npm run deploy:isolated-staging -- --website --publish`, substituting
+  `--media` or `--composio` as needed.
+- Deploy the website and image router from the root with
+  `npx wrangler deploy --config operations/infrastructure/staging/wrangler.toml --profile myceli-staging-deploy`.
+- Check the release with `npm run check:isolated-staging -- --login --generation`.
+
+Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
+`STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
+Cloudflare account. An email or GitHub ID match grants access. Empty lists
+deny all accounts. Signed-in invitees can open any staging image by ID.
+Use only Stripe sandbox settings and a sandbox webhook for
+`https://enter.pollinations.dev/api/webhooks/stripe`.
+
 ## Workflows
 
 | Workflow | Target | Automatic trigger |

@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
-import { enterPages } from "./staging-pages.mjs";
+import { dashboardPaths, enterPages } from "./staging-pages.mjs";
+
+const routeFiles = readdirSync(
+    new URL(
+        "../../../enter.pollinations.ai/frontend/src/routes/",
+        import.meta.url,
+    ),
+);
+const dashboards = routeFiles.flatMap((file) => {
+    const route = /^_dashboard\.(.+)\.tsx$/.exec(file)?.[1];
+    return route && route !== "sign-in" ? [`/${route}`] : [];
+});
+assert.deepEqual([...dashboardPaths].sort(), dashboards.sort());
 
 // Never follow redirects automatically or forward cookies between accounts.
 async function check(url, status = 200, options = {}) {
@@ -64,6 +77,7 @@ if (process.argv.includes("--login")) {
             body: JSON.stringify({ provider }),
         });
         const redirect = new URL((await response.json()).url);
+        assert.equal(redirect.searchParams.get("prompt"), "select_account");
         assert.equal(
             redirect.origin,
             provider === "google"
@@ -115,9 +129,95 @@ const issuer = await check(`${enter}/.well-known/oauth-authorization-server`);
 assert.equal((await issuer.json()).service_documentation, `${gen}/docs`);
 const resource = await check(`${gen}/.well-known/oauth-protected-resource`);
 assert.deepEqual((await resource.json()).authorization_servers, [enter]);
-const docs = await check(`${gen}/docs`, 302);
-assert.equal(docs.headers.get("location"), `${gen}/docs/llm.txt`);
+for (const path of [
+    "/docs",
+    "/docs/tag/quick-start",
+    "/docs/tag/mcp-servers",
+]) {
+    const page = await check(gen + path);
+    assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+    const html = await page.text();
+    assert.match(html, /Scalar.createApiReference/);
+    assert.doesNotMatch(html, /(?:gen|enter|media)\.pollinations\.ai/);
+}
+const schema = await check(`${gen}/docs/open-api/generate-schema`);
+const spec = await schema.json();
+assert.deepEqual(spec["x-schema-sources"], {
+    gen: true,
+    enter: true,
+    media: true,
+});
+assert.equal(spec.servers[0].url, gen);
 await check(`${gen}/docs/llm.txt`);
+for (const section of ["api", "byop", "mcp", "media-storage"]) {
+    const docs = await check(`${gen}/docs/llm.txt?section=${section}`);
+    assert.doesNotMatch(
+        await docs.text(),
+        /(?:gen|enter|media)\.pollinations\.ai/,
+    );
+}
+await check(`${enter}/api/stripe/products`);
+await check(`${enter}/api/stripe/billing`, 401);
+await check(`${enter}/api/webhooks/stripe`, 400, { method: "POST" });
+await check(`${enter}/api/quests/catalog`);
+const play = "https://pollinations.dev/play";
+const pkce = new URLSearchParams({
+    response_type: "code",
+    redirect_uri: play,
+    client_id: "",
+    scope: "profile usage",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+    state: "check",
+});
+const consent = await check(`${enter}/authorize?${pkce}`);
+assert.match(consent.headers.get("content-type") ?? "", /text\/html/);
+const routerQuery = new URLSearchParams(pkce);
+routerQuery.set("scope", JSON.stringify(["profile", "usage"]));
+routerQuery.set("redirect_url", play);
+await check(`${enter}/authorize?${routerQuery}`);
+for (const extra of [
+    "&client_id=other",
+    "&redirect_url=https://example.org",
+    "&redirect_uri=https://example.org",
+    "&user_code=123",
+])
+    await check(`${enter}/authorize?${pkce}${extra}`, 404);
+await check(`${enter}/api/oauth/code`, 403, {
+    method: "POST",
+    headers: { Origin: enter, "Content-Type": "application/json" },
+    body: JSON.stringify({ redirectUri: "https://example.org" }),
+});
+await check(`${enter}/api/oauth/token`, 403, {
+    method: "POST",
+    headers: { Origin: "https://example.org" },
+});
+const playHeaders = {
+    Origin: "https://pollinations.dev",
+    "Access-Control-Request-Method": "GET",
+    "Access-Control-Request-Headers": "authorization",
+};
+for (const url of [
+    `${gen}/models`,
+    `${gen}/image/test?model=flux`,
+    `${enter}/api/account/key`,
+]) {
+    const cors = await check(url, 204, {
+        method: "OPTIONS",
+        headers: playHeaders,
+    });
+    assert.ok(
+        ["*", playHeaders.Origin].includes(
+            cors.headers.get("access-control-allow-origin"),
+        ),
+    );
+}
+await check(`${gen}/image/test?key=invalid`, 403, {
+    headers: { Authorization: "Bearer sk_invalid" },
+});
+await check(`${gen}/account/integrations`, 401);
+await check(`${gen}/account/earnings?days=7`, 401);
+
 const models = await check(`${gen}/v1/models`);
 assert.ok((await models.json()).data.length > 0);
 
@@ -133,9 +233,7 @@ for (const path of [
     "/api/auth/callback/discord",
     "/api/account/media",
     "/api/admin",
-    "/api/quests/catalog",
     "/api/x402/keys",
-    "/api/stripe/products",
 ]) {
     await check(enter + path, 404);
 }

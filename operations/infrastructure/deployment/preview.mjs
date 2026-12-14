@@ -1,5 +1,3 @@
-// Copied beside the Vite entry point. Keep payments, provider
-// linking, and account deletion closed while testing the account dashboard.
 import worker from "./index.js";
 import { dashboardPaths, enterPages } from "./staging-pages.mjs";
 
@@ -9,6 +7,7 @@ const routes = {
     enter: [
         "/.well-known/oauth-authorization-server",
         "/api/status-notice",
+        "/api/docs/open-api/generate-schema",
         "/api/app-lookup?client_id=pk_example",
         "/api/account/balance",
     ],
@@ -17,9 +16,53 @@ const routes = {
         "/account/balance",
         "/models",
         "/v1/models",
-        "/docs/llm.txt",
+        "/models/stats",
     ],
 };
+
+const website = "https://pollinations.dev";
+const play = `${website}/play`;
+
+// The SDK supports first-party Play without a registered App Key. Keep
+// its exact PKCE request intact through the Google or GitHub round trip.
+function playRequest(url) {
+    const p = url.searchParams;
+    return (
+        url.pathname === "/authorize" &&
+        p.get("redirect_uri") === play &&
+        p.get("response_type") === "code" &&
+        p.get("code_challenge_method") === "S256" &&
+        /^[\w-]{43}$/.test(p.get("code_challenge") ?? "") &&
+        !p.get("client_id") &&
+        // TanStack reserializes the scope array and mirrors redirect_uri
+        // into redirect_url on sign-in. Both URLs must still target Play.
+        (!p.has("redirect_url") || p.get("redirect_url") === play) &&
+        ["profile usage", '["profile","usage"]'].includes(p.get("scope")) &&
+        [...p.keys()].every(
+            (k) =>
+                [
+                    "client_id",
+                    "redirect_uri",
+                    "redirect_url",
+                    "response_type",
+                    "scope",
+                    "state",
+                    "code_challenge",
+                    "code_challenge_method",
+                ].includes(k) && p.getAll(k).length === 1,
+        )
+    );
+}
+
+function sandbox(env) {
+    return (
+        env.STRIPE_MODE === "sandbox" &&
+        /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY) &&
+        env.STRIPE_PUBLISHABLE_KEY?.startsWith("pk_test_") &&
+        env.STRIPE_WEBHOOK_SECRET &&
+        env.STRIPE_SUCCESS_URL === env.BETTER_AUTH_URL
+    );
+}
 
 async function dashboard(request, env, ctx) {
     const url = new URL(request.url);
@@ -74,7 +117,76 @@ async function dashboard(request, env, ctx) {
             },
         });
     }
-    const page = enterPages.includes(pathname);
+
+    const origin = request.headers.get("Origin");
+    const sameOrigin = origin === url.origin;
+    const post = request.method === "POST";
+    const read = request.method === "GET";
+    const denied = () => new Response(null, { status: 403, headers });
+    if (post && pathname === "/api/oauth/token") {
+        if (
+            origin !== website ||
+            request.headers.has("Cookie") ||
+            !request.headers
+                .get("Content-Type")
+                ?.startsWith("application/x-www-form-urlencoded")
+        )
+            return denied();
+        const body = new URLSearchParams(await request.text());
+        if (
+            body.get("grant_type") !== "authorization_code" ||
+            body.get("redirect_uri") !== play ||
+            body.get("client_id")
+        )
+            return denied();
+        if (new Set(body.keys()).size !== body.size) return denied();
+        return worker.fetch(new Request(request, { body }), env, ctx);
+    }
+    if (post && pathname === "/api/oauth/code") {
+        if (!sameOrigin) return denied();
+        const body = await request
+            .clone()
+            .json()
+            .catch(() => null);
+        if (body?.redirectUri !== play || body.clientId !== undefined)
+            return denied();
+        return worker.fetch(request, env, ctx);
+    }
+    if (pathname === "/api/webhooks/stripe" && post && sandbox(env))
+        return worker.fetch(request, env, ctx);
+    if (
+        pathname.startsWith("/api/stripe/") &&
+        sandbox(env) &&
+        ((read &&
+            /^\/api\/stripe\/(products|billing|checkout\/(sessions\/[\w-]+|[\w-]+))$/.test(
+                pathname,
+            )) ||
+            (sameOrigin &&
+                request.headers.has("Cookie") &&
+                ((post &&
+                    /^\/api\/stripe\/(billing\/portal|checkout\/[\w-]+\/session)$/.test(
+                        pathname,
+                    )) ||
+                    (request.method === "PATCH" &&
+                        pathname === "/api/stripe/auto-top-up"))))
+    )
+        return worker.fetch(request, env, ctx);
+    if (
+        read &&
+        ["/api/quests/catalog", "/api/quests/standings"].includes(pathname)
+    )
+        return worker.fetch(request, env, ctx);
+    if (
+        sameOrigin &&
+        !search &&
+        ((post &&
+            /^\/api\/account\/media\/[a-f0-9]{64}\/(remove|extend)$/.test(
+                pathname,
+            )) ||
+            (request.method === "DELETE" && image))
+    )
+        return worker.fetch(request, env, ctx);
+    const page = enterPages.includes(pathname) || playRequest(url);
     if (request.method === "GET") {
         if (
             pathname.startsWith("/assets/") ||
@@ -99,6 +211,7 @@ async function dashboard(request, env, ctx) {
         }
         const browserApi =
             (pathname === "/api/auth/get-session" ||
+                pathname === "/api/auth/list-accounts" ||
                 pathname === "/api/account/media") &&
             request.headers.get("Sec-Fetch-Site") === "same-origin";
         if (!page && !browserApi) return;
@@ -124,7 +237,7 @@ async function dashboard(request, env, ctx) {
             response.headers.set(name, value);
         response.headers.set(
             "Content-Security-Policy",
-            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+            `default-src 'self'; connect-src 'self' https://api.stripe.com https://checkout.stripe.com ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; script-src 'self' https://js.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://checkout.stripe.com`,
         );
         return response;
     }
@@ -142,15 +255,19 @@ async function dashboard(request, env, ctx) {
             ? target.searchParams.get("next")
             : target?.pathname;
     const callbackURL =
-        url.origin +
-        (target?.origin === url.origin && dashboardPaths.includes(next)
-            ? next
-            : "/account");
-    const post = new Request(request, {
+        target?.origin === url.origin &&
+        (playRequest(target) ||
+            ["/edit-key", "/top-up"].includes(target.pathname))
+            ? target.href
+            : url.origin +
+              (target?.origin === url.origin && dashboardPaths.includes(next)
+                  ? next
+                  : "/account");
+    const social = new Request(request, {
         body: JSON.stringify({ provider: input.provider, callbackURL }),
     });
-    post.headers.set("Content-Type", "application/json");
-    return worker.fetch(post, env, ctx);
+    social.headers.set("Content-Type", "application/json");
+    return worker.fetch(social, env, ctx);
 }
 
 // Gen forwards these calls through the ENTER binding, adding /api to the path.
@@ -161,13 +278,34 @@ function accountRoute(request, env, pathname) {
             ? pathname
             : pathname.replace(/^\/api\//, "/");
     const origin = request.headers.get("Origin");
-    if (origin && origin !== env.BETTER_AUTH_URL) return false;
+
     const method =
         request.method === "OPTIONS"
             ? request.headers.get("Access-Control-Request-Method")
             : request.method;
+    if (origin === website)
+        return (
+            method === "GET" &&
+            [
+                "/account/profile",
+                "/account/balance",
+                "/account/key",
+                "/account/key/usage",
+            ].includes(path)
+        );
+    if (origin && origin !== env.BETTER_AUTH_URL) return false;
     if (method === "GET")
         return [
+            "/account/earnings",
+            "/account/usage",
+            "/account/usage/daily",
+            "/account/earnings/transactions",
+            "/account/quests",
+            "/account/quests/rewards",
+            "/account/my-models",
+            "/account/agents",
+            "/account/integrations",
+            "/account/integrations/toolkits",
             "/account/profile",
             "/account/balance",
             "/account/apps",
@@ -176,9 +314,14 @@ function accountRoute(request, env, pathname) {
         ].includes(path);
     if (method === "POST")
         return (
+            path === "/account/integrations" ||
+            path === "/account/quests/check" ||
+            /^\/account\/quests\/rewards\/[\w-]+\/claim$/.test(path) ||
             path === "/account/keys" ||
             /^\/account\/keys\/[\w-]+\/rotate$/.test(path)
         );
+    if (method === "DELETE" && /^\/account\/integrations\/[\w-]+$/.test(path))
+        return true;
     return (
         (method === "DELETE" || method === "PATCH") &&
         /^\/account\/keys\/[\w-]+$/.test(path)
@@ -188,20 +331,76 @@ function accountRoute(request, env, pathname) {
 export default {
     ...worker,
     async fetch(request, env, ctx) {
-        const { pathname, search } = new URL(request.url);
-        // Validate the key even on a cache hit, before Gen checks billing.
+        const url = new URL(request.url);
+        const { pathname, search, searchParams } = url;
+        const origin = request.headers.get("Origin");
         const authorization = request.headers.get("Authorization") ?? "";
+        const gen = env.PREVIEW_SERVICE === "gen";
+        const preflight = request.method === "OPTIONS";
+        const method = preflight
+            ? request.headers.get("Access-Control-Request-Method")
+            : request.method;
+        const bearer = /^Bearer sk_\S+$/.test(authorization);
+        const browser = origin === website || origin === env.BETTER_AUTH_URL;
+        const noCookie = !request.headers.has("Cookie");
         if (
-            env.PREVIEW_SERVICE === "gen" &&
-            env.PREVIEW_GENERATION === "on" &&
-            request.method === "POST" &&
+            gen &&
+            browser &&
+            noCookie &&
+            method === "GET" &&
             !search &&
-            !request.headers.has("Cookie") &&
-            ["/v1/chat/completions", "/v1/images/generations"].includes(
-                pathname,
-            ) &&
-            /^Bearer sk_\S+$/.test(authorization)
+            pathname === "/models" &&
+            (preflight || bearer || authorization.startsWith("Bearer sess_"))
+        )
+            return worker.fetch(request, env, ctx);
+        if (
+            gen &&
+            noCookie &&
+            origin === env.BETTER_AUTH_URL &&
+            (preflight || authorization.startsWith("Bearer sess_")) &&
+            method === "GET" &&
+            ["/alpha/e2b/v2/sandboxes", "/alpha/e2b/pricing"].includes(pathname)
+        )
+            return worker.fetch(request, env, ctx);
+
+        // Play sends an Authorization header, including for image GETs.
+        // Never allow a URL key or skip Enter on a generation cache hit.
+        const image =
+            method === "GET" &&
+            /^\/image\/[^/]+$/.test(pathname) &&
+            [...searchParams.keys()].every((k) =>
+                [
+                    "model",
+                    "width",
+                    "height",
+                    "resolution",
+                    "seed",
+                    "safe",
+                    "quality",
+                    "transparent",
+                    "guidance_scale",
+                    "output_format",
+                    "frame_count",
+                    "frame_duration_ms",
+                    "reasoning",
+                ].includes(k),
+            );
+        const generation =
+            image ||
+            (method === "POST" &&
+                !search &&
+                ["/v1/chat/completions", "/v1/images/generations"].includes(
+                    pathname,
+                ));
+        if (
+            gen &&
+            env.PREVIEW_GENERATION === "on" &&
+            noCookie &&
+            generation &&
+            (!origin || browser) &&
+            (bearer || (browser && preflight))
         ) {
+            if (preflight) return worker.fetch(request, env, ctx);
             const check = await env.ENTER.fetch(
                 new URL("/api/account/key", env.BETTER_AUTH_URL),
                 { headers: { authorization } },
@@ -223,7 +422,11 @@ export default {
             if (response) return response;
         }
         if (
-            !search &&
+            (!search ||
+                (["GET", "OPTIONS"].includes(request.method) &&
+                    /^\/(api\/)?account\/(usage|earnings|integrations\/toolkits)/.test(
+                        pathname,
+                    ))) &&
             !request.headers.has("Cookie") &&
             accountRoute(request, env, pathname)
         ) {
@@ -242,13 +445,24 @@ export default {
                 { headers },
             );
         }
-        // The interactive documentation needs the other services' schemas
-        // and a registered OAuth client. Serve Gen's text reference for now.
-        if (env.PREVIEW_SERVICE === "gen" && pathname === "/docs" && !search) {
-            return Response.redirect(
-                new URL("/docs/llm.txt", request.url),
-                302,
+        // Keep the normal docs UI, API examples and schema on .dev.
+        if (gen && (pathname === "/docs" || pathname.startsWith("/docs/"))) {
+            const docs = await worker.fetch(request, env, ctx);
+            if (!docs.ok) return docs;
+            const text = (await docs.text()).replaceAll(
+                /(gen|media|enter)\.pollinations\.ai/g,
+                "$1.pollinations.dev",
             );
+            return new Response(text, {
+                headers: {
+                    ...headers,
+                    "Content-Type":
+                        docs.headers.get("Content-Type") ?? "text/plain",
+                    "Access-Control-Allow-Origin": "*",
+                    "Content-Security-Policy":
+                        "connect-src 'self' https://enter.pollinations.dev https://media.pollinations.dev; frame-ancestors 'none'; base-uri 'none'",
+                },
+            });
         }
         if (!allowed.includes(pathname + search)) {
             return new Response(null, { status: 404, headers });

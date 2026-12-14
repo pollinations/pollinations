@@ -18,6 +18,8 @@ export const enterPages = [
     "/",
     ...dashboardPaths,
     "/error",
+    "/top-up",
+    "/edit-key",
     "/privacy",
     "/refunds",
     "/terms",

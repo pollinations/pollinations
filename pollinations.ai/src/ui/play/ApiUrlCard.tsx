@@ -16,7 +16,12 @@ export function apiExample(
     url: string,
     fields?: Record<string, unknown>,
 ): string {
-    if (!fields) return url;
+    if (!fields) {
+        if (!import.meta.env.VITE_ISOLATED_STAGING) return url;
+        const endpoint = new URL(url);
+        endpoint.searchParams.delete("key");
+        return `curl ${shellQuote(endpoint.href)} -H 'Authorization: Bearer YOUR_API_KEY'`;
+    }
 
     const command = [
         `curl ${shellQuote(url)}`,

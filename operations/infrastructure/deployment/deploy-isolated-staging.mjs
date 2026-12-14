@@ -18,6 +18,7 @@ const { values } = parseArgs({
     options: {
         generation: { type: "boolean" },
         media: { type: "boolean" },
+        composio: { type: "boolean" },
         publish: { type: "boolean" },
         website: { type: "boolean" },
     },
@@ -45,7 +46,18 @@ const databases = [
         database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
     },
 ];
-if (values.media) {
+if (values.composio) {
+    const dist = resolve(root, "apps/mcp/composio/dist");
+    mkdirSync(dist, { recursive: true });
+    deploy(dist, {
+        name: "composio",
+        main: "../entrypoint.js",
+        compatibility_date: "2026-08-26",
+        compatibility_flags: ["nodejs_compat"],
+        vars: { USER_PREFIX: "isolated-staging:" },
+        keep_vars: true,
+    });
+} else if (values.media) {
     const dist = resolve(root, "media.pollinations.ai/dist");
     mkdirSync(dist, { recursive: true });
     const {
@@ -81,7 +93,11 @@ if (values.media) {
     execFileSync(
         resolve(cwd, "node_modules/.bin/vite"),
         ["build", "--mode", "staging", "--outDir", resolve(dist, "client")],
-        { cwd, env: { ...env, ISOLATED_STAGING: "1" }, stdio: "inherit" },
+        {
+            cwd,
+            env: { ...env, ISOLATED_STAGING: "1", VITE_ISOLATED_STAGING: "1" },
+            stdio: "inherit",
+        },
     );
     appendFileSync(
         resolve(dist, "client/_headers"),
@@ -135,6 +151,7 @@ function deployApi(name) {
         ...(name === "enter" && {
             services: [
                 { binding: "MEDIA", service: "media" },
+                { binding: "COMPOSIO_MCP", service: "composio" },
                 {
                     binding: "MEDIA_LIBRARY",
                     service: "media",
@@ -147,14 +164,21 @@ function deployApi(name) {
                 run_worker_first: true,
             },
         }),
+        // Keep the Cloudflare STAGING_ALLOWED_EMAILS setting on Enter and Gen.
+        // Set the same list on both. Empty email and ID lists deny all accounts.
         keep_vars: true,
         vars: {
             ENVIRONMENT: "staging",
             LOG_LEVEL: parseLogLevel("warning"),
             LOG_FORMAT: "json",
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
-            GEN_BASE_URL: STAGING_WORKERS.gen,
-            ...(name === "enter" && { STRIPE_MODE: "sandbox" }),
+            ...(name === "enter" && {
+                GEN_BASE_URL: STAGING_WORKERS.gen,
+                STRIPE_MODE: "sandbox",
+                STRIPE_SUCCESS_URL: STAGING_WORKERS.enter,
+                STRIPE_PMC: vars.STRIPE_PMC,
+                STRIPE_AUTO_TOP_UP_PMC_ID: vars.STRIPE_AUTO_TOP_UP_PMC_ID,
+            }),
             PREVIEW_SERVICE: name,
             TINYBIRD_INGEST_URL: vars.TINYBIRD_INGEST_URL,
             ...(name === "gen" && {
@@ -179,6 +203,7 @@ function deployApi(name) {
         ...(name === "gen" && {
             services: [
                 { binding: "ENTER", service: "enter" },
+                { binding: "MEDIA_SCHEMA", service: "media" },
                 {
                     binding: "MEDIA",
                     service: "media",

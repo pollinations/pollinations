@@ -580,6 +580,7 @@ export function createAuth(
         socialProviders: {
             github: {
                 ...githubOptions,
+                prompt: isolatedStaging ? "select_account" : undefined,
                 // The raw profile does not include GitHub's email verification.
                 // Reuse Better Auth's lookup before admitting an email invite.
                 getUserInfo: isolatedStaging

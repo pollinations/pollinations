@@ -404,7 +404,9 @@ async function isolatedSignIn(provider: "github" | "google", emails: string) {
         }),
     );
     const { url } = (await start.json()) as { url: string };
-    const state = new URL(url).searchParams.get("state");
+    const params = new URL(url).searchParams;
+    expect(params.get("prompt")).toBe("select_account");
+    const state = params.get("state");
     const cookie = start.headers.get("set-cookie");
     if (!cookie || !state) throw new Error("Missing staging OAuth state");
     const callback = await auth.handler(

@@ -7,6 +7,7 @@ import {
     useRouterState,
 } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
+import { StagingBar } from "../../../shared/staging-bar";
 import { routeHead } from "../routeMeta";
 import { Analytics } from "../ui/site/Analytics";
 import { pageCardClassName } from "../ui/site/PageCard";
@@ -102,6 +103,10 @@ function RootLayout() {
                 </main>
             </div>
             <SiteFooter />
+            {import.meta.env.MODE === "staging" &&
+                window.location.origin === "https://pollinations.dev" && (
+                    <StagingBar />
+                )}
         </div>
     );
 }

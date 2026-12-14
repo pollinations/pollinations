@@ -60,7 +60,7 @@ export function KeyDialogContent({
     mode,
     app,
     accessContext,
-    signInKey = false,
+    signInKey,
     name,
     onNameChange,
     permissions,

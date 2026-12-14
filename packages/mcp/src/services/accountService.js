@@ -123,8 +123,13 @@ const sitePath = (name) => {
 
 const listSites = (_params, context) => callAccount("/account/sites", context);
 
-const deploySite = ({ name, files }, context) =>
-    callAccount(sitePath(name), context, { method: "PUT", body: { files } });
+const deploySite = async ({ name, files }, context) => {
+    requireApiKey(context);
+    return callAccount(sitePath(name), context, {
+        method: "PUT",
+        body: { files },
+    });
+};
 
 const deleteSite = async ({ name }, context) => {
     requireApiKey(context);

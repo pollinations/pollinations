@@ -7,6 +7,7 @@ import {
     readResponsePrefix,
 } from "@shared/response-bytes.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+import { DATA_URI_PATTERN } from "@/image/params.ts";
 
 /**
  * A user-supplied image we could not use.
@@ -133,7 +134,9 @@ function resolveMimeType(
  * never reach the image's result.
  */
 export function inlineImageIdentity(imageUrl: string) {
-    if (!imageUrl.startsWith("data:")) return;
+    // The image parameters refuse what this pattern does not match.
+    if (!imageUrl.startsWith("data:") || !DATA_URI_PATTERN.test(imageUrl))
+        return;
     const comma = imageUrl.indexOf(",");
     const header = comma < 0 ? "" : imageUrl.slice(0, comma);
     if (comma < 0 || !/;base64$/i.test(header)) return;

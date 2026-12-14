@@ -68,7 +68,7 @@ const referenceUrl = z.string().superRefine((value, ctx) => {
 
 const referenceUrls = z.preprocess(parseReferenceUrls, z.array(referenceUrl));
 
-const DATA_URI_PATTERN =
+export const DATA_URI_PATTERN =
     /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
 
 function isValidImageInput(value: string): boolean {

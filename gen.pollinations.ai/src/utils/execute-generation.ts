@@ -27,12 +27,28 @@ const ERROR_BODY_BYTES = 64 * 1024;
 const ERROR_HEADERS = new Set(["content-type", "retry-after"]);
 const ERROR_HEADER_PREFIXES = ["x-moderation-", "x-safety-"];
 
+// A stored upload's URL, plain or JSON-escaped, or its bare ID.
+const STORED_INPUT = /(?:https?:[^\s"'<>]*?)?i_[0-9a-f]{64}/g;
+
+/**
+ * Every request that joined a generation gets its error, so a provider's
+ * echo of one caller's uploaded image URL must not reach the others.
+ */
+export function hideStoredInputs(body: Uint8Array): Uint8Array {
+    const text = new TextDecoder().decode(body);
+    const hidden = text.replace(STORED_INPUT, "an uploaded image");
+    // Untouched bodies keep their bytes, binary ones included.
+    return hidden === text ? body : new TextEncoder().encode(hidden);
+}
+
 async function captureError(
     response: Response,
     chatMessage: string | undefined,
 ): Promise<GenerationErrorSnapshot> {
-    const body = new Uint8Array(
-        (await response.arrayBuffer()).slice(0, ERROR_BODY_BYTES),
+    const body = hideStoredInputs(
+        new Uint8Array(
+            (await response.arrayBuffer()).slice(0, ERROR_BODY_BYTES),
+        ),
     );
     return {
         httpStatus: response.status,

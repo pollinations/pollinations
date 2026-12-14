@@ -81,7 +81,6 @@ import {
 } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { ApiUrlCard } from "./ApiUrlCard";
-import { audioDurationSettings } from "./audio-duration";
 import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
@@ -1564,14 +1563,15 @@ export function Playground({
         currentModel &&
         audioTask === "music-and-sound-effects" &&
         supportsAudioLength(currentModel);
-    const audioLengthSettings = showsAudioLength
-        ? audioDurationSettings(audioLength, currentModel)
+    const audioDurationRange = showsAudioLength
+        ? mediaModelSettings(currentModel).duration
         : undefined;
-    const audioDuration = audioLengthSettings?.value;
+    const audioDuration = showsAudioLength
+        ? Number(audioLength) || undefined
+        : undefined;
     const audioRequestError =
         currentModel?.category === "audio"
-            ? (audioLengthSettings?.error ??
-              audioInputError(currentModel, prompt, audioFiles[0]))
+            ? audioInputError(currentModel, prompt, audioFiles[0])
             : null;
     const uploadMedia =
         currentModel?.category === "audio"
@@ -2742,8 +2742,8 @@ export function Playground({
                                             aria-label="Duration in seconds"
                                             type="number"
                                             hideNumberSteppers
-                                            min={audioLengthSettings?.min}
-                                            max={audioLengthSettings?.max}
+                                            min={audioDurationRange?.min}
+                                            max={audioDurationRange?.max}
                                             step="any"
                                             placeholder={
                                                 currentModel.defaultDuration?.toString() ??
@@ -3038,7 +3038,7 @@ export function Playground({
                             )}
                         </div>
                     )}
-                    {apiUrl && !audioLengthSettings?.error && (
+                    {apiUrl && (
                         <ApiUrlCard
                             url={apiUrl}
                             fields={apiFields}

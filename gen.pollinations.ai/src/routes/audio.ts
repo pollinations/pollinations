@@ -1145,6 +1145,7 @@ const GEMINI_STT_FORMATS = [
     "aac",
 ] as const;
 const GEMINI_STT_FORMAT_ALIASES: Record<string, string> = {
+    mp4: "m4a",
     mpeg: "mp3",
     mpga: "mp3",
     wave: "wav",
@@ -1158,6 +1159,8 @@ function resolveGeminiSttFormat(file: File): string {
         ?.toLowerCase()
         .replace(/^x-/, "");
     for (const candidate of [extension, subtype ?? ""]) {
+        // MPEG-4 can contain video; preserve rejection of video uploads.
+        if (candidate === "mp4" && file.type.startsWith("video/")) continue;
         const format = GEMINI_STT_FORMAT_ALIASES[candidate] ?? candidate;
         if ((GEMINI_STT_FORMATS as readonly string[]).includes(format)) {
             return format;

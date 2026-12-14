@@ -22,3 +22,7 @@ directory = "./dist"
 [[services]]
 binding = "WEBSITE"
 service = "website"
+
+[[services]]
+binding = "MEDIA"
+service = "media"

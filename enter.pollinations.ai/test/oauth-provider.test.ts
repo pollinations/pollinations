@@ -236,10 +236,12 @@ function gate(path: string, init?: RequestInit) {
             fetch: (input, options) => SELF.fetch(input, options),
         },
         SELF,
+        SELF,
     );
 }
 
 test("keeps the staging website private and refuses alternate origins", async () => {
+    expect((await gate(`/media/${"a".repeat(64)}`)).status).toBe(404);
     const home = await gate("/");
     const body = await home.text();
     expect(body).toContain("/_gate/login.js");
@@ -271,6 +273,7 @@ test("keeps the staging website private and refuses alternate origins", async ()
                 {
                     sessionSecret: "",
                 },
+                SELF,
                 SELF,
             )
         ).status,
@@ -319,6 +322,10 @@ test.for(["admin", "team", "user,team", "user"])(
         if (!session) throw new Error("Missing staging session");
         const headers = { Cookie: session };
         // Use the real Enter Worker as the downstream service in this test.
+        expect((await gate("/media/invalid", { headers })).status).toBe(404);
+        expect(
+            (await gate(`/media/${"a".repeat(64)}`, { headers })).status,
+        ).toBe(404);
         const home = await gate("/api/auth/ok", { headers });
         expect(await home.json()).toMatchObject({ ok: true });
         const downstream = await gate("/api/auth/get-session", {

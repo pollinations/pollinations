@@ -22,6 +22,7 @@ export async function stagingRequest(
     request: Request,
     config: Pick<PollinationsAuthConfig, "sessionSecret" | "baseUrl" | "fetch">,
     website: Service,
+    media: Service,
 ) {
     const url = new URL(request.url);
     const headers = new Headers({
@@ -72,6 +73,33 @@ export async function stagingRequest(
             return new Response(login, { headers });
         }
 
+        // Serve only generated images. Never forward a team cookie to Media or
+        // serve arbitrary uploads and active document types on the login origin.
+        if (url.pathname.startsWith("/media/")) {
+            const id = url.pathname.slice("/media/".length);
+            if (!/^[a-f0-9]{64}$/.test(id))
+                return new Response(null, { status: 404, headers });
+            const file = await media.fetch(
+                new Request(new URL(`/${id}`, url), { method: request.method }),
+            );
+            const type = file.headers.get("content-type")?.split(";")[0];
+            if (
+                !file.ok ||
+                !type ||
+                !/^image\/(jpeg|png|webp|gif|avif)$/.test(type)
+            ) {
+                await file.body?.cancel();
+                return new Response(null, { status: 404, headers });
+            }
+            headers.set("Content-Type", type);
+            headers.set(
+                "Content-Security-Policy",
+                "default-src 'none'; sandbox",
+            );
+            headers.set("X-Content-Type-Options", "nosniff");
+            return new Response(file.body, { headers });
+        }
+
         // Only the gate receives the team session. The site serves static files.
         const asset = await website.fetch(
             new Request(url, { method: request.method }),
@@ -91,7 +119,11 @@ export async function stagingRequest(
 export default {
     fetch(
         request: Request,
-        env: { POLLINATIONS_AUTH_SESSION_SECRET: string; WEBSITE: Service },
+        env: {
+            POLLINATIONS_AUTH_SESSION_SECRET: string;
+            WEBSITE: Service;
+            MEDIA: Service;
+        },
     ) {
         return stagingRequest(
             request,
@@ -99,6 +131,7 @@ export default {
                 sessionSecret: env.POLLINATIONS_AUTH_SESSION_SECRET,
             },
             env.WEBSITE,
+            env.MEDIA,
         );
     },
 };

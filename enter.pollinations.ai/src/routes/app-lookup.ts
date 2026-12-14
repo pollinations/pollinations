@@ -106,22 +106,26 @@ export const appLookupRoutes = new Hono<Env>().get(
         const keyRow = await findUsableApiKey(c.env, resolvedAppKey);
         if (!keyRow) return c.json({ found: false });
 
+        const db = drizzle(c.env.DB, { schema });
+        const attribution = await resolveAttribution(db, keyRow);
+        if (!attribution.found) {
+            return c.json({ found: false as const });
+        }
+
         // Bind client_id to redirect_uri before delivering attribution.
         // Without this, a stolen client_id could be paired with any
         // redirect: the consent screen would brand the legitimate app
         // (confused-deputy) and the minted sk_ would land at the
         // attacker's URL. RFC 6749 §3.1.2 / RFC 8252 §7.3.
-        if (redirectUri) {
-            const meta = parseMetadata(keyRow.metadata);
-            const allowlist = getRedirectUris(meta);
-            if (!redirectUriMatchesAllowlist(redirectUri, allowlist)) {
-                return c.json({
-                    found: false as const,
-                    error: "redirect_uri_mismatch" as const,
-                });
-            }
+        if (
+            redirectUri &&
+            !redirectUriMatchesAllowlist(redirectUri, attribution.redirectUris)
+        ) {
+            return c.json({
+                found: false as const,
+                error: "redirect_uri_mismatch" as const,
+            });
         }
-        const db = drizzle(c.env.DB, { schema });
-        return c.json(await resolveAttribution(db, keyRow));
+        return c.json(attribution);
     },
 );

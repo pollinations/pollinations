@@ -10,13 +10,13 @@ Models may require specific checks. Required checks are listed as `required_safe
 
 **Coming 18 December:** safety checks get a small fee, whether you add them with `safe` or a community model requires them. Nothing changes before then.
 
-| Checks | Price per 1,000 characters checked |
+| Checks | Price per million characters checked |
 | --- | --- |
-| `privacy`, `secrets` (one charge for either or both) | $0.0001 |
-| `sexual`, `violence` (one charge for either or both) | $0.00015 |
-| `shield` | $0.00015 |
+| `privacy`, `secrets` (one charge for either or both) | $0.10 |
+| `sexual`, `violence` (one charge for either or both) | $0.15 |
+| `shield` | $0.15 |
 
-A 2,000-character prompt checked for everything costs about $0.0008. The fee applies even when a check blocks the request. Checks the platform runs on its own stay free. The Safety tab of the [model list](https://enter.pollinations.ai/models) will show these prices.
+A 2,000-character prompt checked for everything costs about $0.0008. The fee applies even when a check blocks the request. The Safety tab of the [model list](https://enter.pollinations.ai/models) will show these prices.
 
 Use `safe` as a query parameter or JSON body field, or send the same value in the `Pollinations-Safe` header.
 

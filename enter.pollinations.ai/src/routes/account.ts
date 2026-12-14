@@ -16,7 +16,7 @@ import {
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import { isPrepaidKey, parseMetadata } from "@shared/auth/api-key-metadata.ts";
 import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
@@ -70,7 +70,10 @@ import {
 } from "../services/action-cooldown.ts";
 import { discordConfigFromEnv } from "../services/discord.ts";
 import { listedAppSchema, listListedApps } from "../services/listed-apps.ts";
-import { checkQuestsForUser } from "../services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../services/quest-checker.ts";
 import { QUEST_CATEGORIES } from "../services/quests/definitions.ts";
 import { attributeAppSignup } from "../services/quests/groups/referrals.ts";
 import {
@@ -995,7 +998,7 @@ async function respondDetailedUsage(
         return c.json({ usage, count: usage.length });
     } catch (error) {
         if (error instanceof HTTPException) throw error;
-        log.error("Error fetching usage: {error}", { error });
+        log.error("Error fetching usage");
         return c.json({ error: "Failed to fetch usage data" }, 500);
     }
 }
@@ -1102,6 +1105,12 @@ const accountQuestsResponseSchema = z.object({
 });
 
 const accountQuestRewardsResponseSchema = z.object({
+    previousClaims: z
+        .record(z.string(), z.enum(["claimed", "unclaimed"]))
+        .optional()
+        .describe(
+            "Dashboard only. One-time quests unavailable after account deletion.",
+        ),
     rewards: z.array(
         accountQuestRewardSchema.extend({ url: z.string().nullable() }),
     ),
@@ -1484,12 +1493,18 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "usage");
 
             const db = drizzle(c.env.DB, { schema });
-            const rows = await db
-                .select()
-                .from(rewardsTable)
-                .where(eq(rewardsTable.userId, user.id))
-                .orderBy(desc(rewardsTable.earnedAt));
+            const [rows, previousClaims] = await Promise.all([
+                db
+                    .select()
+                    .from(rewardsTable)
+                    .where(eq(rewardsTable.userId, user.id))
+                    .orderBy(desc(rewardsTable.earnedAt)),
+                c.var.auth.apiKey
+                    ? undefined
+                    : previousQuestClaims({ db, env: c.env }, user.id),
+            ]);
             return c.json({
+                previousClaims,
                 rewards: rows.map((row) => ({
                     ...formatReward(row),
                     url: row.url,
@@ -1691,15 +1706,13 @@ export const accountRoutes = new Hono<Env>()
             );
 
             log.debug(
-                "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} before={before} beforeEventId={beforeEventId} days={days}",
+                "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} days={days}",
                 {
                     requesterUserId: user.id,
                     targetUserId: usageUserId,
                     override: usageUserOverridden,
                     format,
                     limit,
-                    before,
-                    beforeEventId,
                     days,
                 },
             );
@@ -1795,13 +1808,12 @@ export const accountRoutes = new Hono<Env>()
                 );
 
                 log.debug(
-                    "Fetched daily usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} days={days} apiKeyIds={apiKeyIds} count={count}",
+                    "Fetched daily usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} days={days} count={count}",
                     {
                         requesterUserId: user.id,
                         targetUserId: usageUserId,
                         override: usageUserOverridden,
                         days,
-                        apiKeyIds,
                         count: usage.length,
                     },
                 );
@@ -1823,7 +1835,7 @@ export const accountRoutes = new Hono<Env>()
                 });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching daily usage: {error}", { error });
+                log.error("Error fetching daily usage");
                 return c.json({ error: "Failed to fetch usage data" }, 500);
             }
         },
@@ -1912,9 +1924,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json({ transactions, count: transactions.length });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching earnings transactions: {error}", {
-                    error,
-                });
+                log.error("Error fetching earnings transactions");
                 return c.json(
                     { error: "Failed to fetch earnings transactions" },
                     500,
@@ -2012,7 +2022,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json({ daily, perEntity });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching earnings: {error}", { error });
+                log.error("Error fetching earnings");
                 return c.json({ error: "Failed to fetch earnings data" }, 500);
             }
         },
@@ -2184,22 +2194,14 @@ export const accountRoutes = new Hono<Env>()
                     drizzle(c.env.DB, { schema }),
                     user.id,
                     created.byopClientKeyId,
-                ).catch((error) =>
-                    c.get("log").warn("App sign-up referral failed: {error}", {
-                        error,
-                    }),
-                );
+                ).catch(() => c.get("log").warn("App sign-up referral failed"));
             }
 
             // Awarding the first-key quest is a few D1 queries; awaiting it
             // means the balance and quests the caller reads next include it.
             await checkQuestsForUser(c.env, user.id, [
                 ACCOUNT_SETUP_QUEST_GROUP,
-            ]).catch((error) =>
-                c.get("log").warn("API key quest check failed: {error}", {
-                    error,
-                }),
-            );
+            ]).catch(() => c.get("log").warn("API key quest check failed"));
             return c.json(created);
         },
     )
@@ -2713,7 +2715,7 @@ export const accountRoutes = new Hono<Env>()
                                         .string()
                                         .nullable()
                                         .describe(
-                                            "Stable id of the user that owns this key — server-attested.",
+                                            "Stable id of the user that owns this key — server-attested. Null for x402 prepaid keys.",
                                         ),
                                     byopApp: z
                                         .object({
@@ -2805,7 +2807,11 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                userId: c.var.auth.user?.id ?? null,
+                // Prepaid keys share one holding account, so they have no
+                // owner here; media refuses keys without one.
+                userId: isPrepaidKey(apiKey)
+                    ? null
+                    : (c.var.auth.user?.id ?? null),
                 byopApp,
             });
         },

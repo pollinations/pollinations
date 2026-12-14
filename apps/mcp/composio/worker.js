@@ -1,5 +1,6 @@
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
+    COMPOSIO_ROUTER_TOOLS,
     COMPOSIO_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -239,7 +240,9 @@ function routerUsage(payload, status) {
         : 0;
     return {
         cost: units * COMPOSIO_TOOL_CALL_PRICE,
-        tool: payload.params.name,
+        tool: COMPOSIO_ROUTER_TOOLS.has(payload.params.name)
+            ? payload.params.name
+            : "unknown",
         status,
         adjustmentId: COMPOSIO_TOOL_CALL_RATE,
         adjustmentUnits: units,
@@ -248,14 +251,7 @@ function routerUsage(payload, status) {
 
 // The hosted router also runs tools it doesn't list (remote bash, the
 // workbench, each connected app's tools) on the platform's Composio account.
-// Only calls to these are proxied.
-const ROUTER_TOOLS = new Set([
-    "COMPOSIO_SEARCH_TOOLS",
-    "COMPOSIO_GET_TOOL_SCHEMAS",
-    "COMPOSIO_MANAGE_CONNECTIONS",
-    "COMPOSIO_MULTI_EXECUTE_TOOL",
-]);
-
+// Only calls in COMPOSIO_ROUTER_TOOLS are proxied.
 async function proxyRouter(request, userId, payload, env, fetchImpl) {
     // A POST carries one JSON-RPC message (possibly a response, which has no
     // method); GET, HEAD and DELETE carry none. Batches are refused.
@@ -270,7 +266,7 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
     }
     if (
         payload?.method === "tools/call" &&
-        !ROUTER_TOOLS.has(payload.params?.name)
+        !COMPOSIO_ROUTER_TOOLS.has(payload.params?.name)
     ) {
         throw new ComposioFailure(400, "Unknown Composio tool");
     }
@@ -423,7 +419,6 @@ export function createWorker({ fetchImpl }) {
                 console.info({
                     event: "composio.request_failed",
                     userId,
-                    route: new URL(request.url).pathname,
                     httpStatus: response.status,
                 });
             }

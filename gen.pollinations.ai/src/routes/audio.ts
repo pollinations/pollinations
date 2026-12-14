@@ -66,6 +66,7 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
     withModelFallbackResponse,
@@ -1144,6 +1145,7 @@ const GEMINI_STT_FORMATS = [
     "aac",
 ] as const;
 const GEMINI_STT_FORMAT_ALIASES: Record<string, string> = {
+    mp4: "m4a",
     mpeg: "mp3",
     mpga: "mp3",
     wave: "wav",
@@ -1157,6 +1159,8 @@ function resolveGeminiSttFormat(file: File): string {
         ?.toLowerCase()
         .replace(/^x-/, "");
     for (const candidate of [extension, subtype ?? ""]) {
+        // MPEG-4 can contain video; preserve rejection of video uploads.
+        if (candidate === "mp4" && file.type.startsWith("video/")) continue;
         const format = GEMINI_STT_FORMAT_ALIASES[candidate] ?? candidate;
         if ((GEMINI_STT_FORMATS as readonly string[]).includes(format)) {
             return format;
@@ -2641,7 +2645,11 @@ export async function generateMaiSpeech(opts: {
                     "'": "&apos;",
                 })[ch] ?? ch,
         );
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(text)}</voice></speak>`;
+    // The zh-CN voices misread Traditional characters; they read Simplified well.
+    const spoken = resolvedVoice.startsWith("zh-CN")
+        ? toSimplified(text)
+        : text;
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(spoken)}</voice></speak>`;
     const response = await ensureUpstreamOk(
         await fetch(url, {
             method: "POST",
@@ -2664,7 +2672,7 @@ export async function generateMaiSpeech(opts: {
                   },
             body: gateway
                 ? JSON.stringify({
-                      text,
+                      text: spoken,
                       voice: resolvedVoice.split(":")[0],
                       outputFormat: responseFormat,
                   })

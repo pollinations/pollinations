@@ -16,9 +16,6 @@ export const sessionTokenRoutes = new Hono<Env>()
     .use(accountRateLimit)
     .post("/", async (c) => {
         const user = c.var.auth.requireUser();
-        const token = await signSessionToken({
-            secret: c.env.BETTER_AUTH_SECRET,
-            userId: user.id,
-        });
+        const token = await signSessionToken(c.env, user.id);
         return c.json({ token, expiresIn: SESSION_TOKEN_TTL_SECONDS });
     });

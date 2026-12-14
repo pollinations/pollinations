@@ -91,10 +91,9 @@ async function getInvoiceLinesForVerification(
             limit: 100,
         });
         return lines.data;
-    } catch (error) {
+    } catch {
         console.warn("[auto-top-up] invoice line lookup failed", {
             invoiceId: invoice.id,
-            error: error instanceof Error ? error.message : String(error),
         });
         return inlineLines;
     }

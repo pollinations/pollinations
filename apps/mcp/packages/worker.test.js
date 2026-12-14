@@ -778,6 +778,29 @@ test("Go lookup uses @latest without a version and escapes capitals in path and 
     ]);
 });
 
+test("Go lookup accepts a module hosted at a domain root", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        if (url.endsWith("/@latest"))
+            return Response.json({ Version: "v1.104.0" });
+        return new Response("module tailscale.com\n");
+    });
+
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "golang",
+        name: "tailscale.com",
+    });
+    assert.equal(data.version, "v1.104.0");
+    assert.equal(data.goMod, "module tailscale.com\n");
+    assert.equal(data.registryUrl, "https://pkg.go.dev/tailscale.com@v1.104.0");
+    assert.deepEqual(urls, [
+        "https://proxy.golang.org/tailscale.com/@latest",
+        "https://proxy.golang.org/tailscale.com/@v/v1.104.0.mod",
+    ]);
+});
+
 test("Homebrew formula lookup returns metadata, handles deprecated formulas, and rejects version or invalid names", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {
@@ -948,7 +971,12 @@ test("Docker Hub tags resolve official images under library and drop build attes
                     full_size: 61366182,
                     digest: "sha256:5b05da3f",
                     images: [
-                        { architecture: "amd64", os: "linux", variant: null },
+                        {
+                            architecture: "amd64",
+                            os: "linux",
+                            variant: null,
+                            size: 61366181,
+                        },
                         { architecture: "arm64", os: "linux", variant: "v8" },
                         { architecture: "arm", os: "linux", variant: "v7" },
                         {
@@ -978,7 +1006,7 @@ test("Docker Hub tags resolve official images under library and drop build attes
         {
             tag: "22-alpine",
             last_pushed: "2026-11-11T20:38:21.732094Z",
-            size_bytes: 61366182,
+            size_bytes: 61366181,
             digest: "sha256:5b05da3f",
             platforms: ["linux/amd64", "linux/arm/v7", "linux/arm64/v8"],
         },
@@ -1009,6 +1037,30 @@ test("Docker Hub exact tag and rejected repository names", async (t) => {
     assert.deepEqual(one.tags[0].platforms, ["linux/amd64"]);
     for (const image of ["node:22-alpine", "node@sha256:abc", "Node", "a/b/c"])
         await assert.rejects(imageTags({ image }), /tag|repository/i);
+});
+
+test("Docker Hub does not report ARM-only size as Linux/amd64", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            name: "latest",
+            full_size: 4205320,
+            images: [
+                {
+                    os: "linux",
+                    architecture: "arm64",
+                    variant: "v8",
+                    size: 4205320,
+                },
+            ],
+        }),
+    );
+    const client = await clientFor(t);
+    const data = await call(client, "container_image_tags", {
+        image: "arm64v8/alpine",
+        tag: "latest",
+    });
+    assert.deepEqual(data.tags[0].platforms, ["linux/arm64/v8"]);
+    assert.equal(data.tags[0].size_bytes, null);
 });
 
 test("product_lifecycle returns releases newest first, one release, or a clear miss", async (t) => {
@@ -1098,6 +1150,33 @@ test("product_lifecycle returns releases newest first, one release, or a clear m
             true,
         );
     assert.equal(urls.length, 3);
+});
+
+test("product_lifecycle accepts an upstream alias with underscores", async (t) => {
+    const upstream = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(
+            url,
+            "https://endoflife.date/api/v1/products/apache_hbase",
+        );
+        assert.equal(init.redirect, "follow");
+        return Response.json({
+            result: {
+                name: "hbase",
+                label: "Apache HBase",
+                category: "database",
+                releases: [{ name: "2.6", isEol: false }],
+            },
+        });
+    });
+
+    const client = await clientFor(t);
+    const data = await call(client, "product_lifecycle", {
+        product: "Apache_HBase",
+        release: "2.6",
+    });
+    assert.equal(upstream.mock.callCount(), 1);
+    assert.equal(data.product, "hbase");
+    assert.deepEqual(data.releases, [{ name: "2.6", isEol: false }]);
 });
 
 test("spdx_license parses expressions, normalizes case, lists exceptions and unknown IDs from one cached list", async (t) => {

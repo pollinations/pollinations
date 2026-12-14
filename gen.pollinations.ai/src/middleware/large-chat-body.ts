@@ -224,6 +224,10 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             });
         }
         const bytes = Buffer.from(match[2], "base64");
+        if (!bytes.byteLength)
+            throw new HTTPException(400, {
+                message: "Invalid inline media data URL",
+            });
         const id = storedInputId(
             inputIdKey(
                 c.env.BETTER_AUTH_SECRET,

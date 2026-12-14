@@ -4120,6 +4120,61 @@ describe("media.pollinations.ai", () => {
             ).toBeGreaterThan(first?.uploaded.getTime() ?? Infinity);
         });
 
+        it("never renews an aged input on read", async () => {
+            const id = storedInputId(idKey, "image/png", sha256Hex(variant(4)));
+            await env.MEDIA_BUCKET.put(id, variant(4));
+            const put = vi.spyOn(env.MEDIA_BUCKET, "put");
+            // Lifecycle deletion can lag past the 15-day renewal age.
+            vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 86400000);
+            try {
+                for (const range of [undefined, "bytes=0-3"]) {
+                    const ctx = createExecutionContext();
+                    const response = await app.fetch(
+                        new Request(`https://media.pollinations.ai/${id}`, {
+                            headers: range ? { Range: range } : {},
+                        }),
+                        env,
+                        ctx,
+                    );
+                    expect(response.ok).toBe(true);
+                    await response.arrayBuffer();
+                    await waitOnExecutionContext(ctx);
+                }
+                expect(put).not.toHaveBeenCalled();
+            } finally {
+                vi.restoreAllMocks();
+            }
+        });
+
+        it("reuses the copy a simultaneous write stored when its own write fails", async () => {
+            // R2 refuses a second write to one key within a second.
+            const busy = {
+                head: (key: string) => env.MEDIA_BUCKET.head(key),
+                put: async () => {
+                    throw new Error("put: Reduce your rate (10058)");
+                },
+            } as unknown as R2Bucket;
+            const media = new MediaUpload(createExecutionContext(), {
+                ...env,
+                MEDIA_BUCKET: busy,
+            });
+            const store = (bytes: Uint8Array) =>
+                media.storeInput(
+                    storedInputId(idKey, "image/png", sha256Hex(bytes)),
+                    new Blob([bytes]).stream(),
+                    bytes.length,
+                    "image/png",
+                );
+            const winner = storedInputId(
+                idKey,
+                "image/png",
+                sha256Hex(variant(3)),
+            );
+            await env.MEDIA_BUCKET.put(winner, variant(3));
+            expect(await store(variant(3))).toMatch(new RegExp(`/${winner}$`));
+            await expect(store(variant(2))).rejects.toThrow("10058");
+        });
+
         it("stores simultaneous identical uploads once", async () => {
             const forms = [1, 2].map(() => {
                 const form = new FormData();

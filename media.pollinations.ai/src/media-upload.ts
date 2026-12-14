@@ -201,6 +201,9 @@ export async function readMedia(
     // Only public file IDs are addressable. Slash-separated keys are internal storage.
     if (id.includes("/")) return null;
     const isHead = method === "HEAD";
+    // Inputs live only for their request (r2-lifecycle.json): lifecycle
+    // deletion can lag, so a read must never renew one.
+    const renew = !download && !id.startsWith("i_");
 
     // Range requests need the full size before fetching bytes, so read the
     // metadata first and ask R2 for only the wanted slice. Plain GETs keep
@@ -227,7 +230,7 @@ export async function readMedia(
             if (!ranged) return null;
             // Refresh retention when playback starts, not on every seek.
             if (
-                !download &&
+                renew &&
                 range.offset === 0 &&
                 Date.now() - meta.uploaded.getTime() >=
                     DEFAULT_R2_TTL_REFRESH_AGE_MS
@@ -249,7 +252,7 @@ export async function readMedia(
         return new Response(null, { headers });
     }
     const stored = object as R2ObjectBody;
-    if (download) return new Response(stored.body, { headers });
+    if (!renew) return new Response(stored.body, { headers });
     const body = refreshR2ObjectTtl(
         env.MEDIA_BUCKET,
         id,

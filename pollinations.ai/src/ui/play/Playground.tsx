@@ -152,9 +152,11 @@ const pageVisible = () =>
         check();
     });
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, canReuseSeed: boolean): string {
     if (connectionDropped(error))
-        return "The connection dropped. Generate again: the same seed picks up your result without paying twice.";
+        return canReuseSeed
+            ? "The connection dropped. Generate again without changing the model, prompt, or settings to reuse the same seed."
+            : "The connection dropped before Play received a result. Check your connection before trying again.";
     if (error instanceof Error) return error.message;
     return "Something went wrong. Please try again.";
 }
@@ -1974,6 +1976,7 @@ export function Playground({
             }
         };
 
+        let canReuseSeed = false;
         try {
             const { client } = session;
             if (decisionRequest) {
@@ -2015,6 +2018,7 @@ export function Playground({
                             : Promise.resolve([]),
                     ),
                 );
+                canReuseSeed = true;
                 const response = await reconnecting(() =>
                     client.video(trimmedPrompt, {
                         audio:
@@ -2042,6 +2046,7 @@ export function Playground({
             }
 
             if (currentModel.category === "image") {
+                canReuseSeed = true;
                 const response = await reconnecting(() =>
                     client.image(trimmedPrompt, {
                         model: currentModel.id,
@@ -2096,7 +2101,7 @@ export function Playground({
                 return;
             }
         } catch (err) {
-            runStore.set({ error: errorMessage(err) });
+            runStore.set({ error: errorMessage(err, canReuseSeed) });
         } finally {
             runStore.set({ running: null, notice: null });
         }

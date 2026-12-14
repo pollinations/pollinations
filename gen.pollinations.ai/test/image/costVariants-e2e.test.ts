@@ -457,6 +457,7 @@ const referenceUrls = (count: number) =>
 
 test.for([
     [
+        "bytedance/seedance-2.0",
         "video",
         {
             reference_images: INPUT_IMAGE_URL,
@@ -465,23 +466,38 @@ test.for([
         "at most 3 reference audio clips",
     ],
     [
+        "bytedance/seedance-2.0",
         "video",
         { reference_images: referenceUrls(10) },
         "at most 9 reference images",
     ],
     [
+        "bytedance/seedance-2.0",
         "image",
         { reference_videos: referenceUrls(4) },
         "at most 3 reference videos",
     ],
     [
+        "bytedance/seedance-2.0",
         "image",
         { image: INPUT_IMAGE_URL, reference_images: referenceUrls(1) },
         "cannot combine",
     ],
+    [
+        "alibaba/happywan",
+        "video",
+        { image: INPUT_IMAGE_URL, reference_videos: referenceUrls(1) },
+        "cannot combine",
+    ],
+    [
+        "alibaba/happywan-prime",
+        "image",
+        { image: INPUT_IMAGE_URL, reference_audios: referenceUrls(1) },
+        "cannot combine",
+    ],
 ] as const)(
-    "Seedance rejects invalid /%s references %j before submitting to Replicate",
-    async ([route, references, message], { mocks }) => {
+    "%s rejects invalid /%s references %j before submitting to Replicate",
+    async ([model, route, references, message], { mocks }) => {
         await mocks.enable("tinybird", "replicate", "media");
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
@@ -489,7 +505,7 @@ test.for([
         const url = new URL(
             `https://gen.pollinations.ai/${route}/reference-limit`,
         );
-        url.searchParams.set("model", "bytedance/seedance-2.0");
+        url.searchParams.set("model", model);
         for (const [field, urls] of Object.entries(references))
             url.searchParams.set(field, urls);
         const context = createExecutionContext();

@@ -24,12 +24,6 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
-export const VIDEO_REFERENCE_FIELDS = [
-    "reference_images",
-    "reference_videos",
-    "reference_audios",
-] as const;
-
 // aspectRatio values these models accept; params.ts rejects the rest.
 const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
 export const LTX_ASPECT_RATIOS = ["16:9", "9:16"] as const;
@@ -178,6 +172,7 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
             "reference_audios",
             "audio_output",
         ],
+        frameConflicts: "images",
         maxReferenceImages: 1,
         maxReferenceVideos: 1,
         // params.ts requires exactly one audio clip plus a photo or video.
@@ -1488,7 +1483,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        frameConflicts: ["reference_images"],
+        frameConflicts: "images",
         maxReferenceImages: 9,
         maxReferenceVideos: 3,
         maxReferenceAudios: 3,
@@ -1709,7 +1704,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_images",
             "reference_videos",
         ],
-        frameConflicts: ["reference_images", "reference_videos"],
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1778,7 +1773,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        frameConflicts: VIDEO_REFERENCE_FIELDS,
+        frameConflicts: "all",
         maxReferenceAudios: 5,
         // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
         audioInputConstraints: {
@@ -1852,6 +1847,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1918,6 +1914,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2568,7 +2565,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
-        frameConflicts: VIDEO_REFERENCE_FIELDS,
+        frameConflicts: "all",
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2659,7 +2656,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        frameConflicts: VIDEO_REFERENCE_FIELDS,
+        frameConflicts: "all",
         maxReferenceImages: 30,
         maxReferenceVideos: 10,
         maxReferenceAudios: 10,
@@ -2982,7 +2979,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
-        frameConflicts: VIDEO_REFERENCE_FIELDS,
+        frameConflicts: "all",
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
@@ -3197,7 +3194,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        frameConflicts: VIDEO_REFERENCE_FIELDS,
+        frameConflicts: "all",
         maxReferenceAudios: 3,
         // fal reference-to-video: 2-15 s per clip, 15 s total.
         audioInputConstraints: {

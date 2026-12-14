@@ -129,11 +129,7 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
-import {
-    REFERENCE_CAPABILITY,
-    videoOptions,
-    videoReferenceOptions,
-} from "./video-options";
+import { videoOptions, videoReferenceOptions } from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
 
@@ -269,6 +265,11 @@ const CATEGORY_ICON = {
     audio: AudioIcon,
 } as const;
 const UPLOAD_MEDIA_ORDER = ["image", "video", "audio"] as const;
+const REFERENCE_CAPABILITY = {
+    image: "reference_images",
+    video: "reference_videos",
+    audio: "reference_audios",
+} as const;
 type UploadMedia = (typeof UPLOAD_MEDIA_ORDER)[number];
 const UPLOAD_ACCEPT: Record<UploadMedia, string> = {
     image: "image/*",

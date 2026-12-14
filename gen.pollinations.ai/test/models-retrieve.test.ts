@@ -837,7 +837,7 @@ test("native catalogs separate video guidance limits from keyframes", async () =
                 "end_frame",
             ]),
             max_reference_videos: 3,
-            frame_conflicts: ["reference_images"],
+            frame_conflicts: "images",
         });
         expect(
             models.find((m) => m.name === "bytedance/seedance-2.5"),
@@ -849,12 +849,14 @@ test("native catalogs separate video guidance limits from keyframes", async () =
                 "end_frame",
             ]),
             max_reference_videos: 10,
-            frame_conflicts: [
-                "reference_images",
-                "reference_videos",
-                "reference_audios",
-            ],
+            frame_conflicts: "all",
         });
+        for (const name of ["alibaba/happywan", "alibaba/happywan-prime"]) {
+            expect(
+                models.find((m) => m.name === name)?.frame_conflicts,
+                name,
+            ).toBe("all");
+        }
         const framesOnly = models.find((m) => m.name === "google/veo-3.1-fast");
         expect(framesOnly, path).toBeDefined();
         expect(framesOnly).not.toHaveProperty("frame_conflicts");

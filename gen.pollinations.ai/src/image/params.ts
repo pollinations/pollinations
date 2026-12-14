@@ -350,7 +350,9 @@ export const ImageParamsSchema = z
             }
             if (
                 data.image.length &&
-                definition.frameConflicts?.includes(field)
+                (definition.frameConflicts === "all" ||
+                    (definition.frameConflicts === "images" &&
+                        field === "reference_images"))
             ) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,

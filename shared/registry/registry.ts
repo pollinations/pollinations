@@ -16,11 +16,7 @@ export {
 } from "./cost-variants";
 
 import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
-import {
-    IMAGE_SERVICES,
-    type ImageModelName,
-    VIDEO_REFERENCE_FIELDS,
-} from "./image";
+import { IMAGE_SERVICES, type ImageModelName } from "./image";
 import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
@@ -121,7 +117,9 @@ export const VIDEO_CAPABILITIES = [
     "start_frame",
     "end_frame",
     "keyframes",
-    ...VIDEO_REFERENCE_FIELDS,
+    "reference_images",
+    "reference_videos",
+    "reference_audios",
     "audio_output",
 ] as const;
 
@@ -280,7 +278,7 @@ export type ModelDefinition = {
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.
-    frameConflicts?: readonly (typeof VIDEO_REFERENCE_FIELDS)[number][];
+    frameConflicts?: ModelInfo["frame_conflicts"];
     maxReferenceVideos?: number; // Models with video input: effective accepted reference videos
     maxReferenceAudios?: number; // Models with audio input: effective accepted reference audio clips
     audioInputConstraints?: ModelInfo["audio_input_constraints"];

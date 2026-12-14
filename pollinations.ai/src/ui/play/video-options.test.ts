@@ -129,6 +129,17 @@ describe("video controls", () => {
             false,
         );
     });
+    it.each(["alibaba/happywan", "alibaba/happywan-prime"])(
+        "disables all reference inputs with frames for %s",
+        (name) => {
+            const { conflictsWithFrames } = videoReferenceOptions(
+                getImageModelsInfo().find((model) => model.name === name),
+            );
+            expect(conflictsWithFrames("image")).toBe(true);
+            expect(conflictsWithFrames("video")).toBe(true);
+            expect(conflictsWithFrames("audio")).toBe(true);
+        },
+    );
     it("keeps Seedance ultrawide available", () => {
         expect(videoOptions("bytedance/seedance-2.5", []).ratios).toContain(
             "21:9",

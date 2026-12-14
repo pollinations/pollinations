@@ -2,7 +2,6 @@ import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { freeModelRpm } from "./free-model-limits.ts";
-import { VIDEO_REFERENCE_FIELDS } from "./image";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
@@ -228,10 +227,10 @@ export const ModelInfoSchema = z.object({
             "Maximum input images. For video this limits reference_images only. Use start_frame and end_frame in video_capabilities for keyframes. Omitted when unspecified.",
         ),
     frame_conflicts: z
-        .array(z.enum(VIDEO_REFERENCE_FIELDS))
+        .enum(["all", "images"])
         .optional()
         .describe(
-            "Reference parameters that cannot be combined with first or last frames in image. Omitted when no conflict is declared.",
+            "With a first or last frame, 'all' excludes all reference inputs and 'images' excludes only reference_images. Omitted when no conflict is declared.",
         ),
     max_reference_videos: z.number().int().positive().optional(),
     max_reference_audios: z.number().int().positive().optional(),
@@ -437,9 +436,7 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
-        frame_conflicts: service.frameConflicts
-            ? [...service.frameConflicts]
-            : undefined,
+        frame_conflicts: service.frameConflicts,
         max_reference_videos: service.maxReferenceVideos,
         max_reference_audios: service.maxReferenceAudios,
         audio_input_constraints: service.audioInputConstraints,

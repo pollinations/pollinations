@@ -6,7 +6,9 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
 
 ### Added
 
-- `ModelInfo.frame_conflicts` lists reference inputs incompatible with keyframes.
+- Optional `ModelInfo.frame_conflicts` indicates which references cannot be used
+  with keyframes. `all` excludes every reference type and `images` excludes only
+  `reference_images`.
 
 ### Breaking change
 

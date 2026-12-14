@@ -1356,12 +1356,8 @@ export interface ModelInfo {
     duration_step?: number;
     /** For video, limits reference_images only. Read start_frame and end_frame in video_capabilities for keyframes. */
     max_reference_images?: number;
-    /** Reference inputs that cannot be combined with first or last frames. */
-    frame_conflicts?: (
-        | "reference_images"
-        | "reference_videos"
-        | "reference_audios"
-    )[];
+    /** With keyframes, "all" excludes all references and "images" excludes only reference_images. */
+    frame_conflicts?: "all" | "images";
     max_reference_videos?: number;
     max_reference_audios?: number;
     /** Verified provider limits on input audio. Omission means unspecified. */

@@ -1,12 +1,6 @@
 import type { ModelInfo } from "@pollinations/sdk";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 
-export const REFERENCE_CAPABILITY = {
-    image: "reference_images",
-    video: "reference_videos",
-    audio: "reference_audios",
-} as const;
-
 export function videoReferenceOptions(
     model?: Pick<
         ModelInfo,
@@ -25,8 +19,8 @@ export function videoReferenceOptions(
     return {
         limits,
         conflictsWithFrames: (media: keyof typeof limits) =>
-            model?.frame_conflicts?.includes(REFERENCE_CAPABILITY[media]) ??
-            false,
+            model?.frame_conflicts === "all" ||
+            (model?.frame_conflicts === "images" && media === "image"),
     };
 }
 

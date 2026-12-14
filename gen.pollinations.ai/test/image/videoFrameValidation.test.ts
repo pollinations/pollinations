@@ -127,6 +127,8 @@ describe("video frame capabilities", () => {
         "black-forest-labs/flux-3.1-video",
         "alibaba/wan-2.7",
         "alibaba/wan-3.0",
+        "alibaba/happywan",
+        "alibaba/happywan-prime",
         "minimax/minimax-h3-max",
     ])("checks %s frames against each supported reference type", (model) => {
         for (const field of [

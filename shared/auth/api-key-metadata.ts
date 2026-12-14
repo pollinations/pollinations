@@ -67,3 +67,10 @@ export function getRedirectUris(meta: Record<string, unknown>): string[] {
           )
         : [];
 }
+
+/** Registered redirect URIs from a key row's stored metadata. */
+export function redirectUrisOf(
+    key: { metadata?: string | null } | undefined,
+): string[] {
+    return getRedirectUris(parseMetadata(key?.metadata));
+}

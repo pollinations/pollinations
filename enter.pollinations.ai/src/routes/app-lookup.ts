@@ -2,6 +2,7 @@ import { type ClientKey, findClientKey } from "@shared/auth/api-key.ts";
 import {
     getRedirectUris,
     parseMetadata,
+    redirectUrisOf,
 } from "@shared/auth/api-key-metadata.ts";
 import { isClientMetadataUrl } from "@shared/auth/authorize-config.ts";
 import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
@@ -100,9 +101,7 @@ export const appLookupRoutes = new Hono<Env>().get(
         // (confused-deputy) and the minted sk_ would land at the
         // attacker's URL. RFC 6749 §3.1.2 / RFC 8252 §7.3.
         if (redirectUri) {
-            const allowlist = getRedirectUris(
-                parseMetadata(client.key.metadata),
-            );
+            const allowlist = redirectUrisOf(client.key);
             if (!redirectUriMatchesAllowlist(redirectUri, allowlist)) {
                 return c.json({
                     found: false as const,

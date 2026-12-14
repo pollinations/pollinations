@@ -1,9 +1,6 @@
 import { findClientKey, findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import {
-    getRedirectUris,
-    parseMetadata,
-} from "@shared/auth/api-key-metadata.ts";
+import { redirectUrisOf } from "@shared/auth/api-key-metadata.ts";
 import {
     isClientMetadataUrl,
     PKCE_S256_CHALLENGE_REGEX,
@@ -122,9 +119,7 @@ export const oauthRoutes = new Hono<Env>()
                     const client = await findClientKey(c.env, body.clientId);
                     if (client) {
                         clientKeyId = client.key.id;
-                        allowlist = getRedirectUris(
-                            parseMetadata(client.key.metadata),
-                        );
+                        allowlist = redirectUrisOf(client.key);
                     }
                 }
                 if (!allowlist) {

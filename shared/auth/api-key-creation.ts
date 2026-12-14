@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import * as schema from "../db/better-auth.ts";
 import { toModelPermissions } from "../registry/model-permissions.ts";
 import { findClientKey } from "./api-key.ts";
-import { getRedirectUris, parseMetadata } from "./api-key-metadata.ts";
+import { redirectUrisOf } from "./api-key-metadata.ts";
 import { sanitizeAuthorizeAccountPermissions } from "./authorize-config.ts";
 import {
     isAllowedRedirectUrl,
@@ -186,7 +186,7 @@ async function validateClientRedirectBinding(
     // enforced at registration (validateRedirectUriFormat on the app key's
     // redirectUris). The allowlist match below is the only gate the auth flow
     // applies, so a registered URI of any kind round-trips unchanged.
-    const allowlist = getRedirectUris(parseMetadata(client.key.metadata));
+    const allowlist = redirectUrisOf(client.key);
     if (!redirectUriMatchesAllowlist(metadata.redirectUri, allowlist)) {
         throw new HTTPException(400, {
             message: "redirect_uri not in allowlist for this client_id",

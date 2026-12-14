@@ -68,6 +68,14 @@ const referenceUrl = z.string().superRefine((value, ctx) => {
 
 const referenceUrls = z.preprocess(parseReferenceUrls, z.array(referenceUrl));
 
+const DATA_URI_PATTERN =
+    /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
+
+function isValidImageInput(value: string): boolean {
+    if (DATA_URI_PATTERN.test(value)) return true;
+    return validateUserMediaUrl(value).ok;
+}
+
 export const CommunityReferenceParamsSchema = z.object({
     reference_images: referenceUrls.optional(),
     reference_videos: referenceUrls.optional(),
@@ -146,6 +154,17 @@ export const ImageParamsSchema = z
         audio: sanitizedBoolean.optional().catch(undefined),
     })
     .superRefine((data, ctx) => {
+        for (const entry of data.image) {
+            if (!isValidImageInput(entry)) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message:
+                        "Image inputs must use public HTTP(S) URLs without credentials or literal IP hosts (or base64 data URIs).",
+                });
+                break;
+            }
+        }
         if (data.model === HOTSHOT_XL_MODEL) {
             if (data.output_format !== undefined) {
                 ctx.addIssue({

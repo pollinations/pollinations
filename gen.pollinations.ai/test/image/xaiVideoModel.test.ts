@@ -92,8 +92,12 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
                 resolution: expected,
                 aspect_ratio: "16:9",
             });
+            if (!("stream" in result))
+                throw new Error("Expected streamed video");
+            expect(await new Response(result.stream).bytes()).toEqual(
+                Uint8Array.of(0, 0, 0, 24),
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from([0, 0, 0, 24]),
                 mimeType: "video/mp4",
                 durationSeconds: 5,
                 trackingData: {

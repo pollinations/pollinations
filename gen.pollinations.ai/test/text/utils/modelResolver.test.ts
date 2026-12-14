@@ -530,6 +530,25 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes Beam 1.0 through the pinned Vercel endpoint with an OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "reflection/beam-1.0",
+        });
+        expect(primary.options.model).toBe("reflection/beam");
+        expect(primary.options.modelConfig?.defaultOptions).toEqual({
+            providerOptions: { gateway: { only: ["reflection"] } },
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "reflection/beam-1.0:openrouter",
+        });
+        expect(fallback.options.model).toBe("reflection/beam-1.0-501b-a23b");
+        expect(fallback.options.provider).toEqual({
+            only: ["nebius/fp4", "coreweave/nvfp4"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("pins gpt-5.6-sol recovery to exact AWS global Standard", () => {
         const resolved = resolveModelConfig(messages, {
             model: "openai/gpt-5.6-sol:aws",
@@ -640,18 +659,6 @@ describe("resolveModelConfig", () => {
             "azure-deployment-id": "mistral-large-4-latest",
         });
         expect(result.options.modelConfig?.responsesEndpoint).toBeUndefined();
-    });
-
-    it("pins the Qwen3.8 A95B fallback to the dated SiliconFlow FP8 endpoint", () => {
-        const result = resolveModelConfig(messages, {
-            model: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        });
-
-        expect(result.options.model).toBe("qwen/qwen3.8-2.4t-a95b-20260812");
-        expect(result.options.provider).toEqual({
-            only: ["siliconflow/fp8"],
-            allow_fallbacks: false,
-        });
     });
 
     it("pins Step 5 to StepFun on Vercel and OpenRouter", () => {
@@ -798,6 +805,25 @@ describe("resolveModelConfig", () => {
         expect(result.options.modelConfig).toMatchObject({
             provider: "openai",
             model: "minimax/minimax-m4",
+        });
+    });
+
+    it("routes LingSante 3.1 Air VL through DeepInfra with a pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "inclusionai/lingsante-3.1-air-vl",
+        });
+        expect(primary.options.model).toBe("inclusionAI/LingSante-3.1-air-VL");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://api.deepinfra.com/v1/openai/chat/completions",
+        );
+
+        const fallback = resolveModelConfig(messages, {
+            model: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        });
+        expect(fallback.options.model).toBe("inclusionai/lingsante-3.1-air-vl");
+        expect(fallback.options.provider).toEqual({
+            only: ["deepinfra/fp4"],
+            allow_fallbacks: false,
         });
     });
 
@@ -1666,48 +1692,28 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes DeepSeek to the exact Azure 0731 checkpoint with reasoning on", () => {
-        const result = resolveModelConfig(messages, {
-            model: "deepseek/deepseek-v4-flash",
-        });
+    it.each([
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek",
+    ])(
+        "routes retired DeepSeek Flash name %s to the 1017 deployment with reasoning on",
+        (model) => {
+            const result = resolveModelConfig(messages, { model });
 
-        expect(result.options.model).toBe("DeepSeek-V4-Flash-0731");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-swedencentral",
-            "azure-deployment-id": "DeepSeek-V4-Flash-0731",
-        });
-        expect(result.options.reasoning_effort).toBe("high");
-        expect(
-            resolveModelConfig(messages, {
-                model: "deepseek/deepseek-v4-flash",
-                reasoning_effort: "none",
-            }).options.reasoning_effort,
-        ).toBe("none");
-    });
-
-    it("routes DeepSeek V4.1 Flash to Azure with a Fireworks fallback", () => {
-        const primary = resolveModelConfig(messages, {
-            model: "deepseek/deepseek-v4.1-flash",
-        });
-        const fireworks = resolveModelConfig(messages, {
-            model: "deepseek/deepseek-v4.1-flash:fireworks",
-        });
-
-        expect(primary.options.model).toBe("DeepSeek-V4.1-Flash");
-        expect(primary.options.modelConfig).toMatchObject({
-            provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-swedencentral",
-            "azure-deployment-id": "DeepSeek-V4.1-Flash",
-        });
-        expect(fireworks.options.model).toBe(
-            "accounts/fireworks/models/deepseek-v4p1-flash",
-        );
-        expect(fireworks.options.modelConfig).toMatchObject({
-            provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
-        });
-    });
+            expect(result.options.modelConfig).toMatchObject({
+                provider: "azure-openai",
+                "azure-deployment-id": "DeepSeek-V4.1-Flash-1017",
+            });
+            expect(result.options.reasoning_effort).toBe("high");
+            expect(
+                resolveModelConfig(messages, {
+                    model,
+                    reasoning_effort: "none",
+                }).options.reasoning_effort,
+            ).toBe("none");
+        },
+    );
 
     it("routes DeepSeek Vision to the exact DeepInfra vision checkpoint", () => {
         const result = resolveModelConfig(messages, {

@@ -327,6 +327,25 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe a recording with timestamps for each passage. The model detects the language.",
         inputModalities: ["audio"],
+        transcriptionOptions: [],
+        outputModalities: ["text"],
+        supportedEndpoints: ["/v1/audio/transcriptions"],
+    },
+    "microsoft/mai-transcribe-2.5": {
+        aliases: [],
+        provider: "azure",
+        publisher: "Microsoft",
+        category: "audio",
+        addedDate: new Date("2026-12-07").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        // Microsoft lists $0.10/hour through the end of 2026.
+        // https://microsoft.ai/models/mai-transcribe-2-5/
+        cost: { promptAudioSeconds: 0.1 / 3600 },
+        title: "MAI Transcribe 2.5",
+        description:
+            "Transcribe recordings with automatic language detection and segment timestamps.",
+        inputModalities: ["audio"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -514,6 +533,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Remove background noise from audio or video so the speaker is easier to hear.",
         inputModalities: ["audio", "video"],
+        audioInputConstraints: { min_seconds: 4.6 },
         outputModalities: ["audio"],
         supportedEndpoints: ["/v1/audio/voice-isolator"],
     },
@@ -576,6 +596,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Compose music from a description, optionally using a reference track to guide the sound.",
         inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
         outputModalities: ["audio"],
         minDuration: 3,
         maxDuration: 300,
@@ -598,6 +619,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Compose music from a detailed prompt or guide the result with a reference track.",
         inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
         outputModalities: ["audio"],
         minDuration: 3,
         maxDuration: 300,
@@ -712,6 +734,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Turn recorded speech into a transcript or a timed subtitle file.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language", "prompt"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -731,6 +754,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe speech quickly and cheaply, with word timestamps and subtitle files.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language", "prompt"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -753,6 +777,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe speech in multiple languages and supply context for names or specialized terms.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language", "prompt"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -770,6 +795,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe a conversation with speaker labels and a timestamp for each word.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -789,6 +815,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe interviews in over 90 languages and label who said what.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -808,6 +835,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Turn speech into formatted text with speaker labels and word timestamps.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -831,6 +859,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe a discussion and label the voices of up to eight speakers.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -972,6 +1001,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Turn speech in 99 languages into transcripts or timed subtitles.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -1061,6 +1091,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Transcribe conversations even when speakers switch languages. Supply context for unfamiliar words.",
         inputModalities: ["audio"],
+        transcriptionOptions: ["language", "prompt"],
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
@@ -1092,6 +1123,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Create stereo music or soundscapes that run for over six minutes.",
         inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
         outputModalities: ["audio"],
         minDuration: 1,
         maxDuration: 380,
@@ -1125,6 +1157,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Create long stereo music tracks or restyle a recording for a fixed price per generation.",
         inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
         outputModalities: ["audio"],
         minDuration: 1,
         maxDuration: 380,
@@ -1144,6 +1177,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Read text aloud in the Alloy voice or clone a voice from a reference recording.",
         inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
         outputModalities: ["audio"],
         voices: ["alloy"],
         supportedEndpoints: ["/v1/audio/speech"],

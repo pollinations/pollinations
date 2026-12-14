@@ -5,7 +5,7 @@
   "main": "entrypoint.js",
   "workers_dev": false,
   "compatibility_date": "2026-08-20",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "containers": [
     {
       "class_name": "FfmpegContainer",
@@ -23,7 +23,11 @@
   "services": [
     { "binding": "MEDIA", "service": "pollinations-media-prod", "entrypoint": "MediaUpload" }
   ],
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   "env": {
     "staging": {
       "name": "pollinations-ffmpeg-mcp-staging",
@@ -47,7 +51,11 @@
       "services": [
         { "binding": "MEDIA", "service": "pollinations-media-staging", "entrypoint": "MediaUpload" }
       ],
-      "observability": { "enabled": true }
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "enabled": true, "invocation_logs": false }
+      }
     }
   }
 }

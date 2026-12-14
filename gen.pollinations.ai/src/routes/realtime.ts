@@ -1,8 +1,19 @@
+import {
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key-metadata.ts";
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
+import { withByopMarkup } from "@shared/billing/markup.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     handleBalanceDeduction,
     type MarkupResolution,
 } from "@shared/billing/track-helpers.ts";
+import {
+    HOLD_TTL_SECONDS,
+    raiseWalletHold,
+    releaseWalletHold,
+} from "@shared/billing/wallet-holds.ts";
 import {
     bytesToHex,
     getRealClientIp,
@@ -12,7 +23,7 @@ import {
 } from "@shared/client-ip.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
-import { redactCredentialQueryParams } from "@shared/observability/request-inputs.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import {
     type BillingAdjustment,
     type CostDefinition,
@@ -50,6 +61,11 @@ import {
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
+import {
+    reserveFunds,
+    UNSIZED_HOLD,
+    type WalletHold,
+} from "../utils/wallet-hold.ts";
 import {
     GEMINI_LIVE,
     GEMINI_TRANSCRIBE,
@@ -119,8 +135,6 @@ type RealtimeBillingContext = {
     requestId: string;
     requestPath: string;
     environment: string;
-    referrerUrl?: string;
-    referrerDomain?: string;
     ipSubnet?: string;
     ipHash?: string;
     sessionStartTime: Date;
@@ -132,6 +146,12 @@ type RealtimeBillingContext = {
     settled: boolean;
     deduction?: RealtimeDeduction;
     deductionAttempted: boolean;
+    walletHold?: WalletHold & { renewedAt: number };
+    funding: boolean;
+    /** The hold raise in flight; settlement waits for it. */
+    funded?: Promise<void>;
+    /** Ends the session when its hold cannot grow; set by each adapter. */
+    stop?: () => void;
 };
 
 async function createSafetyIdentifier(
@@ -748,23 +768,6 @@ function rewriteLiveTranscriptionModel(
     return data;
 }
 
-function extractReferrerHeader(c: Context<Env>): {
-    referrerUrl?: string;
-    referrerDomain?: string;
-} {
-    const referrerUrl = c.req.header("referer") || undefined;
-    if (!referrerUrl) return {};
-    try {
-        const url = new URL(referrerUrl);
-        return {
-            referrerUrl: redactCredentialQueryParams(url),
-            referrerDomain: url.hostname,
-        };
-    } catch {
-        return {};
-    }
-}
-
 function getPostDeductionBalances(
     payerBucket: "tier" | "pack" | null,
     balances: { tierBalance: number; packBalance: number },
@@ -808,8 +811,6 @@ function createRealtimeTrackingEvent(args: {
         ipSubnet: args.tracking.ipSubnet,
         ipHash: args.tracking.ipHash,
         ...args.tracking.identity,
-        referrerUrl: args.tracking.referrerUrl,
-        referrerDomain: args.tracking.referrerDomain,
         modelRequested: args.tracking.modelRequested,
         resolvedModelRequested: args.tracking.resolvedModelRequested,
         modelUsed,
@@ -830,24 +831,40 @@ function createRealtimeTrackingEvent(args: {
     };
 }
 
+function sessionBilling(tracking: RealtimeBillingContext, usage: Usage) {
+    return calculateUsageBilling({
+        model: tracking.resolvedModelRequested,
+        usage,
+        servedBy: tracking.servingRoute?.definition ?? tracking.modelDefinition,
+        quotedBy: tracking.modelDefinition,
+        output: { realtimeCache: tracking.cacheUsage },
+    });
+}
+
 async function settleRealtimeSession(
     c: Context<Env>,
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     if (tracking.settled) return;
+    // Settle what the session reserved, including a raise still in flight.
+    await tracking.funded;
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
     if (!hasPositiveUsage(usage)) {
         if (!tracking.deductionAttempted) {
-            await handleBalanceDeduction({
-                db: drizzle(c.env.DB),
-                isBilledUsage: false,
-                userId: tracking.identity.userId,
-                apiKeyId: tracking.identity.apiKeyId,
-                apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-                apiKeyReservedAmount: tracking.apiKeyReservedAmount,
-            });
+            try {
+                await handleBalanceDeduction({
+                    db: drizzle(c.env.DB),
+                    isBilledUsage: false,
+                    userId: tracking.identity.userId,
+                    apiKeyId: tracking.identity.apiKeyId,
+                    apiKeyPollenBalance: tracking.apiKeyPollenBalance,
+                    apiKeyReservedAmount: tracking.apiKeyReservedAmount,
+                });
+            } finally {
+                await releaseSessionHold(c, tracking);
+            }
             tracking.deductionAttempted = true;
             c.var.balance.apiKeyReservation = undefined;
         }
@@ -855,23 +872,21 @@ async function settleRealtimeSession(
         return;
     }
 
-    const { cost, price, adjustments } = calculateUsageBilling({
-        model: tracking.resolvedModelRequested,
-        usage,
-        servedBy: tracking.servingRoute?.definition ?? tracking.modelDefinition,
-        quotedBy: tracking.modelDefinition,
-        output: { realtimeCache: tracking.cacheUsage },
-    });
+    const { cost, price, adjustments } = sessionBilling(tracking, usage);
     if (price.totalPrice <= 0) {
         if (!tracking.deductionAttempted) {
-            await handleBalanceDeduction({
-                db: drizzle(c.env.DB),
-                isBilledUsage: false,
-                userId: tracking.identity.userId,
-                apiKeyId: tracking.identity.apiKeyId,
-                apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-                apiKeyReservedAmount: tracking.apiKeyReservedAmount,
-            });
+            try {
+                await handleBalanceDeduction({
+                    db: drizzle(c.env.DB),
+                    isBilledUsage: false,
+                    userId: tracking.identity.userId,
+                    apiKeyId: tracking.identity.apiKeyId,
+                    apiKeyPollenBalance: tracking.apiKeyPollenBalance,
+                    apiKeyReservedAmount: tracking.apiKeyReservedAmount,
+                });
+            } finally {
+                await releaseSessionHold(c, tracking);
+            }
             tracking.deductionAttempted = true;
             c.var.balance.apiKeyReservation = undefined;
         }
@@ -900,6 +915,7 @@ async function settleRealtimeSession(
                 tracking.modelDefinition.paidOnly,
             ),
             questPollenOnly: tracking.questPollenOnly,
+            walletHoldId: tracking.walletHold?.id,
         });
         c.var.balance.apiKeyReservation = undefined;
     }
@@ -925,6 +941,116 @@ async function settleRealtimeSession(
     tracking.settled = true;
 }
 
+const UNFUNDED_MESSAGE = "Session ended: the balance cannot cover more usage.";
+// Renew a hold well before it stops counting, so an open session keeps its funds
+// and its concurrency slot. Renewal happens when a usage report arrives (even an
+// empty one, such as Scribe's empty commit): a session with no report for a
+// whole TTL loses both until its next one.
+const HOLD_RENEW_MS = (HOLD_TTL_SECONDS / 2) * 1000;
+
+/**
+ * Raises a session's hold to what it has spent plus one more UNSIZED_HOLD when
+ * spending passes the hold or the hold is due for renewal, and a budgeted key's
+ * reservation to that hold, or all the key has left down to what was spent,
+ * when spending passes the reservation. When the balance or the key cannot
+ * cover that, or the hold cannot be checked, the session ends. Reports that arrive while a raise is pending, and
+ * balance other requests spend after an idle session's hold expires, can
+ * still leave the final settlement above the hold.
+ */
+async function fundSession(
+    c: Context<Env>,
+    tracking: RealtimeBillingContext,
+): Promise<void> {
+    const hold = tracking.walletHold;
+    if (!hold || tracking.funding) return;
+    tracking.funding = true;
+    try {
+        // Once settlement starts, it takes the hold and the key as they are.
+        while (!tracking.deductionAttempted && !tracking.settlementInFlight) {
+            const spent = withByopMarkup(
+                sessionBilling(tracking, positiveEntries(tracking.usage)).price
+                    .totalPrice,
+                Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+            );
+            const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
+            const keyShort =
+                tracking.apiKeyReservedAmount !== undefined &&
+                roundPollenLedgerAmount(spent) > tracking.apiKeyReservedAmount;
+            if (spent <= hold.amount && !renew && !keyShort) return;
+            if (spent > hold.amount || renew) {
+                const amount = Math.max(
+                    hold.amount,
+                    roundPollenLedgerAmount(spent + UNSIZED_HOLD),
+                );
+                const raised = await raiseWalletHold(drizzle(c.env.DB), {
+                    ...hold,
+                    userId: tracking.identity.userId,
+                    amount,
+                });
+                if (!raised) return stopSession(tracking);
+                hold.amount = amount;
+                hold.renewedAt = Date.now();
+            }
+            if (keyShort) {
+                c.var.balance.apiKeyBudgetEstimate = Math.min(
+                    hold.amount,
+                    Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
+                );
+                await reserveApiKeyBudget(c.var, c.env);
+                tracking.apiKeyReservedAmount =
+                    c.var.balance.apiKeyReservation?.amount;
+            }
+        }
+    } catch (error) {
+        // A key out of budget ends the session like an empty wallet.
+        if (!(error instanceof PaymentRequiredError))
+            c.get("log")
+                .getChild("realtime")
+                .error("Realtime session not funded: {error}", {
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                });
+        stopSession(tracking);
+    } finally {
+        tracking.funding = false;
+    }
+}
+
+function stopSession(tracking: RealtimeBillingContext): void {
+    if (!tracking.deductionAttempted) tracking.stop?.();
+}
+
+/** Records the usage and funds the session for it unless a raise is already pending. */
+function addSessionUsage(
+    c: Context<Env>,
+    tracking: RealtimeBillingContext,
+    usage: Usage,
+): Promise<void> {
+    addUsage(tracking.usage, usage);
+    const raising = tracking.funding;
+    const funded = fundSession(c, tracking);
+    if (!raising && tracking.funding) tracking.funded = funded;
+    c.executionCtx.waitUntil(funded);
+    return funded;
+}
+
+function endUnfundedSession(
+    c: Context<Env>,
+    tracking: RealtimeBillingContext,
+    downstream: WebSocket,
+    upstream?: WebSocket,
+): void {
+    sendRealtimeError(
+        downstream,
+        UNFUNDED_MESSAGE,
+        undefined,
+        "insufficient_balance",
+    );
+    if (upstream) closeSocket(upstream, 1000);
+    closeSocket(downstream, 1008, UNFUNDED_MESSAGE);
+    scheduleRealtimeSettlement(c, tracking);
+}
+
 function collectBillingEvents(
     c: Context<Env>,
     upstream: WebSocket,
@@ -935,11 +1061,11 @@ function collectBillingEvents(
         const eventData = parseEventData(event.data);
         const responseBilling = extractResponseBilling(eventData);
         if (responseBilling) {
-            addUsage(billing.usage, responseBilling.usage);
             billing.cacheUsage.audioTokens +=
                 responseBilling.cacheUsage.audioTokens;
             billing.cacheUsage.imageTokens +=
                 responseBilling.cacheUsage.imageTokens;
+            addSessionUsage(c, billing, responseBilling.usage);
             if (
                 responseBilling.cacheDetailsIncomplete &&
                 !billing.missingCacheDetailsWarned
@@ -954,7 +1080,7 @@ function collectBillingEvents(
         }
 
         const transcriptionUsage = extractInputTranscriptionUsage(eventData);
-        if (transcriptionUsage) addUsage(billing.usage, transcriptionUsage);
+        if (transcriptionUsage) addSessionUsage(c, billing, transcriptionUsage);
     });
 }
 
@@ -985,11 +1111,8 @@ function scheduleRealtimeSettlement(
     tracking.settlementInFlight = true;
     c.executionCtx.waitUntil(
         settleRealtimeSession(c, tracking)
-            .catch((error) => {
-                log.error("Realtime session billing failed: {error}", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
+            .catch(() => {
+                log.error("Realtime session billing failed");
                 if (
                     tracking.settled ||
                     tracking.settlementAttempts >= 2 ||
@@ -997,19 +1120,9 @@ function scheduleRealtimeSettlement(
                 ) {
                     return;
                 }
-                return settleRealtimeSession(c, tracking).catch(
-                    (retryError) => {
-                        log.error(
-                            "Realtime session billing retry failed: {error}",
-                            {
-                                error:
-                                    retryError instanceof Error
-                                        ? retryError.message
-                                        : String(retryError),
-                            },
-                        );
-                    },
-                );
+                return settleRealtimeSession(c, tracking).catch(() => {
+                    log.error("Realtime session billing retry failed");
+                });
             })
             .finally(() => {
                 tracking.settlementInFlight = false;
@@ -1057,6 +1170,7 @@ function proxyRealtimeWebSockets(
         tracking.resolvedModelRequested === "openai/gpt-live-transcribe";
 
     downstream.binaryType = "arraybuffer";
+    tracking.stop = () => endUnfundedSession(c, tracking, downstream, upstream);
     collectBillingEvents(c, upstream, tracking);
     forwardMessage(
         downstream,
@@ -1173,13 +1287,26 @@ function proxyScribeOpenAIRealtime(
     const pendingItemIds: string[] = [];
     const queue: QueuedScribeInput[] = [];
     const log = c.get("log").getChild("realtime");
+    tracking.stop = () => {
+        closed = true;
+        endUnfundedSession(c, tracking, downstream, upstream);
+    };
 
+    const sendQueue = () => {
+        for (const input of queue.splice(0)) sendQueuedInput(input);
+    };
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
+        // Audio can arrive faster than real time; hold it while the wallet
+        // hold grows, so a session sends no more audio until it is funded.
+        if (tracking.funding) {
+            queue.push(input);
+            return;
+        }
         upstream.send(input.payload);
-        addUsage(tracking.usage, {
+        void addSessionUsage(c, tracking, {
             promptAudioSeconds: input.audioSeconds,
-        });
+        }).then(sendQueue);
     };
 
     const completeTranscript = (providerEvent: Record<string, unknown>) => {
@@ -1299,7 +1426,7 @@ function proxyScribeOpenAIRealtime(
             closeSocket(socket);
             return;
         }
-        for (const input of queue.splice(0)) sendQueuedInput(input);
+        sendQueue();
     };
 
     const ensureUpstream = () => {
@@ -1314,11 +1441,8 @@ function proxyScribeOpenAIRealtime(
                 }
                 attachUpstream(result);
             })
-            .catch((error) => {
-                log.error("Scribe realtime connection failed: {error}", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
+            .catch(() => {
+                log.error("Scribe realtime connection failed");
                 sendRealtimeError(
                     downstream,
                     "Realtime transcription failed.",
@@ -1449,7 +1573,6 @@ async function createRealtimeBillingContext(
     const rawIp = getRealClientIp(c);
     const clientIp =
         rawIp !== "unknown" ? stripIPv4MappedPrefix(rawIp) : undefined;
-    const referrer = extractReferrerHeader(c);
     const modelInfo = c.var.model;
     const modelPriceDefinition = getPriceDefinitionForModel(
         modelInfo.definition,
@@ -1474,7 +1597,6 @@ async function createRealtimeBillingContext(
         requestId: c.get("requestId"),
         requestPath: getRoutePath(c),
         environment: c.env.ENVIRONMENT,
-        ...referrer,
         ipSubnet: truncateIpToSubnet(clientIp),
         ipHash: await hashIp(clientIp, c.env.BETTER_AUTH_SECRET),
         sessionStartTime: new Date(),
@@ -1485,10 +1607,70 @@ async function createRealtimeBillingContext(
         settlementAttempts: 0,
         settled: false,
         deductionAttempted: false,
+        funding: false,
     };
 }
 
+/**
+ * Sets money aside before the provider runs, like every other route, so the
+ * balance bounds how many sessions run at once. fundSession grows it.
+ */
+async function reserveSessionFunds(
+    c: Context<Env>,
+    tracking: RealtimeBillingContext,
+): Promise<void> {
+    const hold = await reserveFunds(
+        c,
+        requiresPaidBalance(tracking.modelDefinition.paidOnly),
+        { atLeast: 0 },
+    );
+    tracking.walletHold = hold && { ...hold, renewedAt: Date.now() };
+    try {
+        await reserveApiKeyBudget(c.var, c.env);
+    } catch (error) {
+        await releaseSessionFunds(c, tracking);
+        throw error;
+    }
+    tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
+}
+
+async function releaseSessionFunds(
+    c: Context<Env>,
+    tracking: RealtimeBillingContext,
+): Promise<void> {
+    await releaseSessionHold(c, tracking);
+    await releaseApiKeyBudgetReservation(c.var, c.env);
+}
+
+async function releaseSessionHold(
+    c: Context<Env>,
+    tracking: RealtimeBillingContext,
+): Promise<void> {
+    const hold = tracking.walletHold;
+    tracking.walletHold = undefined;
+    if (!hold) return;
+    // A failed release keeps the hold counting until it expires (HOLD_TTL_SECONDS
+    // after creation or its last raise); never hide the caller's error.
+    await releaseWalletHold(
+        drizzle(c.env.DB),
+        tracking.identity.userId,
+        hold.id,
+    ).catch((error) =>
+        c
+            .get("log")
+            .getChild("realtime")
+            .error("Realtime wallet hold {holdId} not released: {error}", {
+                holdId: hold.id,
+                error: error instanceof Error ? error.message : String(error),
+            }),
+    );
+}
+
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
+    // Prepaid keys share one wallet. A session can overrun its key budget by
+    // its last usage report, which would spend other buyers' credit.
+    if (isPrepaidKey(c.var.auth.apiKey))
+        throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
     // generation route (paidOnly handled by the resolved model definition).
     await requireGenerationAccess(c.var, c.env);
@@ -1509,12 +1691,11 @@ export async function handleRealtimeWebSocket(
     });
     const tracking = await createRealtimeBillingContext(c);
     async function startAdapter(connect: () => Response) {
-        await reserveApiKeyBudget(c.var, c.env);
-        tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
+        await reserveSessionFunds(c, tracking);
         try {
             return connect();
         } catch (error) {
-            await releaseApiKeyBudgetReservation(c.var, c.env);
+            await releaseSessionFunds(c, tracking);
             throw error;
         }
     }
@@ -1535,8 +1716,11 @@ export async function handleRealtimeWebSocket(
                         throw new Error("Missing Gemini Live route pricing");
                     tracking.servingRoute = { id, definition };
                 },
-                usage: (usage) => addUsage(tracking.usage, usage),
+                usage: (usage) => addSessionUsage(c, tracking, usage),
                 settle: () => scheduleRealtimeSettlement(c, tracking),
+                stop: (end) => {
+                    tracking.stop = () => end(UNFUNDED_MESSAGE);
+                },
             }),
         );
     }
@@ -1558,6 +1742,7 @@ export async function handleRealtimeWebSocket(
     );
     let upstream: WebSocket;
     let deployment: string;
+    await reserveSessionFunds(c, tracking);
     try {
         const { result, candidate } = await withModelFallback(
             candidates,
@@ -1572,6 +1757,7 @@ export async function handleRealtimeWebSocket(
             };
         }
     } catch (error) {
+        await releaseSessionFunds(c, tracking);
         if (!(error instanceof UpstreamError) || !error.upstreamStatus)
             throw error;
         return new Response(error.responseBody, {
@@ -1585,12 +1771,10 @@ export async function handleRealtimeWebSocket(
         });
     }
 
-    await reserveApiKeyBudget(c.var, c.env);
-    tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
     try {
         return proxyRealtimeWebSockets(c, upstream, tracking, deployment);
     } catch (error) {
-        await releaseApiKeyBudgetReservation(c.var, c.env);
+        await releaseSessionFunds(c, tracking);
         closeSocket(upstream, 1011, "Unable to start realtime session");
         throw error;
     }

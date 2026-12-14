@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { STAGING_WORKERS } from "../shared/public-urls";
 import { HERO_IMAGE_SIZES } from "./src/art-config";
 import { NOT_FOUND_META } from "./src/routeMeta";
 
@@ -12,6 +13,18 @@ import { NOT_FOUND_META } from "./src/routeMeta";
 const uiBrand = fileURLToPath(
     new URL("../packages/ui/src/brand", import.meta.url),
 );
+
+// Static staging preview. Rewrite hard-coded API links before Vite hashes
+// the chunks, including links in the SDK and the site's content.
+function previewLinks(source: string) {
+    return (
+        source
+            .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
+            .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter)
+            // Generated images use the team gate. Uploads stay closed.
+            .replaceAll("https://media.pollinations.ai", STAGING_WORKERS.media)
+    );
+}
 
 // Resolve the website's public UI entry points to their original modules.
 // This preserves route-level splitting and avoids duplicate primitives across
@@ -52,8 +65,19 @@ export default defineConfig({
         tanstackRouter({ autoCodeSplitting: true }),
         react(),
         tailwindcss(),
-        // Tests run in Node, not the Worker runtime.
-        ...(process.env.VITEST ? [] : [cloudflare()]),
+        !process.env.VITEST &&
+            (process.env.ISOLATED_STAGING
+                ? {
+                      name: "isolated-staging",
+                      renderChunk: previewLinks,
+                      transformIndexHtml(html) {
+                          return previewLinks(html).replace(
+                              "<body>",
+                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging · Generation incurs real provider costs <form method="post" action="/auth/logout" style="display:inline;margin-left:10px"><button style="text-decoration:underline" type="submit">Sign out of staging</button></form></aside>',
+                          );
+                      },
+                  }
+                : cloudflare()),
     ],
     environments: {
         client: {

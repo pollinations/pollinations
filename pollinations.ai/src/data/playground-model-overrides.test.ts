@@ -7,6 +7,7 @@ import {
 import { decisionForm } from "../ui/play/decision";
 import type { ImageFormats } from "../ui/play/image-output";
 import { previewImageFormats } from "../ui/play/image-output";
+import { videoRatioPresets } from "../ui/play/video-options";
 import {
     type AudioCatalogMetadata,
     playgroundModelOverride,
@@ -32,6 +33,17 @@ it("keeps model overrides aligned with public registry entries", () => {
         expect(override?.source.trim(), id).toBeTruthy();
         if (!model || !override) continue;
 
+        if (model.frame_conflicts) {
+            expect(override, id).not.toHaveProperty("exclusiveReferences");
+        }
+        if (override.ratioPreset) {
+            expect(model.category, id).toBe("video");
+            expect(videoRatioPresets[override.ratioPreset], id).toBeInstanceOf(
+                Array,
+            );
+            expect(model.aspect_ratios, id).toBeUndefined();
+        }
+
         if (override.decisionQuestionTypes) {
             expect(model.category, id).toBe("decision");
             expect(model.supported_endpoints, id).toContain("/alpha/decisions");
@@ -54,8 +66,8 @@ it("keeps model overrides aligned with public registry entries", () => {
             "transcription_options",
         ] as const) {
             const preview = override.audioCatalog?.[key];
-            if (preview !== undefined && model[key] !== undefined)
-                expect(preview, `${id} ${key}`).toEqual(model[key]);
+            if (preview !== undefined)
+                expect(model[key], `${id} ${key}`).toBeUndefined();
         }
 
         if (override.imageFormats) {
@@ -68,10 +80,10 @@ it("keeps model overrides aligned with public registry entries", () => {
                 expect(model.input_modalities, `${id} ${format}`).toEqual(
                     expect.arrayContaining(entry.input_modalities),
                 );
-                if (model.output_formats?.[format])
-                    expect(entry, `${id} ${format}`).toEqual(
-                        model.output_formats[format],
-                    );
+                expect(
+                    model.output_formats?.[format],
+                    `${id} ${format}`,
+                ).toBeUndefined();
             }
         }
     }

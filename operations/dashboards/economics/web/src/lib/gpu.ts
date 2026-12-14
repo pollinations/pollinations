@@ -130,7 +130,7 @@ function splitModels(model: string): string[] {
         .filter(Boolean);
 }
 
-// The GPU table is resource-grain. Vendor-month Pollen stays in the cards
+// The GPU table is resource-grain. Vendor-month credit usage stays in the cards
 // because generation events do not identify the GPU instance that served a
 // request; copying that revenue onto every resource would multiply it.
 export function gpuResourceRows(
@@ -377,8 +377,8 @@ function workloadLabel(models: readonly string[]): string {
 }
 
 // Workload economics is exact only when OP Cloud names the workload served by
-// a billed resource. Pollen can then join at vendor + model + month. Individual
-// GPU children retain direct provider usage/cost only because Pollen does not
+// a billed resource. Usage can then join at vendor + model + month. Individual
+// GPU children retain direct provider usage/cost only because the usage ledger does not
 // identify which replica served a request.
 export function gpuWorkloadRows(
     data: Data,
@@ -471,7 +471,7 @@ export function gpuWorkloadRows(
 
         const model =
             identity.model(pollen.month, vendor, pollen.model) ||
-            "Unassigned Pollen model";
+            "Unassigned metered model";
         const exact = groups.get(workloadKey([model]));
         const containing = [...groups.values()].filter(
             (group) =>
@@ -544,7 +544,7 @@ export function gpuWorkloadRows(
         if (group.kind === "unassigned") flags.push("unmapped");
         if (group.ambiguous) flags.push("ambiguous workload allocation");
         if (group.kind === "workload" && !group.hasPollen && !group.ambiguous) {
-            flags.push("missing Pollen");
+            flags.push("missing credit usage");
         }
         if (
             group.kind === "workload" &&

@@ -52,7 +52,12 @@ ${POLLI_UI_TOKENS_CSS}
 .ph-docs-account polli-connect > div > div {
     width: 100%; max-width: none; padding: 4px 12px 4px 4px;
 }
-.ph-docs-account button > svg:last-child { margin-left: auto; }
+/* Scalar's unlayered reset beats the UI's layered text colours; its children
+   inherit from here, so the signed-in pill keeps dark text on the honey. */
+.ph-docs-account [class~="polli:text-theme-on-fill"] { color: var(--polli-color-on-fill); }
+/* The menu opens upward from the bottom of the drawer, so the chevron points
+   up while closed and down while open. */
+.ph-docs-account button > svg:last-child { margin-left: auto; transform: rotate(180deg); }
 /* Scalar's unlayered reset otherwise overrides the UI's text sizes. */
 .ph-docs-account polli-connect > div > div [class~="polli:text-sm"] {
     font-size: 13px; line-height: 18px;
@@ -85,7 +90,7 @@ ${POLLI_UI_TOKENS_CSS}
 }
 /* Restore the standard UI button's typography and spacing after Scalar's reset. */
 .ph-docs-account polli-connect > div > button {
-    width: 100%; max-width: 320px;
+    width: 100%; max-width: none;
     height: auto; min-height: 40px; white-space: normal;
     padding: 6px 16px; border: 1px solid var(--polli-color-text-soft);
     font-size: 14px; line-height: 1.5; font-weight: 500;

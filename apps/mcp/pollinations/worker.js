@@ -8,7 +8,7 @@ import { writeRateLimitRefusal } from "../../../shared/rate-limit-metrics.ts";
 
 const mcpHandler = createMcpHandler(() => buildServer(), {
     legacy: "stateless",
-    onerror: (error) => console.error(error),
+    onerror: () => console.error("MCP transport failed"),
 });
 
 function readBearerToken(request) {

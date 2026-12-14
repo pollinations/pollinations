@@ -5,6 +5,7 @@ import { playgroundAudioMetadata } from "../../data/playground-model-overrides";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
+    audioFilesForModelSwitch,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -26,6 +27,38 @@ const model = (endpoint: string, inputs = ["audio"]) => ({
 });
 const video = new File(["video bytes"], "clip.mp4", { type: "video/mp4" });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("uploads when switching audio models", () => {
+    const untypedVideo = new File(["video bytes"], "clip.MKV");
+
+    it("keeps compatible audio files and drops video for an audio-only transcriber", () => {
+        expect(
+            audioFilesForModelSwitch(
+                [file, video, untypedVideo],
+                "transcription",
+                ["audio"],
+            ),
+        ).toEqual([file]);
+    });
+
+    it("keeps a supported video when the browser does not report a MIME type", () => {
+        expect(
+            audioFilesForModelSwitch([file, untypedVideo], "transcription", [
+                "audio",
+                "video",
+            ]),
+        ).toEqual([file, untypedVideo]);
+    });
+
+    it("clears prior audio files for other workspace tasks", () => {
+        expect(
+            audioFilesForModelSwitch([file, video], "music-and-sound-effects", [
+                "audio",
+                "video",
+            ]),
+        ).toEqual([]);
+    });
+});
 
 describe("catalog-driven audio requests", () => {
     it("supports the default speech route and registry overrides for audio uploads", () => {
@@ -217,15 +250,15 @@ describe("catalog-driven audio requests", () => {
 
     it("uses preview metadata only for fields the catalog omits", () => {
         expect(
-            playgroundAudioMetadata("bytedance/seedance-2.0", {
+            playgroundAudioMetadata("elevenlabs/music-v2", {
                 max_reference_audios: 2,
             }),
         ).toMatchObject({
             maxReferenceAudios: 2,
-            audioInputConstraints: { min_seconds: 1.8 },
+            audioInputConstraints: { min_seconds: 10, max_seconds: 600 },
         });
         expect(
-            playgroundAudioMetadata("bytedance/seedance-2.0", {
+            playgroundAudioMetadata("elevenlabs/music-v2", {
                 audio_input_constraints: { max_seconds: 8 },
             }).audioInputConstraints,
         ).toEqual({ max_seconds: 8 });
@@ -233,10 +266,6 @@ describe("catalog-driven audio requests", () => {
             playgroundAudioMetadata("openai/gpt-transcribe", {
                 transcription_options: [],
             }).transcriptionOptions,
-        ).toEqual([]);
-        expect(
-            playgroundAudioMetadata("microsoft/mai-transcribe-2", {})
-                .transcriptionOptions,
         ).toEqual([]);
     });
 

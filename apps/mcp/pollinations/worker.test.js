@@ -31,6 +31,7 @@ const EXPECTED_TOOLS = [
     "listModels",
     "listQuests",
     "listSites",
+    "listSkills",
     "revokeKey",
     "separateStems",
     "transcribeAudio",
@@ -171,6 +172,33 @@ test("serves current and 2025 Streamable HTTP without sessions", async () => {
     await legacy.close();
 });
 
+test("listSkills returns the public index without forwarding the key", async (t) => {
+    const index = {
+        skills: [
+            {
+                name: "polli",
+                description: "Use the Polli CLI",
+                url: "https://gen.pollinations.ai/docs/polli/SKILL.md",
+                sha256: "a".repeat(64),
+            },
+        ],
+    };
+    const fetchMock = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(
+            String(url),
+            "https://gen.pollinations.ai/.well-known/agent-skills/index.json",
+        );
+        assert.equal(new Headers(init?.headers).has("authorization"), false);
+        return Response.json(index);
+    });
+    const client = await connectClient();
+    t.after(() => client.close());
+    const result = await client.callTool({ name: "listSkills", arguments: {} });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text), index);
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+
 test("rejects JSON-RPC batches", async () => {
     const response = await worker.fetch(
         new Request("https://mcp.pollinations.ai", {
@@ -297,6 +325,7 @@ test("generateText uses the non-streaming chat completion contract", async (t) =
 });
 
 test("generateText exposes HTTP 200 completion errors as MCP tool errors", async (t) => {
+    const errors = t.mock.method(console, "error", () => {});
     const originalFetch = globalThis.fetch;
     t.after(() => {
         globalThis.fetch = originalFetch;
@@ -326,6 +355,7 @@ test("generateText exposes HTTP 200 completion errors as MCP tool errors", async
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /Chat completion failed/);
     assert.doesNotMatch(result.content[0].text, /partial answer/);
+    assert.equal(errors.mock.callCount(), 0);
 });
 
 test("returns the image API's resource link without downloading or uploading", async (t) => {

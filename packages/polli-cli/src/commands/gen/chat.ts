@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -6,7 +7,8 @@ import { paymentHint, requireKey } from "../../lib/api.js";
 import { POLLI_CLIENT } from "../../lib/client.js";
 import { BASE_URL } from "../../lib/config.js";
 import { numberOption } from "../../lib/number-option.js";
-import { getOutputMode, printError, printResult } from "../../lib/output.js";
+import { getOutputMode, printError } from "../../lib/output.js";
+import { prepareOutputPath } from "../../lib/output-file.js";
 import { streamSSE, throwIfFailed } from "../../lib/stream.js";
 
 interface Message {
@@ -49,6 +51,11 @@ export function createChatCommand() {
             const key = requireKey();
             const isJson = getOutputMode() !== "human";
 
+            // Before the session starts: every turn is billed, so a --save path
+            // that cannot hold a file has to be rejected now rather than when
+            // the transcript is written after the conversation is over.
+            if (opts.save !== undefined) prepareOutputPath(opts.save);
+
             const messages: Message[] = [];
             if (opts.system) {
                 messages.push({ role: "system", content: opts.system });
@@ -73,6 +80,7 @@ export function createChatCommand() {
                 prompt: isJson ? "" : chalk.cyan("you > "),
             });
 
+            const interrupt = new AbortController();
             const sendMessage = async (userMsg: string) => {
                 messages.push({ role: "user", content: userMsg });
 
@@ -93,6 +101,7 @@ export function createChatCommand() {
                             "X-Polli-Client": POLLI_CLIENT,
                         },
                         body: JSON.stringify(body),
+                        signal: interrupt.signal,
                     });
 
                     if (!res.ok) {
@@ -119,12 +128,16 @@ export function createChatCommand() {
                             message?.content || message?.refusal || "";
                         messages.push({ role: "assistant", content });
                         if (data.usage) totalTokens += data.usage.total_tokens;
-                        printResult({
-                            role: "assistant",
-                            content,
-                            model: data.model,
-                            tokens: data.usage?.total_tokens,
-                        });
+                        // One compact object per turn: the REPL is a stream, so
+                        // pretty-printing would concatenate JSON documents.
+                        process.stdout.write(
+                            `${JSON.stringify({
+                                role: "assistant",
+                                content,
+                                model: data.model,
+                                tokens: data.usage?.total_tokens,
+                            })}\n`,
+                        );
                         return;
                     }
 
@@ -140,8 +153,9 @@ export function createChatCommand() {
                     process.stderr.write("\n\n");
                     messages.push({ role: "assistant", content });
                 } catch (err) {
-                    process.exitCode = 1;
                     messages.pop();
+                    if (interrupt.signal.aborted) return;
+                    process.exitCode = 1;
                     printError(
                         err instanceof Error ? err.message : "Request failed",
                     );
@@ -157,6 +171,7 @@ export function createChatCommand() {
                     )
                     .join("\n\n");
                 try {
+                    mkdirSync(dirname(path), { recursive: true });
                     writeFileSync(path, transcript, "utf-8");
                 } catch (err) {
                     printError(
@@ -176,6 +191,16 @@ export function createChatCommand() {
             let closed = false;
             let stopped = false;
             let pending: Promise<void> | undefined;
+
+            // A closed output pipe (`polli gen chat --json | head -1`) ends the
+            // session: stop sending turns whose replies nobody can read.
+            const outputs = [process.stdout, process.stderr];
+            const stopOnClosedPipe = (err: NodeJS.ErrnoException) => {
+                if (err.code !== "EPIPE") return;
+                stopped = true;
+                rl.close();
+            };
+            for (const out of outputs) out.on("error", stopOnClosedPipe);
 
             rl.prompt();
 
@@ -216,7 +241,7 @@ export function createChatCommand() {
                     return;
                 }
 
-                if (input.startsWith("/save")) {
+                if (/^\/save(?:\s|$)/.test(input)) {
                     const path = input.slice(5).trim() || "chat.txt";
                     saveTranscript(path);
                     if (!closed) rl.prompt();
@@ -241,14 +266,27 @@ export function createChatCommand() {
                 return turn;
             });
 
+            // Ctrl+C cancels work; ordinary EOF still drains lines from a pipe.
+            rl.on("SIGINT", () => {
+                stopped = true;
+                process.exitCode = 130;
+                interrupt.abort();
+                rl.close();
+            });
+
             rl.on("close", () => {
                 closed = true;
                 const finish = () => {
+                    // Only now: EOF still drains queued turns that EPIPE must stop.
+                    for (const out of outputs)
+                        out.off("error", stopOnClosedPipe);
                     if (opts.save) saveTranscript(opts.save);
                     process.exitCode ??= 0;
                 };
                 // EOF closes input, not the conversation: drain accepted turns.
-                if (pending && !stopped) void pending.then(finish);
+                // On Ctrl+C, let the aborted turn remove itself before autosave.
+                if (pending && (!stopped || interrupt.signal.aborted))
+                    void pending.then(finish);
                 else finish();
             });
         });

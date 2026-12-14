@@ -12,6 +12,10 @@ import {
 } from "../scripts/generate-apidocs.ts";
 import { requestExampleErrors } from "../scripts/validate-request-examples.ts";
 import { authenticateDocsRequest } from "../src/docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../src/docs-client/sign-in-return.ts";
 import worker from "../src/index.ts";
 import { E2B_PATH, e2bRoutes } from "../src/routes/e2b.ts";
 
@@ -103,6 +107,54 @@ describe("docs routes", () => {
         vi.restoreAllMocks();
     });
 
+    const memoryStorage = () => {
+        const items = new Map<string, string>();
+        return {
+            getItem: (key: string) => items.get(key) ?? null,
+            setItem: (key: string, value: string) => items.set(key, value),
+            removeItem: (key: string) => items.delete(key),
+        } as unknown as Storage;
+    };
+    const page = "/docs/tag/sites?view=1#deploy";
+
+    it("returns to the starting page once sign-in brings a key", () => {
+        const storage = memoryStorage();
+        expect(saveDocsReturn(() => storage, page)).toBe(true);
+        expect(takeDocsReturn(() => storage, "?code=abc&state=xyz")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: page,
+        });
+        // The saved page is used once.
+        expect(takeDocsReturn(() => storage, "?code=abc")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: null,
+        });
+    });
+
+    it("returns to the starting page right away when access is denied", () => {
+        const storage = memoryStorage();
+        saveDocsReturn(() => storage, page);
+        expect(
+            takeDocsReturn(() => storage, "?error=access_denied&state=xyz"),
+        ).toEqual({ returnNow: page, returnAfterSignIn: null });
+    });
+
+    it("keeps the docs working when storage is blocked or full", () => {
+        const blocked = () => {
+            throw new DOMException("Storage is disabled", "SecurityError");
+        };
+        expect(saveDocsReturn(blocked, page)).toBe(false);
+        const full = memoryStorage();
+        full.setItem = () => {
+            throw new DOMException("Quota exceeded", "QuotaExceededError");
+        };
+        expect(saveDocsReturn(() => full, page)).toBe(false);
+        expect(takeDocsReturn(blocked, "?code=abc")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: null,
+        });
+    });
+
     it("redirects the alternate docs hostname to the registered sign-in host", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -115,6 +167,27 @@ describe("docs routes", () => {
         expect(response.headers.get("Location")).toBe(
             "https://gen.pollinations.ai/docs?view=reference",
         );
+    });
+
+    it("keeps dark as the default while exposing the theme toggle", async () => {
+        // The reference styles itself from Scalar's theme variables, so light
+        // mode needs no extra CSS; forcing dark hid the toggle entirely.
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({ paths: {} }),
+        );
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs"),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toMatch(/"hideDarkModeToggle":\s*false/);
+        expect(html).not.toContain("forceDarkModeState");
+        // Dark stays the initial state.
+        expect(html).toMatch(/<html[^>]*class="[^"]*\bdark\b/);
     });
 
     it("generates valid request examples from the checked-out Gen schema", async () => {
@@ -776,7 +849,7 @@ describe("docs routes", () => {
         expect(html).toContain(".scalar-app .markdown table");
         expect(html).toContain("overflow-x: auto");
         expect(html).toContain(
-            'property="og:title" content="Docs | pollinations.ai"',
+            'property="og:title" content="AI API Docs for Images, Text, Video and Audio | pollinations.ai"',
         );
         expect(html).toContain(
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',
@@ -810,7 +883,7 @@ describe("docs routes", () => {
 
         expect(response.status).toBe(200);
         expect(html).toContain(
-            "<title>Pollinations Pay – Pollinations API Docs</title>",
+            "<title>Let Users Pay for AI in Your App – Pollinations API Docs</title>",
         );
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/pollinations-pay" />',
@@ -946,11 +1019,14 @@ describe("docs routes", () => {
                 icon: "bug",
             },
         ]);
+        // The button's script loads once the button sits in the drawer.
         expect(html).toMatch(
-            /<script defer src="https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^"]+\/dist\/connect\.js" integrity="sha384-[^"]+" crossorigin="anonymous">/,
+            /connectScript\.src = 'https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^']+\/dist\/connect\.js';\s+connectScript\.integrity = 'sha384-[^']+';\s+connectScript\.crossOrigin = 'anonymous';/,
         );
         // The page runs the tested helper's own source.
         expect(html).toContain(String(authenticateDocsRequest));
+        expect(html).toContain(String(takeDocsReturn));
+        expect(html).toContain(String(saveDocsReturn));
         expect(html).toContain(
             "window.pollinationsDocsReference = Scalar.createApiReference(",
         );
@@ -1235,11 +1311,19 @@ describe("docs routes", () => {
         expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/composio");
         expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/computer");
         expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/machines");
+        expect(mcpBody).toContain(
+            "https://gen.pollinations.ai/mcp/pollinations-code",
+        );
+        expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/visuals");
         expect(mcpBody).toContain("### Pollinations MCP");
+        expect(mcpBody).toContain("### Code Mode MCP");
         expect(mcpBody).toContain("### FFmpeg MCP");
         expect(mcpBody).toContain("### Exa Search MCP");
         expect(mcpBody).toContain("### Connectors MCP");
         expect(mcpBody).toContain("### Computer MCP");
+        expect(mcpBody).toContain("and two tools");
+        expect(mcpBody).toContain("`javascript`");
+        expect(mcpBody).toContain("### Visuals MCP");
         expect(mcpBody).toContain("https://enter.pollinations.ai/my-models");
         expect(mcpBody).not.toContain("## Other built-in MCPs");
         expect(mcpBody).toContain("`generateImage`");

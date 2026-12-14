@@ -5,6 +5,7 @@ import {
 import type { Logger } from "@logtape/logtape";
 import { type ErrorVariables, handleError } from "@shared/error.ts";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
@@ -619,7 +620,7 @@ describe("generation request deduplication", () => {
     });
 
     it.each(["rpc", "completed-cache", "initial-cache", "rpc-and-cache"])(
-        "preserves the underlying %s failure in Tinybird without restarting generation",
+        "classifies the %s failure in Tinybird without restarting generation",
         async (failure) => {
             const rpcError = Object.assign(new Error("RPC connection reset"), {
                 durableObjectReset: true,
@@ -683,17 +684,15 @@ describe("generation request deduplication", () => {
             expect(new URL(requests[0].url).searchParams.get("name")).toBe(
                 "error_event",
             );
-            const event = (await requests[0].json()) as { stack: string };
-            expect(event.stack).toContain(
-                failure.startsWith("rpc")
-                    ? rpcError.message
-                    : cacheError.message,
-            );
-            if (failure.startsWith("rpc")) {
-                expect(event.stack).toContain(
-                    "durableObjectReset=true overloaded=false retryable=true",
-                );
-            }
+            const event = await requests[0].json();
+            expect(event).toMatchObject({
+                message: failure.startsWith("rpc")
+                    ? "Generation coordination is unavailable"
+                    : "Generation cache is temporarily unavailable",
+            });
+            expect(event).not.toHaveProperty("stack");
+            expect(JSON.stringify(event)).not.toContain(rpcError.message);
+            expect(JSON.stringify(event)).not.toContain(cacheError.message);
             expect(startAndWait).toHaveBeenCalledTimes(
                 failure === "initial-cache" ? 0 : 1,
             );
@@ -774,4 +773,28 @@ describe("generation request deduplication", () => {
             expect(generation.originHits).toBe(0);
         },
     );
+
+    it("checks the key's model access before serving a cached result", async () => {
+        const cache = new Map([["same-request", "cached-output"]]);
+        const app = new Hono<TestEnv>()
+            .use("*", async (c, next) => {
+                c.set("log", testLog);
+                c.set("auth", {
+                    requireUser: () => ({ id: "user-1" }) as never,
+                    requireModelAccess: () => {
+                        throw new HTTPException(403, {
+                            message: "model not allowed",
+                        });
+                    },
+                });
+                await next();
+            })
+            .all(
+                "/generate",
+                createGenerationCache(createAdapter(cache)),
+                () => new Response("origin"),
+            );
+        const response = await app.request("/generate", {}, {});
+        expect(response.status).toBe(403);
+    });
 });

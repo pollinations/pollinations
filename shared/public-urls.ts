@@ -1,3 +1,10 @@
+// Keep isolated staging separate from the legacy staging profiles below.
+export const STAGING_WORKERS = {
+    enter: "https://enter.pollinations.dev",
+    gen: "https://gen.pollinations.dev",
+    media: "https://media.pollinations.dev",
+} as const;
+
 export const PUBLIC_URL_PROFILES = {
     pollinations: {
         root: "https://pollinations.ai",
@@ -10,6 +17,7 @@ export const PUBLIC_URL_PROFILES = {
         gen: {
             production: "https://gen.pollinations.ai",
             staging: "https://staging.gen.pollinations.ai",
+            dev: "https://dev.gen.pollinations.ai",
         },
     },
     myceli: {
@@ -23,6 +31,7 @@ export const PUBLIC_URL_PROFILES = {
         gen: {
             production: "https://gen.myceli.ai",
             staging: "https://staging.gen.myceli.ai",
+            dev: "https://dev.gen.myceli.ai",
         },
     },
 } as const;

@@ -35,7 +35,7 @@ Collection steps:
    cursor. Check unique request IDs and timestamp bounds. Sum integer
    `cost_estimate_nano_usd` for precise USD charges; retain quantity, unit and
    `cost_total`. Reconcile usage estimates, billed events and the monthly
-   service invoice separately, then compare with Pollen.
+   service invoice separately, then compare with credit usage.
 4. When price evidence is needed, request an estimate without running a model:
 
    ```bash

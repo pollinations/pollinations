@@ -821,6 +821,7 @@ export const OpenAIModelSchema = z
         title: z.string(),
         description: z.string().optional(),
         input_modalities: z.array(z.string()).optional(),
+        output_formats: ModelInfoSchema.shape.output_formats,
         output_modalities: z.array(z.string()).optional(),
         required_safety: ModelInfoSchema.shape.required_safety.describe(
             "Safety checks the gateway always applies to text input for this model; callers cannot disable them.",
@@ -903,15 +904,20 @@ export const OpenAIModelSchema = z
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),
+        aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
+        sizes: ModelInfoSchema.shape.sizes,
         per_user_rpm: z.number().positive().nullable().optional(),
-        max_reference_images:
-            ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts. Omitted when the model declares none.",
-            ),
+        max_reference_images: ModelInfoSchema.shape.max_reference_images,
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(
                 "Most reference or input videos one request accepts. Omitted when the model declares none.",
             ),
+        max_reference_audios:
+            ModelInfoSchema.shape.max_reference_audios.describe(
+                "Most reference or input audio clips one request accepts. Omitted when the model declares none.",
+            ),
+        audio_input_constraints: ModelInfoSchema.shape.audio_input_constraints,
+        transcription_options: ModelInfoSchema.shape.transcription_options,
         health: ModelHealthSchema.optional(),
         voices: ModelInfoSchema.shape.voices.describe(
             "Preset voice names for the `voice` parameter. Omitted when the model lists none.",

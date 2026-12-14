@@ -7,15 +7,12 @@
     "nodejs_compat",
     "global_fetch_strictly_public"
   ],
-  "routes": [
-    {
-      "pattern": "ask-jev-mcp.pollinations.ai",
-      "zone_name": "pollinations.ai",
-      "custom_domain": true
-    }
-  ],
+  // Reached only through gen's ASK_JEV_MCP binding (gen.pollinations.ai/mcp/ask-jev)
+  "workers_dev": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
   },
   "env": {
     "staging": {
@@ -24,7 +21,11 @@
       "workers_dev": true,
       "routes": [],
       "vars": { "POLLINATIONS_BASE_URL": "https://staging.gen.pollinations.ai" },
-      "observability": { "enabled": true }
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "enabled": true, "invocation_logs": false }
+      }
     }
   }
 }

@@ -1,11 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
 
 const logOps = debug("pollinations:xai-video:ops");
@@ -100,7 +101,7 @@ export async function callXaiVideoAPI(
     prompt: string,
     safeParams: ImageParams,
     upstreamModel: string,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("XAI_API_KEY");
     if (!apiKey) {
         throw UpstreamError.fromProvider(500, {
@@ -185,16 +186,13 @@ export async function callXaiVideoAPI(
     const downloadResponse = await fetchUpstream(video.url, {
         errorLabel: "Failed to download xAI video",
     });
-    const buffer = Buffer.from(await downloadResponse.arrayBuffer());
 
     logOps("xAI video generation complete", {
         duration: billedSeconds,
-        bufferSize: buffer.length,
     });
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(downloadResponse),
         durationSeconds: billedSeconds,
         trackingData: {
             actualModel: safeParams.model,

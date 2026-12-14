@@ -117,6 +117,7 @@ import {
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
@@ -552,10 +553,7 @@ async function fetchGen(
 // The account API is bearer-only: the dashboard calls it with a short-lived
 // session token, signed here for the user.
 async function sessionAuthorization(userId: string): Promise<string> {
-    return `Bearer ${await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    })}`;
+    return `Bearer ${await signSessionToken(env, userId)}`;
 }
 
 async function expectCommunityChatRequest(
@@ -4017,19 +4015,24 @@ fixtureTest(
                 "private, no-store",
             );
         }
-        const { key: fundedCallerKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
+        const { key: fundedCallerKey, userId: fundedId } =
+            await createTestApiKey({
+                user: { tierBalance: 0.001, packBalance: 0 },
+            });
         const freePublicResponse = await callFreePublicModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
         });
         expect(privateModelFlags().at(-1)).toBe(false);
+        expect(await getUserBalance(db, fundedId)).toMatchObject({
+            tierBalance: 0.001,
+            packBalance: 0,
+        });
         // Its charge is known to be 0, so a key with no budget left may call
         // it; a new prompt keeps the text cache out of it.
         const { key: noBudgetKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
         const noBudgetResponse = await callFreePublicModel(
@@ -4513,10 +4516,9 @@ fixtureTest(
             MEDIA: {
                 has: (id: string) => media.has(id),
                 get: (id: string) => media.get(id),
-                upload: async (...args: Parameters<typeof media.upload>) => {
-                    const result = await media.upload(...args);
-                    uploads.push(result.id);
-                    return result;
+                storeInput: (...args: Parameters<typeof media.storeInput>) => {
+                    uploads.push(args[0]);
+                    return media.storeInput(...args);
                 },
             } as unknown as typeof media,
         });
@@ -4590,8 +4592,8 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        // Gen hands every inline file to Media, which stores each one once
-        // and only records it in the library again.
+        // Gen hands every inline file to Media under one id per content, and
+        // Media keeps the copy it stored within the hour.
         const stored = [...new Set(uploads)];
         expect(stored).toHaveLength(4);
         const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
@@ -6100,6 +6102,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6109,6 +6119,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -6881,6 +6892,15 @@ fixtureTest(
                 });
             }
 
+            // An uploaded edit image is read back from media.
+            if (request.url.startsWith("https://media.pollinations.ai/")) {
+                return (
+                    (await env.MEDIA.get(
+                        new URL(request.url).pathname.slice(1),
+                    )) ?? new Response(null, { status: 404 })
+                );
+            }
+
             if (request.url === TEST_COMMUNITY_IMAGE_URL) {
                 expect(request.headers.get("authorization")).toBeNull();
                 expect(request.redirect).toBe("manual");
@@ -7160,11 +7180,13 @@ fixtureTest(
         });
 
         // Changing the response format does not create another edit, even
-        // for multipart requests without an explicit seed or authentication.
+        // for multipart requests without an explicit seed. Uploaded files
+        // belong to an account, so a multipart edit needs one.
         editFormData.set("response_format", "url");
         const cachedEditResponse = await fetchGen(
             new Request("https://gen.pollinations.ai/v1/images/edits", {
                 method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}` },
                 body: editFormData,
             }),
         );
@@ -10421,13 +10443,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",
@@ -10589,6 +10611,27 @@ fixtureTest(
         }
     },
 );
+
+it("skips a publisher's fallback unless the key may use that model", async () => {
+    const { primaryModelId, fallbackModelId } =
+        await createCommunityFallbackPair({
+            prefix: "permissions",
+        });
+    const resolve = (allowed: string[]) =>
+        resolveModelDefinition(
+            primaryModelId,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => allowed.includes(entry.id),
+        );
+    expect((await resolve([primaryModelId])).fallbackEntries).toBeUndefined();
+    const both = await resolve([primaryModelId, fallbackModelId]);
+    expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
+        fallbackModelId,
+    ]);
+});
 
 fixtureTest(
     "serves a failed community model from its fallback and bills the fallback",
@@ -10935,12 +10978,10 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
-        const response = await fetchGen(
-            new Request(
-                `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`,
-                { headers: { Authorization: `Bearer ${apiKey}` } },
-            ),
-        );
+        const url = `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`;
+        const response = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
 
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("image/png");
@@ -10952,6 +10993,33 @@ fixtureTest(
         expect(
             Array.from(new Uint8Array(await response.arrayBuffer())),
         ).toEqual(TEST_PNG_BYTES);
+
+        // The unfiltered chain remains shared, even for a keyless media URL.
+        const other = await createTestApiKey({ user: { packBalance: 1 } });
+        for (const headers of [
+            undefined,
+            { Authorization: `Bearer ${other.key}` },
+        ]) {
+            const cached = await fetchGen(url, { headers });
+            expect(cached.status).toBe(200);
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+        }
+        expect(upstreamHosts).toEqual([primaryHostname, fallbackHostname]);
+
+        // A primary-only key can neither replay the cached fallback nor call it.
+        const restricted = await createTestApiKey({
+            allowedModels: [primaryModelId],
+            user: { packBalance: 1 },
+        });
+        const failed = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${restricted.key}` },
+        });
+        expect(failed.status).toBe(502);
+        expect(upstreamHosts).toEqual([
+            primaryHostname,
+            fallbackHostname,
+            primaryHostname,
+        ]);
     },
 );
 

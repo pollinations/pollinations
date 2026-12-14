@@ -79,11 +79,11 @@ You receive:       $0.25
 
 Credits land in the same balance type the user paid from: the 🌱 Quest balance when the request used the Quest balance, the paid balance when it used the paid balance.
 
-Pass `earningsEnabled: true` when creating an App Key via the API, or toggle it later from the dashboard:
+Pass `earningsEnabled: true` when creating an App Key via the API, or toggle it later from the dashboard. The example reads your secret key from `POLLINATIONS_API_KEY`.
 
 ```bash
 curl -X POST https://gen.pollinations.ai/account/keys \
-  -H 'Authorization: Bearer sk_yoursecretkey' \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"name":"my-app","type":"publishable","redirectUris":["https://myapp.com/callback"],"earningsEnabled":true}'
 ```
@@ -260,6 +260,8 @@ curl -X POST https://enter.pollinations.ai/api/device/token \
 # done    → { "access_token": "sk_...", "token_type": "bearer" }
 ```
 
+`/api/device/code` also takes `scope`, `models`, `budget` and `expiry`, with the same meaning as the `/authorize` parameters above. The consent screen pre-fills them, and the user can still change them.
+
 The same device-code exchange is also available through the standard token endpoint:
 
 ```bash
@@ -347,11 +349,11 @@ if __name__ == '__main__':
 
 ## 👤 Who's Using This Key?
 
-Once you have the user-authorized `sk_...` key, you can check who it belongs to:
+To check who authorized the key, set `POLLINATIONS_USER_KEY` to the user-authorized `sk_` key and run the following command.
 
 ```bash
 curl https://enter.pollinations.ai/api/device/userinfo \
-  -H 'Authorization: Bearer sk_...'
+  -H "Authorization: Bearer $POLLINATIONS_USER_KEY"
 # → { "sub": "user-id", "preferred_username": "voodoohop", "picture": "..." }
 # with the `profile` scope, also: "name": "Thomas", "email": "..."
 ```

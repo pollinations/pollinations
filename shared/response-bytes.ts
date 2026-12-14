@@ -13,6 +13,7 @@ export async function readResponseBytes(
     if (contentLength) {
         const declaredSize = Number.parseInt(contentLength, 10);
         if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+            await response.body?.cancel().catch(() => undefined);
             throw tooLarge(declaredSize);
         }
     }
@@ -33,8 +34,13 @@ export async function readResponseBytes(
             const { done, value } = await reader.read();
             if (done) break;
             total += value.byteLength;
-            if (total > maxBytes) throw tooLarge(total);
-            chunks.push(value);
+            if (total > maxBytes) {
+                await reader.cancel().catch(() => undefined);
+                throw tooLarge(total);
+            }
+            // Copy: a chunk can be a small view over a much larger buffer, and
+            // keeping the views would retain far more memory than `total`.
+            chunks.push(value.slice());
         }
     } finally {
         reader.releaseLock();
@@ -47,6 +53,28 @@ export async function readResponseBytes(
         offset += chunk.byteLength;
     }
     return bytes;
+}
+
+/** Read the first `maxBytes` of a body and cancel the rest. */
+export async function readResponsePrefix(
+    response: Response,
+    maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+    const prefix = new Uint8Array(maxBytes);
+    let filled = 0;
+    const reader = response.body?.getReader();
+    try {
+        while (reader && filled < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const take = Math.min(value.byteLength, maxBytes - filled);
+            prefix.set(value.subarray(0, take), filled);
+            filled += take;
+        }
+    } finally {
+        await reader?.cancel().catch(() => undefined);
+    }
+    return prefix.slice(0, filled);
 }
 
 /** Read a bounded response as UTF-8 text without buffering an untrusted body. */

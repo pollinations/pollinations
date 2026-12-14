@@ -371,12 +371,6 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
         "top_k",
     ],
-    openRouterStreamLakeReasoning: [
-        ...SAMPLED_CHAT,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
     openRouterKimiMoonshot: [
         ...TOOL_CHAT,
         ...PENALTIES,
@@ -495,6 +489,24 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // OpenRouter parameters both Beam 1.0 endpoints we pin (Nebius fp4,
+    // CoreWeave nvfp4) accept (2026-12-05); CoreWeave has no logprobs.
+    openRouterBeam: [
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        "temperature",
+        "top_p",
+        "top_k",
+        ...PENALTIES,
+        "repetition_penalty",
+        "stop",
+        "seed",
+        "response_format",
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+    ],
     // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
     // reasoning_effort, unlike Ling 3.1.
     openRouterLing32: [
@@ -560,7 +572,6 @@ export const CHAT_PARAMETERS = {
         "web_search_options",
     ],
     qwenCoderNext: [...EXTENDED_CHAT, "repetition_penalty", "logit_bias"],
-    openRouterQwenCoderNext: [...SAMPLED_CHAT, "presence_penalty"],
     qwen37: [...EXTENDED_CHAT, ...OPENROUTER_REASONING],
     qwen38: [
         ...SAMPLED_CHAT,
@@ -607,18 +618,6 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
         "seed",
         "parallel_tool_calls",
-        "stop",
-    ],
-    openRouterQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
-        "seed",
         "stop",
     ],
     step35: [

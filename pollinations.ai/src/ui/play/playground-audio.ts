@@ -54,6 +54,18 @@ export const isVideo = (file: File) =>
         ? file.type.startsWith("video/")
         : VIDEO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
 
+export function audioFilesForModelSwitch(
+    files: readonly File[],
+    task: string,
+    inputModalities: readonly string[],
+): File[] {
+    return task === "transcription"
+        ? files.filter((file) =>
+              inputModalities.includes(isVideo(file) ? "video" : "audio"),
+          )
+        : [];
+}
+
 export function audioInputError(
     model: AudioModel,
     prompt: string,

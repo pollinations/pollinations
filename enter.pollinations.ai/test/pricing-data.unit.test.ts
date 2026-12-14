@@ -484,6 +484,40 @@ test("Pollinations tools are shown only for agents with the MCP capability", () 
     ).toContain(">Tools</span>");
 });
 
+test.each([
+    [false, "Quest", "Quest or paid"],
+    [true, "Paid", "paid"],
+] as const)(
+    "free and priced cards distinguish cost from balance eligibility (paidOnly=%s)",
+    (paidOnly, label, balance) => {
+        const model: ComponentProps<typeof ModelRow>["model"] = {
+            name: "example/zero",
+            type: "text",
+            capabilities: [],
+            prices: [],
+            free: true,
+            paidOnly,
+            perUserRpm: 20,
+        };
+        const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+        expect(markup).toContain(">Free<");
+        expect(markup).not.toContain(`>${label}<`);
+        expect(markup).toContain(`A positive ${balance} balance is required.`);
+        expect(markup).toContain(">∞<");
+        expect(markup).toContain(
+            "20 requests per minute and 2,000 in any 24 hours",
+        );
+
+        const priced = renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: { ...model, free: false, realAvgCost: 0.01 },
+            }),
+        );
+        expect(priced).toContain(`>${label}<`);
+        expect(priced).not.toContain(">Free<");
+    },
+);
+
 test("tool calling is shown through the shared model capability display", () => {
     const model: ComponentProps<typeof ModelRow>["model"] = {
         name: "example/tools-model",
@@ -758,22 +792,6 @@ test("reasoning token usage bills through completion text rates", () => {
             (price.completionReasoningTokens ?? 0) - 1e-9,
         );
     }
-});
-
-test("Gemini Omni bills exact Vertex modality usage", () => {
-    const model = "google/gemini-omni-1.1-flash";
-    const usage = {
-        promptTextTokens: 31,
-        completionVideoTokens: 5_793,
-        completionReasoningTokens: 276,
-    };
-    const cost = calculateCost(model, usage);
-
-    expect(cost.totalCost).toBeCloseTo(
-        31 * 0.0000015 + 5_793 * 0.0000175 + 276 * 0.000009,
-        10,
-    );
-    expect(calculatePrice(model, usage).totalPrice).toBe(cost.totalCost);
 });
 
 test("Claude Fable 5 is paid-only and billed at current standard rates", () => {
@@ -1338,7 +1356,7 @@ test("Google text model providers match their configured routes", () => {
     }
 });
 
-// These low-cost models are approved for Quest Pollen. A new OpenRouter model
+// These low-cost models are approved for quest credit. A new OpenRouter model
 // must be reviewed before it joins this exception.
 const OPENROUTER_QUEST_POLLEN_MODELS = new Set([
     "typesafe/jev-1.14",

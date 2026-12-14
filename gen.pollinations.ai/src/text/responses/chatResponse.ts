@@ -363,10 +363,13 @@ export function responsesToChatStream(
         controller: TransformStreamDefaultController<Uint8Array<ArrayBuffer>>,
         message: string,
         code = "upstream_error",
+        status?: number,
     ) => {
         if (terminal) return;
         controller.enqueue(
-            dataEvent({ error: { message, type: "upstream_error", code } }),
+            dataEvent({
+                error: { message, type: "upstream_error", code, status },
+            }),
         );
         terminal = true;
     };
@@ -612,6 +615,9 @@ export function responsesToChatStream(
                             typeof payload.code === "string"
                                 ? payload.code
                                 : "upstream_error",
+                            typeof payload.status === "number"
+                                ? payload.status
+                                : undefined,
                         );
                         return;
                     }

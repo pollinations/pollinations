@@ -40,13 +40,7 @@ export const Generate3dRequestQueryParamsSchema = z.object({
         .optional()
         .refine(
             (urls) =>
-                !urls ||
-                urls.every(
-                    (url) =>
-                        !url ||
-                        url.startsWith("http://") ||
-                        url.startsWith("https://"),
-                ),
+                !urls || urls.every((url) => !url || /^https?:\/\//i.test(url)),
             {
                 message:
                     "Invalid image URL. Put image= param last in your URL, or URL-encode it.",
@@ -80,11 +74,7 @@ export const Generate3dRequestBodySchema = z
                 (value) => {
                     if (value === undefined) return true;
                     const urls = Array.isArray(value) ? value : [value];
-                    return urls.every(
-                        (url) =>
-                            url.startsWith("http://") ||
-                            url.startsWith("https://"),
-                    );
+                    return urls.every((url) => /^https?:\/\//i.test(url));
                 },
                 { message: "Invalid image URL." },
             )

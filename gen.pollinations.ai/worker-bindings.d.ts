@@ -54,9 +54,6 @@ interface CloudflareBindings {
     GENERATION_COORDINATOR: DurableObjectNamespace<
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinatorV2
     >;
-    GENERATION_COORDINATOR_LEGACY?: DurableObjectNamespace<
-        import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
-    >;
     DB: D1Database;
     ENVIRONMENT:
         | "local"
@@ -89,6 +86,7 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_GUARDRAIL_VERSION?: string;
     BEDROCK_SHIELD_INLINE?: "on";
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
+    AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY: string;

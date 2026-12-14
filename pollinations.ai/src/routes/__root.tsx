@@ -10,6 +10,7 @@ import { useLayoutEffect, useRef } from "react";
 import { routeHead } from "../routeMeta";
 import { Analytics } from "../ui/site/Analytics";
 import { pageCardClassName } from "../ui/site/PageCard";
+import { focusPageStart } from "../ui/site/pageFocus";
 import { SiteFooter } from "../ui/site/SiteFooter";
 import { SiteHeader } from "../ui/site/SiteHeader";
 
@@ -77,6 +78,12 @@ function RootLayout() {
     useLayoutEffect(() => {
         if (previousPath.current === pathname) return;
         previousPath.current = pathname;
+
+        // A client-side navigation keeps focus on the header link that was
+        // activated: a screen reader is never told that the page changed, and
+        // reaching the new content means tabbing through the whole header.
+        focusPageStart(mainRef.current);
+
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
             return;
 
@@ -96,7 +103,11 @@ function RootLayout() {
             <div className="site-shell site-page-shell flex flex-1 flex-col sm:mb-6 sm:pt-4 min-[700px]:pt-0">
                 <main
                     ref={mainRef}
-                    className={cn("flex flex-1 flex-col", pageCardClassName)}
+                    tabIndex={-1}
+                    className={cn(
+                        "flex flex-1 flex-col outline-none",
+                        pageCardClassName,
+                    )}
                 >
                     <Outlet />
                 </main>

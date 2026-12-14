@@ -116,7 +116,7 @@ jobs:
         working-directory: ./apps/mcp/${{ matrix.app }}
         run: |
           npm ci --workspaces=false
-          if [[ "${{ matrix.app }}" = "pollinations" || "${{ matrix.app }}" = "code-mode" ]]; then
+          if [[ "${{ matrix.app }}" = "pollinations" ]]; then
             npm ci --prefix ../../../packages/mcp --workspaces=false
           fi
 

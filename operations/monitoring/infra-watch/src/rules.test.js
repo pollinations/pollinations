@@ -1167,6 +1167,7 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     });
     assert.equal(red.color, 0xe24b4a);
     assert.match(red.text, /4 accounts affected.*20 holds.*160 refusals/s);
+    assert.match(red.text, /5 concurrent paid requests per account/);
 });
 
 test("rolling memory counts keep the peak and last failure through recovery", () => {

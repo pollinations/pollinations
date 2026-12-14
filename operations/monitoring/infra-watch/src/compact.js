@@ -272,7 +272,7 @@ export function compactCard(key, incident, options) {
         if (!closed) timing = `${duration(at - openedAt)} ongoing`;
         details.push(
             `**${count(accounts.length, "account")} affected** · ${count(holds, "hold")} aged ${STRANDED_HOLD_SECONDS / 60}–${HOLD_TTL_SECONDS / 60} min${closed ? " at peak" : ""}`,
-            `${inline("429 CONCURRENCY_LIMIT")} · This account is at its limit of ${HOLD_LIMIT} concurrent paid requests.`,
+            `${inline("429 CONCURRENCY_LIMIT")} · Limit of ${HOLD_LIMIT} concurrent paid requests per account`,
         );
         for (const account of accounts.slice(0, 3)) {
             if (!account.user_id) continue;

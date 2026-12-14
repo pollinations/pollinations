@@ -10,12 +10,11 @@ const http = require("node:http");
 const { POLLINATIONS_API_KEY } = process.env;
 const MODEL = "openai/gpt-6-luna";
 const MAX_REQUESTS = 60;
+const MAX_BODY_BYTES = 32 * 1024 * 1024; // Gen's /v1/messages limit.
 let requests = 0;
 
 const server = http.createServer(async (req, res) => {
     try {
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
         // Parsed and sent to a fixed URL, so neither /v1/messages/../.. nor an
         // absolute request URL can take the key anywhere else.
         const { pathname } = new URL(req.url, "http://proxy");
@@ -26,6 +25,16 @@ const server = http.createServer(async (req, res) => {
         ) {
             res.writeHead(403).end();
             return;
+        }
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            size += chunk.length;
+            if (size > MAX_BODY_BYTES) {
+                res.writeHead(413, { Connection: "close" }).end();
+                return;
+            }
+            chunks.push(chunk);
         }
         const body = { ...JSON.parse(Buffer.concat(chunks)), model: MODEL };
         const beta = req.headers["anthropic-beta"];

@@ -1,0 +1,139 @@
+import {
+    AuthUnavailableError,
+    createPollinationsAuth,
+    type PollinationsAuthConfig,
+} from "@pollinations/auth/server";
+import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
+
+type Service = { fetch(request: Request): Promise<Response> };
+
+const login = `<!doctype html>
+<html lang="en" class="polli-ui-root"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to Staging · Pollinations</title>
+<link rel="stylesheet" href="/_gate/login.css">
+<script type="module" src="/_gate/login.js"></script>
+</head><body class="bg-app-bg"><div id="root"></div>
+<noscript><a href="/auth/login">Sign in with Pollinations</a></noscript>
+</body></html>`;
+
+export async function stagingRequest(
+    request: Request,
+    config: Pick<PollinationsAuthConfig, "sessionSecret" | "baseUrl" | "fetch">,
+    website: Service,
+    media: Service,
+) {
+    const url = new URL(request.url);
+    const headers = new Headers({
+        "Cache-Control": "private, no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Referrer-Policy": "same-origin",
+        "Content-Security-Policy":
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    });
+    if (url.origin !== STAGING_GATE.origin)
+        return new Response(null, { status: 404, headers });
+    // Allow crawling so search engines see X-Robots-Tag: noindex.
+    // Disallow would hide it and let linked URLs be indexed without content.
+    if (url.pathname === "/robots.txt")
+        return new Response("User-agent: *\nAllow: /\n", { headers });
+    if (!config.sessionSecret || config.sessionSecret.length < 32)
+        return new Response(null, { status: 503, headers });
+
+    const auth = createPollinationsAuth({
+        ...config,
+        clientId: STAGING_GATE.clientId,
+        allowTeam: true,
+    });
+    const response = await auth.handle(request);
+    if (response) {
+        for (const [name, value] of headers) response.headers.set(name, value);
+        if (url.pathname === "/auth/logout" && response.status === 204) {
+            response.headers.set("Location", "/");
+            return new Response(null, {
+                status: 303,
+                headers: response.headers,
+            });
+        }
+        return response;
+    }
+
+    if (request.method !== "GET" && request.method !== "HEAD")
+        return new Response(null, { status: 404, headers });
+    try {
+        const user = await auth.getUser(request, (cookie) =>
+            headers.append("Set-Cookie", cookie),
+        );
+        if (!user) {
+            if (
+                url.pathname !== "/" &&
+                !request.headers.get("Accept")?.includes("text/html")
+            )
+                return new Response(null, { status: 404, headers });
+            headers.set("Content-Type", "text/html; charset=utf-8");
+            return new Response(login, { headers });
+        }
+
+        // Serve only generated images. Never forward a team cookie to Media or
+        // serve arbitrary uploads and active document types on the login origin.
+        if (url.pathname.startsWith("/media/")) {
+            const id = url.pathname.slice("/media/".length);
+            if (!/^[a-f0-9]{64}$/.test(id))
+                return new Response(null, { status: 404, headers });
+            const file = await media.fetch(
+                new Request(new URL(`/${id}`, url), { method: request.method }),
+            );
+            const type = file.headers.get("content-type")?.split(";")[0];
+            if (
+                !file.ok ||
+                !type ||
+                !/^image\/(jpeg|png|webp|gif|avif)$/.test(type)
+            ) {
+                await file.body?.cancel();
+                return new Response(null, { status: 404, headers });
+            }
+            headers.set("Content-Type", type);
+            headers.set(
+                "Content-Security-Policy",
+                "default-src 'none'; sandbox",
+            );
+            headers.set("X-Content-Type-Options", "nosniff");
+            return new Response(file.body, { headers });
+        }
+
+        // Only the gate receives the team session. The site serves static files.
+        const asset = await website.fetch(
+            new Request(url, { method: request.method }),
+        );
+        const page = new Response(asset.body, asset);
+        headers.delete("Content-Security-Policy");
+        for (const [name, value] of headers) page.headers.set(name, value);
+        page.headers.delete("Access-Control-Allow-Origin");
+        return page;
+    } catch (error) {
+        if (error instanceof AuthUnavailableError)
+            return new Response(error.message, { status: 503, headers });
+        throw error;
+    }
+}
+
+export default {
+    fetch(
+        request: Request,
+        env: {
+            POLLINATIONS_AUTH_SESSION_SECRET: string;
+            WEBSITE: Service;
+            MEDIA: Service;
+        },
+    ) {
+        return stagingRequest(
+            request,
+            {
+                sessionSecret: env.POLLINATIONS_AUTH_SESSION_SECRET,
+            },
+            env.WEBSITE,
+            env.MEDIA,
+        );
+    },
+};

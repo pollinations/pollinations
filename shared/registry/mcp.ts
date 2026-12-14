@@ -1,3 +1,4 @@
+import { signInApp } from "../auth/api-key-metadata.ts";
 import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 import {
     type BillingRateDefinition,
@@ -17,6 +18,20 @@ export const MCP_USAGE_HEADERS = {
 // Gen overwrites this header before forwarding a user-scoped MCP request.
 // Private MCP Workers use it to select the caller's connected accounts.
 export const MCP_USER_ID_HEADER = "x-pollinations-user-id";
+
+/**
+ * The MCP user id for a caller. Each agent and each app a user signed in to
+ * gets its own connected accounts and Computer, apart from the owner's.
+ */
+export function mcpUserId(
+    userId: string,
+    apiKey: Parameters<typeof signInApp>[0],
+    agentModelId?: string,
+): string {
+    if (agentModelId) return `${userId}:agent:${agentModelId}`;
+    const app = signInApp(apiKey);
+    return app ? `${userId}:app:${app}` : userId;
+}
 // The caller's linked GitHub account as `id+username`, the local part of its
 // noreply address. Gen overwrites it too.
 export const MCP_USER_GITHUB_HEADER = "x-pollinations-user-github";

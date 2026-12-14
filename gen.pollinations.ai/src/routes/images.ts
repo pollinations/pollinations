@@ -4,6 +4,7 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
+import { StringDecoder } from "node:string_decoder";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
@@ -38,9 +39,11 @@ import { arrayBufferToBase64 } from "@/util.ts";
 
 /** The most reference images any image model takes in one edit. */
 export const MAX_EDIT_IMAGES = Math.max(
-    ...Object.values(IMAGE_SERVICES).map(
-        (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
-    ),
+    ...Object.values(IMAGE_SERVICES)
+        .filter((definition) => definition.category === "image")
+        .map(
+            (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
+        ),
 );
 
 // --- Helpers ---
@@ -496,6 +499,9 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
+        // Tracking reads image usage from headers; it must not clone the
+        // JSON built below, which carries the whole output.
+        c.var.track?.overrideResponseTracking(new Response(null, response));
         const body = c.req.valid("json" as never) as CreateImageRequest;
         const mediaLink = response.headers.get("Link");
         if (mediaLink) c.header("Link", mediaLink);
@@ -524,19 +530,42 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
-        const base64 = arrayBufferToBase64(await response.arrayBuffer());
+        // Stream the base64 between the JSON around it, so a large image or
+        // video is never held in memory whole. b64_json is the first field
+        // after the numeric `created`, so its first match is the split point.
+        const json = JSON.stringify(
+            imageResponse(
+                // Base64 bytes carry no Content-Type, so declare the type
+                // for every media type; without it the SDK falls back to
+                // image/png and mislabels JPEG output.
+                { b64_json: "", media_type: mediaType },
+                body.prompt,
+                usage,
+            ),
+        );
+        const split = json.indexOf('"b64_json":"') + '"b64_json":"'.length;
+        const base64 = new StringDecoder("base64");
+        const encoder = new TextEncoder();
+        const stream = response.body?.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                start(controller) {
+                    controller.enqueue(encoder.encode(json.slice(0, split)));
+                },
+                transform(chunk, controller) {
+                    controller.enqueue(encoder.encode(base64.write(chunk)));
+                },
+                flush(controller) {
+                    controller.enqueue(
+                        encoder.encode(base64.end() + json.slice(split)),
+                    );
+                },
+            }),
+        );
         c.res = withSafetyHeaders(
             c,
-            c.json(
-                imageResponse(
-                    // Base64 bytes carry no Content-Type, so declare the type
-                    // for every media type; without it the SDK falls back to
-                    // image/png and mislabels JPEG output.
-                    { b64_json: base64, media_type: mediaType },
-                    body.prompt,
-                    usage,
-                ),
-            ),
+            c.body(stream ?? json, 200, {
+                "Content-Type": "application/json",
+            }),
         );
     },
 );
@@ -559,6 +588,5 @@ export async function handleImageGeneration(c: Context<Env>) {
         ...collectPassthrough(body, "image"),
         model,
     });
-    c.var.track.overrideResponseTracking(response.clone());
     return withSafetyHeaders(c, response);
 }

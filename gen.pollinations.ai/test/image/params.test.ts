@@ -409,14 +409,16 @@ describe("ImageParamsSchema", () => {
         ).toBe(false);
     });
 
-    it("passes provider-specific reference combinations through", () => {
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.0",
-                image: "https://media.example/frame.png",
-                reference_images: "https://media.example/image.png",
-            }).success,
-        ).toBe(true);
+    it("rejects Seedance 2.0 frame plus reference image without restricting unrelated provider rules", () => {
+        const conflict = ImageParamsSchema.safeParse({
+            model: "bytedance/seedance-2.0",
+            image: "https://media.example/frame.png",
+            reference_images: "https://media.example/image.png",
+        });
+        expect(conflict.error?.issues[0]).toMatchObject({
+            path: ["image"],
+            message: expect.stringContaining("reference_images"),
+        });
         expect(
             ImageParamsSchema.safeParse({
                 model: "bytedance/seedance-2.0",

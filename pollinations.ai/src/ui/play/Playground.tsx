@@ -129,7 +129,7 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
-import { videoOptions } from "./video-options";
+import { videoOptions, videoReferenceOptions } from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
 
@@ -177,8 +177,7 @@ type PlaygroundModel = MediaModelMetadata & {
     free: boolean;
     publisher?: string;
     addedDate?: number;
-    maxReferenceVideos?: number;
-    maxReferenceAudios?: number;
+    referenceOptions: ReturnType<typeof videoReferenceOptions>;
     audioInputConstraints?: AudioCatalogMetadata["audio_input_constraints"];
     transcriptionOptions?: AudioCatalogMetadata["transcription_options"];
 };
@@ -225,6 +224,7 @@ function playgroundModel(
     const id = model.id ?? model.name;
     if (!id || !model.category) return null;
     const override = playgroundModelOverride(id);
+    const audio = playgroundAudioMetadata(id, model);
 
     return {
         id,
@@ -243,15 +243,19 @@ function playgroundModel(
         defaultDuration: model.default_duration,
         allowedDurations: model.allowed_durations ?? [],
         durationStep: model.duration_step,
-        maxReferenceImages: model.max_reference_images,
+        maxReferenceImages:
+            model.category === "image" ? model.max_reference_images : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
         free: hasFreePricing(model),
         addedDate: model.added_date,
         publisher: model.publisher,
-        maxReferenceVideos: model.max_reference_videos,
-        ...playgroundAudioMetadata(id, model),
+        referenceOptions: videoReferenceOptions(
+            model,
+            audio.maxReferenceAudios,
+        ),
+        ...audio,
     };
 }
 
@@ -555,8 +559,6 @@ function audioGroupForModel(model: PlaygroundModel) {
 
 function acceptsFramePair(model: PlaygroundModel) {
     return (
-        model.inputModalities.includes("image") &&
-        (model.maxReferenceImages ?? 0) >= 2 &&
         model.videoCapabilities.includes("start_frame") &&
         model.videoCapabilities.includes("end_frame")
     );
@@ -1543,13 +1545,11 @@ export function Playground({
     const maxReferenceImages = inputModalities?.includes("image")
         ? (currentModel?.maxReferenceImages ?? 0)
         : 0;
-    const supportsReferenceImages = maxReferenceImages > 0;
     const supportsFrames =
         currentModel?.category === "video" &&
-        currentModel.videoCapabilities.includes("start_frame") &&
-        supportsReferenceImages;
+        currentModel.videoCapabilities.includes("start_frame");
     const isReferenceImageListMode =
-        supportsReferenceImages && currentModel?.category === "image";
+        maxReferenceImages > 0 && currentModel?.category === "image";
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
         currentModel?.category === "video" && acceptsFramePair(currentModel);
@@ -1624,12 +1624,24 @@ export function Playground({
     const hasReferenceMedia = videoReferenceMedia.some(
         (media) => videoReferences[media].length > 0,
     );
-    const framesDisabled =
-        videoConfig.exclusiveReferences && (hasReferenceMedia || recording);
-    const mediaDisabled =
-        videoConfig.exclusiveReferences &&
-        supportsFrames &&
-        referenceImages.length > 0;
+    const { limits, conflictsWithFrames } =
+        currentModel?.referenceOptions ?? videoReferenceOptions();
+    const hasFrames = supportsFrames && referenceImages.length > 0;
+    const mediaDisabled = (media: UploadMedia) =>
+        hasFrames && conflictsWithFrames(media);
+    const framesDisabled = videoReferenceMedia.some(
+        (media) =>
+            conflictsWithFrames(media) &&
+            (videoReferences[media].length > 0 ||
+                (media === "audio" && recordingAudio) ||
+                (media === "video" && recordingVideo)),
+    );
+    // A saved draft can predate the current catalog limits.
+    const invalidReference = videoReferenceMedia.find(
+        (media) =>
+            videoReferences[media].length >
+            (mediaDisabled(media) ? 0 : (limits[media] ?? Infinity)),
+    );
     const modelOverride = playgroundModelOverride(currentModel?.id ?? "");
     const mediaSettings = mediaModelSettings(currentModel, {
         resolution: selectedResolution,
@@ -1681,7 +1693,15 @@ export function Playground({
                       0,
               )
             : null;
-    const inputError = decision?.error ?? clipError ?? audioRequestError;
+    const inputError =
+        decision?.error ??
+        clipError ??
+        audioRequestError ??
+        (invalidReference
+            ? mediaDisabled(invalidReference)
+                ? `Remove ${invalidReference} references to use frames.`
+                : `Use at most ${limits[invalidReference]} ${invalidReference} references.`
+            : null);
     // An input image or video fixes the output shape, so Auto follows it;
     // otherwise Auto may render square and the default ratio applies.
     const sendsVisualInput =
@@ -1829,13 +1849,17 @@ export function Playground({
 
     useEffect(() => {
         if (!currentModel) return;
-        // Keep still-image references when a different output mode hides them.
-        const limit = currentModel.maxReferenceImages ?? 0;
         setReferenceImages((current) => {
-            if (current.length <= limit) return current;
-            return current.slice(0, limit);
+            if (supportsFrames) {
+                return !supportsLastFrame && current.length > 1
+                    ? current.slice(0, 1)
+                    : current;
+            }
+            // Keep still-image references when a different output mode hides them.
+            const limit = currentModel.maxReferenceImages ?? 0;
+            return current.length > limit ? current.slice(0, limit) : current;
         });
-    }, [currentModel]);
+    }, [currentModel, supportsFrames, supportsLastFrame]);
 
     function selectTask(next: Task, modelId?: string) {
         if (next === task) return;
@@ -1919,23 +1943,18 @@ export function Playground({
     }
 
     function videoUploadProps(media: UploadMedia) {
-        const maxVideos =
-            media === "video" ? currentModel?.maxReferenceVideos : undefined;
+        const maxFiles = limits[media] ?? Infinity;
+        const label = media === "audio" ? "audio clip" : media;
         const value = videoReferences[media];
         return {
             ...uploadProps(
                 [media],
-                media === "audio"
-                    ? "Too many audio clips."
-                    : maxVideos
-                      ? `Use up to ${maxVideos === 1 ? "1 video" : `${maxVideos} videos`}.`
-                      : "Too many files.",
+                Number.isFinite(maxFiles)
+                    ? `Use up to ${maxFiles} ${label}${maxFiles === 1 ? "" : "s"}.`
+                    : "Too many files.",
             ),
             value,
-            maxFiles:
-                (media === "audio"
-                    ? currentModel?.maxReferenceAudios
-                    : maxVideos) ?? Infinity,
+            maxFiles,
             onChange(files: File[]) {
                 const added = files
                     .slice(value.length)
@@ -2248,7 +2267,7 @@ export function Playground({
             maxBytes={maxBytes}
             onRecord={onRecord}
             onBusyChange={setRecordingVideo}
-            disabled={recordingAudio || isGenerating || mediaDisabled}
+            disabled={recordingAudio || isGenerating || mediaDisabled("video")}
         />
     );
     const audioUploadProps = acceptsMediaUpload
@@ -2627,7 +2646,7 @@ export function Playground({
                                     <div
                                         className={cn(
                                             "flex flex-wrap items-start gap-3",
-                                            mediaDisabled &&
+                                            hasFrames &&
                                                 "[&_button:disabled]:grayscale [&_label:has(input:disabled)]:grayscale",
                                         )}
                                     >
@@ -2647,7 +2666,7 @@ export function Playground({
                                                     disabled={
                                                         isGenerating ||
                                                         recordingVideo ||
-                                                        mediaDisabled
+                                                        mediaDisabled(media)
                                                     }
                                                 />
                                             ) : (
@@ -2656,7 +2675,7 @@ export function Playground({
                                                     actionsOnly
                                                     {...props}
                                                     disabled={
-                                                        mediaDisabled ||
+                                                        mediaDisabled(media) ||
                                                         (media === "video" &&
                                                             recordingVideo)
                                                     }

@@ -45,6 +45,7 @@ import {
     communityDown,
     conditions,
     d1Health,
+    dailyDigest,
     duration,
     earlyErrors,
     GEN_HEARTBEATS,
@@ -67,7 +68,6 @@ import {
     snapshot,
     step,
     waiting,
-    weakDigest,
 } from "./rules.js";
 
 const PUBLIC = "https://gen.pollinations.ai";
@@ -438,19 +438,11 @@ export class Watch extends DurableObject {
                 unposted,
                 sweeps,
             );
-        // Primary-weak models go to the daily digest, never a card.
-        const weakKeys = Object.keys(found).filter(
-            (key) => found[key].kind === "PRIMARY_WEAK",
-        );
-        const savedWeak = await this.ctx.storage.get("weak");
-        const weak = weakDigest(savedWeak, weakKeys.map(modelOf), now);
-        for (const key of weakKeys) delete found[key];
-        // A failed digest keeps its day's counts, so the next check retries it.
-        const sent =
-            !weak.post || (await this.writes(() => post(this.env, weak.post)));
-        if (!sent) console.error("primary-weak digest: post failed");
-        else if (weakKeys.length || weak.state.day !== savedWeak?.day)
-            await this.ctx.storage.put("weak", weak.state);
+        // Primary-weak models are left to the daily post, never a card.
+        for (const key of Object.keys(found))
+            if (found[key].kind === "PRIMARY_WEAK") delete found[key];
+        // Only with this check's catalog: without it no model is official.
+        await this.daily(now, publicModels && gen, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -733,6 +725,40 @@ export class Watch extends DurableObject {
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
+        }
+    }
+
+    // The first check of a UTC day reads the last 24 hours once and keeps
+    // that card until Discord accepts it, so a retried post shows the same
+    // numbers, and a card still waiting at the next midnight goes out before
+    // the next one is read. A failed read retries on the next check, over a
+    // window that has moved on by then. A new Watch starts from its first day.
+    async daily(now, gen, official) {
+        const today = new Date(now).toISOString().slice(0, 10);
+        let daily = await this.ctx.storage.get("daily");
+        try {
+            if (daily?.card) {
+                if (!(await this.writes(() => post(this.env, daily.card))))
+                    throw new Error("post failed");
+                daily = { day: daily.day };
+                await this.ctx.storage.put("daily", daily);
+            }
+            if (daily?.day === today || !gen) return;
+            const card =
+                daily &&
+                dailyDigest(
+                    await statusRows(gen, 24 * 60),
+                    official,
+                    daily.day,
+                );
+            await this.ctx.storage.put(
+                "daily",
+                card ? { day: today, card } : { day: today },
+            );
+            if (card && (await this.writes(() => post(this.env, card))))
+                await this.ctx.storage.put("daily", { day: today });
+        } catch (error) {
+            console.error(`daily: ${error.message}`);
         }
     }
 

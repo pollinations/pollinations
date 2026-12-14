@@ -13,7 +13,7 @@ const MIN_SUCCESS = 0.9;
 // under 90% but not worth an alert.
 const MIN_FAILURES = 5;
 // A primary route below this, while callers stay above MIN_SUCCESS thanks
-// to a fallback, is "primary weak": counted for the daily digest, no card.
+// to a fallback, is "primary weak": left to the daily post, no card.
 const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
 
@@ -81,29 +81,95 @@ export function modelCondition(info) {
     return null;
 }
 
-// Primary-weak models get one post a day instead of a card each: their
-// fallback answered every caller. Counts the checks (one a minute) that found
-// each model weak, per UTC day; the first check of a new day posts the last.
-export function weakDigest(saved, models, now) {
-    const day = new Date(now).toISOString().slice(0, 10);
-    const counts = saved?.day === day ? { ...saved.counts } : {};
-    for (const model of models) counts[model] = (counts[model] ?? 0) + 1;
-    const last = saved && saved.day !== day ? Object.entries(saved.counts) : [];
-    const lines = last
-        .sort((a, b) => b[1] - a[1])
-        .map(([model, minutes]) => `• ${model} · ${minutes} min`);
+// One post a day for the day before, from one read of its requests: the
+// models whose callers got errors, then those a fallback rescued. A 4xx
+// from a fallback answers a request its primary already failed, so it
+// counts as an error the caller saw, not the caller's mistake. Rescues
+// come from Gen's `fallback_rescues`: a fallback that failed too saved
+// nothing. A 503 spill handed to a fallback is capacity, not a failing
+// primary, so primary spills are taken off. Primary-weak models get no card
+// of their own; live outages still do. A model is listed with
+// DAILY_MIN_COUNT requests that are 100 or more, or 1% of its requests;
+// most first.
+const DAILY_MIN_COUNT = 10;
+const DAILY_MAX_ROWS = 8;
+const DAILY_NAME = 24;
+const listed = (count, total) =>
+    count >= DAILY_MIN_COUNT && (count >= 100 || count >= total / 100);
+// A long name loses its provider prefix first, so the model stays readable.
+function shortName(model) {
+    const name =
+        model.length > DAILY_NAME ? model.slice(model.indexOf("/") + 1) : model;
+    return name.length > DAILY_NAME
+        ? `${name.slice(0, DAILY_NAME - 1)}…`
+        : name;
+}
+function dailyRows(heading, column, models) {
+    if (!models.length) return [];
+    const shown = models
+        .sort((a, b) => b.count - a.count)
+        .slice(0, DAILY_MAX_ROWS);
+    return [
+        `${heading.padEnd(DAILY_NAME)}${column.padStart(8)}`,
+        ...shown.map(
+            ({ model, count, total }) =>
+                `${shortName(model).padEnd(DAILY_NAME)}${count.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * count) / total)}%`.padStart(5)}`,
+        ),
+        ...(models.length > shown.length
+            ? [`+${models.length - shown.length} more`]
+            : []),
+    ];
+}
+export function dailyDigest(rows, official, day) {
+    const users = [];
+    const rescued = [];
+    for (const r of rows) {
+        if (!r.is_rollup || !official.has(r.model)) continue;
+        const routes = rows.filter((x) => x.model === r.model && !x.is_rollup);
+        const sum = (list, field) =>
+            list.reduce((n, x) => n + (x[field] ?? 0), 0);
+        const fallback4xx =
+            sum(
+                routes.filter((x) => x.fallback_used),
+                "errors_4xx",
+            ) -
+            sum(
+                routes.filter((x) => x.fallback_used),
+                "errors_402",
+            );
+        const total = r.total_requests - r.errors_4xx + fallback4xx;
+        const failed = total - r.status_2xx;
+        if (listed(failed, total)) {
+            users.push({ model: r.model, count: failed, total });
+            continue;
+        }
+        const spills = sum(
+            routes.filter((x) => !x.fallback_used),
+            "retried_503s",
+        );
+        const saved = Math.max(0, (r.fallback_rescues ?? 0) - spills);
+        if (listed(saved, total))
+            rescued.push({ model: r.model, count: saved, total });
+    }
+    if (!users.length && !rescued.length) return null;
+    const color = users.length ? RED : AMBER;
+    const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+    });
+    const lines = [
+        ...dailyRows("USERS GOT ERRORS", "failed", users),
+        ...(users.length && rescued.length ? [""] : []),
+        ...dailyRows("FALLBACK SAVED IT", "saved", rescued),
+    ];
     return {
-        state: { day, counts },
-        post: lines.length
-            ? {
-                  text: [
-                      `**Primary weak · ${saved.day} UTC**`,
-                      "Minutes each model's primary failed often while its fallback answered every request:",
-                      ...lines,
-                  ].join("\n"),
-                  color: AMBER,
-              }
-            : null,
+        text: panel(
+            `DAILY · ${date}`,
+            lines.map((line) => [line, ""]),
+            color,
+        ),
+        color,
     };
 }
 

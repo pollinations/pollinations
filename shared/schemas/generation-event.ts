@@ -70,10 +70,6 @@ export type TinybirdEvent = {
     ipSubnet?: string;
     ipHash?: string;
 
-    // Referrer
-    referrerUrl?: string;
-    referrerDomain?: string;
-
     // Model
     /** Caller input, which may be an alias. */
     modelRequested?: string | null;
@@ -226,7 +222,9 @@ export function priceToEventParams(
         tokenPricePromptVideoSeconds:
             priceDefinition?.promptVideoSeconds || 0,
         tokenPricePromptImage:
-            priceDefinition?.promptImageTokens || 0,
+            priceDefinition?.promptImageTokens ??
+            priceDefinition?.promptTextTokens ??
+            0,
         tokenPricePromptVideo:
             priceDefinition?.promptVideoTokens || 0,
         tokenPriceCompletionText:

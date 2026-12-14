@@ -35,9 +35,8 @@
 #                     use mit-han-lab/svdq-int4-flux.1-schnell on Ada GPUs
 #   MAX_PIXELS        default 1048576 (1024x1024, matches FP4/5090);
 #                     use 810000 on RTX 4090
-#   QUEUE_LIMIT       default 3 (intended as one running plus two waiting;
-#                     synchronous inference currently prevents this from being
-#                     a reliable hard cap — see GPU_INSTANCES.md)
+#   QUEUE_LIMIT       default 5 (one running plus four waiting; the next
+#                     request gets 503 and spills to DeepInfra)
 #   SERVICE_TYPE      default flux
 #   HEARTBEAT_ENABLED default false; enable only for an approved production worker
 #   TUNNEL_ENABLED    default false; enable only after human promotion approval
@@ -191,7 +190,7 @@ log "Writing run environment to $NUNCHAKU_DIR/.env.flux..."
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
     printf 'export QUANT_MODEL_PATH=%q\n' "$QUANT_MODEL_PATH"
     printf 'export MAX_PIXELS=%q\n' "$MAX_PIXELS"
-    printf 'export QUEUE_LIMIT=%q\n' "${QUEUE_LIMIT:-3}"
+    printf 'export QUEUE_LIMIT=%q\n' "${QUEUE_LIMIT:-5}"
     printf 'export CUDA_VISIBLE_DEVICES=%q\n' "${CUDA_VISIBLE_DEVICES:-0}"
     printf 'export HF_HUB_DISABLE_XET=%q\n' "$HF_HUB_DISABLE_XET"
 } > "$NUNCHAKU_DIR/.env.flux"

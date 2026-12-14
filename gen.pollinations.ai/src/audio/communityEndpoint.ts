@@ -8,12 +8,14 @@ import {
     communityTranscriptionSeconds,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
     createAudioTokenUsage,
 } from "@shared/registry/usage-headers.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
@@ -189,7 +191,16 @@ export async function callCommunityTranscriptionEndpoint(
     }
     response = await ensureUpstreamOk(response, upstreamUrl);
 
-    const transcript = parseCommunityTranscription(await response.text());
+    const text = await readResponseText(
+        response,
+        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+        () =>
+            new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Community transcription response is too large",
+                requestUrl: new URL(upstreamUrl),
+            }),
+    );
+    const transcript = parseCommunityTranscription(text);
     return buildTranscriptionResponse({
         normalized: {
             text: transcript.text,

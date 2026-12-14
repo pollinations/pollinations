@@ -137,7 +137,7 @@ we been cooking fr fr 🔥 keep the votes coming!
 '-------------------------------------------------------------------------------'
 \`\`\`
 
-“Display ads to earn Pollen” is winning! 🗳️
+Watching ads to earn credits is in the lead! 🗳️
 
 💳 **Vote here:** https://github.com/pollinations/pollinations/issues/4826
 ```

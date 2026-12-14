@@ -721,6 +721,33 @@ test("refuses publishable keys, which only identify an app", async () => {
     await waitOnExecutionContext(ctx);
 });
 
+// Realtime bills as it runs with no hold to stop it, so an x402 prepaid
+// account could overdraw far past its credit.
+test("refuses prepaid keys before calling the provider", async () => {
+    const { key } = await createTestApiKey({
+        name: "prepaid-realtime-key",
+        createdVia: "x402",
+        user: { packBalance: 10 },
+    });
+
+    for (const path of ["/realtime", "/v1/realtime"]) {
+        const { response, ctx } = await fetchWorkerWithContext(
+            `${path}?model=gpt-realtime-2`,
+            {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    Upgrade: "websocket",
+                },
+            },
+        );
+        expect(response.status, path).toBe(403);
+        expect(await response.text()).toContain(
+            "https://enter.pollinations.ai",
+        );
+        await waitOnExecutionContext(ctx);
+    }
+});
+
 test.each([
     [
         "/realtime",
@@ -1429,6 +1456,101 @@ test.each([
     },
 );
 
+async function walletHoldAmounts(userId: string) {
+    const { results } = await env.DB.prepare(
+        "SELECT amount FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .all<{ amount: number }>();
+    return results.map(({ amount }) => amount);
+}
+
+async function waitForWalletHolds(userId: string, expected: number[]) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        const amounts = await walletHoldAmounts(userId);
+        if (JSON.stringify(amounts) === JSON.stringify(expected))
+            return amounts;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return walletHoldAmounts(userId);
+}
+
+async function openRealtimeSocket(key: string) {
+    return fetchWorkerWithContext("/v1/realtime?model=gpt-realtime-2.1", {
+        headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" },
+    });
+}
+
+test("holds funds for each open realtime session, so the balance bounds parallel sessions", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "realtime-session-hold-key",
+        user: { tierBalance: 0, packBalance: 0.25 },
+    });
+    const upstream = mockRealtimeProvider();
+
+    const first = await openRealtimeSocket(key);
+    expect(first.response.status).toBe(101);
+    expect(await walletHoldAmounts(userId)).toEqual([0.25]);
+
+    const second = await openRealtimeSocket(key);
+    expect(second.response.status).toBe(402);
+    await waitOnExecutionContext(second.ctx);
+
+    const client = first.response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    await closeRealtimeSession({ client, ctx: first.ctx, upstream });
+
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
+    expect((await getUserBalances(userId))?.packBalance).toBe(0.25);
+});
+
+test("grows a realtime session's hold with its usage and ends the session when the balance runs out", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "realtime-growing-hold-key",
+        user: { tierBalance: 0, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await openRealtimeSocket(key);
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    // 10,000 output audio tokens: $0.64 cost, $0.48 price.
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                output_tokens: 10_000,
+                output_token_details: { audio_tokens: 10_000 },
+            },
+        },
+    });
+
+    upstream.server.send(usageEvent);
+    expect(await waitForWalletHolds(userId, [0.73])).toEqual([0.73]);
+
+    const messages: { type?: string; error?: { code?: string } }[] = [];
+    client.addEventListener("message", ({ data }) => {
+        if (typeof data === "string") messages.push(JSON.parse(data));
+    });
+    const closed = nextClose(client);
+    // $0.96 spent needs a $1.21 hold, more than the $1 balance.
+    upstream.server.send(usageEvent);
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(messages.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "insufficient_balance" },
+    });
+    await waitOnExecutionContext(ctx);
+
+    const user = await waitForPackBalanceBelow(userId, 0.5);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.96, 8);
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
+});
+
 test("releases a realtime API key reservation when the session has no usage", async () => {
     const session = await openPaidRealtimeSession({
         name: "unused-budgeted-realtime-key",
@@ -1717,44 +1839,29 @@ test("bills partial realtime token details from aggregate remainders", async () 
     expect(telemetry.totalPrice).toBeCloseTo(expectedCharge, 8);
 });
 
-test("redacts credential query parameters from realtime referrer telemetry", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "referrer-redaction-realtime-key",
-        referrer:
-            "https://app.example/call?key=pk_secret&token=t&api_key=a&access_token=b&apikey=c&bearerToken=d&ok=1",
-    });
+test.each([
+    "https://app.example/call?key=pk_secret&token=t&api_key=a&access_token=b&apikey=c&bearerToken=d&ok=1",
+    "not a url?key=pk_secret&token=t",
+])(
+    "omits the referrer from realtime usage telemetry (%#)",
+    async (referrer) => {
+        const session = await openPaidRealtimeSession({
+            name: "referrer-redaction-realtime-key",
+            referrer,
+        });
 
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: { usage: { input_tokens: 1, output_tokens: 1 } },
-        }),
-    );
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: { usage: { input_tokens: 1, output_tokens: 1 } },
+            }),
+        );
 
-    const telemetry = await closeAndReadTelemetry(session);
-    expect(telemetry.referrerDomain).toBe("app.example");
-    expect(telemetry.referrerUrl).toBe(
-        "https://app.example/call?key=%5Bredacted%5D&token=%5Bredacted%5D&api_key=%5Bredacted%5D&access_token=%5Bredacted%5D&apikey=%5Bredacted%5D&bearerToken=%5Bredacted%5D&ok=1",
-    );
-});
-
-test("omits invalid realtime referrers instead of storing raw credential strings", async () => {
-    const session = await openPaidRealtimeSession({
-        name: "invalid-referrer-realtime-key",
-        referrer: "not a url?key=pk_secret&token=t",
-    });
-
-    session.upstream.server.send(
-        JSON.stringify({
-            type: "response.done",
-            response: { usage: { input_tokens: 1, output_tokens: 1 } },
-        }),
-    );
-
-    const telemetry = await closeAndReadTelemetry(session);
-    expect(telemetry.referrerUrl).toBeUndefined();
-    expect(telemetry.referrerDomain).toBeUndefined();
-});
+        const telemetry = await closeAndReadTelemetry(session);
+        expect(telemetry).not.toHaveProperty("referrerUrl");
+        expect(telemetry).not.toHaveProperty("referrerDomain");
+    },
+);
 
 test("includes realtime model in OpenAI-compatible model discovery", async ({
     restrictedApiKey,

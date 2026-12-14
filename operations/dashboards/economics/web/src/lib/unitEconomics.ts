@@ -159,7 +159,7 @@ export function providerEconomicsReport(data: Data, month: string) {
             month,
             vendor: usage.vendor,
             model: "All models",
-            sourceStatus: "pollen only" as const,
+            sourceStatus: "credit usage only" as const,
             allocationStatus: null,
             economicContributionUsd: null,
         };
@@ -168,7 +168,9 @@ export function providerEconomicsReport(data: Data, month: string) {
         rows.set(usage.vendor, {
             ...row,
             sourceStatus:
-                row.providerUsageUsd == null ? "pollen only" : "both sources",
+                row.providerUsageUsd == null
+                    ? "credit usage only"
+                    : "both sources",
             paidPollenUsd: (row.paidPollenUsd ?? 0) + usage.paidPollenUsd,
             questPollenUsd: (row.questPollenUsd ?? 0) + usage.questPollenUsd,
             retainedPaidUsd: (row.retainedPaidUsd ?? 0) + usage.retainedPaidUsd,
@@ -327,7 +329,7 @@ export function providerCostCheck(
     };
 }
 
-// Rows that carry provider cost no Pollen model owns.
+// Rows that carry provider cost no metered model owns.
 const RESIDUAL_STATUSES = new Set<ModelAllocationStatus>([
     "unallocated",
     "needs mapping",
@@ -414,7 +416,7 @@ export type Situation =
     | "grouped"
     | "missing breakdown"
     | "needs mapping"
-    | "no Pollen model";
+    | "no metered model";
 
 export function matchesSituation(
     row: Pick<UnitEconomicsRow, "allocationStatus" | "members">,
@@ -433,7 +435,7 @@ export function matchesSituation(
         case "missing breakdown":
         case "needs mapping":
             return row.allocationStatus === situation;
-        case "no Pollen model":
+        case "no metered model":
             return row.allocationStatus === "provider only";
     }
 }
@@ -556,7 +558,7 @@ export function unitEconomicsReport(
                 vendor: row.vendor,
                 kind: "delivery",
                 amountUsd: null,
-                message: `Pollen usage cannot yet be assigned to inference or GPU: ${row.model}.`,
+                message: `Credit usage cannot yet be assigned to inference or GPU: ${row.model}.`,
             });
         }
     }
@@ -572,14 +574,14 @@ export function unitEconomicsReport(
             )
         )
             continue;
-        const missingCosts = row.status === "pollen only";
+        const missingCosts = row.status === "credit usage only";
         blockers.push({
             month,
             vendor: row.vendor,
             kind: missingCosts ? "costs" : "usage",
             message: missingCosts
-                ? "Provider costs and cash/credit split are missing for recorded Pollen usage."
-                : `Provider costs of ${fmtUsd(row.providerUsageUsd)} are recorded, but Pollen usage is missing. Import the usage or record verified zero activity; missing usage is not zero.`,
+                ? "Provider costs and cash/credit split are missing for recorded credit usage."
+                : `Provider costs of ${fmtUsd(row.providerUsageUsd)} are recorded, but credit usage is missing. Import the usage or record verified zero activity; missing usage is not zero.`,
             amountUsd: missingCosts ? row.pollenMeterUsd : row.providerUsageUsd,
         });
     }
@@ -590,7 +592,7 @@ export function unitEconomicsReport(
             kind: "period",
             amountUsd: null,
             message:
-                "No provider costs or Pollen usage are recorded for this period. Import the records or record verified zero activity.",
+                "No provider costs or credit usage are recorded for this period. Import the records or record verified zero activity.",
         });
     }
     // A recorded-figures result includes every recorded cost. Absent usage

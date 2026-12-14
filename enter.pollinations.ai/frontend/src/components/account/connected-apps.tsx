@@ -4,17 +4,16 @@ import {
     BotIcon,
     Button,
     InlineLink,
-    Input,
     LockIcon,
     LogInIcon,
     LogOutIcon,
-    SearchIcon,
     Section,
     Surface,
     Text,
 } from "@pollinations/ui";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
+import { CatalogSearchInput } from "../catalog-search-input.tsx";
 import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
 
 type Connection = {
@@ -241,20 +240,11 @@ export function ConnectedApps() {
     return (
         <Section title="Connected apps">
             <div className="flex flex-wrap items-center gap-2">
-                <div className="catalog-search relative min-w-64 flex-1">
-                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-theme-text-muted" />
-                    <Input
-                        value={search}
-                        placeholder="Search apps…"
-                        aria-label="Search apps"
-                        autoComplete="off"
-                        className="w-full pl-9"
-                        onChange={(event) =>
-                            setSearch(event.currentTarget.value)
-                        }
-                        onBlur={() => setSearch(search.trim())}
-                    />
-                </div>
+                <CatalogSearchInput
+                    label="Search apps"
+                    value={search}
+                    onChange={setSearch}
+                />
                 <InlineLink
                     href="https://composio.dev/toolkits"
                     size="sm"

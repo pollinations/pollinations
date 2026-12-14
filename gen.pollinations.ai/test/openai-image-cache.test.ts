@@ -2,6 +2,7 @@ import {
     createExecutionContext,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
@@ -764,6 +765,7 @@ describe("OpenAI image cache", () => {
                 {
                     MEDIA: new MediaUpload(ctx, {
                         MEDIA_BUCKET: bucket,
+                        DB: env.DB,
                         MAX_FILE_SIZE: "104857600",
                     }),
                 } as unknown as CloudflareBindings,

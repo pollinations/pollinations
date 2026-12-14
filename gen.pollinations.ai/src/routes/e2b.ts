@@ -45,6 +45,7 @@ import {
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
@@ -222,10 +223,10 @@ async function readJson<T>(c: E2bContext): Promise<Partial<T>> {
 }
 
 // A failed call of our own is never the caller's fault: their key was fine.
-async function upstreamError(response: Response) {
-    const detail = (await response.text()).slice(0, 300);
+async function upstreamError(response: Response, operation = "request") {
+    await response.body?.cancel().catch(() => {});
     return new HTTPException(502, {
-        message: `E2B returned ${response.status}: ${detail}`,
+        message: `E2B ${operation} failed (${response.status})`,
     });
 }
 
@@ -328,14 +329,10 @@ async function rollbackUnpaidSandbox(
     if (hold) {
         try {
             await releaseHold(c, hold);
-        } catch (error) {
+        } catch {
             c.var.log.error(
-                "Failed to release wallet hold {holdId} for sandbox {id}: {error}",
-                {
-                    holdId: hold.id,
-                    id,
-                    error: String(error),
-                },
+                "Failed to release wallet hold {holdId} for sandbox {id}",
+                { holdId: hold.id, id },
             );
         }
     }
@@ -354,11 +351,11 @@ async function rollbackUnpaidSandbox(
         if (!removed.ok && removed.status !== 404)
             throw await upstreamError(removed);
         await capacity(c).stopped(id);
-    } catch (error) {
-        c.var.log.error(
-            "Cleanup failed after sandbox {operation} for {id}: {error}",
-            { operation, id, error: String(error) },
-        );
+    } catch {
+        c.var.log.error("Cleanup failed after sandbox {operation} for {id}", {
+            operation,
+            id,
+        });
     }
 }
 
@@ -458,10 +455,8 @@ async function charge(
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });
-    } catch (error) {
-        c.var.log.error("Sandbox lease charge failed: {error}", {
-            error: error instanceof Error ? error.message : String(error),
-        });
+    } catch {
+        c.var.log.error("Sandbox lease charge failed");
     }
     // Whatever the charge didn't settle goes back.
     if (hold) await releaseHold(c, hold);
@@ -569,7 +564,7 @@ async function extendLease(
                 `/sandboxes/${sandbox.sandboxID}/pause`,
                 { method: "POST" },
             );
-            if (!pause.ok) throw await upstreamError(pause);
+            if (!pause.ok) throw await upstreamError(pause, "pause");
         } catch (error) {
             await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
             throw error;
@@ -690,14 +685,14 @@ function noteRequestActivity(
     sandboxID: string,
 ) {
     ctx.waitUntil(
-        noteActivity(env, sandboxID).catch(async (error) => {
+        noteActivity(env, sandboxID).catch(async () => {
             await ensureConfigured({
                 level: env.LOG_LEVEL || "debug",
                 format: env.LOG_FORMAT || "text",
             });
             getLogger(["gen", "sandbox-activity"]).warn(
-                "Recording activity for sandbox {sandboxID} failed: {error}",
-                { sandboxID, error: String(error) },
+                "Recording activity for sandbox {sandboxID} failed",
+                { sandboxID },
             );
         }),
     );
@@ -734,9 +729,8 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
         },
     );
     if (!created.ok) {
-        throw new Error(
-            `Key creation returned ${created.status}: ${(await created.text()).slice(0, 300)}`,
-        );
+        await created.body?.cancel().catch(() => {});
+        throw new Error(`Key creation returned ${created.status}`);
     }
     const { key, id } = await created.json<{ key: string; id: string }>();
     // polli keeps a staging login apart from a production one.
@@ -783,12 +777,24 @@ async function requireSandboxAccess(c: E2bContext, next: Next) {
     await next();
 }
 
+// readJson and forward buffer the body into the shared isolate, so cap it.
+// The largest real body is a create with envVars; 8 MiB leaves room for a
+// full process environment even after JSON escaping.
+const sandboxBodyLimit = bodyLimit({
+    maxSize: 8 * 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Request body exceeds the 8 MiB limit",
+        });
+    },
+});
+
 // E2B's API under a Pollinations key: a caller's own, or for the keeper the
 // key that set a kept sandbox's timeout. The keeper's own renewals and pauses
 // leave the keep as it is.
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
-        .use("*", ...authenticate, requireSandboxAccess)
+        .use("*", ...authenticate, requireSandboxAccess, sandboxBodyLimit)
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)
@@ -873,14 +879,9 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             if (template) {
                 try {
                     notice = await logIn(c, created);
-                } catch (error) {
+                } catch {
                     // The sandbox still works; `polli auth login` in it logs in.
-                    c.var.log.error("Sandbox login failed: {error}", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    });
+                    c.var.log.error("Sandbox login failed");
                 }
             }
             return c.json({ ...servedByGen(c.env, created), notice }, 201);
@@ -1186,7 +1187,10 @@ export const e2bRoutes = new Hono<Env>()
         ["/sandboxes", "/v2/sandboxes"],
         actionRateLimit("sandbox-create"),
     )
-    .route("/", sandboxApi(false, edgeRateLimit, auth()));
+    .route(
+        "/",
+        sandboxApi(false, edgeRateLimit, auth({ allowSessionToken: true })),
+    );
 
 // Read again for every renewal, so deleting the key, letting it expire,
 // removing its machines permission or banning the account ends them. A keep
@@ -1503,14 +1507,14 @@ export const servePort = (
     target: { port: number; sandboxID: string },
 ) =>
     // It runs outside Hono, so nothing else turns an error into a response.
-    forwardPort(request, env, ctx, target).catch(async (error) => {
+    forwardPort(request, env, ctx, target).catch(async () => {
         await ensureConfigured({
             level: env.LOG_LEVEL || "debug",
             format: env.LOG_FORMAT || "text",
         });
         getLogger(["gen", "sandbox-port"]).error(
-            "Serving port {port} of sandbox {sandboxID} failed: {error}",
-            { ...target, error: String(error) },
+            "Serving port {port} of sandbox {sandboxID} failed",
+            target,
         );
         return portRefusal(502, "This sandbox could not be reached.");
     });
@@ -1807,7 +1811,8 @@ export async function keepSandboxes(
               ];
         const failed = responses.find((response) => !response.ok);
         if (!failed) return;
-        const why = `${failed.status} ${(await failed.text()).slice(0, 300)}`;
+        await failed.body?.cancel().catch(() => {});
+        const why = `HTTP ${failed.status}`;
         // A key that cannot pay, or may no longer run sandboxes, ends the
         // keep. Anything else is tried again next time.
         if (failed.status === 402 || failed.status === 403) {
@@ -1818,11 +1823,9 @@ export async function keepSandboxes(
     const kept = await db.select().from(sandboxKeep);
     await Promise.all(
         kept.map((row) =>
-            keep(row).catch((error) =>
-                log.error("Keeping sandbox {sandboxID} failed: {error}", {
+            keep(row).catch(() =>
+                log.error("Keeping sandbox {sandboxID} failed", {
                     sandboxID: row.sandboxId,
-                    error:
-                        error instanceof Error ? error.message : String(error),
                 }),
             ),
         ),

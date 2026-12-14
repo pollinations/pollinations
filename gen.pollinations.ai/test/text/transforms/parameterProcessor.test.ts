@@ -332,7 +332,7 @@ describe("processParameters", () => {
         "anthropic/claude-fable-5:openrouter:vertex-global",
         "anthropic/claude-fable-5.1",
         "anthropic/claude-fable-5.2",
-        "anthropic/claude-fable-5.2:anthropic",
+        "anthropic/claude-fable-5.2:aws",
     ])(
         "removes sampling while keeping the model's existing thinking behavior for %s",
         async (model) => {

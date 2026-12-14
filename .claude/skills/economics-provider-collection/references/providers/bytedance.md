@@ -25,7 +25,7 @@ Primary evidence sources:
 - Current Seedance/Seedream provider activity: use `replicate.md`.
 - Provider usage: BytePlus Console → Billing center → Cost analysis → monthly
   costs by product.
-- 2026 provider/Pollen reconciliation: https://drive.google.com/file/d/124mpTlfa0RIh3Dy1fFTaLle0hq5RVgvW/view?usp=drivesdk
+- 2026 provider/usage reconciliation: https://drive.google.com/file/d/124mpTlfa0RIh3Dy1fFTaLle0hq5RVgvW/view?usp=drivesdk
 - Contract and discount terms: https://drive.google.com/file/d/11ih6rA-gHyVByv4dFlllBKJWj3ie_LNN/view?usp=drivesdk
 - Cash: invoice, receipt, Wise, or `economics_bank_ledger`.
 

@@ -258,7 +258,7 @@ describe("registry fallback linking", () => {
         ).toEqual(["public", "owner/private", "owner/disabled"]);
     });
 
-    it("keeps a paid-only target off a primary that takes Quest Pollen", () => {
+    it("keeps a paid-only target off a primary that takes quest credit", () => {
         const anyPollen = communityEntry("owner/any", "owner", "public", null, [
             "other/paid",
             "other/free",
@@ -431,7 +431,7 @@ describe("registry fallback linking", () => {
             expect(primary.fallbackEntries).toBeUndefined();
         });
 
-        it("rejects a paid-only static target for a primary that takes Quest Pollen", () => {
+        it("rejects a paid-only static target for a primary that takes quest credit", () => {
             const anyPollen = communityEntry(
                 "owner/any",
                 "owner",
@@ -1219,7 +1219,7 @@ describe("caller-listed model chains", () => {
         ]);
     });
 
-    it("keeps configured fallbacks for a single-model request", async () => {
+    it("keeps provider routes for a key limited to the public model", async () => {
         const registry = await getGenerationModelRegistry(env);
         const entry = registry
             .visibleEntries()
@@ -1235,6 +1235,9 @@ describe("caller-listed model chains", () => {
             entry.id,
             "generate.text",
             env,
+            undefined,
+            undefined,
+            (candidate) => candidate.id === entry.id,
         );
         expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
     });

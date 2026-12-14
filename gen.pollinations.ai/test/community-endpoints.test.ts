@@ -117,6 +117,7 @@ import {
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
@@ -552,10 +553,7 @@ async function fetchGen(
 // The account API is bearer-only: the dashboard calls it with a short-lived
 // session token, signed here for the user.
 async function sessionAuthorization(userId: string): Promise<string> {
-    return `Bearer ${await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    })}`;
+    return `Bearer ${await signSessionToken(env, userId)}`;
 }
 
 async function expectCommunityChatRequest(
@@ -1767,6 +1765,9 @@ describe("community endpoint helpers", () => {
                 expect(formData.get("size")).toBe("1024x1024");
                 expect(formData.get("quality")).toBe("medium");
                 expect(formData.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(formData.get("n")).toBeNull();
 
                 return Response.json({
                     data: [{ b64_json: TEST_PNG_BASE64 }],
@@ -4014,19 +4015,24 @@ fixtureTest(
                 "private, no-store",
             );
         }
-        const { key: fundedCallerKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
+        const { key: fundedCallerKey, userId: fundedId } =
+            await createTestApiKey({
+                user: { tierBalance: 0.001, packBalance: 0 },
+            });
         const freePublicResponse = await callFreePublicModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
         });
         expect(privateModelFlags().at(-1)).toBe(false);
+        expect(await getUserBalance(db, fundedId)).toMatchObject({
+            tierBalance: 0.001,
+            packBalance: 0,
+        });
         // Its charge is known to be 0, so a key with no budget left may call
         // it; a new prompt keeps the text cache out of it.
         const { key: noBudgetKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
         const noBudgetResponse = await callFreePublicModel(
@@ -4587,25 +4593,28 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        expect(uploads).toHaveLength(4);
-        const [firstUrl, secondUrl, videoUrl, fileUrl] = uploads.map(
+        // Gen hands every inline file to Media, which stores each one once
+        // and only records it in the library again.
+        const stored = [...new Set(uploads)];
+        expect(stored).toHaveLength(4);
+        const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
             (id) => `https://media.pollinations.ai/${id}`,
         );
         expect(upstreamMediaUrls).toEqual([
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
         ]);
-        const stored = await media.get(uploads[0]);
-        expect(stored?.headers.get("content-type")).toBe("image/png");
+        const firstFile = await media.get(stored[0]);
+        expect(firstFile?.headers.get("content-type")).toBe("image/png");
         const storedBytes = Buffer.from(
-            await (stored as Response).arrayBuffer(),
+            await (firstFile as Response).arrayBuffer(),
         );
         expect(storedBytes.equals(first)).toBe(true);
         for (const [index, contentType] of [
             "video/mp4",
             "application/pdf",
         ].entries()) {
-            const response = await media.get(uploads[index + 2]);
+            const response = await media.get(stored[index + 2]);
             expect(response?.headers.get("content-type")).toBe(contentType);
             await response?.arrayBuffer();
         }
@@ -6094,6 +6103,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6103,6 +6120,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -6940,7 +6958,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");
@@ -10415,13 +10433,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",
@@ -10583,6 +10601,27 @@ fixtureTest(
         }
     },
 );
+
+it("skips a publisher's fallback unless the key may use that model", async () => {
+    const { primaryModelId, fallbackModelId } =
+        await createCommunityFallbackPair({
+            prefix: "permissions",
+        });
+    const resolve = (allowed: string[]) =>
+        resolveModelDefinition(
+            primaryModelId,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => allowed.includes(entry.id),
+        );
+    expect((await resolve([primaryModelId])).fallbackEntries).toBeUndefined();
+    const both = await resolve([primaryModelId, fallbackModelId]);
+    expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
+        fallbackModelId,
+    ]);
+});
 
 fixtureTest(
     "serves a failed community model from its fallback and bills the fallback",
@@ -10929,12 +10968,10 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
-        const response = await fetchGen(
-            new Request(
-                `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`,
-                { headers: { Authorization: `Bearer ${apiKey}` } },
-            ),
-        );
+        const url = `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`;
+        const response = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
 
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("image/png");
@@ -10946,6 +10983,33 @@ fixtureTest(
         expect(
             Array.from(new Uint8Array(await response.arrayBuffer())),
         ).toEqual(TEST_PNG_BYTES);
+
+        // The unfiltered chain remains shared, even for a keyless media URL.
+        const other = await createTestApiKey({ user: { packBalance: 1 } });
+        for (const headers of [
+            undefined,
+            { Authorization: `Bearer ${other.key}` },
+        ]) {
+            const cached = await fetchGen(url, { headers });
+            expect(cached.status).toBe(200);
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+        }
+        expect(upstreamHosts).toEqual([primaryHostname, fallbackHostname]);
+
+        // A primary-only key can neither replay the cached fallback nor call it.
+        const restricted = await createTestApiKey({
+            allowedModels: [primaryModelId],
+            user: { packBalance: 1 },
+        });
+        const failed = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${restricted.key}` },
+        });
+        expect(failed.status).toBe(502);
+        expect(upstreamHosts).toEqual([
+            primaryHostname,
+            fallbackHostname,
+            primaryHostname,
+        ]);
     },
 );
 

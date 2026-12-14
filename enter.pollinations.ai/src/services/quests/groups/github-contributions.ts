@@ -4,7 +4,7 @@ import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { graphql } from "@shared/github/client.ts";
+import { graphql, rest } from "@shared/github/client.ts";
 import { type SQL, sql } from "drizzle-orm";
 import type { QuestDefinition } from "../definitions.ts";
 import {
@@ -22,14 +22,26 @@ import {
  *
  * Amounts come only from reward-N labels, which only maintainers can add. A PR
  * merged into main earns its own label, else the bounty of the community quest
- * issue it closes, else 5. Every issue a merged PR closes earns its author 2,
+ * issue it closes, else 5. Contributors a maintainer credits as co-authors of
+ * the maintainer's merged PR earn the same. Every issue a merged PR closes
+ * earns its author 2,
  * also when they fixed it themselves.
  * Both are read from the quest issue: app submissions earn the quest's label,
  * else 5, and quest PRs merged before REWARDS_START earn the quest's label.
+ * Security reports arrive privately; once a maintainer publishes the advisory,
+ * each credited finder earns the amount for its severity.
  */
 
 const PR_REWARD = 5;
 const ISSUE_REPORT_REWARD = 2;
+// The maintainer sets an advisory's severity before publishing it. A low one
+// pays the same as a reported issue that gets fixed.
+const ADVISORY_REWARDS: Record<string, number> = {
+    low: ISSUE_REPORT_REWARD,
+    medium: 10,
+    high: 25,
+    critical: 25,
+};
 // PRs merged before this earn the old one-time first-PR reward instead. Same
 // date as REWARDS_START in apps/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
@@ -52,6 +64,10 @@ const REWARD_AMOUNTS = [1, 3, 5, 10, 15, 25, 50];
 // A GitHub user also owns the login "pollinations-ai", so the type must be Bot.
 const APP_PUBLISH_BOT = "pollinations-ai";
 const APP_PUBLISH_BRANCH = /^auto\/app-\d+-/;
+const MAINTAINER_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"];
+// Maintainers add this label to a PR whose co-authors were already paid by
+// hand, e.g. a fold-in of quest entries that were granted one by one.
+const CO_AUTHORS_PAID_LABEL = "CO-AUTHORS-PAID";
 
 // The GitHub App's GraphQL budget is 5,000 points an hour, and listing the
 // quest issues takes several queries. The catalog and every user's quest check
@@ -92,7 +108,7 @@ const HONEY_CENSUS: Survey = {
     ],
     minWrittenChars: 100,
 };
-// Buying only the smallest pack (2 Pollen) doesn't qualify for the Honey Census
+// Buying only the smallest pack (2 credits) doesn't qualify for the Honey Census
 // or pay a referral.
 export const MIN_POLLEN_BOUGHT = 2;
 
@@ -113,7 +129,7 @@ const mergedPrQuest: QuestDefinition = {
 const reportedIssueQuest: QuestDefinition = {
     id: "reported_merged_issue",
     title: "Report an issue that gets fixed",
-    description: `[Report a bug or suggest an improvement](https://github.com/${REPO}/issues/new/choose) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. App submissions do not count.`,
+    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. App submissions do not count.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each fixed issue is its own reward (github:reported_issue:N).
@@ -121,6 +137,20 @@ const reportedIssueQuest: QuestDefinition = {
     rewardAmount: ISSUE_REPORT_REWARD,
     balanceBucket: "tier",
     url: `https://github.com/${REPO}/issues/new/choose`,
+};
+
+const securityReportQuest: QuestDefinition = {
+    id: "security_report",
+    title: "Report a security vulnerability",
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical. Accept GitHub's credit on the advisory to get it.`,
+    category: CONTRIBUTION_CATEGORY,
+    scope: "perUser",
+    // Each published advisory is its own reward (github:advisory:GHSA-…).
+    repeatable: true,
+    // Severity sets the amount, so the card shows none.
+    rewardAmount: 0,
+    balanceBucket: "tier",
+    url: `https://github.com/${REPO}/security/advisories/new`,
 };
 
 const beeCensusQuest: QuestDefinition = {
@@ -232,6 +262,21 @@ type MergedPrNode = MergedPr & {
     };
 };
 
+type CoAuthoredCommitsData = {
+    repository: Record<
+        string,
+        {
+            authors: { nodes: { user: GitHubUser | null }[] };
+            associatedPullRequests: {
+                nodes: (MergedPrNode & {
+                    authorAssociation: string;
+                    baseRefName: string;
+                })[];
+            };
+        } | null
+    >;
+};
+
 type PrRewardCandidate = {
     pr: MergedPr;
     closes: number[];
@@ -250,6 +295,15 @@ type ReportedIssueNode = {
             mergedAt: string | null;
             repository: { nameWithOwner: string };
         }[];
+    };
+    timelineItems: {
+        nodes: ({
+            willCloseTarget: boolean;
+            source: {
+                mergedAt: string | null;
+                repository: { nameWithOwner: string };
+            } | null;
+        } | null)[];
     };
 };
 
@@ -316,21 +370,29 @@ query($query:String!){
 // Closing issue numbers and repositories only: their labels would cost about
 // ten times more, and the cached quest issues already carry the bounties.
 // Asking for 100 labels and closing issues costs the same 2 points as 10.
-const MERGED_PRS_QUERY = `
-query($query:String!,$after:String){
-  search(query:$query,type:ISSUE,first:100,after:$after){
-    pageInfo{ hasNextPage endCursor }
-    nodes{
-      ... on PullRequest{
+const MERGED_PR_FIELDS = `
         number title url mergedAt author{ ... on User{ databaseId } }
         labels(first:100){ nodes{ name } }
         closingIssuesReferences(first:100){
           nodes{ number repository{ nameWithOwner } }
-        }
-      }
-    }
+        }`;
+
+const MERGED_PRS_QUERY = `
+query($query:String!,$after:String){
+  search(query:$query,type:ISSUE,first:100,after:$after){
+    pageInfo{ hasNextPage endCursor }
+    nodes{ ... on PullRequest{ ${MERGED_PR_FIELDS} } }
   }
 }`;
+
+// One aliased query reads the commit authors and pull request of every commit.
+function coAuthoredCommitsQuery(shas: string[]): string {
+    const commits = shas.map(
+        (sha, index) =>
+            `c${index}:object(oid:"${sha}"){ ... on Commit{ authors(first:100){ nodes{ user{ databaseId } } } associatedPullRequests(first:1){ nodes{ authorAssociation baseRefName ${MERGED_PR_FIELDS} } } } }`,
+    );
+    return `query{ repository(owner:"${REPO_OWNER}",name:"${REPO_NAME}"){ ${commits.join(" ")} } }`;
+}
 
 const REPORTED_ISSUES_QUERY = `
 query($query:String!,$after:String){
@@ -342,6 +404,14 @@ query($query:String!,$after:String){
         labels(first:20){ nodes{ name } }
         closedByPullRequestsReferences(first:10){
           nodes{ mergedAt repository{ nameWithOwner } }
+        }
+        timelineItems(first:20,itemTypes:[CROSS_REFERENCED_EVENT]){
+          nodes{
+            ... on CrossReferencedEvent{
+              willCloseTarget
+              source{ ... on PullRequest{ mergedAt repository{ nameWithOwner } } }
+            }
+          }
         }
       }
     }
@@ -456,7 +526,7 @@ function toDerivedQuestIssue(
     const rewardAmount = labelReward(issue.labels.nodes);
     // Only the published per-merge wording on maintainer-owned quests opts in.
     const rewardPerPr =
-        ["OWNER", "MEMBER", "COLLABORATOR"].includes(issue.authorAssociation) &&
+        MAINTAINER_ASSOCIATIONS.includes(issue.authorAssociation) &&
         (body.includes(
             "**This quest can have several winners:** every merged PR",
         ) ||
@@ -609,6 +679,7 @@ export async function listQuestCards(
     return [
         questToCard(mergedPrQuest),
         questToCard(reportedIssueQuest),
+        questToCard(securityReportQuest),
         questToCard(beeCensusQuest),
         questToCard(honeyCensusQuest),
         // A quest shows on the board once it has a reward label.
@@ -637,8 +708,16 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
         ) {
             continue;
         }
+        // A manual close can win the merge race and leave the direct closer
+        // list empty; keep GitHub's closing-keyword intent.
+        const closingPullRequests = [
+            ...issue.closedByPullRequestsReferences.nodes,
+            ...issue.timelineItems.nodes.flatMap((event) =>
+                event?.willCloseTarget && event.source ? [event.source] : [],
+            ),
+        ];
         // Only a merge into this repository after the issue opened fixed it.
-        const fixed = issue.closedByPullRequestsReferences.nodes.some(
+        const fixed = closingPullRequests.some(
             (pr) =>
                 pr.mergedAt !== null &&
                 pr.repository.nameWithOwner === REPO &&
@@ -659,6 +738,51 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
     return proposals;
 }
 
+type PublishedAdvisory = {
+    ghsa_id: string;
+    summary: string;
+    html_url: string;
+    severity: string | null;
+    credits_detailed:
+        | { user: { id: number } | null; type: string; state: string }[]
+        | null;
+};
+
+// Published advisories are public: the app token reads them with metadata
+// access only, which GitHub does not document, so a failed read skips only
+// these until the next check. Rejected, duplicate and withdrawn ones are not
+// listed.
+// ponytail: newest 100; page when the repository has more.
+async function advisoryProposals(token: string, user: QuestUser) {
+    if (user.githubId === null) return [];
+    const advisories = await rest<PublishedAdvisory[]>(
+        token,
+        `/repos/${REPO}/security-advisories?state=published&per_page=100`,
+    );
+    return advisories.flatMap((advisory) => {
+        const rewardAmount = ADVISORY_REWARDS[advisory.severity ?? ""];
+        const credited = advisory.credits_detailed?.some(
+            (credit) =>
+                credit.user?.id === user.githubId &&
+                credit.state === "accepted" &&
+                (credit.type === "finder" || credit.type === "reporter"),
+        );
+        if (!rewardAmount || !credited) return [];
+        return [
+            {
+                quest: {
+                    ...securityReportQuest,
+                    id: `github:advisory:${advisory.ghsa_id}`,
+                    title: `Security report ${advisory.ghsa_id}: ${advisory.summary}`,
+                    url: advisory.html_url,
+                    rewardAmount,
+                },
+                userId: user.id,
+            },
+        ];
+    });
+}
+
 // ponytail: search returns at most 1,000 PRs. They come newest first, so only
 // PRs nobody checked for a long time can fall off; page by date if that bites.
 async function mergedPrsSinceStart(
@@ -672,6 +796,55 @@ async function mergedPrsSinceStart(
         `repo:${REPO} is:pr is:merged base:main author:${user.githubUsername} merged:>=${REWARDS_START} sort:created-desc`,
     );
     return prs.filter((pr) => pr.author?.databaseId === user.githubId);
+}
+
+// Maintainers re-land or finish contributors' work and credit them with a
+// Co-authored-by trailer. Commit search finds those commits on main;
+// its `co-author:` qualifier is undocumented, and an unknown qualifier matches
+// nothing. GitHub's parsed commit authors then confirm the GitHub id, as for
+// app-publish PRs. App-publish bot PRs have no User author and pay via quests.
+// The newest 100 commits; a commit can predate the merge of its PR, so the PR's
+// merge date decides. A failed search skips only these until the next check.
+// ponytail: one page; page if anyone gets close.
+async function coAuthoredPrs(
+    token: string,
+    user: QuestUser,
+): Promise<MergedPrNode[]> {
+    const githubId = user.githubId;
+    if (!user.githubUsername || githubId === null) return [];
+    const search = `repo:${REPO} co-author:${user.githubUsername}`;
+    const { items } = await rest<{ items: { sha: string }[] }>(
+        token,
+        `/search/commits?sort=committer-date&order=desc&per_page=100&q=${encodeURIComponent(search)}`,
+    );
+    if (items.length === 0) return [];
+    const data = await graphql<CoAuthoredCommitsData>(
+        token,
+        coAuthoredCommitsQuery(items.map(({ sha }) => sha)),
+        {},
+    );
+    return items.flatMap((_, index) => {
+        const commit = data.repository[`c${index}`];
+        const pr = commit?.associatedPullRequests.nodes[0];
+        if (!commit || !pr?.mergedAt) return [];
+        const credited = githubIds(
+            commit.authors.nodes.map((author) => author.user),
+        ).includes(githubId);
+        const byMaintainer =
+            MAINTAINER_ASSOCIATIONS.includes(pr.authorAssociation) &&
+            typeof pr.author?.databaseId === "number" &&
+            pr.author.databaseId !== githubId;
+        const paidByHand = pr.labels.nodes.some(
+            ({ name }) => name === CO_AUTHORS_PAID_LABEL,
+        );
+        return credited &&
+            byMaintainer &&
+            !paidByHand &&
+            pr.mergedAt >= REWARDS_START &&
+            pr.baseRefName === "main"
+            ? [pr]
+            : [];
+    });
 }
 
 // The old one-time reward for a first merged PR.
@@ -724,14 +897,16 @@ function writtenAnswerLength(body: string, survey: Survey): number {
     return length;
 }
 
-// Pollen bought in total: Stripe checkouts, paid auto top-ups, and Polar
+// Total credit purchased: Stripe checkouts, paid auto top-ups, and Polar
 // orders from before Stripe. `userId` is a value or an outer query's column.
+// `+status` keeps SQLite on the user_id index; the status index reads every
+// paid top-up for each user (up to 280k rows per referral check).
 export function pollenBoughtSql(userId: string | SQL): SQL {
     return sql`(
             (SELECT COALESCE(SUM(pollen_credited), 0) FROM stripe_checkout_credits
              WHERE user_id = ${userId})
           + (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_auto_top_up_attempt
-             WHERE user_id = ${userId} AND status = 'paid')
+             WHERE user_id = ${userId} AND +status = 'paid')
           + (SELECT COALESCE(SUM(pollen_credited), 0) FROM polar_checkout_credits
              WHERE user_id = ${userId}))`;
 }
@@ -768,15 +943,25 @@ export async function evaluateUser(
     const [
         issues,
         mergedPrs,
+        coAuthored,
         mergedPr,
         reportedIssues,
+        advisories,
         beeCensus,
         honeyCensus,
     ] = await Promise.all([
         cachedQuestIssues(ctx.env),
         mergedPrsSinceStart(token, user),
+        coAuthoredPrs(token, user).catch((error) => {
+            log.warn("Co-author commit search failed: {error}", { error });
+            return [];
+        }),
         hasMergedPr(token, user),
         reportedIssueProposals(token, user),
+        advisoryProposals(token, user).catch((error) => {
+            log.warn("Security advisory read failed: {error}", { error });
+            return [];
+        }),
         answeredSurvey(token, user, BEE_CENSUS),
         pollenBought(ctx.db, user.id).then(
             (bought) =>
@@ -824,7 +1009,7 @@ export async function evaluateUser(
             userId: user.id,
         }));
     const candidates: PrRewardCandidate[] = [
-        ...mergedPrs.map((pr) => ({
+        ...[...mergedPrs, ...coAuthored].map((pr) => ({
             pr,
             closes: pr.closingIssuesReferences.nodes
                 .filter((issue) => issue.repository.nameWithOwner === REPO)
@@ -914,6 +1099,7 @@ export async function evaluateUser(
             ...issueProposals,
             ...prProposals,
             ...reportedIssues,
+            ...advisories,
             ...(mergedPr ? [{ quest: mergedPrQuest, userId: user.id }] : []),
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus

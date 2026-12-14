@@ -147,7 +147,7 @@ const imageParamsSchema = {
         .optional()
         .describe("Image size as WIDTHxHEIGHT, for example 1024x1024"),
     quality: z
-        .enum(["standard", "hd", "low", "medium", "high"])
+        .enum(["standard", "hd", "low", "medium", "high", "auto"])
         .optional()
         .describe("Image quality"),
     user: z.string().optional().describe("End-user identifier"),
@@ -182,7 +182,13 @@ const videoParamsSchema = {
         .string()
         .optional()
         .describe("Video model (default: veo). Use listModels with type=video"),
-    duration: z.number().optional().describe("Video duration in seconds"),
+    duration: z
+        .number()
+        .int()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe("Video duration in seconds"),
     aspectRatio: z
         .string()
         .optional()

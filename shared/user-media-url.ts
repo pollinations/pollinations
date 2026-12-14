@@ -5,7 +5,8 @@ export type UserMediaUrlValidation =
 const BLOCKED_HOSTNAMES = /^localhost$/i;
 
 function isBlockedUserMediaHost(hostname: string): boolean {
-    const host = hostname.replace(/^\[|\]$/g, "");
+    // DNS ignores trailing dots, so "localhost." is still localhost.
+    const host = hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
     const normalized = host.toLowerCase();
     if (
         BLOCKED_HOSTNAMES.test(normalized) ||

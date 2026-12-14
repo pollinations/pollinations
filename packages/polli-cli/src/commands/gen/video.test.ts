@@ -14,6 +14,54 @@ afterEach(() => {
 });
 
 describe("gen video request", () => {
+    it("rejects an empty --output before fetching", async () => {
+        setKeyOverride("sk_test");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--output", ""], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("empty output path");
+    });
+
+    it.each([
+        [[], null],
+        [["--audio"], "true"],
+        [["--no-audio"], "false"],
+    ] as const)(
+        "preserves the requested audio setting %j",
+        async (flags, audio) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-video-audio-"));
+            setKeyOverride("sk_test");
+            const fetch = vi.fn(
+                async (_url: string) => new Response(new Uint8Array([1])),
+            );
+            vi.stubGlobal("fetch", fetch);
+            try {
+                await createVideoCommand().parseAsync(
+                    ["waves", "--output", join(folder, "clip.mp4"), ...flags],
+                    { from: "user" },
+                );
+                expect(fetch).toHaveBeenCalledTimes(1);
+                expect(
+                    new URL(fetch.mock.calls[0][0]).searchParams.get("audio"),
+                ).toBe(audio);
+            } finally {
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
+
     it("sends --aspect-ratio without a default size and joins --image frames", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-video-test-"));
         process.chdir(folder);
@@ -42,6 +90,192 @@ describe("gen video request", () => {
             expect(params.get("image")).toBe(
                 "https://example.com/start.png|https://example.com/end.png",
             );
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+});
+
+describe("gen video duration", () => {
+    const veo = {
+        name: "google/veo-3.1-fast",
+        min_duration: 4,
+        max_duration: 8,
+        allowed_durations: [4, 6, 8],
+        pricing: { currency: "pollen" },
+    };
+    const happywan = {
+        name: "alibaba/happywan",
+        min_duration: 2,
+        max_duration: 15,
+        pricing: { currency: "pollen" },
+    };
+
+    const captureErrors = () => {
+        const lines: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            lines.push(String(value));
+            return true;
+        });
+        return lines;
+    };
+
+    // The catalog comes back first, anything else is the generation request.
+    const stubCatalog = (models: unknown[]) => {
+        const requests: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+            requests.push(url);
+            if (url.includes("/image/models"))
+                return new Response(JSON.stringify(models));
+            return new Response(new Uint8Array([1, 2, 3]));
+        });
+        return requests;
+    };
+
+    it("rejects a duration outside the API schema before any request", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--duration", "999"], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain(
+            "--duration must be an integer between 1 and 120",
+        );
+    });
+
+    it("rejects a fractional duration before any request", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createVideoCommand().parseAsync(["waves", "--duration", "3.5"], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain(
+            "--duration must be an integer between 1 and 120",
+        );
+    });
+
+    it("--estimate refuses a duration outside the model's allowed values", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const requests = stubCatalog([veo]);
+
+        await expect(
+            createVideoCommand().parseAsync(
+                ["waves", "--duration", "5", "--estimate"],
+                { from: "user" },
+            ),
+        ).rejects.toThrow();
+
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toContain("/image/models");
+        expect(errors.join("")).toContain(
+            "--duration 5 is not one of google/veo-3.1-fast's allowed values: 4, 6, 8",
+        );
+    });
+
+    it("--estimate refuses a duration below the model's minimum", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        stubCatalog([happywan]);
+
+        await expect(
+            createVideoCommand().parseAsync(
+                [
+                    "waves",
+                    "--model",
+                    "alibaba/happywan",
+                    "--duration",
+                    "1",
+                    "--estimate",
+                ],
+                { from: "user" },
+            ),
+        ).rejects.toThrow();
+
+        expect(errors.join("")).toContain(
+            "--duration 1 is below alibaba/happywan's minimum of 2",
+        );
+    });
+
+    it("--estimate refuses a duration above the model's maximum", async () => {
+        setKeyOverride("sk_test");
+        const errors = captureErrors();
+        const requests = stubCatalog([happywan]);
+
+        await expect(
+            createVideoCommand().parseAsync(
+                [
+                    "waves",
+                    "--model",
+                    "alibaba/happywan",
+                    "--duration",
+                    "99",
+                    "--estimate",
+                ],
+                { from: "user" },
+            ),
+        ).rejects.toThrow();
+
+        // Only the catalog was read: no price is printed for a doomed request.
+        expect(requests).toHaveLength(1);
+        expect(errors.join("")).toContain(
+            "--duration 99 is above alibaba/happywan's maximum of 15",
+        );
+    });
+
+    it("sends a duration the model accepts without a catalog lookup", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-video-duration-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        const requests = stubCatalog([veo]);
+        try {
+            await createVideoCommand().parseAsync(
+                ["waves", "--duration", "6"],
+                { from: "user" },
+            );
+            // One request, straight to generation: no per-model check in CLI.
+            expect(requests).toHaveLength(1);
+            expect(requests[0]).toContain("/video/");
+            expect(
+                new URLSearchParams(requests[0].split("?")[1]).get("duration"),
+            ).toBe("6");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
+    it("leaves per-model duration validation to the API on generation", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-video-duration-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        const requests = stubCatalog([veo]);
+        try {
+            // 5 s is outside veo's allowed set; the CLI sends it unchanged.
+            await createVideoCommand().parseAsync(
+                ["waves", "--duration", "5"],
+                { from: "user" },
+            );
+            expect(requests).toHaveLength(1);
+            expect(requests[0]).toContain("/video/");
+            expect(
+                new URLSearchParams(requests[0].split("?")[1]).get("duration"),
+            ).toBe("5");
         } finally {
             process.chdir(originalCwd);
             rmSync(folder, { recursive: true });

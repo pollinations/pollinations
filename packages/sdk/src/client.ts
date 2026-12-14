@@ -264,7 +264,13 @@ function parseChatStreamData(data: string): ChatStreamChunk {
         !parsed ||
         typeof parsed !== "object" ||
         !("choices" in parsed) ||
-        !Array.isArray((parsed as { choices: unknown }).choices)
+        !Array.isArray(parsed.choices) ||
+        parsed.choices.some(
+            (choice: unknown) =>
+                choice === null ||
+                typeof choice !== "object" ||
+                Array.isArray(choice),
+        )
     ) {
         throw new PollinationsError(
             "Invalid chat completion stream event",

@@ -12,6 +12,7 @@ import {
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { z } from "zod";
 import { normalizeSeed, parseBooleanLike, SENTINEL_SEED } from "@/util.ts";
+import { DATA_URI_PATTERN } from "../userImage.ts";
 import { getDefaultSideLength } from "./models.js";
 
 const allowedModels = Object.keys(IMAGE_SERVICES) as [
@@ -67,9 +68,6 @@ const referenceUrl = z.string().superRefine((value, ctx) => {
 });
 
 const referenceUrls = z.preprocess(parseReferenceUrls, z.array(referenceUrl));
-
-const DATA_URI_PATTERN =
-    /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
 
 function isValidImageInput(value: string): boolean {
     if (DATA_URI_PATTERN.test(value)) return true;
@@ -312,6 +310,17 @@ export const ImageParamsSchema = z
                 code: z.ZodIssueCode.custom,
                 path: ["image"],
                 message: `${data.model} supports at most ${definition.maxReferenceImages} reference image${definition.maxReferenceImages === 1 ? "" : "s"}.`,
+            });
+        }
+        const audioLimit = definition.maxReferenceAudios;
+        if (
+            audioLimit !== undefined &&
+            (data.reference_audios?.length ?? 0) > audioLimit
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["reference_audios"],
+                message: `${data.model} supports at most ${audioLimit} reference audio clip${audioLimit === 1 ? "" : "s"}.`,
             });
         }
         const references = [

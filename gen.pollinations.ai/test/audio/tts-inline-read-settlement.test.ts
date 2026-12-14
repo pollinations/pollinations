@@ -68,10 +68,11 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
         });
 
         it("returns a clean 502 on a malformed body", async () => {
-            mockFetch(() =>
-                new Response("not-json{{", {
-                    headers: { "content-type": "application/json" },
-                }),
+            mockFetch(
+                () =>
+                    new Response("not-json{{", {
+                        headers: { "content-type": "application/json" },
+                    }),
             );
             const error = (await catchError(() =>
                 generateLyria3Clip(opts()),
@@ -84,13 +85,14 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
         });
 
         it("rejects an oversized interaction body by the declared length", async () => {
-            mockFetch(() =>
-                new Response("{}", {
-                    headers: {
-                        "content-type": "application/json",
-                        "content-length": String(64 * 1024 * 1024 + 1),
-                    },
-                }),
+            mockFetch(
+                () =>
+                    new Response("{}", {
+                        headers: {
+                            "content-type": "application/json",
+                            "content-length": String(64 * 1024 * 1024 + 1),
+                        },
+                    }),
             );
             const error = (await catchError(() =>
                 generateLyria3Clip(opts()),
@@ -130,10 +132,11 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
         });
 
         it("settles the input characters on a malformed body", async () => {
-            mockFetch(() =>
-                new Response("garbage{{", {
-                    headers: { "content-type": "application/json" },
-                }),
+            mockFetch(
+                () =>
+                    new Response("garbage{{", {
+                        headers: { "content-type": "application/json" },
+                    }),
             );
             const error = (await catchError(() =>
                 generateQwenTts(opts()),
@@ -175,7 +178,9 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
             mockFetch((url) =>
                 url.includes("dashscope")
                     ? Response.json({
-                          output: { audio: { url: "https://artifact.example/a.wav" } },
+                          output: {
+                              audio: { url: "https://artifact.example/a.wav" },
+                          },
                           usage: { characters: 7 },
                       })
                     : new Response(new Uint8Array([1, 2, 3])),
@@ -206,7 +211,9 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
                 throw new Error("unexpected " + url);
             });
             vi.useFakeTimers();
-            const settled = catchError(() => generateStableAudio3Medium(opts()));
+            const settled = catchError(() =>
+                generateStableAudio3Medium(opts()),
+            );
             await vi.advanceTimersByTimeAsync(5_100);
             const error = (await settled) as UpstreamError;
             expect(error).toBeInstanceOf(UpstreamError);
@@ -235,7 +242,9 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
                 return new Response("gone", { status: 503 });
             });
             vi.useFakeTimers();
-            const settled = catchError(() => generateStableAudio3Medium(opts()));
+            const settled = catchError(() =>
+                generateStableAudio3Medium(opts()),
+            );
             await vi.advanceTimersByTimeAsync(5_100);
             const error = (await settled) as UpstreamError;
             expect(error).toBeInstanceOf(UpstreamError);
@@ -277,19 +286,18 @@ describe("TTS inline reads and post-paid settlement (issue 190)", () => {
         });
 
         it("gives the paid submit fetch a deadline", async () => {
-            const fetchMock = mockFetch(() =>
-                Response.json({ id: "job-1" }),
-            );
+            const fetchMock = mockFetch(() => Response.json({ id: "job-1" }));
             await generateStableAudio3Large(opts()).catch(() => {});
             const init = fetchMock.mock.calls[0]?.[1];
             expect(init?.signal).toBeInstanceOf(AbortSignal);
         });
 
         it("returns a clean 502 on a malformed submission body", async () => {
-            mockFetch(() =>
-                new Response("nope{{", {
-                    headers: { "content-type": "application/json" },
-                }),
+            mockFetch(
+                () =>
+                    new Response("nope{{", {
+                        headers: { "content-type": "application/json" },
+                    }),
             );
             const error = (await catchError(() =>
                 generateStableAudio3Large(opts()),

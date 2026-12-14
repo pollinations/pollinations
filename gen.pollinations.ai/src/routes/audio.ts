@@ -3443,10 +3443,7 @@ export async function generateStableAudio3Medium(opts: {
 
     let fileResponse: Response;
     try {
-        fileResponse = await ensureUpstreamOk(
-            await fetch(audioUrl),
-            audioUrl,
-        );
+        fileResponse = await ensureUpstreamOk(await fetch(audioUrl), audioUrl);
     } catch (error) {
         // The generation completed and fal billed it — only the artifact
         // download failed. Re-throw with the flat receipt attached.
@@ -3595,7 +3592,8 @@ export async function generateStableAudio3Large(opts: {
         submission = JSON.parse(submitText) as { id?: string };
     } catch {
         throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: "Stable Audio 3 Large returned invalid JSON for the submission.",
+            message:
+                "Stable Audio 3 Large returned invalid JSON for the submission.",
         });
     }
     const { id } = submission;

@@ -57,6 +57,7 @@ import type {
     SitesResponse,
     TextGenerateOptions,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionResponse,
     TranscriptionVerboseResponse,
     UploadOptions,
@@ -377,6 +378,10 @@ export async function getModels(kind?: ModelKind): Promise<ModelInfo[]> {
  */
 export async function transcribe(
     audio: ArrayBuffer | Blob,
+    options: TranscribeOptions & { responseFormat: "diarized_json" },
+): Promise<TranscriptionDiarizedResponse>;
+export async function transcribe(
+    audio: ArrayBuffer | Blob,
     options: TranscribeOptions & { responseFormat: "verbose_json" },
 ): Promise<TranscriptionVerboseResponse>;
 export async function transcribe(
@@ -386,8 +391,8 @@ export async function transcribe(
 export async function transcribe(
     audio: ArrayBuffer | Blob,
     options?: TranscribeOptions,
-): Promise<TranscriptionResponse | TranscriptionVerboseResponse> {
-    return getClient().transcribe(audio, options as TranscribeOptions);
+): Promise<TranscriptionResponse> {
+    return getClient().transcribe(audio, options);
 }
 
 // ============================================================================

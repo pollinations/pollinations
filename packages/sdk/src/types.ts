@@ -623,7 +623,8 @@ export type TranscriptionResponseFormat =
     | "text"
     | "verbose_json"
     | "srt"
-    | "vtt";
+    | "vtt"
+    | "diarized_json";
 
 /** Options for speech-to-text transcription */
 export interface TranscribeOptions extends RequestOptions {
@@ -633,6 +634,8 @@ export interface TranscribeOptions extends RequestOptions {
     language?: string;
     /** Response format (default: 'json') */
     responseFormat?: TranscriptionResponseFormat;
+    /** Optional positive integer speaker count hint for diarized_json */
+    speakersExpected?: number;
     /** Optional prompt to guide transcription style */
     prompt?: string;
     /** Temperature 0-1 for sampling */
@@ -643,6 +646,33 @@ export interface TranscribeOptions extends RequestOptions {
 export interface TranscriptionResponse {
     /** Transcribed text */
     text: string;
+}
+
+/** Transcription response with speaker-labelled segments. */
+export interface TranscriptionDiarizedResponse extends TranscriptionResponse {
+    task: "transcribe";
+    /** Duration of the input audio in seconds. */
+    duration: number;
+    usage:
+        | { type: "duration"; seconds: number }
+        | {
+              type: "tokens";
+              input_tokens: number;
+              input_token_details: {
+                  audio_tokens: number;
+                  text_tokens: number;
+              };
+              output_tokens: number;
+              total_tokens: number;
+          };
+    segments: Array<{
+        type: "transcript.text.segment";
+        id: string;
+        speaker: string;
+        text: string;
+        start: number;
+        end: number;
+    }>;
 }
 
 /** Verbose transcription response with word/segment details */

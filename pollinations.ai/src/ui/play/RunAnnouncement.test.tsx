@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { RunAnnouncement } from "./RunAnnouncement";
 
 describe("Playground run announcements", () => {
-    const idle = { busyLabel: null, error: null, hasResult: false };
+    const idle = { busyLabel: null, hasResult: false };
 
     it("keeps a polite atomic announcement region mounted even before a run", () => {
         expect(renderToStaticMarkup(<RunAnnouncement {...idle} />)).toContain(
@@ -11,7 +11,7 @@ describe("Playground run announcements", () => {
         );
     });
 
-    it("announces progress, the result, and errors without reading the result itself", () => {
+    it("announces progress and completion without reading the result itself", () => {
         expect(
             renderToStaticMarkup(
                 <RunAnnouncement {...idle} busyLabel="Transcribing…" />,
@@ -20,14 +20,5 @@ describe("Playground run announcements", () => {
         expect(
             renderToStaticMarkup(<RunAnnouncement {...idle} hasResult />),
         ).toContain("Result ready.");
-        const failed = renderToStaticMarkup(
-            <RunAnnouncement
-                {...idle}
-                error="Provider unavailable"
-                hasResult
-            />,
-        );
-        expect(failed).toContain("Provider unavailable");
-        expect(failed).not.toContain("Result ready.");
     });
 });

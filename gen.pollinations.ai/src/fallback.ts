@@ -42,8 +42,9 @@ export function attachFallbackTarget<T extends object>(
  * Non-5xx upstream statuses that make a request move on to the model's next
  * fallback target. Every upstream 5xx retries without needing to be listed.
  *
- * 400 and 422 are left out on purpose: those are caller errors and retrying
- * them elsewhere cannot succeed. 401/402/403/404 are included because they mean
+ * 400 and 422 normally stop the chain. Internal routes can differ in which
+ * parameters they accept, so the loop handles their 400s separately.
+ * 401/402/403/404 are included because they mean
  * the primary's credentials or upstream model are broken, which the fallback may
  * survive.
  */
@@ -226,16 +227,13 @@ export function isRetryableFallbackError(error: unknown): boolean {
     return !firstContentPolicyMessage(upstreamFailureText(failure));
 }
 
-/**
- * A fallback route's 400 after an earlier route broke. The model the caller
- * asked for never judged the request, so the 400 only says this route rejects
- * it: routes differ in the parameters they accept, and the next may serve it.
- */
+/** Exclude local 400s (including billed token limits) and reclassified refusals. */
 function isRouteRejection(error: unknown): boolean {
     if (!(error instanceof Error)) return false;
     const failure = error as UpstreamFailure;
     return (
-        upstreamStatus(failure) === 400 &&
+        failure.upstreamStatus === 400 &&
+        failure.status === 400 &&
         !firstContentPolicyMessage(upstreamFailureText(failure))
     );
 }
@@ -444,16 +442,17 @@ export async function withModelFallback<
             });
             return { result, candidate, index };
         } catch (error) {
-            // Only a model that broke before this one lets a 400 move on.
-            const afterBrokenRoute = failure !== undefined;
+            const retry =
+                shouldFallback(error, candidate) ||
+                (failure !== undefined &&
+                    candidate.definition?.fallbackOnly === true &&
+                    isRouteRejection(error));
             failure = {
                 candidate,
                 error,
                 startedAt,
                 endedAt: new Date(),
-                settled:
-                    !shouldFallback(error, candidate) &&
-                    !(afterBrokenRoute && isRouteRejection(error)),
+                settled: !retry,
             };
             attempts?.push(failure);
             if (failure.settled) throw error;

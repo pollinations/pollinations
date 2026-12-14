@@ -39,6 +39,19 @@ describe("Tooltip", () => {
         ).toBe(-24);
     });
 
+    it("keeps a popup inside a card near its right and bottom edges", () => {
+        const card = { left: 100, right: 500, top: 50, bottom: 300 };
+        const position = getTooltipPosition(
+            { top: 245, bottom: 265, left: 405, width: 56 },
+            { width: 288, height: 72 },
+            { width: 800, height: 600 },
+            "start",
+            true,
+            card,
+        );
+        expect(position).toEqual({ left: 200, top: 169 });
+    });
+
     it("flips above the trigger when the popup would extend below the viewport", () => {
         const trigger = { top: 550, bottom: 582, left: 100, width: 32 };
         const position = getTooltipPosition(

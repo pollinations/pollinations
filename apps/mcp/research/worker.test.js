@@ -1006,6 +1006,10 @@ test("missing full page and action API errors are not successful empty responses
     const c = await client(t);
     for (const [body, message] of [
         [{ query: { pages: [{ missing: true }] } }, /page not found/],
+        [
+            { query: { pages: [{ title: "Wikipedia:", invalid: true }] } },
+            /Invalid Wikipedia page title/,
+        ],
         [{ error: { info: "Please wait." } }, /Please wait/],
     ]) {
         mock.method(globalThis, "fetch", async () => Response.json(body));

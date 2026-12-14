@@ -29,6 +29,10 @@ export function ingestMultipartInputs(limits: {
         // recorded like any other invalid request.
         if ("error" in result) {
             c.set("inputError", result.error);
+            // Keeps the requested model for the refusal's attribution.
+            const form = new FormData();
+            if (result.error.model) form.set("model", result.error.model);
+            c.set("formData", form);
             return next();
         }
         const form = new FormData();

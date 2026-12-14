@@ -532,7 +532,7 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         limits: { fileFields: string[]; maxFiles: number; maxFileSize: number },
     ): Promise<
         | { parts: IngestedPart[] }
-        | { error: { status: 400 | 413; message: string } }
+        | { error: { status: 400 | 413; message: string; model?: string } }
     > {
         const bucket = this.env.MEDIA_BUCKET;
         try {
@@ -601,13 +601,19 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
                 ),
             };
         } catch (error) {
-            if (error instanceof Error && "status" in error)
+            if (error instanceof Error && "status" in error) {
+                // Gen attributes the refusal to the requested model.
+                const model = (
+                    error as { fields?: { name: string; value: string }[] }
+                ).fields?.find((field) => field.name === "model")?.value;
                 return {
                     error: {
                         status: error.status as 400 | 413,
                         message: error.message,
+                        ...(model && { model }),
                     },
                 };
+            }
             throw error;
         }
     }

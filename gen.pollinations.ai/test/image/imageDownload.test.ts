@@ -165,6 +165,22 @@ describe("downloadUserImage", () => {
         const failed = await downloadUserImage(imageUrl).catch((e) => e);
         expect(failed).toMatchObject({ status: 502 });
         expect(failed.message).not.toContain("i_");
+        // The connection drops after the headers, or before them.
+        fetchMock.mockResolvedValueOnce(
+            new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new Uint8Array([137, 80, 78, 71]));
+                        controller.error(
+                            new TypeError("Network connection lost"),
+                        );
+                    },
+                }),
+            ),
+        );
+        const cut = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(cut).toMatchObject({ status: 502 });
+        expect(cut.message).not.toContain("i_");
         fetchMock.mockRejectedValueOnce(
             new TypeError("Network connection lost"),
         );

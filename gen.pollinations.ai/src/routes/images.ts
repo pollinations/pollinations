@@ -4,7 +4,6 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
-import { createHash } from "node:crypto";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
@@ -34,6 +33,7 @@ import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
+import { inlineImageIdentity } from "@/userImage.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
 
 /** The most reference images any image model takes in one edit. */
@@ -291,26 +291,6 @@ type EditInput = Omit<
     Awaited<ReturnType<typeof parseEditInput>>,
     "response_format"
 >;
-
-/** Names a base64 data URI by its content, as Media names a stored upload. */
-function inlineImageIdentity(url: string) {
-    const match = /^data:([\w.+-]+\/[\w.+-]+);base64,/i.exec(url);
-    if (!match) return;
-    // Only what atob decodes may share a key: a hit skips decoding, so a
-    // malformed copy of an image must not reach the image's result.
-    const data = url.slice(match[0].length).replace(/[\t\n\f\r ]+/g, "");
-    if (
-        !/^[A-Za-z0-9+/]*={0,2}$/.test(data) ||
-        data.length % 4 === 1 ||
-        (data.endsWith("=") && data.length % 4 !== 0)
-    )
-        return;
-    const hash = createHash("sha256");
-    // Whole 4-character groups decode alone, so the image is never copied whole.
-    for (let at = 0; at < data.length; at += 64 * 1024)
-        hash.update(Buffer.from(data.slice(at, at + 64 * 1024), "base64"));
-    return { sha256: hash.digest("hex"), contentType: match[1].toLowerCase() };
-}
 
 /**
  * Build the JSON edits body the coordinator replays. Every entry point

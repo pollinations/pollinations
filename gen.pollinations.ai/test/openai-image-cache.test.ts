@@ -375,6 +375,27 @@ describe("OpenAI image cache", () => {
             }),
         );
         expect(keys[0]).not.toBe(keys[1]);
+
+        // The key follows the decoder: a parameter it ignores shares the
+        // entry; a prefix it refuses does not.
+        const [charset, upper] = await Promise.all(
+            [
+                valid.replace(";base64", ";charset=utf-8;base64"),
+                valid.replace("data:", "DATA:"),
+            ].map(async (image) => {
+                const response = await app.fetch(
+                    new Request("https://gen.pollinations.ai/v1/images/edits", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ prompt: "make it blue", image }),
+                    }),
+                    env,
+                );
+                return (await response.json<{ identity: string }>()).identity;
+            }),
+        );
+        expect(charset).toBe(keys[1]);
+        expect(upper).not.toBe(keys[1]);
     });
 
     it.each(["json", "multipart"])(

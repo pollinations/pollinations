@@ -4484,6 +4484,29 @@ test("image backend validation errors return client-facing 400", async ({
     await waitEmptyBody400();
 });
 
+test("a refused image edit is attributed to the requested model", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    const form = new FormData();
+    form.set("model", "bytedance/seedream-4.0");
+    form.set("prompt", new Blob(["make it blue"]), "prompt.txt");
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: { authorization: `Bearer ${paidApiKey}` },
+        body: form,
+    });
+
+    expect(response.status).toBe(400);
+    await wait();
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        responseStatus: 400,
+        modelRequested: "bytedance/seedream-4.0",
+    });
+});
+
 test("malformed image edit multipart bodies return tracked 400", async ({
     paidApiKey,
     mocks,

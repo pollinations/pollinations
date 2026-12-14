@@ -4249,6 +4249,31 @@ describe("media.pollinations.ai", () => {
             });
         });
 
+        it("counts a field as RPC serializes it", async () => {
+            // One character outside Latin-1 doubles the whole string's size.
+            const form = new FormData();
+            form.append("prompt", `${"A".repeat(16 * 1024 * 1024)}€`);
+            expect(await ingest(form)).toEqual({
+                error: {
+                    status: 413,
+                    message: "Multipart fields are too large",
+                },
+            });
+        });
+
+        it("returns the requested model with a refusal", async () => {
+            const form = new FormData();
+            form.append("model", "bytedance/seedream-4.0");
+            form.append("prompt", pngFile("prompt.png", variant(9)));
+            expect(await ingest(form)).toEqual({
+                error: {
+                    status: 400,
+                    message: "Field prompt cannot be a file",
+                    model: "bytedance/seedream-4.0",
+                },
+            });
+        });
+
         it("refuses fields too large to return over RPC", async () => {
             const image = `data:image/png;base64,${"A".repeat(17 * 1024 * 1024)}`;
             const form = new FormData();

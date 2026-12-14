@@ -17,6 +17,7 @@ import {
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import {
+    appKeyIdOf,
     isPrepaidKey,
     parseMetadata,
     signInApp,
@@ -2170,17 +2171,12 @@ export const accountRoutes = new Hono<Env>()
                 pollenBudget,
                 // A child key can't spend what its creator can't.
                 questPollenOnly:
-                    questPollenOnly ||
-                    (c.var.auth.apiKey?.questPollenOnly ?? false),
+                    questPollenOnly || (callerKey?.questPollenOnly ?? false),
                 accountPermissions,
                 metadata,
                 defaultCreatedVia: createdVia,
-                createdByApiKeyId: c.var.auth.apiKey?.id,
-                originAppKeyId:
-                    c.var.auth.apiKey?.byopClientKeyId ??
-                    (c.var.auth.apiKey?.metadata?.originAppKeyId as
-                        | string
-                        | undefined),
+                createdByApiKeyId: callerKey?.id,
+                originAppKeyId: appKeyIdOf(callerKey),
                 signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.

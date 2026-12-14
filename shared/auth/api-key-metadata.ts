@@ -40,6 +40,20 @@ export function signInApp(
     return app && !OWNER_APP_KEY_IDS.includes(app) ? app : undefined;
 }
 
+/** The app a key was created for, independent of sign-in metadata. */
+export function appKeyIdOf(
+    apiKey:
+        | {
+              byopClientKeyId?: string | null;
+              metadata?: Record<string, unknown> | null;
+          }
+        | undefined,
+): string | undefined {
+    return (
+        apiKey?.byopClientKeyId ?? stringValue(apiKey?.metadata?.originAppKeyId)
+    );
+}
+
 function stringValue(value: unknown): string | undefined {
     return typeof value === "string" && value ? value : undefined;
 }

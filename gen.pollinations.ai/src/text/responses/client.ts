@@ -164,7 +164,9 @@ async function finalStreamResponse(
             }
         },
     });
-    parser.feed(await response.text());
+    // Match the streaming adapter: accept a final event closed by EOF.
+    parser.feed(`${await response.text()}\n\n`);
+    parser.reset({ consume: true });
     if (final !== undefined) return final;
     const error = new Error(
         failure

@@ -1,9 +1,14 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
+import {
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
+import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
@@ -13,7 +18,10 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    COMPOSIO_ROUTER_TOOLS,
     COMPOSIO_TOOL_CALL_COST,
+    EXA_CONTENTS_PRICE_PER_PAGE,
+    EXA_MAX_FETCH_URLS,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -122,12 +130,12 @@ async function settleUsage(
     c: Context<Env>,
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
     usage: McpUsageReceipt,
+    cost: number,
     startedAt: Date,
     hold?: WalletHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
-    const cost = usageCost(server, usage);
     const price = cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -149,13 +157,10 @@ async function settleUsage(
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });
-    } catch (error) {
-        c.var.log.error(
-            "MCP billing deduction failed after response; continuing tracking: {error}",
-            {
-                error: error instanceof Error ? error.message : String(error),
-            },
-        );
+    } catch {
+        c.var.log.error("MCP billing deduction failed for {server}", {
+            server: server.id,
+        });
     }
     const endedAt = new Date();
     const event: TinybirdEvent = {
@@ -189,10 +194,16 @@ async function settleUsage(
         markupRate: deduction?.markup?.markupRate ?? 0,
         errorResponseCode:
             usage.status >= 400 ? String(usage.status) : undefined,
-        errorSource:
-            usage.status >= 400 ? `${server.id}.${usage.tool}` : undefined,
-        errorMessage: usage.status >= 400 ? usage.error : undefined,
+        // The receipt's tool name and error text can come from the caller.
+        errorSource: usage.status >= 400 ? server.id : undefined,
+        errorMessage:
+            usage.status >= 400
+                ? `MCP ${server.id} failed (${usage.status} ${getErrorCode(usage.status)})`
+                : undefined,
     };
+    if (event.errorSource && isRegisteredTool(server, usage.tool)) {
+        event.errorSource += `.${usage.tool}`;
+    }
     c.executionCtx.waitUntil(
         sendToTinybird(
             event,
@@ -203,7 +214,44 @@ async function settleUsage(
     );
 }
 
-const COMPOSIO_MAX_MULTI_EXECUTE_TOOLS = 50;
+// Tools that act on every item of one array argument: the hold covers each
+// item, and a call with more than `max` items is refused before it runs.
+const perItemToolCosts: Partial<
+    Record<
+        string,
+        { tool: string; argument: string; max: number; unitCost: number }
+    >
+> = {
+    composio: {
+        tool: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        argument: "tools",
+        max: 50,
+        unitCost: COMPOSIO_TOOL_CALL_COST,
+    },
+    exa: {
+        tool: "web_fetch_exa",
+        argument: "urls",
+        max: EXA_MAX_FETCH_URLS,
+        unitCost: EXA_CONTENTS_PRICE_PER_PAGE,
+    },
+};
+
+// Metered tools need no fixed-price entry. Never infer a name from a
+// receipt's adjustment ID or trust a tool registered on a different server.
+const meteredTools: Partial<Record<string, ReadonlySet<string>>> = {
+    composio: COMPOSIO_ROUTER_TOOLS,
+    computer: new Set(["bash", "javascript"]),
+    ffmpeg: new Set(["runFfmpeg", "probeMedia"]),
+    visuals: new Set(["renderChart", "renderDiagram", "renderTable"]),
+};
+
+function isRegisteredTool(server: McpServerDefinition, tool: string) {
+    return (
+        Object.hasOwn(server.toolCallCosts ?? {}, tool) ||
+        perItemToolCosts[server.id]?.tool === tool ||
+        meteredTools[server.id]?.has(tool)
+    );
+}
 
 function mcpToolCallHoldPrice(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
@@ -217,38 +265,22 @@ function mcpToolCallHoldPrice(
     if (Object.hasOwn(costs, tool)) {
         return roundPollenLedgerAmount(costs[tool] * multiplier);
     }
-    if (server.id === "composio" && tool === "COMPOSIO_MULTI_EXECUTE_TOOL") {
-        const args = params?.arguments;
-        const tools =
-            args && typeof args === "object" && "tools" in args
-                ? args.tools
-                : undefined;
-        if (
-            Array.isArray(tools) &&
-            tools.length > COMPOSIO_MAX_MULTI_EXECUTE_TOOLS
-        ) {
+    const perItem = perItemToolCosts[server.id];
+    if (perItem?.tool === tool) {
+        const items = (
+            params?.arguments as Record<string, unknown> | null | undefined
+        )?.[perItem.argument];
+        if (Array.isArray(items) && items.length > perItem.max) {
             throw new HTTPException(400, {
-                message: `COMPOSIO_MULTI_EXECUTE_TOOL accepts at most ${COMPOSIO_MAX_MULTI_EXECUTE_TOOLS} tools.`,
+                message: `${tool} accepts at most ${perItem.max} ${perItem.argument}.`,
             });
         }
-        const units = Array.isArray(tools) ? Math.max(1, tools.length) : 1;
-        return roundPollenLedgerAmount(
-            units * COMPOSIO_TOOL_CALL_COST * multiplier,
-        );
+        const units = Array.isArray(items) ? Math.max(1, items.length) : 1;
+        return roundPollenLedgerAmount(units * perItem.unitCost * multiplier);
     }
     return undefined;
 }
 
-const bodyLimitedMcpServers = new Set([
-    "ask-jev",
-    "composio",
-    "computer",
-    "exa",
-    "ffmpeg",
-    "pollinations",
-    "pollinations-code",
-    "visuals",
-]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
@@ -268,12 +300,16 @@ export const mcpRoutes = new Hono<Env>()
     )
     .use("/mcp/:serverId", auth())
     .post("/mcp/:serverId", async (c, next) => {
-        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
     .all("/mcp/:serverId", async (c) => {
         const user = c.var.auth.requireUser();
+        // Prepaid keys share one holding account, which every MCP server
+        // would act on for all buyers alike.
+        if (isPrepaidKey(c.var.auth.apiKey)) {
+            throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
+        }
         const message =
             c.req.method === "POST"
                 ? await c.req.raw
@@ -352,16 +388,28 @@ export const mcpRoutes = new Hono<Env>()
                 throw error;
             });
         if (server.billing === "usage_receipt") {
-            const usage = parseMcpUsageHeaders(response.headers);
+            // A receipt Gen can't bill is the server's bug: fail the call
+            // loudly and charge nothing, so the server gets fixed.
+            let usage: McpUsageReceipt | undefined;
+            let cost = 0;
+            try {
+                usage = parseMcpUsageHeaders(response.headers);
+                if (usage) cost = usageCost(server, usage);
+            } catch {
+                await releaseHold();
+                c.var.log.error("Invalid MCP usage receipt for {server}", {
+                    server: server.id,
+                });
+                throw new HTTPException(502, {
+                    message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
+                });
+            }
             if (usage) {
                 try {
-                    await settleUsage(c, server, usage, startedAt, hold);
-                } catch (error) {
-                    c.var.log.error("MCP billing failed: {error}", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
+                    await settleUsage(c, server, usage, cost, startedAt, hold);
+                } catch {
+                    c.var.log.error("MCP billing failed for {server}", {
+                        server: server.id,
                     });
                 }
             }

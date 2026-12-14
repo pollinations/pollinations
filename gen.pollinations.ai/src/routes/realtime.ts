@@ -1,3 +1,7 @@
+import {
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
+} from "@shared/auth/api-key-metadata.ts";
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -20,7 +24,6 @@ import {
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
-import { redactCredentialQueryParams } from "@shared/observability/request-inputs.ts";
 import {
     type BillingAdjustment,
     type CostDefinition,
@@ -55,7 +58,6 @@ import {
     requireGenerationAccess,
     requiresPaidBalance,
     reserveApiKeyBudget,
-    reserveKeyBudgetForHold,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
@@ -133,8 +135,6 @@ type RealtimeBillingContext = {
     requestId: string;
     requestPath: string;
     environment: string;
-    referrerUrl?: string;
-    referrerDomain?: string;
     ipSubnet?: string;
     ipHash?: string;
     sessionStartTime: Date;
@@ -768,23 +768,6 @@ function rewriteLiveTranscriptionModel(
     return data;
 }
 
-function extractReferrerHeader(c: Context<Env>): {
-    referrerUrl?: string;
-    referrerDomain?: string;
-} {
-    const referrerUrl = c.req.header("referer") || undefined;
-    if (!referrerUrl) return {};
-    try {
-        const url = new URL(referrerUrl);
-        return {
-            referrerUrl: redactCredentialQueryParams(url),
-            referrerDomain: url.hostname,
-        };
-    } catch {
-        return {};
-    }
-}
-
 function getPostDeductionBalances(
     payerBucket: "tier" | "pack" | null,
     balances: { tierBalance: number; packBalance: number },
@@ -828,8 +811,6 @@ function createRealtimeTrackingEvent(args: {
         ipSubnet: args.tracking.ipSubnet,
         ipHash: args.tracking.ipHash,
         ...args.tracking.identity,
-        referrerUrl: args.tracking.referrerUrl,
-        referrerDomain: args.tracking.referrerDomain,
         modelRequested: args.tracking.modelRequested,
         resolvedModelRequested: args.tracking.resolvedModelRequested,
         modelUsed,
@@ -866,7 +847,7 @@ async function settleRealtimeSession(
 ): Promise<void> {
     if (tracking.settled) return;
     // Settle what the session reserved, including a raise still in flight.
-    if (tracking.funding) await tracking.funded;
+    await tracking.funded;
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
@@ -967,9 +948,10 @@ const HOLD_RENEW_MS = (HOLD_TTL_SECONDS / 2) * 1000;
 
 /**
  * A session's hold covers what it has spent plus one more UNSIZED_HOLD, and a
- * key with a budget reserves the same, down to what was spent. When the
- * balance or the key cannot cover that, or the hold cannot be checked, the
- * session ends, so it overruns its funds by at most the last usage report.
+ * key with a budget reserves the same, or all it has left down to what was
+ * spent. When the balance or the key cannot cover that, or the hold cannot be
+ * checked, the session ends, so it overruns its funds by at most the last
+ * usage report.
  */
 async function fundSession(
     c: Context<Env>,
@@ -979,37 +961,48 @@ async function fundSession(
     if (!hold || tracking.funding) return;
     tracking.funding = true;
     try {
-        while (!tracking.deductionAttempted) {
+        // Once settlement starts, it takes the hold and the key as they are.
+        while (!tracking.deductionAttempted && !tracking.settlementInFlight) {
             const spent = withByopMarkup(
                 sessionBilling(tracking, positiveEntries(tracking.usage)).price
                     .totalPrice,
                 Boolean(c.var.auth.apiKey?.byopMarkupApplies),
             );
             const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
-            if (spent <= hold.amount && !renew) return;
-            const amount = Math.max(
-                hold.amount,
-                roundPollenLedgerAmount(spent + UNSIZED_HOLD),
-            );
-            const raised = await raiseWalletHold(drizzle(c.env.DB), {
-                ...hold,
-                userId: tracking.identity.userId,
-                amount,
-            });
-            // Settlement may have taken the hold while this raise ran.
-            if (!raised) return stopSession(tracking);
-            hold.amount = amount;
-            hold.renewedAt = Date.now();
-            await reserveKeyBudgetForHold(c, hold, spent);
-            tracking.apiKeyReservedAmount =
-                c.var.balance.apiKeyReservation?.amount;
+            const keyShort =
+                tracking.apiKeyReservedAmount !== undefined &&
+                roundPollenLedgerAmount(spent) > tracking.apiKeyReservedAmount;
+            if (spent <= hold.amount && !renew && !keyShort) return;
+            if (spent > hold.amount || renew) {
+                const amount = Math.max(
+                    hold.amount,
+                    roundPollenLedgerAmount(spent + UNSIZED_HOLD),
+                );
+                const raised = await raiseWalletHold(drizzle(c.env.DB), {
+                    ...hold,
+                    userId: tracking.identity.userId,
+                    amount,
+                });
+                if (!raised) return stopSession(tracking);
+                hold.amount = amount;
+                hold.renewedAt = Date.now();
+            }
+            if (keyShort) {
+                c.var.balance.apiKeyBudgetEstimate = Math.min(
+                    hold.amount,
+                    Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
+                );
+                await reserveApiKeyBudget(c.var, c.env);
+                tracking.apiKeyReservedAmount =
+                    c.var.balance.apiKeyReservation?.amount;
+            }
         }
     } catch (error) {
         // A key out of budget ends the session like an empty wallet.
         if (!(error instanceof PaymentRequiredError))
             c.get("log")
                 .getChild("realtime")
-                .error("Realtime wallet hold not raised: {error}", {
+                .error("Realtime session not funded: {error}", {
                     error:
                         error instanceof Error ? error.message : String(error),
                 });
@@ -1114,11 +1107,8 @@ function scheduleRealtimeSettlement(
     tracking.settlementInFlight = true;
     c.executionCtx.waitUntil(
         settleRealtimeSession(c, tracking)
-            .catch((error) => {
-                log.error("Realtime session billing failed: {error}", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
+            .catch(() => {
+                log.error("Realtime session billing failed");
                 if (
                     tracking.settled ||
                     tracking.settlementAttempts >= 2 ||
@@ -1126,19 +1116,9 @@ function scheduleRealtimeSettlement(
                 ) {
                     return;
                 }
-                return settleRealtimeSession(c, tracking).catch(
-                    (retryError) => {
-                        log.error(
-                            "Realtime session billing retry failed: {error}",
-                            {
-                                error:
-                                    retryError instanceof Error
-                                        ? retryError.message
-                                        : String(retryError),
-                            },
-                        );
-                    },
-                );
+                return settleRealtimeSession(c, tracking).catch(() => {
+                    log.error("Realtime session billing retry failed");
+                });
             })
             .finally(() => {
                 tracking.settlementInFlight = false;
@@ -1457,11 +1437,8 @@ function proxyScribeOpenAIRealtime(
                 }
                 attachUpstream(result);
             })
-            .catch((error) => {
-                log.error("Scribe realtime connection failed: {error}", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
+            .catch(() => {
+                log.error("Scribe realtime connection failed");
                 sendRealtimeError(
                     downstream,
                     "Realtime transcription failed.",
@@ -1592,7 +1569,6 @@ async function createRealtimeBillingContext(
     const rawIp = getRealClientIp(c);
     const clientIp =
         rawIp !== "unknown" ? stripIPv4MappedPrefix(rawIp) : undefined;
-    const referrer = extractReferrerHeader(c);
     const modelInfo = c.var.model;
     const modelPriceDefinition = getPriceDefinitionForModel(
         modelInfo.definition,
@@ -1617,7 +1593,6 @@ async function createRealtimeBillingContext(
         requestId: c.get("requestId"),
         requestPath: getRoutePath(c),
         environment: c.env.ENVIRONMENT,
-        ...referrer,
         ipSubnet: truncateIpToSubnet(clientIp),
         ipHash: await hashIp(clientIp, c.env.BETTER_AUTH_SECRET),
         sessionStartTime: new Date(),
@@ -1648,7 +1623,6 @@ async function reserveSessionFunds(
     tracking.walletHold = hold && { ...hold, renewedAt: Date.now() };
     try {
         await reserveApiKeyBudget(c.var, c.env);
-        if (hold) await reserveKeyBudgetForHold(c, hold, 0);
     } catch (error) {
         await releaseSessionFunds(c, tracking);
         throw error;
@@ -1688,6 +1662,10 @@ async function releaseSessionHold(
 }
 
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
+    // Prepaid keys share one wallet. A session can overrun its key budget by
+    // its last usage report, which would spend other buyers' credit.
+    if (isPrepaidKey(c.var.auth.apiKey))
+        throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
     // generation route (paidOnly handled by the resolved model definition).
     await requireGenerationAccess(c.var, c.env);

@@ -30,7 +30,7 @@ export type ImageModel = string;
 export type VideoModel = string;
 
 /** Image quality options */
-export type ImageQuality = "low" | "medium" | "high" | "hd";
+export type ImageQuality = "low" | "medium" | "high" | "hd" | "auto";
 
 /** Reasoning depth for supported image models */
 export type ImageReasoningMode = "fast" | "balanced" | "pro";
@@ -75,8 +75,8 @@ export interface ImageGenerateOptions extends RequestOptions {
 export interface ImageEditOptions extends RequestOptions {
     /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
     model?: ImageModel;
-    /** Source image URL(s) for editing */
-    image?: string | string[];
+    /** Source image URLs or local files for editing */
+    image?: string | Blob | Array<string | Blob>;
 }
 
 /** Response from image generation */
@@ -362,7 +362,14 @@ export interface ChatOptions extends RequestOptions {
     /** Allow parallel tool calls (default: true) */
     parallelToolCalls?: boolean;
     /** Reasoning effort for thinking models */
-    reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+    reasoningEffort?:
+        | "none"
+        | "minimal"
+        | "low"
+        | "medium"
+        | "high"
+        | "xhigh"
+        | "max";
     /** Output modalities */
     modalities?: ("text" | "audio")[];
     /** Audio output options */
@@ -527,6 +534,8 @@ export interface AudioGenerateOptions extends RequestOptions {
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
+    /** Output format; defaults and supported formats depend on the model */
+    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
     /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
@@ -614,7 +623,8 @@ export type TranscriptionResponseFormat =
     | "text"
     | "verbose_json"
     | "srt"
-    | "vtt";
+    | "vtt"
+    | "diarized_json";
 
 /** Options for speech-to-text transcription */
 export interface TranscribeOptions extends RequestOptions {
@@ -624,6 +634,8 @@ export interface TranscribeOptions extends RequestOptions {
     language?: string;
     /** Response format (default: 'json') */
     responseFormat?: TranscriptionResponseFormat;
+    /** Optional positive integer speaker count hint for diarized_json */
+    speakersExpected?: number;
     /** Optional prompt to guide transcription style */
     prompt?: string;
     /** Temperature 0-1 for sampling */
@@ -634,6 +646,33 @@ export interface TranscribeOptions extends RequestOptions {
 export interface TranscriptionResponse {
     /** Transcribed text */
     text: string;
+}
+
+/** Transcription response with speaker-labelled segments. */
+export interface TranscriptionDiarizedResponse extends TranscriptionResponse {
+    task: "transcribe";
+    /** Duration of the input audio in seconds. */
+    duration: number;
+    usage:
+        | { type: "duration"; seconds: number }
+        | {
+              type: "tokens";
+              input_tokens: number;
+              input_token_details: {
+                  audio_tokens: number;
+                  text_tokens: number;
+              };
+              output_tokens: number;
+              total_tokens: number;
+          };
+    segments: Array<{
+        type: "transcript.text.segment";
+        id: string;
+        speaker: string;
+        text: string;
+        start: number;
+        end: number;
+    }>;
 }
 
 /** Verbose transcription response with word/segment details */
@@ -847,7 +886,7 @@ export interface DecisionResponse {
 }
 
 // ============================================================================
-// BYOP (Bring Your Own Pollen)
+// BYOP (Pollinations Pay)
 // ============================================================================
 
 /** Account permission scopes */
@@ -1306,6 +1345,10 @@ export interface ModelInfo {
     required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
+    /** The only `aspectRatio` values the model accepts. Omission means unspecified. */
+    aspect_ratios?: string[];
+    /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
+    sizes?: string[];
     min_duration?: number;
     max_duration?: number;
     default_duration?: number;

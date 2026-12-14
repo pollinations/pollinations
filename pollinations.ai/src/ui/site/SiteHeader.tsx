@@ -169,6 +169,7 @@ function DiscordLiveButton({ online }: { online: number | null }) {
 
 export function SiteHeader() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [hasFocus, setHasFocus] = useState(false);
     const { data: repoStars } = useRepoStars();
     const displayedRepoStars =
         repoStars === null ? null : formatCount(repoStars);
@@ -181,11 +182,17 @@ export function SiteHeader() {
         select: (state) => state.location.pathname,
     });
 
-    // The header must not slide away while its own menu is open.
-    const hidden = scrolledAway && !mobileMenuOpen;
+    // A translated header can still receive keyboard focus. Keep its focused
+    // controls visible, just as when the mobile drawer is open.
+    const hidden = scrolledAway && !mobileMenuOpen && !hasFocus;
 
     return (
         <header
+            onFocusCapture={() => setHasFocus(true)}
+            onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget))
+                    setHasFocus(false);
+            }}
             className={`site-header pointer-events-none fixed inset-x-0 top-0 z-30 bg-transparent py-4 transition-transform duration-300 min-[880px]:pointer-events-auto min-[880px]:sticky sm:py-5 motion-reduce:transition-none ${
                 hidden ? "-translate-y-full" : "translate-y-0"
             }`}

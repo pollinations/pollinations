@@ -57,6 +57,7 @@ import type {
     SitesResponse,
     TextGenerateOptions,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionResponse,
     TranscriptionVerboseResponse,
     UploadOptions,
@@ -241,6 +242,18 @@ export async function generateVideo(
  */
 export async function generateText(
     prompt: string,
+    options: TextGenerateOptions & { raw: true },
+): Promise<ChatResponseExt>;
+export async function generateText(
+    prompt: string,
+    options?: TextGenerateOptions & { raw?: false },
+): Promise<string>;
+export async function generateText(
+    prompt: string,
+    options?: TextOptionsWithRaw,
+): Promise<string | ChatResponseExt>;
+export async function generateText(
+    prompt: string,
     options?: TextOptionsWithRaw,
 ): Promise<string | ChatResponseExt> {
     const { raw = false, ...textOptions } = options || {};
@@ -365,6 +378,10 @@ export async function getModels(kind?: ModelKind): Promise<ModelInfo[]> {
  */
 export async function transcribe(
     audio: ArrayBuffer | Blob,
+    options: TranscribeOptions & { responseFormat: "diarized_json" },
+): Promise<TranscriptionDiarizedResponse>;
+export async function transcribe(
+    audio: ArrayBuffer | Blob,
     options: TranscribeOptions & { responseFormat: "verbose_json" },
 ): Promise<TranscriptionVerboseResponse>;
 export async function transcribe(
@@ -374,8 +391,8 @@ export async function transcribe(
 export async function transcribe(
     audio: ArrayBuffer | Blob,
     options?: TranscribeOptions,
-): Promise<TranscriptionResponse | TranscriptionVerboseResponse> {
-    return getClient().transcribe(audio, options as TranscribeOptions);
+): Promise<TranscriptionResponse> {
+    return getClient().transcribe(audio, options);
 }
 
 // ============================================================================

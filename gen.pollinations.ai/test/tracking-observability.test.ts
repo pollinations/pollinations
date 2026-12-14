@@ -65,7 +65,12 @@ import {
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
 import type { GenerationModelEntry } from "../src/model-registry.ts";
+import {
+    handlePromptAgentResponsesRequest,
+    PromptAgentResponsesRequestSchema,
+} from "../src/text/agents/responses.ts";
 import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
+import { responsesToChatStream } from "../src/text/responses/chatResponse.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
@@ -514,7 +519,7 @@ describe("tracking observability", () => {
                 headers: {
                     "content-type": "application/json",
                     "cf-connecting-ip": "203.0.113.42",
-                    referer: "https://example.com/app",
+                    referer: "https://example.com/app?query=private-marker",
                 },
                 body: JSON.stringify({
                     model: "openai/gpt-5.4-nano",
@@ -563,10 +568,10 @@ describe("tracking observability", () => {
             isBilledUsage: true,
             tokenCountPromptText: 1000,
             tokenCountCompletionText: 500,
-            referrerUrl: "https://example.com/app",
-            referrerDomain: "example.com",
             ipSubnet: "203.0.113.0",
         });
+        expect(event).not.toHaveProperty("referrerUrl");
+        expect(event).not.toHaveProperty("referrerDomain");
         expect(event).not.toHaveProperty("cacheHit");
         expect(event).not.toHaveProperty("cacheKey");
         expect(event.totalPrice).toBeGreaterThan(0);
@@ -843,7 +848,6 @@ describe("tracking observability", () => {
             upstream_status: 200,
             error_code: "usage_missing",
             error_class: "UpstreamUsageError",
-            upstream_body: expect.any(String),
         });
         expect(event.modelUsed).toBe("openai/gpt-5.4-nano");
     });
@@ -928,35 +932,18 @@ describe("tracking observability", () => {
             upstream_status: 200,
             error_code: "upstream_finish_reason_error",
             error_class: "UpstreamFinishReasonError",
-            message: "Upstream ended generation with finish_reason=error",
             model_requested: "openai/gpt-5.4-nano",
             resolved_model_requested: "openai/gpt-5.4-nano",
-            request_inputs: expect.any(String),
-            upstream_body: expect.any(String),
         });
-        expect(JSON.parse(errorEvent.request_inputs as string)).toMatchObject({
-            body: {
-                model: "openai/gpt-5.4-nano",
-                stream: true,
-                messages: [{ role: "user", content: "test" }],
-            },
-        });
-        const loggedOutput = JSON.parse(errorEvent.upstream_body as string) as {
-            streamEvents: unknown[];
-        };
-        expect(loggedOutput).toMatchObject({ chunks: 3, doneSeen: true });
-        expect(loggedOutput.streamEvents).toHaveLength(3);
-        expect(loggedOutput.streamEvents[1]).toMatchObject({
-            choices: [
-                {
-                    finish_reason: "error",
-                    native_finish_reason: "UPSTREAM_ERROR",
-                },
-            ],
+        expect(errorEvent).not.toHaveProperty("request_inputs");
+        expect(errorEvent).not.toHaveProperty("upstream_body");
+        expect(JSON.parse(errorEvent.message as string)).toEqual({
+            chunks: 3,
+            doneSeen: true,
         });
     });
 
-    it("logs the head and tail of a long stream that ends without usage", async () => {
+    it("logs only counts and completion state for a long stream that ends without usage", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
@@ -1033,15 +1020,11 @@ describe("tracking observability", () => {
             string,
             unknown
         >;
-        const loggedOutput = JSON.parse(errorEvent.upstream_body as string) as {
-            streamEvents: { id: string }[];
-        };
-        expect(loggedOutput).toMatchObject({ chunks: 50, doneSeen: true });
-        expect(loggedOutput.streamEvents.map((event) => event.id)).toEqual([
-            "chunk-0",
-            "chunk-1",
-            ...Array.from({ length: 30 }, (_, index) => `chunk-${index + 20}`),
-        ]);
+        expect(JSON.parse(errorEvent.message as string)).toEqual({
+            chunks: 50,
+            doneSeen: true,
+        });
+        expect(JSON.stringify(errorEvent)).not.toContain("chunk-");
     });
 
     it.each([
@@ -1401,7 +1384,11 @@ describe("tracking observability", () => {
                 choices: [
                     { message: { content: "secret" }, finish_reason: "stop" },
                 ],
-                usage: { prompt_tokens: 0, completion_tokens: 0 },
+                usage: {
+                    prompt_tokens: 0,
+                    completion_tokens: 0,
+                    details: "private-marker",
+                },
             },
         ).fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -2525,6 +2512,50 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    it("bills a failed video at the resolution the provider reported", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const failedPrice = async (resolution?: string) => {
+            const ctx = createExecutionContext();
+            await createTrackedResponseApp(
+                "generate.image",
+                UpstreamError.fromProvider(502, {
+                    message: "The upscaled video could not be downloaded",
+                    billedUsage: { completionVideoSeconds: 4 },
+                    billedPricingInput: resolution ? { resolution } : undefined,
+                }),
+                "prunaai/p-video-upscale",
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream"),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            const event = (await tinybirdRequests.at(-1)?.json()) as {
+                totalPrice: number;
+            };
+            return event.totalPrice;
+        };
+        // The request asked for the default 1080p; Replicate rendered 4K.
+        const requested = await failedPrice();
+        expect(requested).toBeGreaterThan(0);
+        expect(await failedPrice("4k")).toBeCloseTo(requested * 4);
+    });
+
     it("does not bill ordinary TTS when a provider returns JSON with HTTP 200", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -3400,10 +3431,9 @@ describe("tracking observability", () => {
             totalPrice: 0,
             errorResponseCode: "usage_missing",
         });
-        const error = (await tinybirdRequests[1].json()) as {
-            upstream_body: string;
-        };
-        expect(JSON.parse(error.upstream_body)).toHaveProperty("streamEvents");
+        const error = await tinybirdRequests[1].json();
+        expect(error).toMatchObject({ error_code: "usage_missing" });
+        expect(error).not.toHaveProperty("upstream_body");
 
         const [after] = await db
             .select({ tierBalance: userTable.tierBalance })
@@ -3451,7 +3481,6 @@ function requestTrackingFixture(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
-        referrerData: {},
     };
 }
 
@@ -3667,13 +3696,66 @@ describe("trackResponse modelUsed", () => {
             isBilledUsage: false,
             errorTracking: {
                 errorResponseCode: "upstream_stream_error",
-                errorMessage: error.message,
+                errorMessage: expect.not.stringContaining(error.message),
             },
-            errorOutput: { streamEvents: events },
+            streamSummary: { chunks: events.length },
         });
     });
 
-    it("keeps choice.error.message when finish_reason is error", async () => {
+    it.each([400, 429, 502])(
+        "tracks a streamed agent model rejection (%i) through Responses and Chat",
+        async (status) => {
+            const request = PromptAgentResponsesRequestSchema.parse({
+                model: crypto.randomUUID(),
+                input: "hello",
+                stream: true,
+            });
+            const response = await handlePromptAgentResponsesRequest(
+                request,
+                new AbortController().signal,
+                {
+                    config: {
+                        systemPrompt: "Answer briefly",
+                        baseModel: "openai-fast",
+                        mcpServers: [],
+                    },
+                    genBaseUrl: "https://gen.test",
+                    apiKey: "ag_test",
+                    fetcher: async () =>
+                        Response.json(
+                            { error: { message: "Request rejected" } },
+                            { status },
+                        ),
+                },
+            );
+            const source = response.clone().body;
+            if (!source) throw new Error("Missing agent stream");
+            const chat = new Response(
+                responsesToChatStream(source, request.model),
+                {
+                    headers: response.headers,
+                },
+            );
+            for (const stream of [response, chat]) {
+                const tracking = await trackResponse(
+                    "generate.text",
+                    requestTrackingFixture(true),
+                    stream,
+                    candidateFixture(),
+                );
+                expect(tracking).toMatchObject({
+                    responseStatus: status,
+                    isBilledUsage: false,
+                    errorTracking: {
+                        errorResponseCode: "agent_error",
+                        errorMessage: "agent_error",
+                    },
+                });
+            }
+        },
+    );
+
+    it("classifies choice errors without keeping their messages", async () => {
         const error = {
             message: "tool call aborted: rate limited",
             code: "agent_error",
@@ -3699,16 +3781,16 @@ describe("trackResponse modelUsed", () => {
             isBilledUsage: false,
             errorTracking: {
                 errorResponseCode: "agent_error",
-                errorMessage: error.message,
+                errorMessage: expect.not.stringContaining(error.message),
             },
         });
     });
 
-    it("keeps the code and message of any terminal stream error", async () => {
+    it("discards free-form codes and messages on terminal stream errors", async () => {
         const error = {
             message: "Agent reused a tool call ID",
             type: "upstream_error",
-            code: "agent_error",
+            code: "private-marker",
         };
         const body = `data: ${JSON.stringify({
             choices: [],
@@ -3730,50 +3812,25 @@ describe("trackResponse modelUsed", () => {
             responseStatus: 502,
             isBilledUsage: false,
             errorTracking: {
-                errorResponseCode: "agent_error",
-                errorMessage: error.message,
+                errorResponseCode: "upstream_finish_reason_error",
+                errorMessage:
+                    "Upstream ended generation with finish_reason=error",
             },
         });
     });
 
-    it("keeps terminal diagnostics within the log budget despite oversized earlier chunks", () => {
-        const error = {
-            error: { code: "upstream_stream_error", message: "socket closed" },
-        };
+    it("only keeps stream counts and completion state, even for oversized terminal errors", () => {
         const streamEvents = [
             { content: "x".repeat(20_000) },
-            ...Array.from({ length: 40 }, () => ({
-                content: "y".repeat(1_000),
-            })),
-            error,
+            { error: { message: "terminal detail" } },
         ];
-        const original = JSON.stringify(streamEvents);
-        const summary = summarizeStreamForLog({
-            streamEvents,
+        expect(summarizeStreamForLog({ streamEvents })).toEqual({
+            chunks: 2,
             doneSeen: false,
         });
-        const logged = JSON.stringify(summary);
-        expect(logged.length).toBeLessThanOrEqual(16_000);
-        expect(JSON.parse(logged).streamEvents.at(-1)).toEqual(error);
-        expect(JSON.parse(logged)).toMatchObject({
-            chunks: 42,
-            doneSeen: false,
-        });
-        expect(JSON.stringify(streamEvents)).toBe(original);
-    });
-
-    it("retains the ending of a single oversized terminal chunk as valid JSON", () => {
-        const summary = summarizeStreamForLog({
-            streamEvents: [
-                { error: { message: `${'\\"'.repeat(20_000)}socket closed` } },
-            ],
-        });
-        const logged = JSON.stringify(summary);
-        expect(logged.length).toBeLessThanOrEqual(16_000);
-        expect(JSON.parse(logged).streamEvents[0]).toMatchObject({
-            truncated: true,
-        });
-        expect(logged).toContain("socket closed");
+        expect(
+            summarizeStreamForLog({ error: "provider detail" }),
+        ).toBeUndefined();
     });
 
     it("does not attribute a model to a cache hit", async () => {
@@ -3965,7 +4022,7 @@ describe("trackResponse missing usage", () => {
         expect(tracking.isBilledUsage).toBe(false);
         expect(tracking.cost?.totalCost).toBeGreaterThan(0);
         expect(tracking.errorTracking?.errorResponseCode).toBe("usage_missing");
-        expect(summarizeStreamForLog(tracking.errorOutput)).toMatchObject({
+        expect(tracking.streamSummary).toMatchObject({
             chunks: 2,
             doneSeen: false,
         });
@@ -3989,7 +4046,7 @@ describe("trackResponse missing usage", () => {
         );
         expect(tracking.responseStatus).toBe(502);
         expect(tracking.errorTracking?.errorResponseCode).toBe("usage_missing");
-        expect(summarizeStreamForLog(tracking.errorOutput)).toMatchObject({
+        expect(tracking.streamSummary).toMatchObject({
             chunks: 2,
             doneSeen: true,
         });
@@ -4181,8 +4238,6 @@ describe("trackResponse community proxy usage", () => {
                 isBilledUsage: false,
                 usage: {},
                 errorTracking: { errorResponseCode: "usage_invalid" },
-                // The claim itself is kept for the error log.
-                errorOutput: { usage: expect.any(Object) },
             });
             expect(tracking.price).toBeUndefined();
         },

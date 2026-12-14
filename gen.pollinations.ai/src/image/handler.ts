@@ -191,7 +191,8 @@ export function parseImageParams(
     }
     // Community endpoints receive the flag and decide for themselves.
     if (
-        parseResult.data.transparent &&
+        (parseResult.data.transparent ||
+            parseResult.data.background === "transparent") &&
         !model.communityEndpoint &&
         !model.definition.supportsTransparency
     ) {
@@ -540,8 +541,6 @@ function extractRegisterToken(
         const match = authz.match(/^Bearer\s+(.+)$/i);
         if (match) return match[1];
     }
-    const query = new URL(c.req.url).searchParams.get("token");
-    if (query) return query;
     if (typeof body.token === "string") return body.token;
     return null;
 }

@@ -1,10 +1,10 @@
 import {
     HOTSHOT_XL_MODEL,
-    HOTSHOT_XL_SIDE_LENGTH,
     IMAGE_SERVICES,
     type ImageModelName,
 } from "@shared/registry/image.ts";
 import {
+    ASPECT_RATIOS,
     durationError,
     type ModelDefinition,
     type PricingInput,
@@ -67,6 +67,14 @@ const referenceUrl = z.string().superRefine((value, ctx) => {
 });
 
 const referenceUrls = z.preprocess(parseReferenceUrls, z.array(referenceUrl));
+
+const DATA_URI_PATTERN =
+    /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
+
+function isValidImageInput(value: string): boolean {
+    if (DATA_URI_PATTERN.test(value)) return true;
+    return validateUserMediaUrl(value).ok;
+}
 
 export const CommunityReferenceParamsSchema = z.object({
     reference_images: referenceUrls.optional(),
@@ -141,23 +149,22 @@ export const ImageParamsSchema = z
         resolution: z
             .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
             .optional(),
-        aspectRatio: z
-            .enum([
-                "16:9",
-                "4:3",
-                "1:1",
-                "3:4",
-                "9:16",
-                "21:9",
-                "9:21",
-                "2:1",
-                "adaptive",
-            ])
-            .optional(),
+        aspectRatio: z.enum(ASPECT_RATIOS).optional(),
         // Unset when omitted, so each model applies its own audio default.
         audio: sanitizedBoolean.optional().catch(undefined),
     })
     .superRefine((data, ctx) => {
+        for (const entry of data.image) {
+            if (!isValidImageInput(entry)) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message:
+                        "Image inputs must use public HTTP(S) URLs without credentials or literal IP hosts (or base64 data URIs).",
+                });
+                break;
+            }
+        }
         if (data.model === HOTSHOT_XL_MODEL) {
             if (data.output_format !== undefined) {
                 ctx.addIssue({
@@ -165,17 +172,6 @@ export const ImageParamsSchema = z
                     path: ["output_format"],
                     message:
                         "Hotshot-XL always returns a GIF. Omit output_format.",
-                });
-            }
-            if (
-                (data.width !== undefined &&
-                    data.width !== HOTSHOT_XL_SIDE_LENGTH) ||
-                (data.height !== undefined &&
-                    data.height !== HOTSHOT_XL_SIDE_LENGTH)
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    message: "Hotshot-XL only supports 512x512 output.",
                 });
             }
         }
@@ -259,19 +255,39 @@ export const ImageParamsSchema = z
                 });
             }
         }
-        if (data.model === "inferenceport-ai/lightning-image-turbo") {
-            if (
-                (data.width !== undefined && data.width !== 1024) ||
-                (data.height !== undefined && data.height !== 1024)
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    message:
-                        "inferenceport-ai/lightning-image-turbo only supports 1024x1024 output.",
-                });
-            }
-        }
         const definition = IMAGE_SERVICES[data.model] as ModelDefinition;
+        // A side the caller omits takes that size's value.
+        if (
+            definition.sizes &&
+            !definition.sizes.some((size) => {
+                const [width, height] = size.split("x").map(Number);
+                return (
+                    (data.width ?? width) === width &&
+                    (data.height ?? height) === height
+                );
+            })
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: `${definition.title} only supports ${definition.sizes.join(" or ")} output.`,
+            });
+        }
+        // Models without a list accept every ratio except 2:1.
+        const ratios = definition.aspectRatios;
+        if (
+            data.aspectRatio !== undefined &&
+            (ratios
+                ? !ratios.includes(data.aspectRatio)
+                : data.aspectRatio === "2:1")
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["aspectRatio"],
+                message: ratios
+                    ? `${data.model} supports aspectRatio ${ratios.join(", ")}.`
+                    : `${data.model} does not support aspectRatio 2:1.`,
+            });
+        }
         if (definition.category !== "video") {
             for (const side of ["width", "height"] as const) {
                 const value = data[side];
@@ -322,16 +338,6 @@ export const ImageParamsSchema = z
                 path: ["image"],
                 message:
                     "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
-            });
-        }
-        if (
-            data.aspectRatio === "2:1" &&
-            data.model !== "black-forest-labs/flux-3.1-video"
-        ) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ["aspectRatio"],
-                message: `${data.model} does not support aspectRatio 2:1.`,
             });
         }
         if (
@@ -409,13 +415,6 @@ export const ImageParamsSchema = z
             });
         }
         if (data.model === "minimax/minimax-h3") {
-            if (data.aspectRatio !== undefined && data.aspectRatio !== "16:9") {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["aspectRatio"],
-                    message: "minimax-h3 currently supports 16:9 only.",
-                });
-            }
             if (data.fps !== undefined && data.fps !== 24) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
@@ -428,18 +427,6 @@ export const ImageParamsSchema = z
             data.model === "minimax/minimax-h3-max" ||
             data.model === "minimax/minimax-h3-max-turbo"
         ) {
-            if (
-                data.aspectRatio !== undefined &&
-                !["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].includes(
-                    data.aspectRatio,
-                )
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["aspectRatio"],
-                    message: `${data.model} supports 21:9, 16:9, 4:3, 1:1, 3:4, or 9:16.`,
-                });
-            }
             if (data.fps !== undefined && data.fps !== 24) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
@@ -449,16 +436,6 @@ export const ImageParamsSchema = z
             }
         }
         if (data.model.startsWith("google/gemini-omni-")) {
-            if (
-                data.aspectRatio !== undefined &&
-                !["16:9", "9:16"].includes(data.aspectRatio)
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["aspectRatio"],
-                    message: `${data.model} supports 16:9 or 9:16.`,
-                });
-            }
             if (data.fps !== undefined && data.fps !== 24) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,

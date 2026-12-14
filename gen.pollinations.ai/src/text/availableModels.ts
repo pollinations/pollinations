@@ -519,6 +519,13 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-6.3-astra",
+        config: portkeyConfig["gpt-6.3-astra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-6.2-astra:openai",
         config: portkeyConfig["gpt-6.2-astra-openai"],
         transform: omitOpenAISampling,
@@ -626,13 +633,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
-        name: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        config: portkeyConfig[
-            "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8"
-        ],
-        transform: mandatoryReasoningWithoutCacheControl,
-    },
-    {
         name: "qwen/qwen3.8-27b",
         config: portkeyConfig["qwen/qwen3.8-27b"],
         transform: createReasoningEffortTransform("toggle"),
@@ -706,11 +706,6 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3-vl-235b-a22b-thinking",
         config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
         // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        config: portkeyConfig["qwen-vision-pro-openrouter-novita"],
         transform: mandatoryReasoning,
     },
     {
@@ -1292,6 +1287,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "cloudflare/clef-2",
+        config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1312,6 +1312,22 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "inferenceport-ai/ipai-3-flash",
+        config: portkeyConfig["inferenceport-ai/ipai-3-flash"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-pro",
+        config: portkeyConfig["inferenceport-ai/ipai-3-pro"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-max",
+        config: portkeyConfig["inferenceport-ai/ipai-3-max"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-ultra",
+        config: portkeyConfig["inferenceport-ai/ipai-3-ultra"],
+    },
+    {
         name: "inferenceport-ai/lightning-text-v2.1",
         config: portkeyConfig["inferenceport-lightning-text-v2.1"],
     },
@@ -1322,6 +1338,11 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna-decisions",
         config: portkeyConfig["gpt-6-luna-decisions"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "openai/gpt-6-luna-decisions:openai",
+        config: portkeyConfig["openai/gpt-6-luna-decisions:openai"],
         useSystemOneApi: true,
     },
     {
@@ -1471,6 +1492,14 @@ const models: ModelDefinition[] = [
         name: "meituan/longcat-2.0",
         config: portkeyConfig["meituan/longcat-2.0"],
         transform: createReasoningEffortTransform("toggle"),
+    },
+    {
+        name: "reflection/beam-1.0",
+        config: portkeyConfig["reflection/beam-1.0"],
+    },
+    {
+        name: "reflection/beam-1.0:openrouter",
+        config: portkeyConfig["reflection/beam-1.0:openrouter"],
     },
     {
         name: "tencent/hy4-flash",
@@ -1650,6 +1679,16 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inclusionai/ling-3.2-air"],
     },
     {
+        name: "inclusionai/lingsante-3.1-air-vl",
+        config: portkeyConfig["inclusionai/lingsante-3.1-air-vl"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4"
+        ],
+    },
+    {
         name: "inclusionai/ling-3.1-flash",
         config: portkeyConfig["inclusionai/ling-3.1-flash"],
         transform: separateNovitaReasoning,
@@ -1682,6 +1721,12 @@ const models: ModelDefinition[] = [
         name: "minimax/minimax-m3.1-flash",
         config: portkeyConfig["accounts/fireworks/models/minimax-m3p1-flash"],
         transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m3.1-flash:vercel:inference-net",
+        config: portkeyConfig[
+            "minimax/minimax-m3.1-flash:vercel:inference-net"
+        ],
     },
     {
         name: "meta/muse-glimmer-30b",

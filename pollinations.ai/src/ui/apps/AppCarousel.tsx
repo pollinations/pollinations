@@ -6,7 +6,9 @@ import { AppTile, SpotlightTile } from "./cards";
 export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
     const [activeIndex, setActiveIndex] = useState(0);
     const [direction, setDirection] = useState<1 | -1>(1);
-    const [paused, setPaused] = useState(false);
+    const [hovered, setHovered] = useState(false);
+    const [focusWithin, setFocusWithin] = useState(false);
+    const paused = hovered || focusWithin;
 
     useEffect(() => {
         if (
@@ -38,14 +40,14 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
             aria-label="Featured apps"
             aria-roledescription="carousel"
             className="min-w-0 overflow-hidden"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-            onFocusCapture={() => setPaused(true)}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocusCapture={() => setFocusWithin(true)}
             onBlurCapture={(event) => {
                 if (
                     !event.currentTarget.contains(event.relatedTarget as Node)
                 ) {
-                    setPaused(false);
+                    setFocusWithin(false);
                 }
             }}
         >

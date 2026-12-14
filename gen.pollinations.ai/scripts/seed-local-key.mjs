@@ -156,7 +156,7 @@ console.log(`
 ✔ Seeded local API key into the shared local D1
   db:    ${db}
   user:  ${USER_ID} (balances=1,000,000)
-  users: ${users} local users have at least 1,000,000 Quest Pollen
+  users: ${users} local users have at least $1,000,000 in quest credit
   key:   ${KEY_ID} (enabled, no expiry, full access)
   token: ${token}${generated ? "  (generated → appended to _local/.env)" : "  (from _local/.env)"}
 

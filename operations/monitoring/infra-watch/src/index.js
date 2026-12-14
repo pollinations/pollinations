@@ -8,7 +8,9 @@ import {
     filteredModels,
     incidents,
     listingChanges,
+    noSuccessWarnings,
     QUIET_MS,
+    reported,
     servedStreaks,
     WINDOW_MINUTES,
 } from "./community.js";
@@ -43,6 +45,7 @@ import {
     communityDown,
     conditions,
     d1Health,
+    dailyDigest,
     duration,
     earlyErrors,
     GEN_HEARTBEATS,
@@ -52,11 +55,15 @@ import {
     lasted,
     legacyDown,
     lineColor,
+    lockedOut,
+    MEMORY_WORKERS,
+    memoryKills,
     modelOf,
     noteworthy,
     paymentsFailing,
     pings,
     renderCard,
+    STRANDED_HOLD_SECONDS,
     signInFailing,
     snapshot,
     step,
@@ -85,6 +92,18 @@ const AGENT_MAX_TOKENS = 6000;
 // Community listing changes are given to it once a day, from 12:00 UTC: a
 // check's listings day is its UTC date 12 hours earlier.
 const LISTINGS_DAY_STARTS_MS = 12 * 60 * 60 * 1000;
+
+// Cloudflare's Workers invocation analytics for this account, read for the
+// last 30 minutes with an Account Analytics Read token.
+const CLOUDFLARE_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql";
+const CLOUDFLARE_ACCOUNT = "b6ec751c0862027ba269faf7029b2501";
+const MEMORY_WINDOW_MS = 30 * 60 * 1000;
+// One account's holds past any normal request and still counting towards
+// its limit (HOLD_TTL_SECONDS): a lookup on wallet_hold_user_created.
+const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest
+    FROM wallet_hold
+    WHERE user_id = ? AND created_at > unixepoch() - 3600
+        AND created_at <= unixepoch() - ${STRANDED_HOLD_SECONDS}`;
 
 const getJson = (url) =>
     withTimeout(20_000, async (signal) => {
@@ -249,6 +268,7 @@ export class Watch extends DurableObject {
 
     async run() {
         const now = Date.now();
+        const saved = (await this.ctx.storage.get("state")) ?? {};
         let found;
         // Sign-up bursts per email domain; null when the read failed, so
         // their open cards are left as they are.
@@ -268,6 +288,8 @@ export class Watch extends DurableObject {
             payments,
             gpuPools,
             signIn,
+            memory,
+            { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
             isUp(PUBLIC),
             isUp(UPSTREAM),
@@ -281,6 +303,8 @@ export class Watch extends DurableObject {
             this.gpuPools(),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
+            this.memory(now),
+            this.lockouts(saved.open?.lockout?.info.accounts),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -324,6 +348,18 @@ export class Watch extends DurableObject {
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
         if (signIn) Object.assign(found, signInFailing(signIn));
+        if (memory) Object.assign(found, memoryKills(memory));
+        else
+            found.memoryFeed = {
+                kind: "SOURCE_DOWN",
+                source: "Cloudflare Workers analytics",
+            };
+        if (lockouts) Object.assign(found, lockedOut(lockouts));
+        else {
+            found.holdsFeed = { kind: "SOURCE_DOWN", source: lockoutSource };
+            if (found.analytics && lockoutSource === "Tinybird")
+                found.analytics.lockoutsPaused = true;
+        }
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -335,7 +371,6 @@ export class Watch extends DurableObject {
             if (info.kind === "SIGNUP_BURST")
                 info.sweepPending = sweeps[info.domain]?.followup === true;
 
-        const saved = (await this.ctx.storage.get("state")) ?? {};
         // A card closed by a check whose state save then failed: its record
         // says closed while the saved state still has it open. The record
         // wins, so a new failure opens a new card instead of editing this one.
@@ -379,6 +414,8 @@ export class Watch extends DurableObject {
             payments === null && "payments",
             gpuPools === null && "gpu:",
             signIn === null && "signin",
+            memory === null && "memory:",
+            lockouts === null && "lockout",
         ].filter(Boolean);
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))
@@ -401,6 +438,11 @@ export class Watch extends DurableObject {
                 unposted,
                 sweeps,
             );
+        // Primary-weak models are left to the daily post, never a card.
+        for (const key of Object.keys(found))
+            if (found[key].kind === "PRIMARY_WEAK") delete found[key];
+        // Only with this check's catalog: without it no model is official.
+        await this.daily(now, publicModels && gen, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -512,7 +554,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigates(incident.kind) && reserve();
+                const closing = investigates(key, incident.kind) && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -536,8 +578,8 @@ export class Watch extends DurableObject {
             }
 
             if (action.type === "open") {
-                incident.pinged = pings(incident);
-                const checking = investigates(incident.kind) && reserve();
+                incident.pinged = pings(incident, next.state.open);
+                const checking = investigates(key, incident.kind) && reserve();
                 const card = renderCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
@@ -596,7 +638,10 @@ export class Watch extends DurableObject {
                 now - incident.notedAt >= NOTE_EVERY_MS &&
                 record.lines.length < MAX_LINES - 1;
             const due =
-                wanted && !pending && investigates(incident.kind) && reserve();
+                wanted &&
+                !pending &&
+                investigates(key, incident.kind) &&
+                reserve();
             if (due) {
                 Object.assign(incident, { noted: current, notedAt: now });
                 await this.ctx.storage.put(`lines:${id}`, {
@@ -680,6 +725,114 @@ export class Watch extends DurableObject {
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
+        }
+    }
+
+    // The first check of a UTC day reads the last 24 hours once and keeps
+    // that card until Discord accepts it, so a retried post shows the same
+    // numbers, and a card still waiting at the next midnight goes out before
+    // the next one is read. A failed read retries on the next check, over a
+    // window that has moved on by then. A new Watch starts from its first day.
+    async daily(now, gen, official) {
+        const today = new Date(now).toISOString().slice(0, 10);
+        let daily = await this.ctx.storage.get("daily");
+        try {
+            if (daily?.card) {
+                if (!(await this.writes(() => post(this.env, daily.card))))
+                    throw new Error("post failed");
+                daily = { day: daily.day };
+                await this.ctx.storage.put("daily", daily);
+            }
+            if (daily?.day === today || !gen) return;
+            const card =
+                daily &&
+                dailyDigest(
+                    await statusRows(gen, 24 * 60),
+                    official,
+                    daily.day,
+                );
+            await this.ctx.storage.put(
+                "daily",
+                card ? { day: today, card } : { day: today },
+            );
+            if (card && (await this.writes(() => post(this.env, card))))
+                await this.ctx.storage.put("daily", { day: today });
+        } catch (error) {
+            console.error(`daily: ${error.message}`);
+        }
+    }
+
+    // Invocations Cloudflare ended for exceeding memory, per minute, Worker
+    // and version; null when they couldn't be read. A killed Worker reports
+    // nothing itself, so this is Cloudflare's own count.
+    async memory(now) {
+        try {
+            const token = this.env.CLOUDFLARE_ANALYTICS_TOKEN;
+            if (!token) throw new Error("CLOUDFLARE_ANALYTICS_TOKEN missing");
+            const query = `{ viewer { accounts(filter: { accountTag: "${CLOUDFLARE_ACCOUNT}" }) {
+                workersInvocationsAdaptive(limit: 1000, filter: {
+                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
+                    status: "exceededMemory",
+                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
+                }) {
+                    sum { requests }
+                    dimensions { datetimeMinute scriptName scriptVersion }
+                }
+            } } }`;
+            const body = await withTimeout(20_000, async (signal) => {
+                const res = await fetch(CLOUDFLARE_GRAPHQL, {
+                    method: "POST",
+                    signal,
+                    headers: {
+                        authorization: `Bearer ${token}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({ query }),
+                });
+                if (!res.ok) {
+                    res.body?.cancel();
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                return res.json();
+            });
+            if (body.errors?.length) throw new Error(body.errors[0].message);
+            return body.data.viewer.accounts[0].workersInvocationsAdaptive.map(
+                ({ sum, dimensions }) => ({
+                    at: Date.parse(dimensions.datetimeMinute),
+                    worker: dimensions.scriptName,
+                    version: dimensions.scriptVersion,
+                    kills: sum.requests,
+                }),
+            );
+        } catch (error) {
+            console.error(`memory: ${error.message}`);
+            return null;
+        }
+    }
+
+    // The accounts refused at the paid request limit in the last 30 minutes,
+    // plus accounts on the open card. A refusal ages out before a hold
+    // expires. Check D1 before declaring a quiet account recovered.
+    async lockouts(previous = []) {
+        const refused = await this.tinybird("infra_watch_request_limit");
+        if (!refused) return { rows: null, source: "Tinybird" };
+        try {
+            const rows = [];
+            for (const { user_id } of previous)
+                if (!refused.some((r) => r.user_id === user_id))
+                    refused.push({ user_id, refusals: null });
+            for (const { user_id, refusals } of refused)
+                rows.push({
+                    user_id,
+                    refusals,
+                    ...(await this.env.DB.prepare(STRANDED_HOLDS_SQL)
+                        .bind(user_id)
+                        .first()),
+                });
+            return { rows };
+        } catch (error) {
+            console.error(`lockouts: ${error.message}`);
+            return { rows: null, source: "D1 wallet_hold lookup" };
         }
     }
 
@@ -827,8 +980,9 @@ export class Watch extends DurableObject {
         }
 
         const listings = await this.listingsToday(gen, catalog, now);
+        const proxies = await this.proxyListings();
         state.served = servedStreaks(
-            await this.reported(probes),
+            reported(probes, proxies),
             state.served,
             listed,
         );
@@ -841,6 +995,7 @@ export class Watch extends DurableObject {
             served: state.served,
             listings: listings?.changes ?? null,
             evals: await evalRuns(),
+            warnings: noSuccessWarnings(proxies),
             now,
         });
         state.pending = pending;
@@ -905,33 +1060,23 @@ export class Watch extends DurableObject {
         await done();
     }
 
-    // This cycle's fresh text probes that their model answered itself with
-    // a model name, each beside the upstream model its proxy listing asks
-    // for, read from D1 as the old monitor read it. Which models are public
-    // is gen's call: probes only run on its public catalog, which also lists
-    // a queued publication once it takes effect, while the stored row still
-    // says private. A failed read is a skipped check.
-    async reported(probes) {
-        const own = probes.filter(
-            (p) => p.servedModel && p.modelUsed === p.model,
-        );
-        if (!own.length) return [];
+    // Every proxy listing, read once a cycle for both its upstream model
+    // and Enter's no-success warning. Which models are public is gen's call:
+    // probes only run on its public catalog, which also lists a queued
+    // publication once it takes effect, while the stored row still says
+    // private. A failed read is a skipped check: none.
+    async proxyListings() {
         try {
             const { results } = await this.env.DB.prepare(
-                `SELECT 'community/' || u.github_username || '/' || ce.name AS model, ce.upstream_model AS declared
+                `SELECT ce.id, 'community/' || u.github_username || '/' || ce.name AS model,
+                    ce.upstream_model AS declared, ce.visibility, ce.pending_visibility,
+                    ce.hidden_at, ce.hidden_reason, ce.hidden_by
                 FROM community_endpoint ce JOIN user u ON ce.owner_user_id = u.id
                 WHERE ce.type = 'proxy'`,
             ).all();
-            const declared = new Map(results.map((r) => [r.model, r.declared]));
-            return own
-                .filter((p) => declared.has(p.model))
-                .map((p) => ({
-                    model: p.model,
-                    declared: declared.get(p.model),
-                    served: p.servedModel,
-                }));
+            return results;
         } catch (error) {
-            console.error(`served models: ${error.message}`);
+            console.error(`proxy listings: ${error.message}`);
             return [];
         }
     }
@@ -968,7 +1113,7 @@ export class Watch extends DurableObject {
         if (before?.day === day) return null;
         const shown = await getJson(`${gen}/models?community=true`);
         const list = Array.isArray(shown) ? shown : shown.data;
-        const filtered = filteredModels(catalog, list);
+        const filtered = filteredModels(catalog);
         if (!filtered) return null;
         return {
             changes: before && listingChanges(before.filtered, filtered, list),

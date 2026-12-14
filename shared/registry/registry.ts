@@ -125,6 +125,21 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the media `aspectRatio` parameter accepts. */
+export const ASPECT_RATIOS = [
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "21:9",
+    "9:21",
+    "2:1",
+    "adaptive",
+] as const;
+
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
 export type BillingAdjustmentRule = BillingRateDefinition & {
     // Counts billable units from the response output (stream outputs carry a
     // `streamEvents` array). Returning 0 skips the rule for this request.
@@ -250,6 +265,10 @@ export type ModelDefinition = {
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
     // Supported output resolutions; first entry is the default.
     resolutions?: string[];
+    /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
+    aspectRatios?: readonly AspectRatio[];
+    /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
+    sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
@@ -287,6 +306,7 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
+    const rates = withImageInputRate(rateDefinition);
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];
@@ -294,8 +314,7 @@ function convertUsage(
                 usageType === "completionReasoningTokens"
                     ? "completionTextTokens"
                     : usageType;
-            const conversionRate =
-                rateDefinition[usageTypeWithFallback as UsageType];
+            const conversionRate = rates[usageTypeWithFallback as UsageType];
             if (conversionRate === undefined) {
                 console.warn(
                     `[registry] Missing conversion rate: model=${model.toString()} usageType=${usageType} amount=${amount} — billing 0 for this line`,
@@ -306,6 +325,16 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
+}
+
+// Image tokens without their own rate bill at the text input rate: the usage
+// parser carves them out of the provider's prompt tokens, which it charges as
+// input. An explicit image rate, including 0, wins.
+export function withImageInputRate(rates: CostDefinition): CostDefinition {
+    return rates.promptImageTokens === undefined &&
+        rates.promptTextTokens !== undefined
+        ? { ...rates, promptImageTokens: rates.promptTextTokens }
+        : rates;
 }
 
 export function derivePrice(
@@ -684,6 +713,14 @@ export const isFreeModel = (definition: ModelDefinition): boolean =>
     getCostSheetsForModel(definition).every((sheet) =>
         Object.values(sheet).every((rate) => rate === 0),
     );
+
+// Agents can bill the caller for delegated work even when their own price is zero.
+export function sharesFreeModelLimits(
+    definition: ModelDefinition,
+    agent = false,
+): boolean {
+    return !agent && isFreeModel(definition);
+}
 
 /** Why the registry refuses this duration for the model, or undefined when it accepts it. */
 export function durationError(

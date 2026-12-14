@@ -4,6 +4,7 @@ import {
     env,
     evictDurableObject,
     runInDurableObject,
+    SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -17,9 +18,11 @@ import {
     calculateUsageBilling,
     getModels,
     getRegistryModelDefinition,
+    getVisibleTextModels,
     isFreeModel,
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
+import { priceToEventParams } from "@shared/schemas/generation-event.ts";
 import { createTestUser } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -41,6 +44,16 @@ import {
     resetGenerationModelRegistryCache,
     startCatalogInterval,
 } from "./helpers/catalog-cache.ts";
+
+// Routes whose configured upstream stopped serving them: still callable for
+// pinned clients, but hidden from every discovery listing (#21180).
+const RETIRED_ROUTES = [
+    "meituan/longcat-2.0",
+    "poolside/laguna-s-2.1",
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "stepfun/step-3.5-flash",
+    "xiaomi/mimo-v2.5",
+] as const;
 
 afterEach(async () => {
     vi.restoreAllMocks();
@@ -107,13 +120,13 @@ async function insertCatalogAgent() {
 }
 
 describe("getGenerationModelRegistry", () => {
-    it("requires paid Pollen outside Azure and Fireworks except the approved exceptions", () => {
+    it("requires paid credit outside Azure and Fireworks except the approved exceptions", () => {
         const exceptions = new Set([
             "tongyi-mai/z-image-turbo",
+            "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
             "qwen/qwen3guard-gen-8b",
-            "openai/gpt-oss-20b",
             "respan/span-01-lite",
             "vllm-sr/d3",
             "openai/whisper-large-v3",
@@ -129,6 +142,64 @@ describe("getGenerationModelRegistry", () => {
             if (!definition.paidOnly) questModels.push(id);
         }
         expect(new Set(questModels)).toEqual(exceptions);
+    });
+
+    it("keeps retired upstream routes out of discovery while still resolving them", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const listed = new Set(registry.visibleEntries().map((e) => e.id));
+        const text = new Set<string>(getVisibleTextModels());
+        for (const id of RETIRED_ROUTES) {
+            expect(listed.has(id), `${id} should not be listed`).toBe(false);
+            expect(
+                text.has(id),
+                `${id} should not be a visible text model`,
+            ).toBe(false);
+            expect(registry.resolve(id)?.id, `${id} should still resolve`).toBe(
+                id,
+            );
+            expect(
+                getRegistryModelDefinition(id).hidden,
+                `${id} should stay hidden`,
+            ).toBe(true);
+        }
+    });
+
+    it("keeps retired routes out of the advertised catalogs", async () => {
+        const [openaiResponse, catalogResponse] = await Promise.all([
+            SELF.fetch("https://gen.pollinations.ai/v1/models?source=official"),
+            SELF.fetch("https://gen.pollinations.ai/models?source=official"),
+        ]);
+        expect(openaiResponse.status).toBe(200);
+        expect(catalogResponse.status).toBe(200);
+
+        const openaiBody = (await openaiResponse.json()) as {
+            data?: { id: string }[];
+        };
+        const catalog = (await catalogResponse.json()) as { name: string }[];
+        const openaiIds = new Set((openaiBody.data ?? []).map(({ id }) => id));
+        const catalogNames = new Set(catalog.map(({ name }) => name));
+
+        // A visible route must be present in both catalogs, otherwise the
+        // absence checks below pass vacuously.
+        const registry = await getGenerationModelRegistry(env);
+        const visibleId = registry.visibleEntries()[0]?.id ?? "";
+        expect(visibleId).not.toBe("");
+        expect(openaiIds.has(visibleId), `${visibleId} should be listed`).toBe(
+            true,
+        );
+        expect(
+            catalogNames.has(visibleId),
+            `${visibleId} should be listed`,
+        ).toBe(true);
+
+        for (const id of RETIRED_ROUTES) {
+            expect(openaiIds.has(id), `${id} should not be in /v1/models`).toBe(
+                false,
+            );
+            expect(catalogNames.has(id), `${id} should not be in /models`).toBe(
+                false,
+            );
+        }
     });
 
     it("declares unique Chat controls for every configured route", async () => {
@@ -813,4 +884,32 @@ it("treats a model as free only when no rate or billing rule can charge", () => 
     expect(
         isFreeModel({ ...free, billing: { resolveTotalCost: () => 0.01 } }),
     ).toBe(false);
+});
+
+it("bills split-out image tokens at the text input rate unless the sheet rates them", () => {
+    const base = getRegistryModelDefinition("openai/gpt-5-nano");
+    const textRate = 2e-6;
+    const bill = (cost: typeof base.cost) =>
+        calculateUsageBilling({
+            model: "openai/gpt-5-nano",
+            servedBy: { ...base, cost, costVariants: undefined },
+            usage: {
+                promptTextTokens: 100,
+                promptImageTokens: 300,
+                promptAudioTokens: 50,
+            },
+        }).cost;
+
+    const unrated = bill({ promptTextTokens: textRate });
+    expect(unrated.promptImageTokens).toBeCloseTo(300 * textRate, 15);
+    // The tracked event records the rate the line was billed at.
+    expect(
+        priceToEventParams({ promptTextTokens: textRate })
+            .tokenPricePromptImage,
+    ).toBe(textRate);
+    // Only image tokens fall back; other media still need their own rate.
+    expect(unrated.promptAudioTokens).toBe(0);
+
+    const rated = bill({ promptTextTokens: textRate, promptImageTokens: 5e-6 });
+    expect(rated.promptImageTokens).toBeCloseTo(300 * 5e-6, 15);
 });

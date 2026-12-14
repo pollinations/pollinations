@@ -4,8 +4,8 @@ import { AccountPollen } from "./AccountPollen.tsx";
 import { formatPollen } from "./format-pollen.ts";
 import { WalletBalanceCard } from "./wallet-display.tsx";
 
-describe("account Pollen", () => {
-    it("preserves a Pollen amount already within the four-decimal display budget", () => {
+describe("account credits", () => {
+    it("preserves a credit amount already within the four-decimal display budget", () => {
         expect(formatPollen(0.0003)).toBe("0.0003");
     });
 
@@ -126,7 +126,7 @@ describe("wallet card colors", () => {
             <WalletBalanceCard
                 tone="neutral"
                 kind="tier"
-                label="Pollen"
+                label="Credits"
                 value={27.5}
             />,
         );

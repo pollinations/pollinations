@@ -14,6 +14,7 @@ from unittest.mock import call, patch
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
+import common
 import deliver
 import deploy_posts
 import posts
@@ -1389,6 +1390,7 @@ class DeliverTest(unittest.TestCase):
     def test_deploy_posts_hold_failures_until_their_service_deploys_and_never_send_twice(self):
         def pr(number, merged_at="2026-10-21T10:00:00Z", base="main"):
             return {"number": number, "title": f"PR {number}", "body": "", "merged_at": merged_at,
+                    "additions": 122, "deletions": 28, "changed_files": 5,
                     "merge_commit_sha": f"pr{number}", "base": {"ref": base},
                     "head": {"ref": "feature"}, "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"},
                     "labels": [],
@@ -1487,7 +1489,7 @@ class DeliverTest(unittest.TestCase):
         payload = json.loads(sent[0][2]["payload_json"][1])
         (embed,) = payload["embeds"]
         self.assertEqual((embed["description"], embed["footer"]["text"], embed["image"]["url"]),
-                         ("`Models` `PR #1`", "bee · Team", "attachment://image.jpg"))
+                         ("`Models` `PR #1` 🟢 `+122` 🔴 `−28` `5 files`", "bee", "attachment://image.jpg"))
         self.assertEqual((payload["allowed_mentions"], sent[0][2]["files[0]"][1]), ({"parse": []}, b"jpeg"))
         deploy_posts.includes.cache_clear()
 
@@ -1502,9 +1504,9 @@ class DeploymentReadinessTest(unittest.TestCase):
         app = {"app_name": "Snap", "app_url": "https://snap.test"}
         text = ("## Keys moved\n- 🔑 Make one on [your keys page](https://enter.pollinations.ai/keys)\n"
                 "- 🧩 See [the guide](https://made.up/guide) or [Snap](https://snap.test)")
-        embed = deploy_posts.message(pr, text, app, {"area": "Accounts & keys", "source": "Team"})["embeds"][0]
+        embed = deploy_posts.message(pr, text, app, {"area": "Accounts & keys", "source": "Community"})["embeds"][0]
         self.assertEqual((embed["title"], embed["url"], embed["footer"]["text"]),
-                         ("Keys moved", "https://github.com/p/7", "bee · Team"))
+                         ("Keys moved", "https://github.com/p/7", "bee"))
         self.assertEqual(embed["description"],
                          "- 🔑 Make one on [your keys page](https://enter.pollinations.ai/keys)\n"
                          "- 🧩 See the guide or [Snap](https://snap.test)\n\n`Accounts & keys` `PR #7`")
@@ -1518,6 +1520,9 @@ class DeploymentReadinessTest(unittest.TestCase):
         # Off the Dev project, the card has no labels rather than guessed ones.
         bare = deploy_posts.message(pr, "Keys moved", {}, {"area": None, "type": None, "source": None})["embeds"][0]
         self.assertEqual((bare["description"], bare["footer"]["text"]), ("`PR #7`", "bee"))
+        single = deploy_posts.message({**pr, "additions": 0, "deletions": 12, "changed_files": 1},
+                                      "Keys moved", {}, {})["embeds"][0]
+        self.assertEqual(single["description"], "`PR #7` 🟢 `+0` 🔴 `−12` `1 file`")
 
     def test_requirements_come_from_the_scanned_production_checkout(self):
         source = Path(deploy_posts.get_repo_root())
@@ -1551,6 +1556,22 @@ class DeploymentReadinessTest(unittest.TestCase):
                          ["deploy-e2b-templates.yml:build"])
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
+
+    def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
+        files = [{
+            "filename": "enter.pollinations.ai/src/moved.ts",
+            "previous_filename": "gen.pollinations.ai/src/moved.ts",
+            "status": "renamed", "additions": 0, "deletions": 0,
+        }]
+        response = SimpleNamespace(status_code=200, raise_for_status=lambda: None,
+                                   json=lambda: files)
+        with patch("prs.github_api_request", return_value=response):
+            _, names = prs.fetch_pr_files("pollinations/pollinations", "9", "test")
+        self.assertEqual(names, ["enter.pollinations.ai/src/moved.ts",
+                                 "gen.pollinations.ai/src/moved.ts"])
+        targets = deploy_posts.required_targets(names)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-enter", targets)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-gen", targets)
 
     def test_infra_watch_filter_names_the_real_deploy_job(self):
         workflow = "deploy-cloudflare-production.yml"
@@ -1634,8 +1655,10 @@ class DeploymentReadinessTest(unittest.TestCase):
         def job(worker, started, deploy="success"):
             return {"name": f"deploy ({worker})", "conclusion": "success", "started_at": started,
                     "steps": [{"name": "Deploy master", "conclusion": deploy}]}
-        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T13:00:00Z"},
-                {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z"}]
+        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T13:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T13:01:00Z"},
+                {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T11:01:00Z"}]
         jobs = {1: [job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
                 2: [job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
         def runs_api(path, **params):
@@ -1646,6 +1669,85 @@ class DeploymentReadinessTest(unittest.TestCase):
         with patch("deploy_posts.github", side_effect=runs_api):
             self.assertEqual(deploy_posts.waiting_for(state["held"]),
                              {"8": [], "9": [f"{legacy}:deploy (text)"]})
+
+    def test_a_squash_commit_github_did_not_link_is_held_through_its_named_pr(self):
+        cutover = {"merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"}
+        api = {
+            "commits": [{"sha": "start"}],
+            "compare/start...master": {"status": "ahead", "commits": [
+                {"sha": "linked", "commit": {"message": "chore: other (#1)"}},
+                {"sha": "squash", "commit": {
+                    "message": "fix: cap free Classic text prompts (#20599)\n\nProvider cost stays out."}},
+                {"sha": "reference", "commit": {"message": "fix a regression from (#999)"}},
+                {"sha": "issue", "commit": {"message": "docs: follow up on (#12345)"}},
+            ]},
+            # GitHub returns only open PRs for this commit on master, not the merged PR.
+            "commits/squash/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": None},
+                {"number": 80, "base": {"ref": "master"}, "merged_at": None},
+            ],
+            "commits/linked/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": "2025-01-01T00:00:00Z"},
+            ],
+            "commits/reference/pulls": [],
+            "commits/issue/pulls": [],
+            "pulls/1": {"number": 1, "base": {"ref": "master"},
+                        "merged_at": "2025-01-01T00:00:00Z", "merge_commit_sha": "linked"},
+            "pulls/20599": {"number": 20599, "base": {"ref": "master"},
+                            "merged_at": "2026-11-25T16:00:38Z", "merge_commit_sha": "squash"},
+            # The message names another PR, but its merge sha is not this commit.
+            "pulls/999": {"number": 999, "base": {"ref": "master"},
+                          "merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "elsewhere"},
+        }
+        def github(path, **params):
+            if path == "pulls/12345":  # the commit names an issue, not a PR
+                error = requests.HTTPError("404")
+                error.response = SimpleNamespace(status_code=404)
+                raise error
+            return api[path]
+
+        files = {"20599": ("", ["text.pollinations.ai/cloudflare-cache/src/index.js"]),
+                 "1": ("", [])}
+        state = {"held": {}}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.fetch_pr_files",
+                   side_effect=lambda repo, n, token: files[n]):
+            deploy_posts.discover(state, "master", "master", "master", "start", cutover,
+                                  deploy_posts.legacy_targets)
+        # #1 was merged before the cutover and #999's merge sha doesn't match its commit.
+        self.assertEqual(list(state["held"]), ["20599"])
+        self.assertEqual(state["held"]["20599"]["required"],
+                         [f"{deploy_posts.LEGACY}:deploy (text)"])
+
+    def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]},
+                # Still waiting, so the scan reaches the older run.
+                "8": {"merge_sha": "m8", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (image)"]}}
+        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T09:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T11:01:00Z"},
+                # Finished before the merge: its jobs are never fetched.
+                {"id": 1, "head_sha": "main", "created_at": "2026-10-20T09:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-20T09:01:00Z"}]
+        job = {"name": "deploy (text)", "conclusion": "success",
+               "started_at": "2026-10-21T11:00:00Z",
+               "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+        fetched = []
+
+        def api(path, **params):
+            if path.endswith("/runs"):
+                return {"workflow_runs": runs}
+            fetched.append(path)
+            return {"jobs": [job] if path == "actions/runs/2/jobs" else []}
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held),
+                             {"7": [], "8": [f"{legacy}:deploy (image)"]})
+        self.assertEqual(fetched, ["actions/runs/2/jobs"])
 
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"
@@ -1664,6 +1766,19 @@ class DeploymentReadinessTest(unittest.TestCase):
             return {"status": "ahead"}
         with patch("deploy_posts.github", side_effect=api):
             self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+
+class DeliverGithubRetryTest(unittest.TestCase):
+    def test_delivery_record_requests_retry_a_transient_error(self):
+        responses = [SimpleNamespace(status_code=502, headers={}),
+                     SimpleNamespace(status_code=200, headers={})]
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deliver.requests.request", side_effect=responses) as request, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(1)
 
 
 class GithubRetryTest(unittest.TestCase):
@@ -1687,7 +1802,7 @@ class GithubRetryTest(unittest.TestCase):
                                  (self.Response(429, headers={"retry-after": "7"}), 7)):
                 with patch("deploy_posts.github_api_request",
                            side_effect=[first, self.Response(200, {"status": "ahead"})]) as api, \
-                     patch("deploy_posts.time.sleep") as sleep:
+                     patch("common.time.sleep") as sleep:
                     self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
                 self.assertEqual(api.call_count, 2)
                 sleep.assert_called_once_with(delay)
@@ -1697,11 +1812,112 @@ class GithubRetryTest(unittest.TestCase):
                                      "GITHUB_TOKEN": "test"}), \
              patch("deploy_posts.github_api_request",
                    return_value=self.Response(404)) as api, \
-             patch("deploy_posts.time.sleep") as sleep:
+             patch("common.time.sleep") as sleep:
             with self.assertRaises(requests.HTTPError):
                 deploy_posts.github("compare/a...b")
         self.assertEqual(api.call_count, 1)
         sleep.assert_not_called()
+
+    def test_retries_a_dropped_connection_and_raises_the_last_one(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            with patch("deploy_posts.github_api_request",
+                       side_effect=[requests.ConnectionError("reset"),
+                                    self.Response(200, {"status": "ahead"})]) as api, \
+                 patch("common.time.sleep") as sleep:
+                self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+            self.assertEqual(api.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+            with patch("deploy_posts.github_api_request",
+                       side_effect=requests.ConnectionError("reset")) as api, \
+                 patch("common.time.sleep") as sleep:
+                with self.assertRaises(requests.ConnectionError):
+                    deploy_posts.github("compare/a...b")
+            self.assertEqual(api.call_count, common.GITHUB_RETRY_ATTEMPTS)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
+
+    def test_retries_a_transient_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[self.Response(502),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_retries_a_dropped_connection_on_the_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[requests.ConnectionError("reset"),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_does_not_retry_a_conflicting_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   return_value=self.Response(409)) as write, \
+             patch("common.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.save_state({"held": {}}, "stale")
+        self.assertEqual(write.call_count, 1)
+        sleep.assert_not_called()
+
+
+class DeployPostFailureIsolationTest(unittest.TestCase):
+    def test_one_pr_that_cannot_prepare_does_not_stop_later_ready_posts(self):
+        state = {"held": {
+            "7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z", "required": []},
+            "8": {"merge_sha": "m8", "merged_at": "2026-10-21T11:00:00Z", "required": []},
+        }}
+
+        def pr(number):
+            return {"number": number, "merged_at": f"2026-10-21T{number:02d}:00:00Z",
+                    "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"}}
+
+        saved = []
+
+        def save_state(value, sha):
+            saved.append(copy.deepcopy(value))
+            return "sha2"
+
+        def deliver(folder, post, prepare):
+            if post == "pr-7":
+                raise RuntimeError("Dev project lookup failed")
+            return "done"
+
+        def github(path, **_params):
+            return {
+                f"pulls/{deploy_posts.CUTOVER_PR}": {
+                    "merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"},
+                "branches/master": {"commit": {"sha": "master"}},
+                "commits": [{"sha": "start"}],
+                "pulls/7": pr(7), "pulls/8": pr(8),
+            }[path]
+
+        with patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.read_news", return_value=(json.dumps(state).encode(), "sha")), \
+             patch("deploy_posts.discover"), \
+             patch("deploy_posts.waiting_for", return_value={"7": [], "8": []}), \
+             patch("deploy_posts.save_state", side_effect=save_state), \
+             patch("deploy_posts.deliver", side_effect=deliver) as sent, \
+             patch("deploy_posts.get_env", side_effect=lambda _name: "test"), \
+             patch("deploy_posts.subprocess.check_output", return_value="production"), \
+             patch("sys.argv", ["deploy_posts.py", "--production", "production"]):
+            with self.assertRaisesRegex(SystemExit, r"#7"):
+                deploy_posts.main()
+
+        self.assertEqual([call.args[1] for call in sent.call_args_list], ["pr-7", "pr-8"])
+        self.assertEqual(list(saved[-1]["held"]), ["7"])
 
 
 if __name__ == "__main__":

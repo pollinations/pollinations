@@ -1,9 +1,15 @@
+import { rateLimitAddress } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
+import {
+    hashRateLimitKey,
+    limit,
+    rateLimit,
+    recordDenial,
+} from "@shared/rate-limit.ts";
 import { createCookieGetter } from "better-auth/cookies";
 import { parseCookies } from "better-call";
 import type { Context } from "hono";
@@ -18,6 +24,7 @@ import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+import { enforceCommunityModelHealth } from "./services/community-model-health.ts";
 
 export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
@@ -44,7 +51,8 @@ function redirectLegacyDocs(c: Context<Env>): Response {
  * Routes anyone can call that reach D1 on every request. A per-IP limit does
  * not stop a flood spread over many addresses, so each is also capped in
  * total at one location, far above its real traffic (a few requests a minute
- * across the platform), before any D1 call.
+ * across the platform), before any D1 call. Each address is counted first, so
+ * one visitor cannot use up a route's total for everyone at its location.
  */
 const PUBLIC_D1_ROUTES = [
     "/api/device/code",
@@ -72,6 +80,7 @@ const app = new Hono<Env>()
         }),
     )
     .use("*", requestId())
+    .use("*", recordDenial)
     .use("*", nameD1Caller)
     .use("*", logger)
     // Prevent search engines from indexing API responses (except docs)
@@ -86,8 +95,19 @@ const app = new Hono<Env>()
         const route = PUBLIC_D1_ROUTES.find((prefix) =>
             c.req.path.startsWith(prefix),
         );
-        if (route)
+        if (route) {
+            // Gen's internal calls carry no client address, only the total.
+            const ip = c.req.header("cf-connecting-ip");
+            if (ip)
+                await limit(
+                    c,
+                    "PUBLIC_ROUTE_IP_RATE_LIMITER",
+                    `${route}:ip:${rateLimitAddress(ip)}`,
+                    60,
+                    route,
+                );
             await limit(c, "PUBLIC_ROUTE_RATE_LIMITER", route, 60, route);
+        }
         // A signed-in session costs D1 two reads before its account is
         // known. Better Auth refuses a made-up cookie by its signature
         // without D1, so counting per session token bounds what one session
@@ -116,18 +136,14 @@ const app = new Hono<Env>()
     .all("/api/docs/", redirectLegacyDocs)
     .all("/api/docs/*", redirectLegacyDocs)
     .all("/api/generate/*", (c) => {
-        const reqUrl = new URL(c.req.url);
-        const publicOrigin = new URL(getPublicOrigin(c));
-        const url = new URL(reqUrl.pathname + reqUrl.search, publicOrigin);
-        url.hostname = url.hostname.replace(/(^|\.)enter\./, "$1gen.");
-        url.protocol = "https:";
-        url.pathname = url.pathname.replace(/^\/api\/generate/, "");
+        const genOrigin = getCurrentGenOrigin(c);
+        const { pathname, search } = new URL(c.req.url);
         c.header("Deprecation", "true");
-        c.header(
-            "Link",
-            `<${getCurrentGenOrigin(c)}>; rel="successor-version"`,
+        c.header("Link", `<${genOrigin}>; rel="successor-version"`);
+        return c.redirect(
+            `${genOrigin}${pathname.replace(/^\/api\/generate/, "")}${search}`,
+            308,
         );
-        return c.redirect(url.toString(), 308);
     })
     .route("/.well-known", wellKnownRoutes)
     .route("/api", api);
@@ -174,6 +190,16 @@ export default {
                         .bind(Date.now())
                         .run(),
                 );
+                // The no-success rule counts days and scans the shared D1:
+                // once a day, on the first tick after 00:00 UTC.
+                const tick = new Date(controller.scheduledTime);
+                if (tick.getUTCHours() === 0 && tick.getUTCMinutes() < 15)
+                    ctx.waitUntil(
+                        enforceCommunityModelHealth(
+                            env,
+                            controller.scheduledTime,
+                        ),
+                    );
                 await refreshQuestBoards(env);
             },
         ),

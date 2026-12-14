@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
 export function callerCacheScope(
@@ -14,6 +15,27 @@ export function callerCacheScope(
     if (auth?.apiKey?.id) return `key:${auth.apiKey.id}`;
     if (auth?.user?.id) return `user:${auth.user.id}`;
     return "anonymous";
+}
+
+/**
+ * Caller lists and publisher fallbacks depend on current permissions. The
+ * cached answer must belong to that permitted list, not just to the key.
+ */
+export function callerListCacheScope(
+    auth: AuthVariables["auth"] | undefined,
+    model: ModelVariables["model"] | undefined,
+): string | undefined {
+    if (!model) return undefined;
+    const callerList = model.requested?.includes(",");
+    if (!callerList && !model.filteredFallbacks) return undefined;
+    const permitted = [
+        model.resolved,
+        ...(model.fallbackEntries ?? []).map(({ id }) => id),
+    ];
+    // Explicit lists depend on caller budget. A filtered publisher chain
+    // can still share results across keys with the same permitted models.
+    const scope = callerList ? callerCacheScope(auth) : "publisher";
+    return `${scope}:models:${permitted.join(",")}`;
 }
 
 export type GenerationCacheStorage = "media" | "text";
@@ -205,7 +227,6 @@ async function lookup(
     cacheKey: string,
 ): Promise<Response | null> {
     const log = c.get("log").getChild(adapter.label);
-    log.debug("Cache key: {key}", { key: cacheKey });
     const cached = await adapter.get(c, cacheKey);
     if (cached) {
         log.info("Cache HIT");
@@ -242,6 +263,8 @@ function capture(
 /** Shared cache lifecycle; storage and serialization stay adapter-owned. */
 export function createGenerationCache(adapter: GenerationCacheAdapter) {
     return createMiddleware<GenerationCacheEnv>(async (c, next) => {
+        // A cached result is still that model's output: check the key may use it.
+        c.var.auth?.requireModelAccess();
         const log = c.get("log").getChild(adapter.label);
         const cacheKey = await adapter.getKey(c);
         const track = (
@@ -258,7 +281,7 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response: {error}", { error });
+            log.error("Error retrieving cached response");
             if (coordinate) {
                 throw new HTTPException(503, {
                     message: "Generation cache is temporarily unavailable",
@@ -279,8 +302,8 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
         const cacheWrite = capture(c, adapter, cacheKey);
         if (cacheWrite) {
             c.executionCtx.waitUntil(
-                cacheWrite.catch((error) => {
-                    log.error("Error caching response: {error}", { error });
+                cacheWrite.catch(() => {
+                    log.error("Error caching response");
                 }),
             );
         }
@@ -302,7 +325,7 @@ export function createGenerationExecutionCache(
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response: {error}", { error });
+            log.error("Error retrieving cached response");
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
                 cause: error,

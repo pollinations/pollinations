@@ -11,6 +11,11 @@ const signInErrors = {
         message:
             "Your Pollinations account does not have admin access. Sign out of Pollinations, then try again with your admin account.",
     },
+    team_required: {
+        title: "Team access required",
+        message:
+            "This account doesn't have staging access. Try your Pollinations team account.",
+    },
     cancelled: {
         title: "Sign-in cancelled",
         message: "Sign-in was cancelled. You can try again.",
@@ -29,10 +34,13 @@ const signInErrors = {
 export function DashboardSignIn({
     appName,
     onSignIn,
+    audience = "admin",
     isPending = false,
     sessionError,
 }: {
     appName: string;
+    /** Sign-in copy only. The Worker enforces access. */
+    audience?: "admin" | "team";
     onSignIn: () => void;
     isPending?: boolean;
     sessionError?: string | null;
@@ -53,11 +61,14 @@ export function DashboardSignIn({
         <AuthFlowLayout
             title={shownError ? shownError.title : `Sign in to ${appName}`}
             description={
-                shownError ? undefined : "Use your Pollinations admin account."
+                shownError
+                    ? undefined
+                    : `Use your Pollinations ${audience} account.`
             }
             error={shownError?.message}
             footnote={
-                shownError === signInErrors.admin_required ? (
+                shownError === signInErrors.admin_required ||
+                shownError === signInErrors.team_required ? (
                     <InlineLink
                         href="https://enter.pollinations.ai/account"
                         tone="quiet"

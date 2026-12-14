@@ -82,9 +82,16 @@ test("account mutations and the public sync webhook reject bursts before D1", as
     });
     const limit = vi.fn(async () => ({ success: false }));
     for (const [method, path, headers] of [
+        ["POST", "/keys", { Authorization: "Bearer sk_example" }],
         ["PATCH", "/keys/example"],
         ["PATCH", "/keys/example", { Authorization: "Bearer sk_example" }],
         ["DELETE", "/keys/example"],
+        ["POST", "/keys/example/rotate"],
+        [
+            "POST",
+            "/keys/example/rotate",
+            { Authorization: "Bearer sk_example" },
+        ],
         ["PATCH", "/agents/example"],
         ["POST", "/my-models/example/update"],
         ["POST", "/quests/check"],
@@ -124,10 +131,7 @@ test("a session token over its account allowance is refused before D1", async ()
         throw new Error("Rejected requests must not reach D1");
     });
     const limit = vi.fn(async () => ({ success: false }));
-    const token = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId: "flooding-account",
-    });
+    const token = await signSessionToken(env, "flooding-account");
     for (const path of ["profile", "integrations"]) {
         const response = await worker.fetch(
             new Request(`http://localhost:3000/api/account/${path}`, {
@@ -147,6 +151,23 @@ test("a session token over its account allowance is refused before D1", async ()
         Array(2).fill([{ key: "flooding-account" }]),
     );
     expect(prepare).not.toHaveBeenCalled();
+});
+
+test("another deployment's token cannot spend the account rate limit", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const token = await signSessionToken(
+        { ...env, ENVIRONMENT: "staging" },
+        "other-account",
+    );
+    const response = await worker.fetch(
+        new Request("http://localhost:3000/api/account/profile", {
+            headers: { Authorization: `Bearer ${token}` },
+        }),
+        { ...env, ACCOUNT_RATE_LIMITER: { limit } },
+        createExecutionContext(),
+    );
+    expect(response.status).toBe(401);
+    expect(limit).not.toHaveBeenCalled();
 });
 
 test("an admitted session token spends one slot of its account's allowance", async ({
@@ -169,10 +190,10 @@ test("an admitted session token spends one slot of its account's allowance", asy
 
 test("without a signing secret a session token never spends an account's allowance", async () => {
     const limit = vi.fn(async () => ({ success: true }));
-    const token = await signSessionToken({
-        secret: String(undefined),
-        userId: "someone-else",
-    });
+    const token = await signSessionToken(
+        { ...env, BETTER_AUTH_SECRET: String(undefined) },
+        "someone-else",
+    );
     await worker.fetch(
         new Request("http://localhost:3000/api/account/profile", {
             headers: { Authorization: `Bearer ${token}` },

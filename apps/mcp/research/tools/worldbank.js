@@ -99,7 +99,7 @@ export const worldBankTools = [
             const byCountry = new Map();
             for (const row of rows) {
                 if (row.value === null || row.value === undefined) continue;
-                const key = row.countryiso3code ?? row.country?.id ?? "unknown";
+                const key = row.countryiso3code || row.country?.id || "unknown";
                 if (!byCountry.has(key)) {
                     byCountry.set(key, {
                         country: row.country?.value ?? key,

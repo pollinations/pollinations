@@ -172,6 +172,7 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6-luna-decisions": {
+        "openai/gpt-6-luna-decisions:openai": { provider: "openai" },
         // Same OpenAI backend; covers direct-route failures, not OpenAI outages.
         "openai/gpt-6-luna-decisions:openrouter": {
             provider: "openrouter",
@@ -286,6 +287,35 @@ export const TEXT_FALLBACKS = {
                 promptVideoTokens: perMillion(0.06) * 1.055,
                 completionTextTokens: perMillion(0.18) * 1.055,
             },
+        },
+    },
+    "reflection/beam-1.0": {
+        // Separate gateway for a Vercel outage. The pinned endpoints cost more
+        // than the Vercel route, so fallback traffic is an accepted loss.
+        "reflection/beam-1.0:openrouter": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterBeam,
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(1) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
+    "inclusionai/lingsante-3.1-air-vl": {
+        // Covers a direct API outage. Both routes use DeepInfra; the 5.5%
+        // OpenRouter fee makes fallback traffic an accepted loss.
+        "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            cost: {
+                promptTextTokens: perMillion(0.12) * 1.055,
+                promptCachedTokens: perMillion(0.024) * 1.055,
+                promptImageTokens: perMillion(0.12) * 1.055,
+                completionTextTokens: perMillion(0.36) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "inclusionai/ling-3.1-flash": {
@@ -629,14 +659,16 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "qwen/qwen3.8-2.4t-a95b": {
-        // SiliconFlow FP8 rates include OpenRouter's 5.5% credit-purchase fee.
-        "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": {
-            provider: "openrouter",
+    "minimax/minimax-m3.1-flash": {
+        "minimax/minimax-m3.1-flash:vercel:inference-net": {
+            provider: "vercel",
+            fallbackOnStatuses: [429],
+            contextLength: 1_000_000,
+            maxCompletionTokens: 524_288,
             cost: {
-                promptTextTokens: perMillion(2) * 1.055,
-                promptCachedTokens: perMillion(0.25) * 1.055,
-                completionTextTokens: perMillion(6) * 1.055,
+                promptTextTokens: perMillion(0.1),
+                promptCachedTokens: perMillion(0.005),
+                completionTextTokens: perMillion(0.5),
             },
         },
     },
@@ -1446,19 +1478,6 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15) * 1.055,
                 completionTextTokens: perMillion(0.6) * 1.055,
-            },
-        },
-    },
-    "qwen/qwen3-vl-235b-a22b-thinking": {
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenVl,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.98) * 1.055,
-                promptImageTokens: perMillion(0.98) * 1.055,
-                completionTextTokens: perMillion(3.95) * 1.055,
-                completionReasoningTokens: perMillion(3.95) * 1.055,
             },
         },
     },

@@ -24,7 +24,11 @@ import {
 import { parseMetadata } from "./api-key-metadata.ts";
 import { isUserBanned } from "./ban.ts";
 import { parseGithubIdList } from "./github-id-list.ts";
-import { SESSION_TOKEN_PREFIX, verifySessionToken } from "./session-token.ts";
+import {
+    SESSION_TOKEN_PREFIX,
+    type SessionTokenEnv,
+    verifySessionToken,
+} from "./session-token.ts";
 
 const PUBLISHABLE_KEY_PREFIX = "pk";
 const PUBLISHABLE_KEY_REFUSAL =
@@ -57,12 +61,10 @@ export interface ApiKeyAuthResult {
     agentRun?: AgentRunClaims;
 }
 
-export interface ApiKeyAuthBindings {
+export interface ApiKeyAuthBindings extends SessionTokenEnv {
     DB: D1Database;
-    ENVIRONMENT?: string;
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
-    BETTER_AUTH_SECRET?: string;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
     KEY_LOOKUP_BUDGET?: RateLimit;
 }
@@ -128,6 +130,22 @@ function normalizeEmail(value: string | null | undefined): string | null {
     return normalized?.includes("@") ? normalized : null;
 }
 
+/** How many leading characters of a key are stored in plain text as `start`. */
+export const API_KEY_START_LENGTH = 10;
+
+/** A new raw key: `pk_` + 16 or `sk_` + 32 random alphanumerics. */
+export function generateApiKey(prefix: string | undefined): string {
+    const keyLength = prefix === PUBLISHABLE_KEY_PREFIX ? 16 : 32;
+    const chars =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const randomBytes = crypto.getRandomValues(new Uint8Array(keyLength));
+    const key = Array.from(
+        randomBytes,
+        (byte) => chars[byte % chars.length],
+    ).join("");
+    return prefix ? `${prefix}_${key}` : key;
+}
+
 export function createApiKeyPlugin() {
     return apiKey({
         enableMetadata: true,
@@ -137,25 +155,10 @@ export function createApiKeyPlugin() {
         minimumNameLength: 1,
         maximumNameLength: 253,
         startingCharactersConfig: {
-            charactersLength: 10,
+            charactersLength: API_KEY_START_LENGTH,
         },
-        customKeyGenerator: (options: {
-            length: number;
-            prefix: string | undefined;
-        }) => {
-            const isPublishable = options.prefix === PUBLISHABLE_KEY_PREFIX;
-            const keyLength = isPublishable ? 16 : 32;
-            const chars =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-            const randomBytes = crypto.getRandomValues(
-                new Uint8Array(keyLength),
-            );
-            const key = Array.from(
-                randomBytes,
-                (byte) => chars[byte % chars.length],
-            ).join("");
-            return options.prefix ? `${options.prefix}_${key}` : key;
-        },
+        customKeyGenerator: (options: { prefix: string | undefined }) =>
+            generateApiKey(options.prefix),
         keyExpiration: {
             minExpiresIn: 0,
             // Override Better Auth's 365-day default with JavaScript Date's range.
@@ -547,11 +550,9 @@ async function authenticateSessionToken(
     rawToken: string,
     env: ApiKeyAuthBindings,
 ): Promise<ApiKeyAuthResult | null> {
-    if (!env.BETTER_AUTH_SECRET) return null;
-
     let userId: string;
     try {
-        userId = await verifySessionToken(rawToken, env.BETTER_AUTH_SECRET);
+        userId = await verifySessionToken(rawToken, env);
     } catch {
         return null;
     }

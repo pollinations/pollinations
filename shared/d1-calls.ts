@@ -17,17 +17,23 @@ const FLUSH_MS = 10_000;
 // A long scope (the leaderboard cron) sends early instead of growing.
 const MAX_BUFFERED = 500;
 
-type D1Env = {
+export type D1Env = {
     DB: D1Database;
     ENVIRONMENT?: string;
     // "on" in the deployed production and staging Workers only. Local runs
     // and tests record nothing: tests assert on every outgoing request.
     D1_CALL_TELEMETRY?: string;
-    TINYBIRD_INGEST_URL: string;
-    TINYBIRD_INGEST_TOKEN: string;
+    // Unset in test envs that construct a Worker entrypoint by hand.
+    TINYBIRD_INGEST_URL?: string;
+    TINYBIRD_INGEST_TOKEN?: string;
 };
 
 export type D1Caller = { route_path: string; method: string };
+
+/** Names the D1 calls of a Worker RPC method, such as "MediaLibrary.list". */
+export const rpcCaller =
+    (name: string): (() => D1Caller) =>
+    () => ({ route_path: name, method: "RPC" });
 
 type D1CallMeta = {
     sql_duration_ms?: number;
@@ -85,7 +91,12 @@ export function withD1Calls<T>(
     caller: () => D1Caller,
     run: () => T,
 ): T {
-    if (env.D1_CALL_TELEMETRY !== "on") return run();
+    if (
+        env.D1_CALL_TELEMETRY !== "on" ||
+        !env.TINYBIRD_INGEST_URL ||
+        !env.TINYBIRD_INGEST_TOKEN
+    )
+        return run();
     timeDatabase(env.DB);
     const current: Scope = {
         service,
@@ -101,11 +112,16 @@ export function withD1Calls<T>(
 export const nameD1Caller = createMiddleware(async (c, next) => {
     const current = scope.getStore();
     if (current) {
-        current.caller = () => ({
-            // The request's endpoint, also for calls its middleware makes.
-            route_path: routePath(c, -1),
-            method: c.req.method,
-        });
+        current.caller = () => {
+            // The running handler's route. In "*" middleware, the last
+            // matching route: the endpoint, unless a later route such as
+            // "/:id" also matches the path.
+            const path = routePath(c);
+            return {
+                route_path: path.includes("*") ? routePath(c, -1) : path,
+                method: c.req.method,
+            };
+        };
     }
     await next();
 });
@@ -184,11 +200,43 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
     };
 }
 
+// D1's documented failure messages, reduced to fixed labels that carry no
+// query text: https://developers.cloudflare.com/d1/observability/debug-d1/
+// "Too many resources consumed" also says "overloaded", so it comes first.
+const D1_ERROR_KINDS: [string, RegExp][] = [
+    ["reset", /was reset|be reset|DB reset because|CPU time limit/i],
+    ["resource_limit", /too many resources consumed/i],
+    ["overloaded", /DB is overloaded|requests queued/i],
+    [
+        "network",
+        /network connection lost|replica disconnected|transient issue on remote node/i,
+    ],
+];
+
+/**
+ * The kind of D1 failure in `error` or its causes, if D1 names one. Reads
+ * only D1's own message, never a wrapper such as Drizzle's "Failed query:",
+ * whose bound params could contain any of these words.
+ */
+export function d1ErrorKind(error: unknown): string | undefined {
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (/^(D1_ERROR|D1 DB)\b/.test(e.message)) {
+            const message = e.message;
+            return D1_ERROR_KINDS.find(([, pattern]) =>
+                pattern.test(message),
+            )?.[0];
+        }
+        e = e.cause;
+    }
+    return undefined;
+}
+
 function errorCode(error: unknown): string {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
-    if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
-    return "D1_FAILED";
+    const kind = d1ErrorKind(error);
+    // Infra Watch counts resource limits with the other overloads.
+    if (kind === "resource_limit") return "D1_OVERLOADED";
+    return kind ? `D1_${kind.toUpperCase()}` : "D1_FAILED";
 }
 
 /** D1 refused the query as overloaded; callers may wrap it. */
@@ -343,14 +391,16 @@ async function ingest(
     datasource: string,
     rows: object[],
 ): Promise<boolean> {
-    const { env } = current;
+    // Both are set: withD1Calls records nothing otherwise.
+    const { TINYBIRD_INGEST_URL: url = "", TINYBIRD_INGEST_TOKEN: token } =
+        current.env;
     try {
         const response = await fetch(
-            getTinybirdDatasourceIngestUrl(env.TINYBIRD_INGEST_URL, datasource),
+            getTinybirdDatasourceIngestUrl(url, datasource),
             {
                 method: "POST",
                 headers: {
-                    Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
+                    Authorization: `Bearer ${token}`,
                     "Content-Type": "application/x-ndjson",
                 },
                 body: rows.map((row) => JSON.stringify(row)).join("\n"),

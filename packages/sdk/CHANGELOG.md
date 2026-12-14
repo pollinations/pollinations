@@ -2,10 +2,22 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.52] - 2026-12-13
+## [5.1.0-alpha.52] - 2026-12-14
+
+### Added
+
+- `ImageQuality` accepts `"auto"` and `reasoningEffort` accepts `"max"`,
+  matching what the API takes (#22349 by @patbing).
+- `ImageReasoningMode`, `ModelCapability` and `AuthorizeRequest` are exported
+  (#22338 by @patbing).
 
 ### Fixed
 
+- `generateText` returns `string` by default and the full response with
+  `raw: true`, so callers need no cast (#22282 by @patbing).
+- `embeddings()`, `decision()` and `upload()` reject a response body that is
+  not an object with the typed invalid-response error (#22285, #22422 and
+  #22457 by @kreggscode).
 - A JSON GET response whose body is `null` gets the typed invalid-response
   error instead of failing later on a property read (#22168 by @kreggscode).
 - Device login stops polling once the device code expires and stops at once

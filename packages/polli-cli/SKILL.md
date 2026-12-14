@@ -43,6 +43,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Isolate speech | `polli gen isolate interview.mp4` (strips music/noise) |
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
+| Ask typed questions | `polli gen decide --file questions.json` (choice, score and noul; stdin or `--file`) |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
@@ -183,6 +184,13 @@ Saves the audio as usual (`speech.mp3` by default) and appends `.json` to its pa
 polli gen transcribe recording.mp3 --language en
 ```
 Models: `openai/whisper-large-v3` (default), `elevenlabs/scribe-v2`, `assemblyai/universal-2`, `assemblyai/universal-3.5-pro`. Accepts common audio formats (mp3, wav, m4a, flac, ogg); non-audio input (e.g. a `.txt` file) returns a clear `400 invalid_request_error: extension "txt" not supported` — no need to pre-validate with `file`. Default output is the plain transcript on stdout as a single line (pipe-friendly). Use `--json` for structured output: **whisper** and **AssemblyAI** return timing data when requested through the API; **scribe** returns only `{text: "..."}` — use whisper or AssemblyAI if you need timing data. `--language <ISO-639-1>` (e.g. `en`, `fr`) is an optional hint that can improve accuracy for non-English or accented speech.
+
+### Ask typed questions (decisions)
+```bash
+polli gen decide --file questions.json
+polli --json gen decide --file questions.json | jq -r '.answers.priority.choice'
+```
+`questions.json` is `{ "state": ..., "questions": { name: question } }`. Each question is `choice` (`criteria` maps option keys to what they mean), `score` (ordered `criteria` rungs) or `noul` (a yes/no proposition answered as a probability). Without `--file` the request is read from stdin, `--model` picks the decision model, and `--json` keeps question names, native answers and usage for scripts. Some decision models are paid-only; `microsoft/microsoft-decision-1.1` works on Quest balance.
 
 ### Discover models
 ```bash

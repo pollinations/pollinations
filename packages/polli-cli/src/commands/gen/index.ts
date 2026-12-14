@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { createAudioCommand } from "./audio.js";
 import { createChatCommand } from "./chat.js";
+import { createDecideCommand } from "./decide.js";
 import { createEmbeddingsCommand } from "./embeddings.js";
 import { createImageCommand } from "./image.js";
 import { createIsolateCommand } from "./isolate.js";
@@ -22,5 +23,6 @@ export function createGenCommand() {
         .addCommand(createVoiceChangeCommand())
         .addCommand(createIsolateCommand())
         .addCommand(createChatCommand())
-        .addCommand(createTranscribeCommand());
+        .addCommand(createTranscribeCommand())
+        .addCommand(createDecideCommand());
 }

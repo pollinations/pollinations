@@ -72,6 +72,7 @@ polli gen embeddings "first text" "second text"        # one vector per line
 polli gen voice-change talk.mp3 --voice nova
 polli gen isolate interview.mp4                        # strip music/noise, keep speech
 polli gen transcribe speech.mp3
+polli gen decide --file questions.json                 # typed choice/score/noul answers (stdin or --file)
 
 polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 ```

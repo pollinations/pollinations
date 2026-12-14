@@ -232,6 +232,35 @@ describe("keys revoke", () => {
 });
 
 describe("keys update", () => {
+    it("prints the updated budget, expiry and quest-only flag as JSON", async () => {
+        const { fetch, stdout } = prepare(null);
+        setOutputMode("json");
+        fetch.mockResolvedValue(
+            Response.json({
+                id: "key-1",
+                name: "bot",
+                expiresAt: null,
+                permissions: null,
+                pollenBalance: 0,
+                questPollenOnly: true,
+            }),
+        );
+
+        await keysCommand.parseAsync(["update", "key-1", "--budget", "0"], {
+            from: "user",
+        });
+
+        expect(
+            JSON.parse(
+                stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+            ),
+        ).toMatchObject({
+            expires: "never",
+            budget: 0,
+            quest_pollen_only: true,
+        });
+    });
+
     it("sends only the model list", async () => {
         const { fetch, stdout } = prepare({ models: ["text", "flux"] });
         await keysCommand.parseAsync(
@@ -279,6 +308,10 @@ describe("keys update", () => {
         [["--no-permissions"], { accountPermissions: null }],
         [["--quest-pollen-only"], { questPollenOnly: true }],
         [["--no-quest-pollen-only"], { questPollenOnly: false }],
+        [
+            ["--budget", "0", "--description", ""],
+            { pollenBudget: 0, description: "" },
+        ],
     ])("sends only the changed fields for %j", async (args, body) => {
         const { fetch } = prepare(null);
         await keysCommand.parseAsync(["update", "key-1", ...args], {
@@ -293,12 +326,13 @@ describe("keys update", () => {
         const { fetch } = prepare(null);
         const before = Date.now();
         await keysCommand.parseAsync(
-            ["update", "key-1", "--expires-in", "3600"],
+            ["update", "key-1", "--expires-in", "3600", "--budget", "5"],
             { from: "user" },
         );
 
         const [, init] = fetch.mock.calls[0];
-        const { expiresAt } = JSON.parse(String(init.body));
+        const { expiresAt, ...rest } = JSON.parse(String(init.body));
+        expect(rest).toEqual({ pollenBudget: 5 });
         const expires = Date.parse(expiresAt);
         expect(expires).toBeGreaterThanOrEqual(before + 3600_000);
         expect(expires).toBeLessThanOrEqual(Date.now() + 3600_000);
@@ -315,6 +349,14 @@ describe("keys update", () => {
             ["update", "key-1", "--expires-in", "60", "--no-expiry"],
         ],
         ["with an invalid budget", ["update", "key-1", "--budget", "-1"]],
+        [
+            "with an expiry past year 9999",
+            ["update", "key-1", "--expires-in", "300000000000"],
+        ],
+        [
+            "with an expiry past the date range",
+            ["update", "key-1", "--expires-in", "9000000000000"],
+        ],
     ])("rejects an update %s", async (_label, args) => {
         const { fetch } = prepare(null);
         await expect(

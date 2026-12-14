@@ -115,11 +115,11 @@ polli keys create --name myapp --type publishable \
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
 polli keys update <id> --all-models  # remove the model restriction
-polli keys update <id> --budget 5 --no-expiry  # raise the budget, never expire
+polli keys update <id> --name bot --budget 5  # rename, set the remaining budget to $5
 polli keys revoke <id>
 ```
 
-`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. To change a key's name or budget, use the dashboard or revoke and recreate. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
+`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. `keys update` changes only the options you pass; a key can't give another key a later expiry or a larger budget than it has itself. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
 polli usage                  # balance

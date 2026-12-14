@@ -25,7 +25,7 @@ interface KeyInfo {
     } | null;
     metadata: Record<string, unknown> | null;
     pollenBalance: number | null;
-    questPollenOnly?: boolean;
+    questPollenOnly: boolean;
     enabled: boolean;
 }
 
@@ -54,7 +54,10 @@ interface SingleKeyInfo {
 const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
-/** Key limits shared by `keys create` and `harness <id> on`. */
+const QUEST_ONLY_HELP =
+    "Never spend the paid balance; requests stop when the Quest balance runs out";
+
+/** Key limits shared by `keys create`, `keys update` and `harness <id> on`. */
 export const addKeyLimitOptions = (command: Command) =>
     command
         .option("--expires-in <seconds>", "Expiry in seconds")
@@ -207,10 +210,7 @@ const create = addKeyLimitOptions(
             "secret",
         ),
 )
-    .option(
-        "--quest-pollen-only",
-        "Never spend the paid balance; requests stop when the Quest balance runs out",
-    )
+    .option("--quest-pollen-only", QUEST_ONLY_HELP)
     .option(
         "--redirect-uri <uri...>",
         "Allowed BYOP redirect URI(s) for publishable app keys",
@@ -309,10 +309,7 @@ const update = addKeyLimitOptions(
         'Account permissions (e.g. profile usage); replaces the current list. "keys" lets the key create keys.',
     )
     .option("--no-permissions", "Remove all account permissions")
-    .option(
-        "--quest-pollen-only",
-        "Never spend the paid balance; requests stop when the Quest balance runs out",
-    )
+    .option("--quest-pollen-only", QUEST_ONLY_HELP)
     .option("--no-quest-pollen-only", "Let the key spend paid credit again")
     .addHelpText(
         "after",
@@ -332,13 +329,16 @@ Examples:
         if (opts.expiresIn !== undefined && opts.expiry === false) {
             fail("Pass only one of --expires-in or --no-expiry");
         }
-        const { expiresIn, ...body }: Record<string, unknown> = keyLimits(opts);
+        const { expiresIn, ...limits } = keyLimits(opts);
+        const body: Record<string, unknown> = limits;
         if (opts.allModels) body.allowedModels = null;
-        // The API takes an expiry date on update rather than a duration.
-        if (typeof expiresIn === "number") {
-            body.expiresAt = new Date(
-                Date.now() + expiresIn * 1000,
-            ).toISOString();
+        // On update the API takes an expiry date (4-digit year), not a duration.
+        if (expiresIn) {
+            const expiresAt = new Date(Date.now() + expiresIn * 1000);
+            if (!(expiresAt.getUTCFullYear() <= 9999)) {
+                fail("--expires-in is too far in the future");
+            }
+            body.expiresAt = expiresAt.toISOString();
         }
         if (opts.expiry === false) body.expiresAt = null;
         if (opts.name !== undefined) body.name = opts.name;
@@ -369,7 +369,7 @@ Examples:
                 name: updated.name,
                 expires: updated.expiresAt ?? "never",
                 budget: updated.pollenBalance ?? "unlimited",
-                quest_pollen_only: updated.questPollenOnly ?? false,
+                quest_pollen_only: updated.questPollenOnly,
                 permissions:
                     getOutputMode() === "human" && updated.permissions
                         ? formatPerms(updated.permissions)

@@ -66,9 +66,9 @@ export default defineConfig({
         react(),
         tailwindcss(),
         !process.env.VITEST &&
-            (process.env.STAGING_WORKERS_DEV
+            (process.env.ISOLATED_STAGING
                 ? {
-                      name: "staging-workers-dev",
+                      name: "isolated-staging",
                       renderChunk: previewLinks,
                       transformIndexHtml(html) {
                           return previewLinks(html).replace(

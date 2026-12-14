@@ -77,11 +77,11 @@ if (values.media) {
     });
 } else if (values.website) {
     const cwd = resolve(root, "pollinations.ai");
-    const dist = resolve(cwd, "dist/workers-dev");
+    const dist = resolve(cwd, "dist/isolated-staging");
     execFileSync(
         resolve(cwd, "node_modules/.bin/vite"),
         ["build", "--mode", "staging", "--outDir", resolve(dist, "client")],
-        { cwd, env: { ...env, STAGING_WORKERS_DEV: "1" }, stdio: "inherit" },
+        { cwd, env: { ...env, ISOLATED_STAGING: "1" }, stdio: "inherit" },
     );
     appendFileSync(
         resolve(dist, "client/_headers"),
@@ -220,7 +220,7 @@ function deployApi(name) {
 }
 
 function deploy(dist, config) {
-    const path = resolve(dist, "wrangler.workers-dev.json");
+    const path = resolve(dist, "wrangler.isolated-staging.json");
     writeFileSync(
         path,
         JSON.stringify(

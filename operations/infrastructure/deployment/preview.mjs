@@ -27,14 +27,18 @@ async function dashboard(request, env, ctx, pass) {
     const url = new URL(request.url);
     if (url.origin !== env.BETTER_AUTH_URL) return;
     const { pathname, search } = url;
+    // Keep direct sign-in links on the same two destinations as Google callbacks.
+    if (request.method === "GET" && pathname === "/sign-in") {
+        const target =
+            url.searchParams.get("next") === "/keys" ? "/keys" : "/account";
+        return Response.redirect(new URL(target, url), 302);
+    }
     const headers = {
         "Cache-Control": "private, no-store",
         "X-Robots-Tag": "noindex, nofollow",
         "Referrer-Policy": "same-origin",
     };
-    const page = ["/", "/sign-in", "/account", "/keys", "/error"].includes(
-        pathname,
-    );
+    const page = ["/", "/account", "/keys", "/error"].includes(pathname);
     if (request.method === "GET") {
         if (
             pathname.startsWith("/assets/") ||
@@ -93,7 +97,7 @@ async function dashboard(request, env, ctx, pass) {
         });
     }
     if (page) {
-        if (pathname === "/" || pathname === "/sign-in")
+        if (pathname === "/")
             return Response.redirect(new URL("/account", url), 302);
         const asset = await env.DASHBOARD.fetch(request);
         const response = new Response(asset.body, asset);

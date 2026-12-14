@@ -5,7 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { stagingRequest } from "../../operations/infrastructure/staging/worker.ts";
-import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
+import {
+    oauthSignInCallback,
+    stagingSignInCallback,
+} from "../frontend/src/lib/oauth-sign-in.ts";
 import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -368,7 +371,14 @@ test.for(["admin", "team", "user,team", "user"])(
         const headers = { Cookie: session };
         const enter = await gate("/auth/enter?next=keys", { headers });
         expect(enter.status).toBe(302);
-        expect(enter.headers.get("Location")).toBe(`${enterOrigin}/keys`);
+        const destination = new URL(enter.headers.get("Location") ?? "");
+        expect(destination.href).toBe(`${enterOrigin}/keys`);
+        expect(stagingSignInCallback(destination.pathname)).toBe(
+            `${enterOrigin}/keys`,
+        );
+        expect(stagingSignInCallback("//example.com")).toBe(
+            `${enterOrigin}/account`,
+        );
         expect(
             (
                 await gate("/auth/enter?next=https://example.com", { headers })

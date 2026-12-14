@@ -24,6 +24,16 @@ await check(login, 403, { method: "POST", headers: { Origin: gen } });
 await check(login, 403, { method: "POST", headers: { Origin: "null" } });
 await check(`${enter}/api/auth/get-session`, 404);
 if (process.argv.includes("--login")) {
+    for (const [next, path] of [
+        ["/keys", "/keys"],
+        ["//example.org", "/account"],
+    ]) {
+        const reload = await check(
+            `${enter}/sign-in?next=${encodeURIComponent(next)}`,
+            302,
+        );
+        assert.equal(reload.headers.get("location"), enter + path);
+    }
     for (const path of ["account", "keys"]) {
         const signedOut = await check(`${enter}/${path}`, 302);
         assert.equal(signedOut.headers.get("location"), `${gate}?next=${path}`);

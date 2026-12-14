@@ -39,6 +39,7 @@ import {
     fetchAccountBalance,
 } from "../hooks/use-account-balance.ts";
 import { useSocialSignIn } from "../hooks/use-social-sign-in.ts";
+import { stagingSignInCallback } from "../lib/oauth-sign-in.ts";
 import { isOutageStatus, useOutage, useOutageRetry } from "../lib/outage.ts";
 
 const DASHBOARD_DATA_STALE_TIME = 30_000;
@@ -164,14 +165,11 @@ function DashboardLayout() {
     );
 
     if (config.isolatedStaging && !user && !data.sessionUnavailable) {
-        const next = new URLSearchParams(window.location.search).get("next");
         return (
             <SignInScreen
                 title="Sign in to your staging account"
                 description="You have team access. Use an invited Google account for test credits and API keys."
-                callbackURL={
-                    config.baseUrl + (next === "/keys" ? "/keys" : "/account")
-                }
+                callbackURL={stagingSignInCallback(pathname)}
             />
         );
     }

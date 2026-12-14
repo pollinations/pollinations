@@ -1,11 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
-import {
-    durationRejection,
-    printEstimate,
-    resolveMediaModel,
-} from "../../lib/estimate.js";
+import { printEstimate } from "../../lib/estimate.js";
 import { numberOption } from "../../lib/number-option.js";
 import {
     ExitSignal,
@@ -28,7 +24,7 @@ export function createVideoCommand() {
         .option("--height <n>", "Video height")
         .option(
             "--duration <n>",
-            "Duration in seconds (the model's own range or allowed values)",
+            "Duration in seconds (integer 1-120; the model may narrow this)",
         )
         .option("--aspect-ratio <ratio>", "16:9 or 9:16")
         .option("--audio", "Include AI soundtrack")
@@ -75,33 +71,18 @@ export function createVideoCommand() {
             }
 
             const modelName = opts.model ?? DEFAULT_VIDEO_MODEL;
-            // The catalog narrows the schema per model, so a duration it only
-            // looks valid has to be checked before anything is priced or sent.
-            const model =
-                duration === undefined
-                    ? undefined
-                    : await resolveMediaModel(modelName);
-            if (duration !== undefined && model) {
-                const rejected = durationRejection(model, duration);
-                if (rejected) {
-                    printError(rejected);
-                    throw new ExitSignal(1);
-                }
-            }
 
+            // Per-model duration rules stay with the API: generation makes no
+            // extra catalog request and keeps its original request path.
             if (opts.estimate)
-                return printEstimate(
-                    modelName,
-                    {
-                        kind: "video",
-                        width: Number(opts.width),
-                        height: Number(opts.height),
-                        references: opts.image?.length ?? 0,
-                        duration,
-                        audio: !!opts.audio,
-                    },
-                    model,
-                );
+                return printEstimate(modelName, {
+                    kind: "video",
+                    width: Number(opts.width),
+                    height: Number(opts.height),
+                    references: opts.image?.length ?? 0,
+                    duration,
+                    audio: !!opts.audio,
+                });
 
             const encodedPrompt = encodeURIComponent(prompt);
             const path = `/video/${encodedPrompt}?${params}`;

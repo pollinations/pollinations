@@ -149,7 +149,7 @@ function deployApi(name) {
             LOG_FORMAT: "json",
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
             GEN_BASE_URL: STAGING_WORKERS.gen,
-            STRIPE_MODE: "sandbox",
+            ...(name === "enter" && { STRIPE_MODE: "sandbox" }),
             PREVIEW_SERVICE: name,
             TINYBIRD_INGEST_URL: vars.TINYBIRD_INGEST_URL,
             ...(name === "gen" && {

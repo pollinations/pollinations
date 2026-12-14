@@ -47,3 +47,26 @@ test("keeps regular search text and single-token filter input working", () => {
         value: "yes",
     });
 });
+
+test("uses the final filter token without consuming the preceding query", () => {
+    expect(
+        parseAppFilter("pay pollinations-pay:no\tPLATFORM:Browser extension"),
+    ).toEqual({
+        key: "platform",
+        query: "pay pollinations-pay:no",
+        value: "Browser extension",
+    });
+    expect(
+        parseAppFilter("notes about a platform:web preview"),
+    ).toBeUndefined();
+    expect(parseAppFilter("notes not-platform:web")).toBeUndefined();
+});
+
+test("preserves token boundaries for pasted tabs and line breaks", () => {
+    expect(parseAppFilter("notes\nplatform:web")).toEqual({
+        key: "platform",
+        query: "notes",
+        value: "web",
+    });
+    expect(parseAppFilter("notes\nother notes platform:web")).toBeUndefined();
+});

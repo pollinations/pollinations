@@ -38,15 +38,42 @@ export function findAppPlatform(value: string) {
 }
 
 export function parseAppFilter(input: string) {
-    const match = /^(.*\s)?(platform|pollinations-pay):(.*)$/i.exec(input);
-    if (!match) return;
-    const [, prefix = "", rawKey, suffix] = match;
-    const key = rawKey.toLowerCase() as AppFilterKey;
-    const value = suffix.trim();
+    const keys = ["platform", "pollinations-pay"] as const;
+    let key: AppFilterKey | undefined;
+    let start = 0;
+    let colon = 0;
+    let lineBreak = -1;
+    // Scan once and retain the last key that starts at a token boundary.
+    for (let index = 0; index < input.length; index++) {
+        const character = input[index];
+        if ("\r\n\u2028\u2029".includes(character)) {
+            if (lineBreak !== -1) return;
+            lineBreak = index;
+        }
+        if (character !== ":") continue;
+        for (const candidate of keys) {
+            const offset = index - candidate.length;
+            if (
+                offset >= 0 &&
+                (offset === 0 || input[offset - 1].trim() === "") &&
+                input.slice(offset, index).toLowerCase() === candidate
+            ) {
+                key = candidate;
+                start = offset;
+                colon = index;
+                break;
+            }
+        }
+    }
+    if (!key || (lineBreak !== -1 && lineBreak !== start - 1)) return;
+    const value = input.slice(colon + 1).trim();
     // Treat prose as a query unless its multi-word suffix is a known label.
-    if (/\s/.test(value) && !(key === "platform" && findAppPlatform(value)))
-        return;
-    return { key, query: prefix.trim(), value };
+    for (const character of value) {
+        if (character.trim() !== "") continue;
+        if (key !== "platform" || !findAppPlatform(value)) return;
+        break;
+    }
+    return { key, query: input.slice(0, start).trim(), value };
 }
 
 export const APP_SORTS = ["fresh", "buzz"] as const;

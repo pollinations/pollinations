@@ -182,10 +182,7 @@ test("an app login refers a new user to the app owner, except old or already ref
     const appKey = (await appResponse.json()) as { key: string };
     const logInThroughApp = async (userId: string) => {
         await expireKeyCreationCooldown();
-        const token = await signSessionToken({
-            secret: env.BETTER_AUTH_SECRET,
-            userId,
-        });
+        const token = await signSessionToken(env, userId);
         const response = await SELF.fetch(
             "http://localhost:3000/api/account/keys",
             {

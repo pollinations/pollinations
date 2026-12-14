@@ -217,10 +217,7 @@ describe("/api/account/sites", () => {
                 createdAt: new Date(),
             })),
         );
-        const token = await signSessionToken({
-            secret: env.BETTER_AUTH_SECRET,
-            userId,
-        });
+        const token = await signSessionToken(env, userId);
 
         expect((await upload(token, "sixth-site")).status).toBe(200);
         const inline = await sites(token, "PUT", "/seventh-site", {

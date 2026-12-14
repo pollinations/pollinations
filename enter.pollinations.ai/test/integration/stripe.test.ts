@@ -3718,20 +3718,26 @@ test("POST /api/webhooks/stripe rejects missing stripe-signature header", async 
 });
 
 test("POST /api/webhooks/stripe rejects invalid stripe-signature header", async () => {
-    const response = await SELF.fetch(
-        "http://localhost:3000/api/webhooks/stripe",
-        {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await worker.fetch(
+        new Request(stripeWebhookUrl, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "stripe-signature": "t=123,v1=invalid_signature",
             },
-            body: JSON.stringify({ type: "checkout.session.completed" }),
-        },
+            body: JSON.stringify({
+                type: "checkout.session.completed",
+                data: "private-body",
+            }),
+        }),
+        { ...env, STRIPE_WEBHOOK_SECRET: "test-only" },
+        createExecutionContext(),
     );
-    // Returns 400 (invalid signature) or 500 (webhook secret not configured)
-    // Both are valid rejections - the important thing is it doesn't process the event
-    expect(response.status).toBeOneOf([400, 500]);
+    expect(response.status).toBe(400);
+    expect(errors.mock.calls).toEqual([
+        ["Webhook signature verification failed"],
+    ]);
 });
 
 test("POST /api/webhooks/stripe accepts livemode mismatch without processing", async () => {

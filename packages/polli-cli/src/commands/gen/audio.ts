@@ -38,12 +38,12 @@ async function generateSimple(
 }
 
 /** Character-level timing needs the JSON+base64 endpoint; writes the
- * alignment data to `alignmentPath` and returns the decoded audio. */
+ * alignment data to `alignmentPath` and returns the audio even if the sidecar cannot be saved. */
 async function generateWithTimestamps(
     text: string,
     opts: AudioOptions,
     alignmentPath: string,
-): Promise<Buffer> {
+): Promise<{ buffer: Buffer; sidecarFailure?: { error: unknown } }> {
     const body: Record<string, unknown> = { input: text };
     if (opts.voice) body.voice = opts.voice;
     if (opts.model) body.model = opts.model;
@@ -60,18 +60,23 @@ async function generateWithTimestamps(
         alignment: unknown;
         normalized_alignment: unknown;
     };
-    writeFileSync(
-        alignmentPath,
-        JSON.stringify(
-            {
-                alignment: data.alignment,
-                normalized_alignment: data.normalized_alignment,
-            },
-            null,
-            2,
-        ),
-    );
-    return Buffer.from(data.audio_base64, "base64");
+    const buffer = Buffer.from(data.audio_base64, "base64");
+    try {
+        writeFileSync(
+            alignmentPath,
+            JSON.stringify(
+                {
+                    alignment: data.alignment,
+                    normalized_alignment: data.normalized_alignment,
+                },
+                null,
+                2,
+            ),
+        );
+    } catch (error) {
+        return { buffer, sidecarFailure: { error } };
+    }
+    return { buffer };
 }
 
 export function createAudioCommand() {
@@ -124,12 +129,13 @@ export function createAudioCommand() {
                     ? `${output}.json`
                     : undefined;
                 let buffer: Buffer;
+                let sidecarFailure: { error: unknown } | undefined;
                 if (alignmentPath) {
-                    buffer = await generateWithTimestamps(
+                    ({ buffer, sidecarFailure } = await generateWithTimestamps(
                         inputText,
                         opts,
                         alignmentPath,
-                    );
+                    ));
                 } else {
                     const res = await generateSimple(inputText, opts);
                     const contentType = (res.headers.get("content-type") ?? "")
@@ -143,6 +149,11 @@ export function createAudioCommand() {
                 }
 
                 writeFileSync(output, buffer);
+                if (sidecarFailure)
+                    fail(
+                        `Audio saved to ${output}, but timestamps could not be saved to ${alignmentPath}`,
+                        sidecarFailure.error,
+                    );
                 printMeta({
                     path: output,
                     size: buffer.length,

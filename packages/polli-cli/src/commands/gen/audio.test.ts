@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -48,6 +54,50 @@ describe("gen audio output", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it.each([true, false])(
+        "preserves available audio without leaving false timestamp output (audio returned: %s)",
+        async (hasAudio) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+            try {
+                process.chdir(folder);
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                const stderr = vi
+                    .spyOn(process.stderr, "write")
+                    .mockReturnValue(true);
+                const fetchMock = vi.fn(async () => {
+                    if (hasAudio) mkdirSync("speech.mp3.json");
+                    return Response.json({
+                        ...(hasAudio && { audio_base64: "AQID" }),
+                        alignment: null,
+                        normalized_alignment: null,
+                    });
+                });
+                vi.stubGlobal("fetch", fetchMock);
+                await expect(
+                    createAudioCommand().parseAsync(["hi", "--timestamps"], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow(ExitSignal);
+                expect(fetchMock).toHaveBeenCalledOnce();
+                if (hasAudio) {
+                    expect(readFileSync("speech.mp3")).toEqual(
+                        Buffer.from([1, 2, 3]),
+                    );
+                    expect(stderr.mock.calls.flat().join("")).toContain(
+                        "Audio saved to speech.mp3, but timestamps could not be saved to speech.mp3.json",
+                    );
+                } else {
+                    expect(existsSync("speech.mp3")).toBe(false);
+                    expect(existsSync("speech.mp3.json")).toBe(false);
+                }
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
 
     it("names Gemini TTS default WAV output with a wav extension", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));

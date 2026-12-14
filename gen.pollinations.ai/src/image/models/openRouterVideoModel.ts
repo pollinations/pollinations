@@ -516,7 +516,7 @@ async function pollVideo(
 
         if (!response.ok) {
             const body = await response.text();
-            logError("OpenRouter video poll failed", response.status, body);
+            logError("OpenRouter video poll failed", response.status);
             if (
                 response.status !== 429 &&
                 response.status >= 400 &&

@@ -2,7 +2,7 @@
  * Price formatting utilities
  */
 
-import type { PriceUnit } from "./types.ts";
+import type { ModelPrice, PriceUnit } from "./types.ts";
 
 export const formatPricePer1M = (price: number): string =>
     formatPriceFlat(Number((price * 1_000_000).toPrecision(15)));
@@ -55,3 +55,22 @@ export const formatPriceFlat = (price: number): string => {
     const value = Number(price.toPrecision(12)).toString();
     return Number.isInteger(price) ? `${value}.0` : value;
 };
+
+export function formatModelDuration(
+    model: Pick<ModelPrice, "allowedDurations" | "minDuration" | "maxDuration">,
+): string | null {
+    if (model.allowedDurations?.length) {
+        return [...model.allowedDurations]
+            .sort((a, b) => a - b)
+            .map((seconds) => `${seconds}s`)
+            .join(", ");
+    }
+    if (model.minDuration != null && model.maxDuration != null) {
+        return model.minDuration === model.maxDuration
+            ? `${model.minDuration}s`
+            : `${model.minDuration}–${model.maxDuration}s`;
+    }
+    if (model.minDuration != null) return `${model.minDuration}s+`;
+    if (model.maxDuration != null) return `≤${model.maxDuration}s`;
+    return null;
+}

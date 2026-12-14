@@ -18,7 +18,7 @@ import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { AUTH_TRUSTED_ORIGINS } from "@shared/public-urls.ts";
+import { AUTH_TRUSTED_ORIGINS, STAGING_WORKERS } from "@shared/public-urls.ts";
 import {
     type BetterAuthOptions,
     type BetterAuthPlugin,
@@ -33,45 +33,48 @@ import {
     getSessionFromCtx,
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
+import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
 import { removeUserSites } from "./services/sites.ts";
+import { STAGING_GATE } from "./staging-client.ts";
 import {
     captureProductEvent,
     referringSource,
     visitorCountry,
 } from "./utils/product-analytics.ts";
 
-// Drizzle query errors carry their bound params, e.g. the session token of a
-// failed session lookup. Log the SQL and the D1 cause instead.
-function withoutQueryParams(value: unknown): unknown {
-    if (value instanceof DrizzleQueryError)
-        return `Failed query: ${value.query} (cause: ${value.cause})`;
-    if (value instanceof Error && value.cause)
-        return `${value} (cause: ${withoutQueryParams(value.cause)})`;
-    if (typeof value === "string") return value.split("\nparams: ")[0];
-    return value;
+function isDatabaseError(value: unknown): boolean {
+    if (value instanceof DrizzleQueryError) return true;
+    if (value instanceof Error && value.cause instanceof DrizzleQueryError)
+        return true;
+    const message = value instanceof Error ? value.message : value;
+    return (
+        typeof message === "string" && /D1_ERROR|Failed query:/.test(message)
+    );
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
 export const ADMIN_USER_IDS = ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv"];
 
-export function isAdminUser(user: {
-    id: string;
-    role?: string | null;
-    banned?: boolean | null;
-}) {
-    return (
-        !user.banned &&
-        (ADMIN_USER_IDS.includes(user.id) ||
-            user.role
-                ?.split(",")
-                .map((role) => role.trim())
-                .includes("admin") === true)
-    );
+function oauthRole(
+    user: {
+        id: string;
+        role?: string | null;
+        banned?: boolean | null;
+    },
+    clientId: unknown,
+) {
+    if (user.banned) return "user";
+    const roles = user.role?.split(",").map((role) => role.trim());
+    if (ADMIN_USER_IDS.includes(user.id) || roles?.includes("admin"))
+        return "admin";
+    if (clientId === STAGING_GATE.clientId && roles?.includes("team"))
+        return "team";
+    return "user";
 }
 
 export function createAuth(
@@ -80,6 +83,9 @@ export function createAuth(
     onError?: (message: string) => void,
 ) {
     const db = drizzle(env.DB);
+    const isolatedStaging =
+        env.ENVIRONMENT === "staging" &&
+        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter;
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
     let githubProfile: { id: number; username: string } | undefined;
@@ -126,6 +132,12 @@ export function createAuth(
         return Boolean(account);
     };
 
+    const discordConnectOnly = () =>
+        new APIError("BAD_REQUEST", {
+            message:
+                "Discord can only be connected to an existing Pollinations account.",
+        });
+
     const accountAlreadyConnected = (providerId: string) =>
         new APIError("BAD_REQUEST", {
             code: `${providerId.toUpperCase()}_ACCOUNT_ALREADY_CONNECTED`,
@@ -148,6 +160,7 @@ export function createAuth(
 
     const adminPlugin = admin({
         adminUserIds: ADMIN_USER_IDS,
+        roles: { ...defaultRoles, team: userAc },
         bannedUserMessage: ACCOUNT_RESTRICTED_MESSAGE,
     });
 
@@ -169,8 +182,8 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: ({ user }) => ({
-            role: isAdminUser(user) ? "admin" : "user",
+        customUserInfoClaims: ({ user, jwt }) => ({
+            role: oauthRole(user, jwt.client_id),
         }),
     });
 
@@ -189,21 +202,14 @@ export function createAuth(
             errorURL: "/error",
         },
         logger: {
-            log: (level, message, ...args) => {
-                const parts = [message, ...args].map(withoutQueryParams);
-                console[level]("[Better Auth]:", ...parts);
-                // Better Auth answers its own errors, so `handleError` never
-                // sees them: the caller gets each one as text.
-                if (level === "error")
-                    onError?.(
-                        parts
-                            .filter(
-                                (part) =>
-                                    typeof part === "string" ||
-                                    part instanceof Error,
-                            )
-                            .join(" "),
-                    );
+            log: (level, ...args) => {
+                // Preserve the database alert without forwarding OAuth URLs,
+                // SQL parameters or arbitrary error objects to either sink.
+                const message = args.some(isDatabaseError)
+                    ? "D1_ERROR"
+                    : `Better Auth ${level}`;
+                console[level](message);
+                if (level === "error") onError?.(message);
             },
         },
         hooks: {
@@ -213,10 +219,7 @@ export function createAuth(
             before: createAuthMiddleware(async (authContext) => {
                 if (authContext.path === "/sign-in/social") {
                     if (authContext.body.provider === "discord")
-                        throw new APIError("BAD_REQUEST", {
-                            message:
-                                "Discord can only be connected to an existing Pollinations account.",
-                        });
+                        throw discordConnectOnly();
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_started", "", {
                             ...referringSource(
@@ -319,6 +322,13 @@ export function createAuth(
             // implicit join at sign-in does not. Counted here because the
             // account create hooks run after the request state is gone.
             after: createAuthMiddleware(async (authContext) => {
+                // The preview serves its dashboard from get-session directly.
+                // Recheck the invite even if the cookie predates a removal.
+                if (isolatedStaging && authContext.path === "/get-session") {
+                    const user = authContext.context.session?.user;
+                    if (user) assertStagingSignIn({ email: user.email });
+                    return;
+                }
                 if (authContext.path !== "/callback/:id") return;
                 const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
@@ -347,10 +357,9 @@ export function createAuth(
                 // than leaving the account half-deleted.
                 delete: {
                     before: async (user) => {
-                        await removeUserSites(env, user.id).catch((error) =>
+                        await removeUserSites(env, user.id).catch(() =>
                             console.error(
                                 `Failed to remove sites of user ${user.id}`,
-                                error,
                             ),
                         );
                     },
@@ -410,6 +419,19 @@ export function createAuth(
                         ) {
                             throw accountAlreadyConnected(account.providerId);
                         }
+                        // Developers can inspect this D1. Keep the provider ID
+                        // for future logins without storing Google credentials.
+                        if (isolatedStaging) {
+                            return {
+                                data: {
+                                    ...account,
+                                    accessToken: null,
+                                    refreshToken: null,
+                                    idToken: null,
+                                },
+                            };
+                        }
+                        return;
                     },
                     after: async (account) => {
                         if (account.providerId !== "github") return;
@@ -451,18 +473,20 @@ export function createAuth(
                 : undefined,
         },
 
-        trustedOrigins: [
-            ...AUTH_TRUSTED_ORIGINS,
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            ...(env.ENVIRONMENT === "production"
-                ? []
-                : [
-                      "http://localhost:3457",
-                      "http://localhost:4180",
-                      "http://localhost:4000",
-                  ]),
-        ],
+        trustedOrigins: isolatedStaging
+            ? [STAGING_WORKERS.enter]
+            : [
+                  ...AUTH_TRUSTED_ORIGINS,
+                  "http://localhost:3000",
+                  "http://127.0.0.1:3000",
+                  ...(env.ENVIRONMENT === "production"
+                      ? []
+                      : [
+                            "http://localhost:3457",
+                            "http://localhost:4180",
+                            "http://localhost:4000",
+                        ]),
+              ],
         user: {
             additionalFields: authAdditionalFields.user,
             deleteUser: {
@@ -473,11 +497,12 @@ export function createAuth(
             },
         },
         account: {
+            updateAccountOnSignIn: !isolatedStaging,
             accountLinking: {
                 allowDifferentEmails: true,
-                // Better Auth 1.4 requires this for Discord accounts without a
-                // verified email. The sign-in hook above still limits Discord
-                // to explicit, authenticated linkSocial flows.
+                // Better Auth requires this to link Discord accounts without a
+                // verified email. The Discord profile mapper limits it to
+                // linkSocial callbacks.
                 trustedProviders: discordConfig ? ["discord"] : [],
             },
         },
@@ -502,6 +527,11 @@ export function createAuth(
                 clientSecret: env.GOOGLE_CLIENT_SECRET,
                 prompt: "select_account",
                 mapProfileToUser: (profile) => {
+                    if (isolatedStaging && !profile.email_verified) {
+                        throw new APIError("FORBIDDEN", {
+                            message: "Verified email required",
+                        });
+                    }
                     assertStagingSignIn({ email: profile.email });
                     return {};
                 },
@@ -511,11 +541,22 @@ export function createAuth(
                     clientId: discordConfig.clientId,
                     clientSecret: discordConfig.clientSecret,
                     disableSignUp: true,
-                    mapProfileToUser: (profile) => ({
-                        // Better Auth requires an email even when explicitly
-                        // linking a phone-only Discord account.
-                        email: profile.email ?? `${profile.id}@discord.invalid`,
-                    }),
+                    mapProfileToUser: async (profile) => {
+                        // OAuth state names no provider, so a GitHub or
+                        // Google sign-in state can complete a Discord
+                        // callback, where trusted Discord would sign in by its
+                        // unverified email. Only allow links. Account info
+                        // calls this without state.
+                        const state = await getOAuthState();
+                        if (state && !state.link) throw discordConnectOnly();
+                        return {
+                            // Better Auth requires an email even when
+                            // explicitly linking a phone-only Discord account.
+                            email:
+                                profile.email ??
+                                `${profile.id}@discord.invalid`,
+                        };
+                    },
                 },
             }),
         },
@@ -645,11 +686,10 @@ export function onAfterSessionCreate(
                             })
                             .where(eq(userTable.id, session.userId));
                     }
-                } catch (e) {
+                } catch {
                     console.error(
                         "[github-profile-sync] failed for session",
                         session.userId,
-                        e,
                     );
                 }
             })(),

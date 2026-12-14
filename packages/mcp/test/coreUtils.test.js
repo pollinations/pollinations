@@ -186,3 +186,37 @@ test("requestMedia returns a cached 200 as the response, with one request", asyn
     });
     assert.equal(calls, 1);
 });
+
+test("readMediaLink preserves the stored URL when the body errors", async () => {
+    const response = new Response(
+        new ReadableStream({
+            start(controller) {
+                controller.error(new Error("connection lost"));
+            },
+        }),
+        {
+            headers: {
+                "Content-Type": "video/mp4",
+                Link: '<https://media.pollinations.ai/abc>; rel="enclosure"',
+            },
+        },
+    );
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl: "https://media.pollinations.ai/abc",
+    });
+});
+
+test("readMediaLink preserves the missing-link error when cancellation fails", async () => {
+    const response = new Response(
+        new ReadableStream({
+            cancel() {
+                throw new Error("connection lost");
+            },
+        }),
+    );
+    await assert.rejects(
+        readMediaLink(response),
+        /Media generation returned no public file URL/,
+    );
+});

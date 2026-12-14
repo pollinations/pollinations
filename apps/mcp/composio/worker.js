@@ -1,5 +1,6 @@
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
+    COMPOSIO_ROUTER_TOOLS,
     COMPOSIO_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -239,14 +240,36 @@ function routerUsage(payload, status) {
         : 0;
     return {
         cost: units * COMPOSIO_TOOL_CALL_PRICE,
-        tool: payload.params.name,
+        tool: COMPOSIO_ROUTER_TOOLS.has(payload.params.name)
+            ? payload.params.name
+            : "unknown",
         status,
         adjustmentId: COMPOSIO_TOOL_CALL_RATE,
         adjustmentUnits: units,
     };
 }
 
+// The hosted router also runs tools it doesn't list (remote bash, the
+// workbench, each connected app's tools) on the platform's Composio account.
+// Only calls in COMPOSIO_ROUTER_TOOLS are proxied.
 async function proxyRouter(request, userId, payload, env, fetchImpl) {
+    // A POST carries one JSON-RPC message (possibly a response, which has no
+    // method); GET, HEAD and DELETE carry none. Batches are refused.
+    const isPost = request.method === "POST";
+    if (
+        isPost &&
+        (typeof payload !== "object" ||
+            payload === null ||
+            Array.isArray(payload))
+    ) {
+        throw new ComposioFailure(400, "Invalid MCP request");
+    }
+    if (
+        payload?.method === "tools/call" &&
+        !COMPOSIO_ROUTER_TOOLS.has(payload.params?.name)
+    ) {
+        throw new ComposioFailure(400, "Unknown Composio tool");
+    }
     const incomingSession = request.headers.get("mcp-session-id");
     let session;
     let transportSessionId;
@@ -283,10 +306,8 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
         response = await fetchImpl(session.mcp.url, {
             method: request.method,
             headers,
-            body:
-                request.method === "GET" || request.method === "HEAD"
-                    ? undefined
-                    : request.body,
+            // The body as sent: re-encoding would round large numbers.
+            body: isPost ? request.body : undefined,
             redirect: "manual",
         });
     } catch {
@@ -398,7 +419,6 @@ export function createWorker({ fetchImpl }) {
                 console.info({
                     event: "composio.request_failed",
                     userId,
-                    route: new URL(request.url).pathname,
                     httpStatus: response.status,
                 });
             }

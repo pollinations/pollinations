@@ -14,10 +14,11 @@ opencode run --model pollinations/openai/gpt-5.4-nano "Reply with POLLI_OK"
 
 ## Generate an image from the terminal
 
+Run these commands in a scratch directory so you don't overwrite an existing image. Complete sign-in before running generation.
+
 ```bash
 npx @pollinations/cli@latest auth login
-output="polli-first-$(date +%s).png"
-npx @pollinations/cli@latest gen image "a red fox in a meadow" --output "$output" && test -s "$output" && echo "Image saved: $output"
+npx @pollinations/cli@latest --json gen image "a red fox in a meadow"
 ```
 
-The last line confirms that a new image file exists and is nonempty on macOS or Linux. Open the saved file to check the result. On Windows, run the generation command with `--output polli-first.png` and inspect the saved file in Explorer. If generation returns 402, check your [balance](https://enter.pollinations.ai/pollen), [Quests](https://enter.pollinations.ai/quests), or [top-up](https://enter.pollinations.ai/pollen#buy-pollen).
+Read `path` from the JSON result and check that the file exists and is nonempty. Open that file to inspect the result. The CLI picks the extension from the response format (`image.jpg` for the default model), so don't assume the file is PNG. These commands work in PowerShell as well as Bash. If generation returns 402, check your [balance](https://enter.pollinations.ai/pollen), [Quests](https://enter.pollinations.ai/quests), or [top-up](https://enter.pollinations.ai/pollen#buy-pollen).

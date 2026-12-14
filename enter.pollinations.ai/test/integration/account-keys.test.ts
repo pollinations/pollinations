@@ -355,28 +355,11 @@ describe("Account Key Management API", () => {
         test("should mark keys created by a sign-in key, across generations", async ({
             accountToken,
         }) => {
-            const createWith = async (bearer: string, name: string) => {
-                await expireKeyCreationCooldown();
-                const response = await SELF.fetch(
-                    "http://localhost:3000/api/account/keys",
-                    {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            Authorization: `Bearer ${bearer}`,
-                        },
-                        body: JSON.stringify({
-                            name,
-                            accountPermissions: ["keys"],
-                        }),
-                    },
-                );
-                expect(response.status).toBe(200);
-                return (await response.json()) as {
-                    key: string;
-                    metadata: Record<string, unknown>;
-                };
-            };
+            const createWith = (bearer: string, name: string) =>
+                createApiKeyViaApi(bearer, {
+                    name,
+                    accountPermissions: ["keys"],
+                });
             const signIn = await createApiKeyViaApi(accountToken, {
                 name: "sign-in",
                 accountPermissions: ["keys"],

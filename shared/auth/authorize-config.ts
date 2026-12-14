@@ -125,15 +125,12 @@ export function sanitizeAuthorizeAccountPermissions(
 }
 
 /**
- * Most people click "Allow" without reading, so a link can request `keys`,
- * `machines`, `computer` and `connectors` but never tick them: the user has to
- * grant those on purpose.
+ * Most people click "Allow" without reading, so a link can pre-tick only these
+ * read scopes; the user grants every other scope on purpose.
  */
-const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = [
-    "keys",
-    "machines",
-    "computer",
-    "connectors",
+const PRESELECTABLE_CONSENT_PERMISSIONS: readonly string[] = [
+    "profile",
+    "usage",
 ];
 
 /** The requested account permissions the consent screen starts with ticked. */
@@ -142,8 +139,8 @@ export function getPreselectedConsentPermissions(
 ): ConsentPermission[] | null {
     const preselected = sanitizeAuthorizeAccountPermissions(
         permissions,
-    )?.filter(
-        (permission) => !DELIBERATE_CONSENT_PERMISSIONS.includes(permission),
+    )?.filter((permission) =>
+        PRESELECTABLE_CONSENT_PERMISSIONS.includes(permission),
     );
     return preselected?.length ? preselected : null;
 }

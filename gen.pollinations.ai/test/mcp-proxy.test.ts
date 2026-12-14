@@ -8,7 +8,6 @@ import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import { apikey as apikeyTable } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
@@ -22,7 +21,6 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, onTestFinished } from "vitest";
 import worker from "../src/index.ts";
@@ -918,23 +916,12 @@ test.for([
             createdVia: string,
             { granted = false, child = false } = {},
         ) => {
-            const { id, key, userId } = await createTestApiKey({
+            const { key, userId } = await createTestApiKey({
                 user: { packBalance: 1 },
                 createdVia,
+                fromSignIn: child,
                 accountPermissions: granted ? [permission] : undefined,
             });
-            if (child) {
-                // Enter marks keys a sign-in key creates.
-                await drizzle(env.DB)
-                    .update(apikeyTable)
-                    .set({
-                        metadata: JSON.stringify({
-                            createdVia,
-                            fromSignIn: true,
-                        }),
-                    })
-                    .where(eq(apikeyTable.id, id));
-            }
             const response = await SELF.fetch(
                 `https://gen.pollinations.ai/mcp/${serverId}`,
                 {

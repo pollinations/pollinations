@@ -1692,48 +1692,28 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes DeepSeek to the exact Azure 0731 checkpoint with reasoning on", () => {
-        const result = resolveModelConfig(messages, {
-            model: "deepseek/deepseek-v4-flash",
-        });
+    it.each([
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek",
+    ])(
+        "routes retired DeepSeek Flash name %s to the 1017 deployment with reasoning on",
+        (model) => {
+            const result = resolveModelConfig(messages, { model });
 
-        expect(result.options.model).toBe("DeepSeek-V4-Flash-0731");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-swedencentral",
-            "azure-deployment-id": "DeepSeek-V4-Flash-0731",
-        });
-        expect(result.options.reasoning_effort).toBe("high");
-        expect(
-            resolveModelConfig(messages, {
-                model: "deepseek/deepseek-v4-flash",
-                reasoning_effort: "none",
-            }).options.reasoning_effort,
-        ).toBe("none");
-    });
-
-    it("routes DeepSeek V4.1 Flash to Azure with a Fireworks fallback", () => {
-        const primary = resolveModelConfig(messages, {
-            model: "deepseek/deepseek-v4.1-flash",
-        });
-        const fireworks = resolveModelConfig(messages, {
-            model: "deepseek/deepseek-v4.1-flash:fireworks",
-        });
-
-        expect(primary.options.model).toBe("DeepSeek-V4.1-Flash");
-        expect(primary.options.modelConfig).toMatchObject({
-            provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-swedencentral",
-            "azure-deployment-id": "DeepSeek-V4.1-Flash",
-        });
-        expect(fireworks.options.model).toBe(
-            "accounts/fireworks/models/deepseek-v4p1-flash",
-        );
-        expect(fireworks.options.modelConfig).toMatchObject({
-            provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
-        });
-    });
+            expect(result.options.modelConfig).toMatchObject({
+                provider: "azure-openai",
+                "azure-deployment-id": "DeepSeek-V4.1-Flash-1017",
+            });
+            expect(result.options.reasoning_effort).toBe("high");
+            expect(
+                resolveModelConfig(messages, {
+                    model,
+                    reasoning_effort: "none",
+                }).options.reasoning_effort,
+            ).toBe("none");
+        },
+    );
 
     it("routes DeepSeek Vision to the exact DeepInfra vision checkpoint", () => {
         const result = resolveModelConfig(messages, {

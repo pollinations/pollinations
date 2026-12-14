@@ -12,14 +12,14 @@ import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
-    GenerationJobHead,
+    GenerationJob,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 
-function testJob(key: string, method = "GET"): GenerationJobHead {
+function testJob(key: string, method = "GET"): GenerationJob {
     return {
         cache: { storage: "text", key },
         request: {
@@ -359,7 +359,7 @@ describe("GenerationCoordinator", () => {
             const stored = await runInDurableObject(
                 stub,
                 (_coordinator, state) =>
-                    state.storage.get<GenerationJobHead>("job"),
+                    state.storage.get<GenerationJob>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
             let disconnected: Error | undefined;
@@ -595,7 +595,7 @@ describe("GenerationCoordinator", () => {
                         bodyChunks: number;
                         started: boolean;
                         requestId: string;
-                        cache: GenerationJobHead["cache"];
+                        cache: GenerationJob["cache"];
                     }>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
@@ -1644,13 +1644,13 @@ describe("GenerationCoordinator", () => {
                     if (!stored) throw new Error("Job not persisted");
                     const restored = await Reflect.get(
                         coordinator,
-                        "restore",
-                    ).call(coordinator, stored);
+                        "restoreBody",
+                    ).call(coordinator, stored.bodyChunks);
                     return {
                         bodyChunks: stored.bodyChunks,
                         digest: await crypto.subtle.digest(
                             "SHA-256",
-                            restored.request.body,
+                            await new Response(restored).arrayBuffer(),
                         ),
                     };
                 }),
@@ -1676,6 +1676,37 @@ describe("GenerationCoordinator", () => {
             ]),
         ).toEqual([]);
     }, 60_000);
+
+    it("fails a missing stored chunk before execution, billing or cache writes", async () => {
+        const { userId } = await createTestApiKey({ user: { packBalance: 1 } });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const outbound = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("Unexpected fetch"));
+        const job = testJob(crypto.randomUUID(), "POST");
+        job.cache.storage = "media";
+        job.auth.user.id = userId;
+        job.request.url = "https://gen.pollinations.ai/v1/images/generations";
+        job.request.headers = [["content-type", "application/json"]];
+        const stub = env.GENERATION_COORDINATOR.getByName(job.cache.key);
+        await runInDurableObject(stub, async (coordinator, state) => {
+            const result = coordinator.startAndWait(
+                job,
+                new Response('{"prompt":"test"}').body ?? undefined,
+            );
+            await waitForAlarm(state);
+            await state.storage.delete("body:0");
+            await coordinator.alarm();
+            await state.storage.deleteAlarm();
+            expect(await result).toMatchObject({
+                status: "failed",
+                error: { httpStatus: 503 },
+            });
+        });
+        expect(outbound).not.toHaveBeenCalled();
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+        expect(await env.MEDIA.has(job.cache.key)).toBe(false);
+    });
 
     it("persists request bodies larger than one storage value", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);

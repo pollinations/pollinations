@@ -763,21 +763,6 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
-        name: "deepseek/deepseek-v4-flash",
-        config: portkeyConfig["DeepSeek-V4-Flash-0731"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash",
-        config: portkeyConfig["DeepSeek-V4.1-Flash"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash:fireworks",
-        config: portkeyConfig["accounts/fireworks/models/deepseek-v4p1-flash"],
-        transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,
@@ -788,11 +773,6 @@ const models: ModelDefinition[] = [
             "accounts/fireworks/models/deepseek-v4p1-flash-1017"
         ],
         transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
-        name: "deepseek/deepseek-v4-flash:deepinfra",
-        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Flash-0731"],
-        transform: fireworksThinking,
     },
     {
         name: "deepseek/deepseek-v4-flash-vision-exp",

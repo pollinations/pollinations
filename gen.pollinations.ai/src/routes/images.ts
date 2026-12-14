@@ -35,7 +35,6 @@ import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { inlineImageIdentity } from "@/userImage.ts";
-import { arrayBufferToBase64 } from "@/util.ts";
 
 /** The most reference images any image model takes in one edit. */
 export const MAX_EDIT_IMAGES = Math.max(
@@ -458,6 +457,8 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
             model: c.var.model.requested,
             prompt: safePrompt,
         });
+        // The executor already runs under its caller's cache identity.
+        if (c.var.generationExecution) return next();
         c.set("generationRequestBody", JSON.stringify(body));
         // Only the prompt, the model and the generation parameters change the
         // bytes. Response formatting and caller metadata are left out so they

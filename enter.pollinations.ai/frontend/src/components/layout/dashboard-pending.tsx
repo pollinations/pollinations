@@ -1,5 +1,6 @@
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import { useRouterState } from "@tanstack/react-router";
+import { config } from "../../config.ts";
 import { PageLoading } from "./dashboard-loading.tsx";
 import { DashboardShell } from "./dashboard-shell.tsx";
 
@@ -43,6 +44,20 @@ export function DashboardPending() {
             ),
         }),
     });
+    if (config.isolatedStaging) {
+        return dashboardReady ? (
+            <PageLoading
+                titles={[
+                    pathname === "/keys" ? "Keys" : "Staging test account",
+                ]}
+            />
+        ) : (
+            <AuthModalLoading
+                title="Staging test account"
+                message="Checking your session…"
+            />
+        );
+    }
     const titles = pageTitles[pathname];
     if (!titles) {
         const title = authTitles[pathname];

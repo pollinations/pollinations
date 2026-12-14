@@ -1813,7 +1813,15 @@ export class Pollinations {
                     await this.handleErrorResponse(response);
                 }
 
-                return response.json() as Promise<UploadResponse>;
+                const data = (await response.json()) as UploadResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid upload response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

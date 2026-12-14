@@ -253,6 +253,9 @@ test("keeps the staging website private and refuses alternate origins", async ()
     expect((await gate("/play", { method: "POST" })).status).toBe(404);
     expect(home.headers.get("Cache-Control")).toContain("no-store");
     expect(home.headers.get("X-Robots-Tag")).toContain("noindex");
+    const robots = await gate("/robots.txt");
+    expect(await robots.text()).not.toContain("Disallow");
+    expect(robots.headers.get("X-Robots-Tag")).toContain("noindex");
     expect((await gate("/auth/session")).status).toBe(401);
     expect((await gate("/assets/private.js")).status).toBe(404);
     expect(

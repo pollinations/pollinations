@@ -34,8 +34,10 @@ export async function stagingRequest(
     });
     if (url.origin !== STAGING_GATE.origin)
         return new Response(null, { status: 404, headers });
+    // Allow crawling so search engines see X-Robots-Tag: noindex.
+    // Disallow would hide it and let linked URLs be indexed without content.
     if (url.pathname === "/robots.txt")
-        return new Response("User-agent: *\nDisallow: /\n", { headers });
+        return new Response("User-agent: *\nAllow: /\n", { headers });
     if (!config.sessionSecret || config.sessionSecret.length < 32)
         return new Response(null, { status: 503, headers });
 

@@ -77,6 +77,7 @@ describe("Direct image provider fetch hardening", () => {
                 }
                 return Response.json({
                     data: [{ b64_json: Buffer.from("png").toString("base64") }],
+                    request_meta: { input_mp: 0, output_mp: 1 },
                 });
             },
         );

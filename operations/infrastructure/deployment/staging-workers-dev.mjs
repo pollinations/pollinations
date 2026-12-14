@@ -2,18 +2,25 @@ import { execFileSync } from "node:child_process";
 import {
     appendFileSync,
     copyFileSync,
+    mkdirSync,
     readFileSync,
     writeFileSync,
 } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseLogLevel } from "@logtape/logtape";
+import { experimental_readRawConfig } from "wrangler";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
 
 // Separate from deploy:staging until the custom domains move. Never deploy
 // Vite's original config here: it targets the account containing production.
 const { values } = parseArgs({
-    options: { publish: { type: "boolean" }, website: { type: "boolean" } },
+    options: {
+        generation: { type: "boolean" },
+        media: { type: "boolean" },
+        publish: { type: "boolean" },
+        website: { type: "boolean" },
+    },
 });
 const root = resolve(import.meta.dirname, "../../..");
 const account = "0f99c64825895fe4f322c34c6c9ca0a8";
@@ -31,7 +38,44 @@ const env = {
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
 };
 
-if (values.website) {
+const databases = [
+    {
+        binding: "DB",
+        database_name: "staging-pollinations-enter-db",
+        database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
+    },
+];
+if (values.media) {
+    const dist = resolve(root, "media.pollinations.ai/dist");
+    mkdirSync(dist, { recursive: true });
+    const {
+        compatibility_date,
+        compatibility_flags,
+        env: {
+            staging: { ratelimits, vars, services },
+        },
+    } = experimental_readRawConfig({
+        config: resolve(root, "media.pollinations.ai/wrangler.toml"),
+    }).rawConfig;
+
+    deploy(dist, {
+        name: "media",
+        main: "../src/index.ts",
+        tsconfig: "../tsconfig.json",
+        compatibility_date,
+        compatibility_flags,
+        ratelimits,
+        vars: { ...vars, MEDIA_ORIGIN: "https://pollinations.dev/media" },
+        d1_databases: databases,
+        r2_buckets: [
+            {
+                binding: "MEDIA_BUCKET",
+                bucket_name: "staging-pollinations-media",
+            },
+        ],
+        services: services.map((binding) => ({ ...binding, service: "enter" })),
+    });
+} else if (values.website) {
     const cwd = resolve(root, "pollinations.ai");
     const dist = resolve(cwd, "dist/workers-dev");
     execFileSync(
@@ -66,8 +110,14 @@ function deployApi(name) {
         stdio: "inherit",
     });
     const dist = resolve(cwd, "dist", `pollinations_${name}`);
-    const { compatibility_date, compatibility_flags, rules, ratelimits } =
-        JSON.parse(readFileSync(resolve(dist, "wrangler.json"), "utf8"));
+    const {
+        compatibility_date,
+        compatibility_flags,
+        rules,
+        ratelimits,
+        queues,
+        vars,
+    } = JSON.parse(readFileSync(resolve(dist, "wrangler.json"), "utf8"));
     const config = {
         name,
         main: "preview.mjs",
@@ -77,6 +127,13 @@ function deployApi(name) {
         compatibility_flags,
         ratelimits,
         ...(name === "enter" && {
+            services: [
+                {
+                    binding: "MEDIA_LIBRARY",
+                    service: "media",
+                    entrypoint: "MediaLibrary",
+                },
+            ],
             assets: {
                 directory: "../client",
                 binding: "DASHBOARD",
@@ -88,21 +145,26 @@ function deployApi(name) {
         keep_vars: true,
         vars: {
             ENVIRONMENT: "staging",
-            STAGING_ALLOWED_GITHUB_IDS: "",
             LOG_LEVEL: parseLogLevel("warning"),
             LOG_FORMAT: "json",
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
             GEN_BASE_URL: STAGING_WORKERS.gen,
             STRIPE_MODE: "sandbox",
             PREVIEW_SERVICE: name,
+            TINYBIRD_INGEST_URL: vars.TINYBIRD_INGEST_URL,
+            ...(name === "gen" && {
+                PREVIEW_GENERATION: values.generation ? "on" : "off",
+                BEDROCK_SHIELD_INLINE: vars.BEDROCK_SHIELD_INLINE,
+                // Bedrock uses the existing AWS_REGION (also us-east-1).
+                BEDROCK_GUARDRAIL_ID: vars.BEDROCK_GUARDRAIL_ID,
+                BEDROCK_GUARDRAIL_VERSION: vars.BEDROCK_GUARDRAIL_VERSION,
+                BEDROCK_SENSITIVE_GUARDRAIL_ID:
+                    vars.BEDROCK_SENSITIVE_GUARDRAIL_ID,
+                BEDROCK_SENSITIVE_GUARDRAIL_VERSION:
+                    vars.BEDROCK_SENSITIVE_GUARDRAIL_VERSION,
+            }),
         },
-        d1_databases: [
-            {
-                binding: "DB",
-                database_name: "staging-pollinations-enter-db",
-                database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
-            },
-        ],
+        d1_databases: databases,
         kv_namespaces: [
             { binding: "KV", id: kv },
             // Same convention as Enter staging. Setup holds only read the
@@ -110,9 +172,27 @@ function deployApi(name) {
             ...(name === "enter" ? [{ binding: "SETUP_HOLDS", id: kv }] : []),
         ],
         ...(name === "gen" && {
-            services: [{ binding: "ENTER", service: "enter" }],
+            services: [
+                { binding: "ENTER", service: "enter" },
+                {
+                    binding: "MEDIA",
+                    service: "media",
+                    entrypoint: "MediaUpload",
+                },
+            ],
+            queues,
+            r2_buckets: [
+                {
+                    binding: "TEXT_BUCKET",
+                    bucket_name: "staging-pollinations-text",
+                },
+            ],
             durable_objects: {
                 bindings: [
+                    {
+                        name: "GENERATION_COORDINATOR",
+                        class_name: "GenerationCoordinatorV2",
+                    },
                     {
                         name: "COMMUNITY_CATALOG",
                         class_name: "CommunityCatalog",
@@ -121,6 +201,7 @@ function deployApi(name) {
             },
             migrations: [
                 { tag: "v1", new_sqlite_classes: ["CommunityCatalog"] },
+                { tag: "v2", new_sqlite_classes: ["GenerationCoordinatorV2"] },
             ],
         }),
     };
@@ -139,8 +220,8 @@ function deploy(dist, config) {
             {
                 ...config,
                 account_id: account,
-                // The website is reachable only through the staging gate's service binding.
-                workers_dev: config.name !== "website",
+                // Website and Media are reachable only through service bindings.
+                workers_dev: config.name === "gen" || config.name === "enter",
                 preview_urls: false,
             },
             null,

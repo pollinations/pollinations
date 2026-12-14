@@ -85,3 +85,21 @@ await check(`${gen}/account/balance`, 401);
 await check(`${enter}/api/app-lookup?client_id=pk_other`, 404);
 await check(`${gen}/models`, 403, { headers: { Authorization: "test" } });
 await check(`${gen}/v1/chat/completions`, 403, { method: "POST" });
+
+for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
+    const options = {
+        method: "POST",
+        headers: { Authorization: "Bearer sk_invalid" },
+    };
+    await check(
+        gen + path,
+        process.argv.includes("--generation") ? 401 : 403,
+        options,
+    );
+    await check(`${gen + path}?key=invalid`, 403, options);
+    await check(gen + path, 403, {
+        ...options,
+        headers: { ...options.headers, Cookie: "test=1" },
+    });
+}
+await check("https://pollinations.dev/media/invalid", 404);

@@ -1,4 +1,4 @@
-// Copied beside the Vite entry point. Keep generation, billing, provider
+// Copied beside the Vite entry point. Keep payments, provider
 // linking, and account deletion closed while testing the account dashboard.
 import worker from "./index.js";
 
@@ -45,6 +45,11 @@ async function dashboard(request, env, ctx) {
         ) {
             return worker.fetch(request, env, ctx);
         }
+        if (
+            pathname === "/api/account/media" &&
+            request.headers.get("Sec-Fetch-Site") === "same-origin"
+        )
+            return worker.fetch(request, env, ctx);
         if (pathname === "/api/auth/callback/google") {
             return worker.fetch(request, env, ctx);
         }
@@ -160,8 +165,30 @@ function accountRoute(request, env, pathname) {
 }
 
 export default {
+    ...worker,
     async fetch(request, env, ctx) {
         const { pathname, search } = new URL(request.url);
+        // Validate the invitation even on a cache hit, before Gen checks billing.
+        const authorization = request.headers.get("Authorization") ?? "";
+        if (
+            env.PREVIEW_SERVICE === "gen" &&
+            env.PREVIEW_GENERATION === "on" &&
+            request.method === "POST" &&
+            !search &&
+            !request.headers.has("Cookie") &&
+            ["/v1/chat/completions", "/v1/images/generations"].includes(
+                pathname,
+            ) &&
+            /^Bearer sk_\S+$/.test(authorization)
+        ) {
+            const check = await env.ENTER.fetch(
+                new URL("/api/account/key", env.BETTER_AUTH_URL),
+                { headers: { authorization } },
+            );
+            if (!check.ok) return check;
+            await check.body?.cancel();
+            return worker.fetch(request, env, ctx);
+        }
         const allowed = routes[env.PREVIEW_SERVICE];
         const headers = { "X-Robots-Tag": "noindex, nofollow" };
         if (

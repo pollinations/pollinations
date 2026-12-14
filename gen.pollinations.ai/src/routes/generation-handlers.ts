@@ -63,14 +63,13 @@ export const textBodyLimit = bodyLimit({
     },
 });
 
-// Audio and image-edit uploads go up to 50 MB; the extra MiB leaves room for
-// the multipart fields. resolveModel parses the body before auth, so this
-// runs first on every route that accepts uploads.
+// Audio uploads go up to 50 MB; the extra MiB leaves room for the multipart
+// fields.
 export const mediaBodyLimit = bodyLimit({
     maxSize: 51 * 1024 * 1024,
     onError: () => {
         throw new HTTPException(413, {
-            message: "Request body must be 50 MB or smaller.",
+            message: "Request body exceeds the 51 MiB limit",
         });
     },
 });

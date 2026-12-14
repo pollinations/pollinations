@@ -4571,8 +4571,12 @@ export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
     // resolveModel parses the body before auth, so cap it first: JSON speech
     // requests at the text limit, uploads at the media limit.
-    .use("/speech/*", textBodyLimit)
-    .use("*", mediaBodyLimit)
+    .use("*", (c, next) =>
+        (c.req.path.includes("/speech") ? textBodyLimit : mediaBodyLimit)(
+            c,
+            next,
+        ),
+    )
     .use("*", auth(), balance)
     .post(
         "/voice-changer",

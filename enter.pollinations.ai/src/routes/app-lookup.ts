@@ -4,13 +4,13 @@ import {
     parseMetadata,
 } from "@shared/auth/api-key-metadata.ts";
 import { isClientMetadataUrl } from "@shared/auth/authorize-config.ts";
+import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { fetchClientMetadata } from "../services/client-metadata.ts";
-import { redirectUriMatchesAllowlist } from "./url-utils.ts";
 
 function attributionOf(client: ClientKey) {
     const meta = parseMetadata(client.key.metadata);

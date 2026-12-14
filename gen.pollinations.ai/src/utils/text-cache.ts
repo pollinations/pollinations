@@ -291,6 +291,9 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
     });
 
     const stream = new TransformStream<Uint8Array, Uint8Array>({
+        cancel() {
+            resolveWrite();
+        },
         transform(chunk, controller) {
             // Save a copy of the chunk for caching later
             chunks.push(chunk.slice());

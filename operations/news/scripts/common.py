@@ -9,6 +9,7 @@ import sys
 import json
 import calendar
 import random
+import time
 import requests
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -88,6 +89,37 @@ def github_api_request(
 ) -> requests.Response:
     """One GitHub API request; callers check its status, and a failure stops the run."""
     return requests.request(method, url, headers=headers, timeout=timeout or DEFAULT_TIMEOUT, **kwargs)
+
+
+# GitHub's API answers a transient 502 often enough that one request cost a
+# whole news run (and kept issue #18538 open). Reads and the delivery-record
+# PUT are safe to repeat: a repeated PUT with the same sha either finishes the
+# write or conflicts instead of overwriting another writer. Honor Retry-After
+# when it is a number; otherwise back off.
+GITHUB_RETRY_ATTEMPTS = 5
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def retry_transient(request):
+    """Run a GitHub request until it stops failing transiently."""
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        try:
+            response = request()
+        except requests.RequestException:
+            # A reset or dropped connection says nothing about the write, and
+            # the same retry rules apply as for a transient status.
+            if attempt == GITHUB_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 30))
+            continue
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            return response
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def chunk_message(message: str, max_length: int = DISCORD_CHUNK_SIZE):
@@ -371,12 +403,14 @@ def generate_image(prompt: str, token: str, width: int = 2048, height: int = 204
         "height": height,
         "quality": "hd",
         "seed": seed,
-        "key": token,
         "image": "https://raw.githubusercontent.com/pollinations/pollinations/main/operations/news/prompts/brand/characters-ref.jpg",
     }
+    # The key travels in the Authorization header, never in the URL: query
+    # strings land in access logs and in transport-error messages.
+    headers = {"Authorization": f"Bearer {token}"}
     # One attempt: a failed picture stops the run, and a person reruns it.
     try:
-        response = requests.get(base_url, params=params, timeout=300)
+        response = requests.get(base_url, params=params, headers=headers, timeout=300)
     except requests.exceptions.RequestException as e:
         print(f"  Request error: {e}")
         return None, None

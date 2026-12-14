@@ -90,6 +90,14 @@ its permissions are `0600`. The user can revoke the issued key on the
 options and the browser consent details, see
 [Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
 
+### Recover from a rejected saved key
+
+If a request with the saved key returns `401`, get a fresh key:
+
+1. Move `~/.config/pollinations/agent-key` aside (for example to `agent-key.old`).
+2. Unset `POLLINATIONS_API_KEY` in the current shell.
+3. Rerun the device-authorization block above.
+
 ## No one to approve: buy a prepaid key with x402
 
 An agent with USDC on Base can buy a key without a Pollinations account. Spend
@@ -131,12 +139,54 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-## Audio (one-shot TTS)
+## Audio
+
+### Speech (one-shot TTS)
 
 ```bash
 curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o speech.mp3
 ```
+
+### Music and sound effects
+
+The same `GET /audio/{prompt}` route generates music and sound effects when
+`model` names a music or sound-effect model. Without `model` you get speech.
+List the models first; the list needs no key and gives each model's allowed
+`duration` range:
+
+```bash
+curl "https://gen.pollinations.ai/audio/models"
+```
+
+```bash
+# 30-second music clip
+curl "https://gen.pollinations.ai/audio/calm%20piano%20over%20rain?model=google/lyria-3-clip-preview" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o music.mp3
+
+# 5-second sound effect
+curl "https://gen.pollinations.ai/audio/glass%20breaking?model=elevenlabs/eleven-text-to-sound-v2&duration=5" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o effect.mp3
+```
+
+- `duration` (seconds): when `/audio/models` lists a range for the model, stay
+  inside it. Some models, including the SFX example above, publish no range;
+  there, treat `duration=5` as a starting value, not a documented limit.
+- `instrumental=true` removes vocals (`elevenlabs/music-v2` and `elevenlabs/music-v2.5` only).
+- These models need a paid balance. A `402` means either the key's own budget
+  is used up or the account's paid balance is too low. Check the key's budget
+  first; top up at [enter.pollinations.ai](https://enter.pollinations.ai/top-up)
+  only if the balance is the cause.
+- Music and sound-effect output is MP3.
+
+## Video
+
+```bash
+curl "https://gen.pollinations.ai/video/sunset%20timelapse?model=google/veo-3.1-fast&duration=4" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o sunset.mp4
+```
+
+Returns MP4. Use `duration` for length, `aspectRatio` for orientation, and `audio` where the model supports it. Cheapest model is `alibaba/wan-2.2-fast` (~$0.01/sec, fixed 5-second output). For image-to-video, pass a public image URL as `image[0]` (start frame); `image[1]` is the end frame on models that support it. Current video models: `https://gen.pollinations.ai/video/models`.
 
 ## Model IDs
 

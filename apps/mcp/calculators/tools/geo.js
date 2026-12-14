@@ -124,7 +124,9 @@ export const geoTools = [
                 kilometers: round(kilometers, 3),
                 miles: round(kilometers / KM_PER_MILE, 3),
                 nautical_miles: round(kilometers / KM_PER_NAUTICAL_MILE, 3),
-                initial_bearing_degrees: antipodal ? null : round(bearing, 1),
+                initial_bearing_degrees: antipodal
+                    ? null
+                    : round(bearing, 1) % 360,
                 compass: antipodal ? null : compassPoint(bearing),
                 midpoint: antipodal ? null : midpoint(from, to),
             };

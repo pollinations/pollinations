@@ -260,17 +260,7 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
                             variant={upcoming ? "card-themed" : "card"}
                             className={`flex flex-col gap-2 ${upcoming ? "sm:col-span-2" : ""}`}
                         >
-                            {upcoming ? (
-                                <Chip
-                                    size="sm"
-                                    intent="news"
-                                    className="self-start"
-                                >
-                                    {dayLabel(item.date, today)}
-                                </Chip>
-                            ) : (
-                                <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
-                            )}
+                            <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
                             <strong className="text-sm text-theme-text-strong">
                                 {item.emoji} {item.title}
                             </strong>

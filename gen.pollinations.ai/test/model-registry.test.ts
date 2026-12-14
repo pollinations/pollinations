@@ -489,6 +489,8 @@ describe("getGenerationModelRegistry", () => {
 
     it("refreshes the catalog once on the minute tick before concurrent readers arrive", async () => {
         await resetGenerationModelRegistryCache(env);
+        await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
+        await env.KV.delete("heartbeat:community-catalog");
         const prepare = vi.spyOn(env.DB, "prepare");
         const context = createExecutionContext();
         await worker.scheduled(

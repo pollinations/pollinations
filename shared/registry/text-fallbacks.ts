@@ -437,6 +437,12 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(1.75),
                 promptCachedTokens: perMillion(0.175),
+                // The direct-OpenAI Responses host reports cache writes as an
+                // input-token subtype, same as the Azure parent for this
+                // checkpoint: price them at the input rate. A route cost
+                // replaces the parent's wholesale, so omitting the line would
+                // settle every cache write at $0 on the cost ledger.
+                promptCacheWriteTokens: perMillion(1.75),
                 completionTextTokens: perMillion(14),
             },
         },

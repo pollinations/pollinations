@@ -202,9 +202,30 @@ function severityRank(health) {
 // Returns null when there's nothing to flag, or no primary route was
 // observed in this window at all (never called, so nothing to compare).
 export function primaryRouteStatus(model) {
-    const primary = model.primaryRoute;
-    if (!primary) return null;
-    const primaryHealth = computeHealthStatus(primary);
+    const primaries = (model.routes || [model.primaryRoute]).filter(
+        (route) =>
+            route &&
+            !route.fallback_used &&
+            !(
+                route.provider === "pollinations" &&
+                (!route.model_used || route.model_used === "undefined")
+            ),
+    );
+    if (primaries.length === 0) return null;
+    // Preserve the existing single-primary behavior. Additional routes need
+    // a meaningful sample before escalating the headline.
+    const eligible = primaries.filter(
+        (route) =>
+            primaries.length === 1 ||
+            (route.status_2xx || 0) + (route.errors_5xx || 0) >= 10,
+    );
+    const primaryHealth = eligible
+        .map(computeHealthStatus)
+        .reduce(
+            (worst, health) =>
+                severityRank(health) > severityRank(worst) ? health : worst,
+            "waiting",
+        );
     if (primaryHealth === "waiting") return null;
     const headlineHealth = computeHealthStatus(model.stats);
     // Only worth flagging when the headline disagrees. A model that is simply

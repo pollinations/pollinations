@@ -1,5 +1,5 @@
-import { mkdirSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { lstatSync, mkdirSync, statSync } from "node:fs";
+import { dirname, extname } from "node:path";
 import { fail } from "./output.js";
 
 /**
@@ -23,3 +23,15 @@ export const prepareOutputPath = (path: string): void => {
         fail(`Cannot prepare output path ${path}`, error);
     }
 };
+
+/** Keep the usual inferred name unless a directory is already there.
+ * Numbered alternatives preserve the extension without replacing other files. */
+export function availableDefaultOutputPath(path: string): string {
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return path;
+    const extension = extname(path);
+    const stem = path.slice(0, path.length - extension.length);
+    for (let index = 1; ; index++) {
+        const candidate = `${stem}-${index}${extension}`;
+        if (!lstatSync(candidate, { throwIfNoEntry: false })) return candidate;
+    }
+}

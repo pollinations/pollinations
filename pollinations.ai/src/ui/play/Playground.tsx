@@ -129,7 +129,7 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
-import { videoOptions } from "./video-options";
+import { videoKeyframesForRequest, videoOptions } from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
 
@@ -1550,6 +1550,14 @@ export function Playground({
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
         currentModel?.category === "video" && acceptsFramePair(currentModel);
+    const requestReferenceImages =
+        currentModel?.category === "video"
+            ? videoKeyframesForRequest(
+                  referenceImages,
+                  supportsFrames,
+                  supportsLastFrame,
+              )
+            : referenceImages;
     const currentAudioEndpoint =
         currentModel?.category === "audio"
             ? audioEndpoint(currentModel)
@@ -1682,7 +1690,7 @@ export function Playground({
     // An input image or video fixes the output shape, so Auto follows it;
     // otherwise Auto may render square and the default ratio applies.
     const sendsVisualInput =
-        (acceptsImageParam && referenceImages.length > 0) ||
+        (acceptsImageParam && requestReferenceImages.length > 0) ||
         videoReferenceMedia.some(
             (media) => media !== "audio" && videoReferences[media].length > 0,
         );
@@ -1794,7 +1802,7 @@ export function Playground({
                                 image: acceptsImageParam
                                     ? exampleReferenceUrls(
                                           "image",
-                                          referenceImages,
+                                          requestReferenceImages,
                                       )
                                     : undefined,
                                 ...Object.fromEntries(
@@ -2011,7 +2019,7 @@ export function Playground({
                     ),
                 );
             const referenceUrls = acceptsImageParam
-                ? await uploadFiles(referenceImages)
+                ? await uploadFiles(requestReferenceImages)
                 : [];
 
             if (currentModel.category === "video") {

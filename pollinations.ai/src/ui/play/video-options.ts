@@ -18,3 +18,12 @@ export function videoOptions(id: string, capabilities: readonly string[]) {
         exclusiveReferences: rules?.exclusiveReferences ?? false,
     } as const;
 }
+
+/** Only frames that have a visible slot may be included in the video request. */
+export function videoKeyframesForRequest<T>(
+    frames: T[],
+    supportsStartFrame: boolean,
+    supportsEndFrame: boolean,
+): T[] {
+    return supportsStartFrame ? frames.slice(0, supportsEndFrame ? 2 : 1) : [];
+}

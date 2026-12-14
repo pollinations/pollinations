@@ -35,6 +35,7 @@ import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
+    HELD_SHARE_OF_OUTPUT_LIMIT,
     reserveAttemptFunds,
     textAttemptCost,
     UNSIZED_HOLD,
@@ -264,16 +265,22 @@ describe("text attempt cost", () => {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(250);
+        ).toBe(62.5);
     });
 
-    it("sizes the answer by the request's limit, an assumption without one, and the model's own maximum", () => {
+    it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(500);
+        ).toBe(125);
+        expect(
+            textAttemptCost(model({ maxCompletionTokens: 100 }), {
+                messages: messages("hi"),
+                max_tokens: 128_000,
+            }),
+        ).toBe(100);
         expect(textAttemptCost(model(), { messages: messages("hi") })).toBe(
             ASSUMED_OUTPUT_TOKENS,
         );
@@ -385,7 +392,7 @@ describe("text attempt cost", () => {
                 input: "x".repeat(4000),
                 max_output_tokens: 500,
             }),
-        ).toBeGreaterThan(1000 + 500);
+        ).toBeGreaterThan(1000 + 125);
         expect(
             textAttemptCost(reader("decision"), {
                 state: "x".repeat(4000),
@@ -422,7 +429,7 @@ describe("text attempt cost", () => {
                     messages: messages("hi"),
                     max_tokens: 500,
                 }),
-            ).toBe(500);
+            ).toBe(125);
         },
     );
 
@@ -502,9 +509,12 @@ describe("text requests through the gateway", () => {
             ],
             usage: usage(completionTokens),
         });
-    /** The worst case for a hold: the answer uses its whole token limit. */
-    const wholeLimit = (body: Record<string, number>) =>
-        completion(body.max_completion_tokens ?? body.max_tokens);
+    /** The longest answer a hold covers: its held share of the token limit. */
+    const heldLimit = (body: Record<string, number>) =>
+        completion(
+            (body.max_completion_tokens ?? body.max_tokens) *
+                HELD_SHARE_OF_OUTPUT_LIMIT,
+        );
 
     async function startChat(
         key: string,
@@ -919,7 +929,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             if (dispatched.length + refused >= total) release();
             await gate;
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const results = await Promise.all(
             Array.from({ length: total }, () =>
@@ -1118,7 +1128,7 @@ describe("text requests through the gateway", () => {
         const { key, userId } = await account({ tier: holdFor(body) * 1.5 });
         const dispatched = mockProvider(async (answered) => {
             if (dispatched.length === 1) throw new TypeError("fetch failed");
-            return wholeLimit(answered);
+            return heldLimit(answered);
         });
         const result = await chat(key, body);
         expect(result.status, result.text).toBe(200);
@@ -1408,7 +1418,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             // In flight, the hold leaves too little for a second request.
             expect(await heldTotal(userId)).toBeGreaterThan(pack / 2);
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const result = await chat(key, request());
         expect(result.status, result.text).toBe(200);

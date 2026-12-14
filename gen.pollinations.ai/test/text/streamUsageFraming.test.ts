@@ -94,11 +94,9 @@ describe.each([
     });
 
     it("fails a stream whose event outgrows the size cap", async () => {
-        const bytes = encoder.encode(
-            `${content}data: ${"a".repeat(4 * 1024 * 1024)}`,
-        );
+        const bytes = encoder.encode(`data: ${"a".repeat(4 * 1024 * 1024)}`);
         await expect(
-            new Response(validate(splitStream(bytes, 1))).text(),
+            new Response(validate(splitStream(bytes, bytes.length / 2))).text(),
         ).rejects.toThrow("SSE event is too large");
     });
 

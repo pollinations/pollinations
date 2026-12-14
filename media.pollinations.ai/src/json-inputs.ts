@@ -43,7 +43,7 @@ async function* scanJson(
     let lastString = "";
     let prefix: number[] = [];
     let header = "";
-    let base64 = new Uint8Array(DECODE_CHUNK + 4);
+    const base64 = new Uint8Array(DECODE_CHUNK);
     let base64Size = 0;
     let padding = 0;
 
@@ -133,7 +133,6 @@ async function* scanJson(
                 continue;
             }
             // mode === "data"
-            const char = byte;
             if (escaped) {
                 escaped = false;
                 if (SKIPPED_ESCAPES.has(byte)) continue;
@@ -158,15 +157,15 @@ async function* scanJson(
                 textStart = i + 1;
                 continue;
             } else if (SKIPPED.has(byte)) continue;
-            if (char === EQUALS) {
+            if (byte === EQUALS) {
                 if (++padding > 2) throw invalidDataUrl();
                 continue;
             }
-            if (!BASE64[char] || padding) throw invalidDataUrl();
-            base64[base64Size++] = char;
+            if (!BASE64[byte] || padding) throw invalidDataUrl();
+            base64[base64Size++] = byte;
             if (base64Size === DECODE_CHUNK) {
+                // Decoding copies, so the buffer is free for the next chunk.
                 yield { kind: "data", bytes: decode(base64) };
-                base64 = new Uint8Array(DECODE_CHUNK + 4);
                 base64Size = 0;
             }
         }
@@ -253,15 +252,12 @@ export async function rewriteJsonDataUrls(
         }
     } catch (error) {
         // The model read so far, to which Gen attributes a refusal.
-        const model = topLevelModel(
-            new TextDecoder().decode(Buffer.concat(parts)),
-        );
-        if (model && error instanceof Error)
-            Object.assign(error, { fields: [{ name: "model", value: model }] });
+        const model = topLevelModel(Buffer.concat(parts).toString());
+        if (model && error instanceof Error) Object.assign(error, { model });
         throw error;
     } finally {
         // Cancels the body when a refused or failed image stops the scan.
         await events.return(undefined);
     }
-    return new TextDecoder().decode(Buffer.concat(parts));
+    return Buffer.concat(parts).toString();
 }

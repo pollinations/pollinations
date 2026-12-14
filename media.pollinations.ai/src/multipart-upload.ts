@@ -44,8 +44,7 @@ export async function stageFile(
     let head = new Uint8Array();
 
     try {
-        for await (const chunk of file) {
-            const bytes = chunk;
+        for await (const bytes of file) {
             size += bytes.byteLength;
             if (size > maxSize) {
                 throw multipartUploadError(
@@ -310,12 +309,12 @@ export async function readMultipart<File>(
             (error instanceof Error && "status" in error
                 ? error
                 : invalidBody());
-        // The fields read before the failure, such as the model to which a
-        // refusal is attributed.
-        if (thrown instanceof Error)
-            Object.assign(thrown, {
-                fields: parts.filter((part) => part?.kind === "field"),
-            });
+        // The model read before the failure, to which Gen attributes it.
+        const model = parts.find(
+            (part) => part?.kind === "field" && part.name === "model",
+        );
+        if (model?.kind === "field" && thrown instanceof Error)
+            Object.assign(thrown, { model: model.value });
         throw thrown;
     }
 }

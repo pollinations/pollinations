@@ -79,9 +79,7 @@ type IngestError = {
 function ingestError(error: unknown): IngestError {
     if (!(error instanceof Error && "status" in error)) throw error;
     // Gen attributes the refusal to the requested model.
-    const model = (
-        error as { fields?: { name: string; value: string }[] }
-    ).fields?.find((field) => field.name === "model")?.value;
+    const { model } = error as { model?: string };
     return {
         error: {
             status: error.status as 400 | 413,

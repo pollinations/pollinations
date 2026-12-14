@@ -44,24 +44,25 @@ export function ingestInputs(limits: {
                     maxFileSize: limits.maxFileSize,
                 },
             );
-            // A body of the model alone lets tracking start; the route then
-            // raises the refusal.
-            if ("error" in result) c.set("inputError", result.error);
-            // Keeps the requested model for the refusal's attribution.
-            const json =
-                "error" in result
-                    ? JSON.stringify({ model: result.error.model })
-                    : result.json;
-            const headers = new Headers(c.req.raw.headers);
-            headers.set("content-length", String(Buffer.byteLength(json)));
-            c.req.raw = new Request(c.req.raw, { body: json, headers });
-            if (!("error" in result))
+            let json: string;
+            if ("error" in result) {
+                // A body of the model alone lets tracking start, keeping the
+                // requested model for the refusal's attribution; the route
+                // then raises the refusal.
+                c.set("inputError", result.error);
+                json = JSON.stringify({ model: result.error.model });
+            } else {
+                json = result.json;
                 c.set(
                     "storedInputs",
                     new Map(
                         result.inputs.map(({ url, ...input }) => [url, input]),
                     ),
                 );
+            }
+            const headers = new Headers(c.req.raw.headers);
+            headers.set("content-length", String(Buffer.byteLength(json)));
+            c.req.raw = new Request(c.req.raw, { body: json, headers });
             return next();
         }
         const result = await c.env.MEDIA.ingestMultipart(

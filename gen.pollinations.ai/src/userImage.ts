@@ -139,9 +139,8 @@ export function inlineImageIdentity(imageUrl: string) {
     // The image parameters refuse what this pattern does not match.
     if (!imageUrl.startsWith("data:") || !DATA_URI_PATTERN.test(imageUrl))
         return;
+    // The pattern allows no comma before the payload's.
     const comma = imageUrl.indexOf(",");
-    const header = comma < 0 ? "" : imageUrl.slice(0, comma);
-    if (comma < 0 || !/;base64$/i.test(header)) return;
     // What atob decodes: ASCII whitespace dropped, padding only at the end.
     const data = imageUrl.slice(comma + 1).replace(/[\t\n\f\r ]+/g, "");
     if (
@@ -150,7 +149,7 @@ export function inlineImageIdentity(imageUrl: string) {
         (data.endsWith("=") && data.length % 4 !== 0)
     )
         return;
-    const declared = header.slice(5).replace(/;base64$/i, "");
+    const declared = imageUrl.slice(5, comma).replace(/;base64$/i, "");
     const hash = createHash("sha256");
     let contentType: string | null = null;
     // Whole 4-character groups decode alone, so the image is never copied whole.
@@ -212,6 +211,13 @@ function decodeDataUri(
     return bytes;
 }
 
+/** Our storage failing is not the caller's error: it stays retryable. */
+const storageUnavailable = (upstreamStatus?: number) =>
+    new UpstreamError(502, {
+        message: "An uploaded image is temporarily unavailable",
+        upstreamStatus,
+    });
+
 /**
  * Fetches one user-supplied image: guarded, size-capped, and labelled with a
  * media type to forward. Takes either a remote URL or a `data:` URI, so an
@@ -264,11 +270,7 @@ export async function fetchUserImage(
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
-        // Our storage failing is not the caller's error: keep it retryable.
-        if (storedInput && !signal?.aborted)
-            throw new UpstreamError(502, {
-                message: "An uploaded image is temporarily unavailable",
-            });
+        if (storedInput && !signal?.aborted) throw storageUnavailable();
         throw new UserImageError(
             transportMessage(imageUrl, error),
             "failed_to_download_image",
@@ -290,12 +292,8 @@ export async function fetchUserImage(
     }
 
     if (!response.ok) {
-        // Our storage failing is not the caller's error: keep it retryable.
         if (storedInput && response.status >= 500)
-            throw new UpstreamError(502, {
-                message: "An uploaded image is temporarily unavailable",
-                upstreamStatus: response.status,
-            });
+            throw storageUnavailable(response.status);
         throw new UserImageError(
             unreachableMessage(imageUrl, response),
             "failed_to_download_image",
@@ -329,11 +327,7 @@ export async function fetchUserImage(
         if (thrown instanceof UserImageError) throw thrown;
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
-        // Our storage failing is not the caller's error: keep it retryable.
-        if (storedInput && !signal?.aborted)
-            throw new UpstreamError(502, {
-                message: "An uploaded image is temporarily unavailable",
-            });
+        if (storedInput && !signal?.aborted) throw storageUnavailable();
         // The body never arrived. The media type is still unknown at this
         // point, so blaming it would send callers looking at an image we never
         // actually read.

@@ -75,6 +75,7 @@ async function newCoordinatorIds(existing: DurableObjectId[]) {
 }
 
 afterEach(() => {
+    vi.resetAllMocks();
     vi.restoreAllMocks();
 });
 
@@ -519,7 +520,13 @@ describe("GenerationCoordinator", () => {
                             context,
                         );
                         handoffWriteAttempts = put.mock.calls.length;
-                        expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+                        const [initial, retry] = put.mock.calls;
+                        expect(retry[0]).toBe(initial[0]);
+                        expect(
+                            retry[1] === initial[1],
+                            "retry reuses the upload body",
+                        ).toBe(true);
+                        expect(retry[2]).toEqual(initial[2]);
                         return handoff;
                     }
                     if (url.pathname === "/v0/pipes/public_model_stats.json") {
@@ -630,10 +637,14 @@ describe("GenerationCoordinator", () => {
             const billed = tinybird.state.events.filter(
                 (event) => event.isBilledUsage,
             );
-            expect(billed.map((event) => event.requestId)).toEqual([
-                stored.requestId,
-            ]);
+            // An output that never reached storage is not charged.
+            expect(billed.map((event) => event.requestId)).toEqual(
+                handoffFails ? [] : [stored.requestId],
+            );
             if (handoffFails) {
+                expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(
+                    before,
+                );
                 expect(executions).toBe(1);
                 expect(handoffWriteAttempts).toBe(3);
                 expect(response.ok).toBe(false);
@@ -641,9 +652,8 @@ describe("GenerationCoordinator", () => {
                 expect(tinybird.state.errorEvents).toContainEqual(
                     expect.objectContaining({
                         request_id: stored.requestId,
-                        route_path: expect.stringMatching(
-                            /^\/internal\/generation\//,
-                        ),
+                        // Storage now fails inside the tracked request.
+                        route_path: "/v1/images/edits",
                         message: "put: R2 error (10043)",
                         status: 500,
                     }),

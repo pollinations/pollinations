@@ -17,7 +17,7 @@ import { UpstreamError } from "@shared/error.ts";
  */
 
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -26,6 +26,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:wan:ops");
 const logError = debug("pollinations:wan:error");
@@ -183,7 +184,7 @@ async function generateWanVideo(
     config: WanVariantConfig,
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const images = safeParams.image ?? [];
     const hasFrames = images.length > 0;
     const hasReference =
@@ -267,12 +268,6 @@ async function generateWanVideo(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: `Failed to download ${config.displayName} output video`,
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
-    logOps(
-        `${config.displayName} video downloaded:`,
-        (buffer.length / 1024 / 1024).toFixed(2),
-        "MB",
-    );
 
     // Bill on Replicate's reported output length when available, else the
     // requested duration. Audio is bundled into the per-second video rate (or
@@ -280,8 +275,7 @@ async function generateWanVideo(
     const billedDuration = actualDurationSeconds ?? requestedDuration;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: requestedDuration,
         trackingData: {
             actualModel: safeParams.model,
@@ -296,7 +290,7 @@ async function generateWanVideo(
 export function callWanAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return generateWanVideo(WAN_26_CONFIG, prompt, safeParams);
 }
 
@@ -304,7 +298,7 @@ export function callWanAPI(
 export function callWanFastAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return generateWanVideo(WAN_FAST_CONFIG, prompt, safeParams);
 }
 
@@ -312,7 +306,7 @@ export function callWanFastAPI(
 export function callWanProAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const config =
         safeParams.resolution === "1080p" ? WAN_27_1080P_CONFIG : WAN_27_CONFIG;
     return generateWanVideo(config, prompt, safeParams);

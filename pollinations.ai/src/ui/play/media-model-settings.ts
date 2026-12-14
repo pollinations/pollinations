@@ -1,6 +1,3 @@
-import type { ModelInfo } from "@pollinations/sdk";
-import type { PlaySearch } from "../../routes/-play-search";
-
 export type MediaModelMetadata = {
     resolutions: string[];
     minDuration?: number;
@@ -11,21 +8,6 @@ export type MediaModelMetadata = {
     maxReferenceImages?: number;
     videoCapabilities: string[];
 };
-
-/** A resolution tier takes precedence. Custom dimensions are only enabled without tiers. */
-export function fourKSelection(
-    model: Pick<ModelInfo, "resolutions" | "size_presets">,
-): PlaySearch | undefined {
-    if (model.resolutions?.length) {
-        const size = model.resolutions.find(
-            (value) => value.toLowerCase() === "4k",
-        );
-        return size ? { size } : undefined;
-    }
-    const preset = model.size_presets?.["4k"];
-    if (preset)
-        return { width: String(preset.width), height: String(preset.height) };
-}
 
 /** Missing metadata is unknown, never a guessed fixed value or size preset. */
 export function mediaModelSettings(

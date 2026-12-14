@@ -16,6 +16,7 @@ export type AudioCatalogMetadata = {
 type PlaygroundModelOverride = {
     reason: string;
     source: string;
+    supports4K?: boolean;
     imageFormats?: PreviewFormats;
     decisionQuestionTypes?: string[];
     audioTask?: string;

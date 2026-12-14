@@ -34,6 +34,11 @@
             }
         }
     },
+    "black-forest-labs/flux-3-image-klein": {
+        "reason": "The Klein route accepts explicit dimensions up to its 4K tier.",
+        "source": "gen.pollinations.ai/src/image/models/falQwenImageModel.ts",
+        "supports4K": true
+    },
     "black-forest-labs/flux-3-max": {
         "reason": "Expose the optional soundtrack.",
         "source": "gen.pollinations.ai/src/image/models/fluxMaxVideoModel.ts",
@@ -100,6 +105,16 @@
         "soundToggleDefault": true,
         "exclusiveReferences": true
     },
+    "bytedance/seedream-4.0": {
+        "reason": "The Replicate adapter supports custom dimensions up to 4096 pixels.",
+        "source": "gen.pollinations.ai/src/image/models/seedreamReplicateModel.ts",
+        "supports4K": true
+    },
+    "bytedance/seedream-4.5": {
+        "reason": "The OpenRouter adapter requests 4K when the longer side exceeds 2048 pixels.",
+        "source": "gen.pollinations.ai/src/image/models/openRouterImageModel.ts",
+        "supports4K": true
+    },
     "elevenlabs/eleven-text-to-sound-v2": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
@@ -135,6 +150,16 @@
                 "max_seconds": 600
             }
         }
+    },
+    "google/gemini-3-pro-image": {
+        "reason": "The Vertex adapter maps large dimensions to its 4K image tier.",
+        "source": "gen.pollinations.ai/src/image/models/vertexAIGeminiImageModel.ts",
+        "supports4K": true
+    },
+    "google/gemini-3.1-flash-image": {
+        "reason": "The Vertex adapter maps large dimensions to its 4K image tier.",
+        "source": "gen.pollinations.ai/src/image/models/vertexAIGeminiImageModel.ts",
+        "supports4K": true
     },
     "google/gemini-decision-1": {
         "reason": "All three question types verified with text context on the production decisions endpoint (2026-11-20).",

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-    fourKSelection,
     type MediaModelMetadata,
     mediaModelSettings,
     resolveVisualSeed,
@@ -13,21 +12,6 @@ const empty: MediaModelMetadata = {
 };
 
 describe("catalog-only media settings", () => {
-    it("uses the advertised 4K dimensions only when there are no resolution tiers", () => {
-        const size_presets = { "4k": { width: 4096, height: 2048 } };
-        expect(fourKSelection({ size_presets })).toEqual({
-            width: "4096",
-            height: "2048",
-        });
-        expect(
-            fourKSelection({ size_presets, resolutions: ["2k", "4K"] }),
-        ).toEqual({ size: "4K" });
-        expect(
-            fourKSelection({ size_presets, resolutions: ["2k"] }),
-        ).toBeUndefined();
-        expect(fourKSelection({})).toBeUndefined();
-    });
-
     it("intersects the reference-mode limit with catalog durations", () => {
         const selection = { duration: 12, durationLimit: 10 };
         expect(

@@ -179,18 +179,6 @@ export const ModelInfoSchema = z.object({
         .describe(
             "The only width×height values the model accepts, as `WxH`; others are rejected. The first entry is the default. Omitted when the model declares none.",
         ),
-    size_presets: z
-        .record(
-            z.string(),
-            z.object({
-                width: z.number().int().positive(),
-                height: z.number().int().positive(),
-            }),
-        )
-        .optional()
-        .describe(
-            "Named suggestions for request width and height in pixels. Other sizes may be accepted and output dimensions can differ. Omitted when no presets are advertised.",
-        ),
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
@@ -378,7 +366,6 @@ export function modelInfoFromDefinition(
             ? [...service.aspectRatios]
             : undefined,
         sizes: service.sizes,
-        size_presets: service.sizePresets,
         // User-facing metadata from service definition
         title: service.title,
         description: service.description,

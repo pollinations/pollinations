@@ -2590,6 +2590,84 @@ describe("response body cancellation", () => {
 describe("async media jobs", () => {
     const id = "b".repeat(64);
 
+    it.each(["image", "video", "audio", "model3d"] as const)(
+        "rejects a non-string %s input the same way for sync and async methods",
+        async (kind) => {
+            fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
+            const client = newClient();
+            // JavaScript callers do not have TypeScript's input type check.
+            const invalid = 42 as unknown as string;
+
+            await expect(client[kind](invalid)).rejects.toMatchObject({
+                code: "INVALID_INPUT",
+                status: 400,
+            });
+            await expect(client[`${kind}Async`](invalid)).rejects.toMatchObject(
+                {
+                    code: "INVALID_INPUT",
+                    status: 400,
+                },
+            );
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it("uses identical URLs for synchronous and asynchronous media generation", async () => {
+        fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
+        const client = newClient();
+        const input = "spaces, & slash /";
+        const ref = [
+            "https://example.test/a.png",
+            "https://example.test/b.png",
+        ];
+        const calls = [
+            () => client.image(input, { seed: 0, safe: false }),
+            () => client.imageAsync(input, { seed: 0, safe: false }),
+            () =>
+                client.video(input, {
+                    duration: 4,
+                    referenceImage: ref,
+                    audio: false,
+                }),
+            () =>
+                client.videoAsync(input, {
+                    duration: 4,
+                    referenceImage: ref,
+                    audio: false,
+                }),
+            () => client.audio(input, { voice: "nova", duration: 30, seed: 0 }),
+            () =>
+                client.audioAsync(input, {
+                    voice: "nova",
+                    duration: 30,
+                    seed: 0,
+                }),
+            () =>
+                client.model3d(input, {
+                    referenceImage: ref,
+                    resolution: "low",
+                    seed: 0,
+                }),
+            () =>
+                client.model3dAsync(input, {
+                    referenceImage: ref,
+                    resolution: "low",
+                    seed: 0,
+                }),
+        ];
+        for (const call of calls) await call();
+        const requests = fetchMock.mock.calls;
+        expect(requests).toHaveLength(8);
+        for (let i = 0; i < requests.length; i += 2) {
+            expect(requests[i + 1][0]).toBe(requests[i][0]);
+        }
+        expect(new URL(requests[2][0]).searchParams.get("audio")).toBe("false");
+        expect(new URL(requests[4][0]).searchParams.get("seed")).toBe("0");
+        expect(new URL(requests[6][0]).searchParams.get("image")).toBe(
+            ref.join("|"),
+        );
+    });
+
     it("submits all four media kinds with Prefer and no credential in the URL", async () => {
         fetchMock.mockResolvedValue(
             makeResponse(

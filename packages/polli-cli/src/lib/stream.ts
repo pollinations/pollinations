@@ -1,22 +1,56 @@
-/**
- * Gen answers some failed completions with HTTP 200: a top-level `error`, or
- * a choice that finished with `finish_reason: "error"`.
- */
-export function throwIfFailed(completion: {
+interface CompletionFailure {
     error?: { message?: string };
     choices?: {
         finish_reason?: string | null;
         error?: { message?: string };
     }[];
-}): void {
-    const failed = completion.choices?.find(
-        (choice) => choice.finish_reason === "error",
-    );
-    const error = completion.error ?? failed?.error;
+}
+
+/**
+ * Gen answers some failed completions with HTTP 200: a top-level `error`, or
+ * a choice that finished with `finish_reason: "error"`.
+ */
+export function throwIfFailed(completion: CompletionFailure): void {
+    const failed = Array.isArray(completion?.choices)
+        ? completion.choices.find((choice) => choice?.finish_reason === "error")
+        : undefined;
+    const error = completion?.error ?? failed?.error;
     if (!error && !failed) return;
     throw new Error(
         error?.message ?? (error ? JSON.stringify(error) : "Completion failed"),
     );
+}
+
+export interface BufferedChatCompletion extends CompletionFailure {
+    choices: (NonNullable<CompletionFailure["choices"]>[number] & {
+        message: { content?: string | null; refusal?: string | null };
+    })[];
+    model: string;
+    usage?: { total_tokens: number };
+}
+
+/** Validate buffered choices only; usage-only SSE events may have no choices. */
+export function readBufferedReply(completion: BufferedChatCompletion) {
+    throwIfFailed(completion);
+    const choice = Array.isArray(completion?.choices)
+        ? completion.choices[0]
+        : undefined;
+    const message = choice?.message;
+    if (
+        !message ||
+        (typeof message.content !== "string" &&
+            message.content !== null &&
+            typeof message.refusal !== "string")
+    ) {
+        throw new Error("Chat completion returned no usable first choice");
+    }
+    return {
+        content:
+            (typeof message.content === "string" && message.content) ||
+            (typeof message.refusal === "string" && message.refusal) ||
+            "",
+        finishReason: choice.finish_reason,
+    };
 }
 
 /**

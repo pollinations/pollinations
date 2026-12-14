@@ -31,6 +31,7 @@ import { useModelMonitor } from "./hooks/useModelMonitor";
 import {
     computeHealthStatus,
     DEGRADED_5XX_PERCENT,
+    isGatewayRoute,
     migrateFavorites,
     modelKey,
     OFF_5XX_PERCENT,
@@ -410,9 +411,7 @@ function RouteRow({ route, adminMode }) {
     const avgSec = route.avg_latency_ms ? route.avg_latency_ms / 1000 : null;
     const p95Sec = route.latency_p95_ms ? route.latency_p95_ms / 1000 : null;
     const status = computeHealthStatus(route);
-    const hasModelId =
-        Boolean(route.model_used) && route.model_used !== "undefined";
-    const isGateway = route.provider === "pollinations" && !hasModelId;
+    const isGateway = isGatewayRoute(route);
     const isPrimary = !route.fallback_used;
 
     return (
@@ -429,11 +428,7 @@ function RouteRow({ route, adminMode }) {
                               : "Fallback"}
                     </span>
                     <span className="truncate font-medium text-theme-text-strong">
-                        {isGateway
-                            ? "Before provider call"
-                            : hasModelId
-                              ? route.model_used
-                              : "Unknown model"}
+                        {isGateway ? "Before provider call" : route.model_used}
                     </span>
                     {route.provider && (
                         <span className="truncate text-theme-text-muted">

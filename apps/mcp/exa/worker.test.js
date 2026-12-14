@@ -180,7 +180,7 @@ test("rejects JSON-RPC batches", async () => {
     assert.equal(calls.length, 0);
 });
 
-test("enforces AbortSignal timeout, redirect: manual, and maxResponseBytes on Exa fetches", async () => {
+test("enforces AbortSignal timeout, redirect: manual, and maxResponseBytes on Exa fetches", async (t) => {
     let seenInit;
     const worker = createWorker({
         timeoutMs: 25,
@@ -194,7 +194,8 @@ test("enforces AbortSignal timeout, redirect: manual, and maxResponseBytes on Ex
         },
     });
 
-    const client = await connectClient(worker, { EXA_API_KEY: "test-key" });
+    const client = await connect(worker, { EXA_API_KEY: "test-key" }, []);
+    t.after(() => client.close());
     const result = await client.callTool({
         name: "web_search_exa",
         arguments: { query: "pollinations" },
@@ -205,7 +206,7 @@ test("enforces AbortSignal timeout, redirect: manual, and maxResponseBytes on Ex
     assert.equal(result.isError, true);
 });
 
-test("rejects oversized maxCharacters before invoking Exa fetch", async () => {
+test("rejects oversized maxCharacters before invoking Exa fetch", async (t) => {
     let fetchCalls = 0;
     const worker = createWorker({
         fetchImpl: async () => {
@@ -214,7 +215,8 @@ test("rejects oversized maxCharacters before invoking Exa fetch", async () => {
         },
     });
 
-    const client = await connectClient(worker, { EXA_API_KEY: "test-key" });
+    const client = await connect(worker, { EXA_API_KEY: "test-key" }, []);
+    t.after(() => client.close());
     const result = await client.callTool({
         name: "web_fetch_exa",
         arguments: {

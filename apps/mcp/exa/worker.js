@@ -207,7 +207,12 @@ function buildServer(env, fetchImpl, reportUsage, limits = {}) {
                 "Read one or more known webpages as clean text. Use after search when highlights are insufficient.",
             inputSchema: z.object({
                 urls: z.array(z.url()).min(1).max(EXA_MAX_FETCH_URLS),
-                maxCharacters: z.number().int().positive().max(EXA_MAX_CHARACTERS).optional(),
+                maxCharacters: z
+                    .number()
+                    .int()
+                    .positive()
+                    .max(EXA_MAX_CHARACTERS)
+                    .optional(),
             }),
         },
         (params) =>
@@ -255,9 +260,14 @@ export function createWorker({ fetchImpl, timeoutMs, maxResponseBytes }) {
             let usage;
             const handler = createMcpHandler(
                 () =>
-                    buildServer(env, fetchImpl, (reportedUsage) => {
-                        usage = reportedUsage;
-                    }, limits),
+                    buildServer(
+                        env,
+                        fetchImpl,
+                        (reportedUsage) => {
+                            usage = reportedUsage;
+                        },
+                        limits,
+                    ),
                 { onerror: (error) => console.error(error) },
             );
             const response = await handler.fetch(request, requestBody);

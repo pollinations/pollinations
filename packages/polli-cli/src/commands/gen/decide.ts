@@ -38,8 +38,7 @@ async function readRequest(file?: string): Promise<object> {
         fail("No request provided. Pass a JSON file or pipe JSON via stdin.");
     let request: unknown;
     try {
-        // PowerShell redirects and some editors add a byte order mark.
-        request = JSON.parse(text.replace(/^\uFEFF/, ""));
+        request = JSON.parse(text);
     } catch (error) {
         fail(`Invalid JSON in the request: ${(error as Error).message}`);
     }

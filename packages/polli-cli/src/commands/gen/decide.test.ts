@@ -107,8 +107,8 @@ describe("gen decide", () => {
         );
     });
 
-    it("reads stdin with a byte order mark, and --model overrides the model of the request", async () => {
-        pipeText(`\uFEFF${JSON.stringify({ ...request, model: "jev" })}`);
+    it("reads stdin, and --model overrides the model of the request", async () => {
+        pipeText(JSON.stringify({ ...request, model: "jev" }));
         await run("--model", "microsoft/microsoft-decision-1.1");
 
         expect(requests[0].body).toEqual({
@@ -139,10 +139,13 @@ describe("gen decide", () => {
         },
     );
 
-    it("reports a missing file and an API error with exit code 1", async () => {
+    it("reports a missing file", async () => {
         await expect(run(join(dir, "missing.json"))).rejects.toThrow("exit 1");
         expect(stderr).toContain("File not found");
+        expect(requests).toEqual([]);
+    });
 
+    it("reports an API error", async () => {
         vi.stubGlobal("fetch", async () =>
             Response.json(
                 { error: { message: "questions: Required" } },
@@ -150,11 +153,14 @@ describe("gen decide", () => {
             ),
         );
         await expect(run(save("{}"))).rejects.toThrow("exit 1");
+        expect(stderr).toContain("questions: Required");
+        expect(stdout).toBe("");
+    });
 
+    it("reports a response without answers", async () => {
         vi.stubGlobal("fetch", async () => Response.json(null));
         await expect(run(save("{}"))).rejects.toThrow("exit 1");
         expect(stderr).toContain("Invalid decision response");
-        expect(stderr).toContain("questions: Required");
         expect(stdout).toBe("");
     });
 });

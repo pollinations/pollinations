@@ -1,3 +1,4 @@
+import { UPSTREAM_REQUEST_ID_HEADER } from "@shared/error.ts";
 import type { EmbeddingServiceId } from "@shared/registry/embeddings.ts";
 import type { ModelDefinition, Usage } from "@shared/registry/registry.ts";
 import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
@@ -290,7 +291,12 @@ async function generateOpenAIEmbeddings(
 
     const data = toEmbeddingData(result.data, request.encoding_format);
 
-    return embeddingsResponse(responseModel, data, usage);
+    return embeddingsResponse(
+        responseModel,
+        data,
+        usage,
+        result.upstreamRequestId,
+    );
 }
 
 function validateDimensions(
@@ -333,7 +339,12 @@ function cohereEmbeddingsResponse(
     const usage = extractCohereAzureUsage(result, modality);
     const data = toEmbeddingData(result.data, request.encoding_format);
 
-    return embeddingsResponse(responseModel, data, usage);
+    return embeddingsResponse(
+        responseModel,
+        data,
+        usage,
+        result.upstreamRequestId,
+    );
 }
 
 function toEmbeddingData(
@@ -373,6 +384,7 @@ function embeddingsResponse(
     responseModel: string,
     data: EmbeddingData[],
     usage: Usage,
+    upstreamRequestId?: string,
 ): Response {
     const promptTokens = Object.values(usage).reduce(
         (sum, value) => sum + value,
@@ -390,6 +402,9 @@ function embeddingsResponse(
             headers: {
                 "Content-Type": "application/json",
                 ...buildUsageHeaders(responseModel, usage),
+                ...(upstreamRequestId
+                    ? { [UPSTREAM_REQUEST_ID_HEADER]: upstreamRequestId }
+                    : {}),
             },
         },
     );

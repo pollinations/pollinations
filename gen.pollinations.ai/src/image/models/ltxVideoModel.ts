@@ -43,18 +43,20 @@ export async function callLtxVideo(
     };
     const operation = start ? "image-to-video" : "text-to-video";
     let result: LtxResult;
+    let upstreamRequestId: string | undefined;
     let seconds = duration;
     let providerBilling: { units: number; unitCost: number } | undefined;
     if (params.model === AZURE_MODEL) {
         // Azure bills the requested duration. The tested six-second meter
         // reported six units and the queue response carried no billing header.
-        const response = await runAzureFalVideo(
+        const run = await runAzureFalVideo(
             "Fal-LTX-2.5-Pro",
             "lightricks/ltx-2.5",
             `${operation}/pro`,
             input,
         );
-        result = (await response.json()) as LtxResult;
+        upstreamRequestId = run.requestId;
+        result = (await run.response.json()) as LtxResult;
     } else {
         const apiKey = getImageEnv("FAL_KEY");
         if (!apiKey)
@@ -101,6 +103,7 @@ export async function callLtxVideo(
             actualModel: params.model,
             usage: { completionVideoSeconds: seconds },
             providerBilling,
+            upstreamRequestId,
         },
     };
 }

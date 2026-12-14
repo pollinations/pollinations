@@ -1,4 +1,4 @@
-import { ensureUpstreamOk } from "@shared/error.ts";
+import { ensureUpstreamOk, upstreamRequestId } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 
 const AZURE_OPENAI_EMBEDDINGS_ENDPOINT =
@@ -24,6 +24,8 @@ export type OpenAIEmbeddingResponse = {
         prompt_tokens?: number;
         total_tokens?: number;
     };
+    /** Not from the body: the provider's ID for the call, for tracking. */
+    upstreamRequestId?: string;
 };
 
 export async function callOpenAIEmbed(
@@ -63,7 +65,10 @@ export async function callOpenAIEmbed(
     });
 
     await ensureUpstreamOk(response, endpoint);
-    return response.json() as Promise<OpenAIEmbeddingResponse>;
+    return {
+        ...((await response.json()) as OpenAIEmbeddingResponse),
+        upstreamRequestId: upstreamRequestId(response.headers),
+    };
 }
 
 export function extractOpenAIUsage(response: OpenAIEmbeddingResponse): Usage {

@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { printEstimate } from "../../lib/estimate.js";
+import { numberOption } from "../../lib/number-option.js";
 import {
     ExitSignal,
     getOutputMode,
@@ -21,7 +22,10 @@ export function createVideoCommand() {
         .option("--model <model>", "Video model (default: API default)")
         .option("--width <n>", "Video width")
         .option("--height <n>", "Video height")
-        .option("--duration <n>", "Duration in seconds (1-30)")
+        .option(
+            "--duration <n>",
+            "Duration in seconds (integer 1-120; the model may narrow this)",
+        )
         .option("--aspect-ratio <ratio>", "16:9 or 9:16")
         .option("--audio", "Include AI soundtrack")
         .option("--seed <n>", "Random seed")
@@ -37,11 +41,19 @@ export function createVideoCommand() {
         .action(async (prompt, opts) => {
             const isHuman = getOutputMode() === "human";
 
+            // The API schema accepts integer seconds 1-120; refuse anything
+            // else here instead of letting the server dump its validation.
+            const duration =
+                opts.duration === undefined
+                    ? undefined
+                    : numberOption("--duration", opts.duration, 1, 120, true);
+
             const params = new URLSearchParams();
             if (opts.model) params.set("model", opts.model);
             if (opts.width) params.set("width", opts.width);
             if (opts.height) params.set("height", opts.height);
-            if (opts.duration) params.set("duration", opts.duration);
+            if (duration !== undefined)
+                params.set("duration", String(duration));
             if (opts.aspectRatio) params.set("aspectRatio", opts.aspectRatio);
             if (opts.audio) params.set("audio", "true");
             if (opts.seed) params.set("seed", opts.seed);
@@ -58,13 +70,17 @@ export function createVideoCommand() {
                 params.set("image", opts.image.join("|"));
             }
 
+            const modelName = opts.model ?? DEFAULT_VIDEO_MODEL;
+
+            // Per-model duration rules stay with the API: generation makes no
+            // extra catalog request and keeps its original request path.
             if (opts.estimate)
-                return printEstimate(opts.model ?? DEFAULT_VIDEO_MODEL, {
+                return printEstimate(modelName, {
                     kind: "video",
                     width: Number(opts.width),
                     height: Number(opts.height),
                     references: opts.image?.length ?? 0,
-                    duration: opts.duration ? Number(opts.duration) : undefined,
+                    duration,
                     audio: !!opts.audio,
                 });
 

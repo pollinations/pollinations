@@ -40,14 +40,7 @@ const CHAT_COMPLETION_CACHE_VERSION = "chat-completion-v2";
  * Streams are not coordinated, so skipping their write only drops the cache
  * entry. Cacheable non-streaming results are delivered through R2.
  */
-function isStreamingErrorResponse(
-    response: Response,
-    body: Uint8Array,
-): boolean {
-    if (!response.headers.get("content-type")?.includes("text/event-stream")) {
-        return false;
-    }
-
+function isStreamingErrorResponse(body: Uint8Array): boolean {
     const text = new TextDecoder().decode(body);
     // Preserve the existing fail-closed guard even for error events with no data.
     if (/(?:^|[\r\n])event:\s*error(?:[\r\n]|$)/m.test(text)) return true;
@@ -339,7 +332,10 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
                     }
                     chunks = [];
 
-                    if (isStreamingErrorResponse(response, completeResponse)) {
+                    if (
+                        streaming &&
+                        isStreamingErrorResponse(completeResponse)
+                    ) {
                         resolveWrite();
                         return;
                     }

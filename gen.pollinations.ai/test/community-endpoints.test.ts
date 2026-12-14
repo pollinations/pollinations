@@ -2580,16 +2580,10 @@ describe("community endpoint helpers", () => {
         });
 
         it("fails audio over the community response cap", async () => {
-            vi.stubGlobal(
-                "fetch",
-                vi.fn(
-                    async () =>
-                        new Response(
-                            new Uint8Array(
-                                MAX_COMMUNITY_MEDIA_RESPONSE_BYTES + 1,
-                            ),
-                            { headers: { "Content-Type": "audio/mpeg" } },
-                        ),
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(
+                    new Uint8Array(MAX_COMMUNITY_MEDIA_RESPONSE_BYTES + 1),
+                    { headers: { "Content-Type": "audio/mpeg" } },
                 ),
             );
 
@@ -2710,9 +2704,10 @@ describe("community endpoint helpers", () => {
         });
     });
 
-    it("builds direct Chat gateway context with the saved token", async () => {
-        const secret = "test-secret";
-        const endpoint: CommunityEndpointRuntime = {
+    async function chatEndpoint(
+        secret: string,
+    ): Promise<CommunityEndpointRuntime> {
+        return {
             type: "proxy",
             id: "community-endpoint-id",
             ownerUserId: "owner-id",
@@ -2739,6 +2734,11 @@ describe("community endpoint helpers", () => {
                 completionTextPrice: 0.1,
             }),
         };
+    }
+
+    it("builds direct Chat gateway context with the saved token", async () => {
+        const secret = "test-secret";
+        const endpoint = await chatEndpoint(secret);
         const modelDefinition = communityModelDefinition(endpoint);
 
         const context = await communityEndpointGatewayContext({
@@ -2772,27 +2772,7 @@ describe("community endpoint helpers", () => {
 
     it("fails a community answer read whole once it outgrows the JSON cap", async () => {
         const secret = "test-secret";
-        const endpoint: CommunityEndpointRuntime = {
-            type: "proxy",
-            id: "community-endpoint-id",
-            ownerUserId: "owner-id",
-            modelId: "voodoohop/openai",
-            name: "openai",
-            title: "OpenAI",
-            description: null,
-            modality: "text",
-            imagePricing: "request",
-            inputModalities: null,
-            baseUrl: "https://api.example.com/v1/chat/completions",
-            api: "chat_completions",
-            upstreamModel: "gpt-4.1-mini",
-            visibility: "public",
-            paidOnly: false,
-            perUserRpm: null,
-            fallbacks: [],
-            bearerTokenCiphertext: await encryptSecret("sk_saved", secret),
-            ...communityEndpointPrices({ promptTextPrice: 0.1 }),
-        };
+        const endpoint = await chatEndpoint(secret);
         const modelDefinition = communityModelDefinition(endpoint);
         const requestData = {
             model: endpoint.modelId,
@@ -2809,16 +2789,14 @@ describe("community endpoint helpers", () => {
         });
         // 3 MiB: over the cap for an answer read whole, under the stream cap.
         let sent = 0;
-        let cancelled = false;
+        const cancel = vi.fn();
         const body = new ReadableStream<Uint8Array>(
             {
                 pull(controller) {
                     if (sent++ === 3) return controller.close();
                     controller.enqueue(new Uint8Array(1024 * 1024).fill(32));
                 },
-                cancel() {
-                    cancelled = true;
-                },
+                cancel,
             },
             { highWaterMark: 0 },
         );
@@ -2827,7 +2805,7 @@ describe("community endpoint helpers", () => {
         await expect(
             generateTextPortkey(requestData.messages, context),
         ).rejects.toThrow("Community endpoint response is too large");
-        await vi.waitFor(() => expect(cancelled).toBe(true));
+        await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
     });
 
     describe("endpoint agents", () => {

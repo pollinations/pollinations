@@ -100,7 +100,7 @@ export async function callCommunitySpeechEndpoint(
         response,
         MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
         () =>
-            new UpstreamError(502 as ContentfulStatusCode, {
+            new UpstreamError(502, {
                 message: "Community speech response is too large",
                 requestUrl: new URL(upstreamUrl),
             }),

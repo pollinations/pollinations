@@ -111,7 +111,6 @@ function directResponsesCandidates(
 async function responsesClientForAttempt(
     c: ResponsesContext,
     attempt: DirectResponsesCandidate,
-    stream: boolean,
 ): Promise<{ target: DirectResponsesTarget; fetcher?: typeof fetch }> {
     if (attempt.responsesTarget) return { target: attempt.responsesTarget };
     const endpoint = attempt.communityEndpoint;
@@ -132,14 +131,9 @@ async function responsesClientForAttempt(
         if (typeof apiKey !== "string" || !apiKey) {
             throw new Error("Managed agent request has no agent run token");
         }
-        const client =
-            endpoint.type === "prompt_agent"
-                ? await createPromptAgentResponsesClient(c, endpoint, apiKey)
-                : createCodeAgentResponsesClient(c, endpoint, apiKey);
-        return {
-            target: client.target,
-            fetcher: limitCommunityBody(client.fetcher, stream),
-        };
+        return endpoint.type === "prompt_agent"
+            ? createPromptAgentResponsesClient(c, endpoint, apiKey)
+            : createCodeAgentResponsesClient(c, endpoint, apiKey);
     }
     const target = responsesTargetFromConfig(endpoint.upstreamModel, config);
     if (!target) {
@@ -147,10 +141,7 @@ async function responsesClientForAttempt(
             `Model ${attempt.id} does not support the stateless Responses API`,
         );
     }
-    return {
-        target,
-        fetcher: limitCommunityBody(communityEndpointFetch, stream),
-    };
+    return { target, fetcher: communityEndpointFetch };
 }
 
 /**
@@ -242,12 +233,16 @@ async function handleDirectResponse(
                 const responsesClient = await responsesClientForAttempt(
                     c,
                     attempt,
-                    request.stream === true && !buffered,
                 );
                 const result = await callDirectResponses(
                     buffered ? { ...request, stream: false } : request,
                     responsesClient.target,
-                    responsesClient.fetcher,
+                    // Only community endpoints and agents bring a fetcher.
+                    responsesClient.fetcher &&
+                        limitCommunityBody(
+                            responsesClient.fetcher,
+                            request.stream === true && !buffered,
+                        ),
                 );
                 if (request.stream && !buffered) {
                     assertStreamContentType(

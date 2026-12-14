@@ -2757,11 +2757,6 @@ export const accountRoutes = new Hono<Env>()
             const log = c.get("log").getChild("account-key");
 
             // This endpoint requires API key authentication
-            if (c.var.auth.agentRun) {
-                throw new HTTPException(403, {
-                    message: "Agent runs can't inspect API key metadata.",
-                });
-            }
             const apiKey = c.var.auth.apiKey;
             if (!apiKey) {
                 log.debug("No API key provided");

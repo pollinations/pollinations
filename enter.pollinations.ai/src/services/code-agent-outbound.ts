@@ -1,4 +1,4 @@
-import { validateUserMediaUrl } from "../../../shared/user-media-url.ts";
+import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
 export type CodeAgentOutboundContext = {
     authorization: string;

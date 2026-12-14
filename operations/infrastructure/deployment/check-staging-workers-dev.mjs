@@ -15,7 +15,7 @@ async function check(url, status = 200, options = {}) {
     return response;
 }
 
-const { enter, gen } = STAGING_WORKERS;
+const { enter, gen, media } = STAGING_WORKERS;
 const page = await check(enter);
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });
@@ -143,4 +143,11 @@ for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
         headers: { ...options.headers, Cookie: "test=1" },
     });
 }
-await check(`https://pollinations.dev/media/${"a".repeat(64)}`, 404);
+const id = "a".repeat(64);
+const image = await check(`${media}/${id}`, 302);
+const target = `https://pollinations.dev/media/${id}`;
+assert.equal(image.headers.get("location"), target);
+assert.match(image.headers.get("x-robots-tag") ?? "", /noindex/);
+await check(target, 404);
+await check(`${media}/upload`, 404, { method: "POST" });
+await check(`${media}/auth/login`, 404);

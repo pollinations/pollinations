@@ -379,10 +379,12 @@ describe("OpenAI image cache", () => {
 
         // The key follows the decoder: a parameter it ignores shares the
         // entry; a prefix it refuses does not.
-        const [charset, upper] = await Promise.all(
+        const [charset, upper, broken] = await Promise.all(
             [
                 valid.replace(";base64", ";charset=utf-8;base64"),
                 valid.replace("data:", "DATA:"),
+                // The image parameters refuse a parameter without a value.
+                valid.replace(";base64", ";broken;base64"),
             ].map(async (image) => {
                 const response = await app.fetch(
                     new Request("https://gen.pollinations.ai/v1/images/edits", {
@@ -397,6 +399,7 @@ describe("OpenAI image cache", () => {
         );
         expect(charset).toBe(keys[1]);
         expect(upper).not.toBe(keys[1]);
+        expect(broken).not.toBe(keys[1]);
     });
 
     it("stores JSON data URIs like multipart files, sharing their cache entry", async () => {

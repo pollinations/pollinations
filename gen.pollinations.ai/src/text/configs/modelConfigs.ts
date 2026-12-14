@@ -255,6 +255,18 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         },
     }),
+    "nace-ai/drex-max-v2": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "nace-ai/drex-max-v2",
+        defaultOptions: {
+            provider: {
+                only: ["deepinfra"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:

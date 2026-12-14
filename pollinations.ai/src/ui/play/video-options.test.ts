@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getImageModelsInfo } from "../../../../shared/registry/model-info";
-import { videoOptions } from "./video-options";
+import { videoOptions, videoReferenceOptions } from "./video-options";
 
 const ratios = new Map(
     getImageModelsInfo().map((model) => [model.name, model.aspect_ratios]),
@@ -41,7 +41,6 @@ describe("video controls", () => {
             defaultRatio: "",
             sound: "optional",
             defaultSound: true,
-            exclusiveReferences: true,
         });
     });
     it("requires catalog sound support and only applies defaults to the exact model", () => {
@@ -110,19 +109,27 @@ describe("video controls", () => {
             "16:9",
         );
     });
-    it("separates references from frames when the route or provider rejects combining them", () => {
-        for (const id of [
-            "bytedance/seedance-2.0",
-            "bytedance/seedance-2.5",
-            "alibaba/wan-2.7",
-            "alibaba/wan-3.0",
-            "minimax/minimax-h3-max",
-        ])
-            expect(videoOptions(id, []).exclusiveReferences).toBe(true);
-        expect(
-            videoOptions("bytedance/seedance-1-pro-fast", [])
-                .exclusiveReferences,
-        ).toBe(false);
+    it("keeps guidance counts independent of frame slots and disables only conflicting inputs", () => {
+        const catalog = getImageModelsInfo();
+        const { limits, conflictsWithFrames } = videoReferenceOptions(
+            catalog.find((model) => model.name === "bytedance/seedance-2.0"),
+        );
+        expect(limits).toEqual({ image: 9, video: 3, audio: 3 });
+        expect(conflictsWithFrames("image")).toBe(true);
+        expect(conflictsWithFrames("video")).toBe(false);
+        expect(conflictsWithFrames("audio")).toBe(false);
+        const seedance25 = videoReferenceOptions(
+            catalog.find((model) => model.name === "bytedance/seedance-2.5"),
+        );
+        expect(seedance25.limits).toEqual({ image: 30, video: 10, audio: 10 });
+        expect(seedance25.conflictsWithFrames("video")).toBe(true);
+        expect(seedance25.conflictsWithFrames("audio")).toBe(true);
+        expect(videoReferenceOptions().limits.image).toBeUndefined();
+        expect(videoReferenceOptions().conflictsWithFrames("image")).toBe(
+            false,
+        );
+    });
+    it("keeps Seedance ultrawide available", () => {
         expect(videoOptions("bytedance/seedance-2.5", []).ratios).toContain(
             "21:9",
         );

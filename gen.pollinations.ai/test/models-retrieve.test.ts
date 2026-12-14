@@ -822,6 +822,40 @@ test("model listings expose pricing variants so agents can price long-context ca
     }
 });
 
+test("native catalogs separate video guidance limits from keyframes", async () => {
+    for (const path of ["/models", "/image/models", "/video/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status, path).toBe(200);
+        const models = (await response.json()) as ModelInfo[];
+        expect(
+            models.find((m) => m.name === "bytedance/seedance-2.0"),
+            path,
+        ).toMatchObject({
+            max_reference_images: 2,
+            max_video_reference_images: 9,
+            max_reference_videos: 3,
+            frame_conflicts: ["reference_images"],
+        });
+        expect(
+            models.find((m) => m.name === "bytedance/seedance-2.5"),
+            path,
+        ).toMatchObject({
+            max_reference_images: 2,
+            max_video_reference_images: 30,
+            max_reference_videos: 10,
+            frame_conflicts: [
+                "reference_images",
+                "reference_videos",
+                "reference_audios",
+            ],
+        });
+        const framesOnly = models.find((m) => m.name === "google/veo-3.1-fast");
+        expect(framesOnly, path).toBeDefined();
+        expect(framesOnly).not.toHaveProperty("frame_conflicts");
+        expect(framesOnly).not.toHaveProperty("max_video_reference_images");
+    }
+});
+
 test("model listings expose reference media limits on /v1/models", async () => {
     type ListedModel = {
         id: string;
@@ -836,6 +870,8 @@ test("model listings expose reference media limits on /v1/models", async () => {
 
     for (const model of list.data) {
         const info = registry.resolve(model.id)?.info;
+        expect(model).not.toHaveProperty("frame_conflicts");
+        expect(model).not.toHaveProperty("max_video_reference_images");
         expect(model.max_reference_images, model.id).toEqual(
             info?.max_reference_images,
         );

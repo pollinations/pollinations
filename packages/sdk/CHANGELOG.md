@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.53] - 2026-12-14
+
+### Added
+
+- `ModelInfo` adds optional `max_video_reference_images` for guidance images
+  and `frame_conflicts` for references that cannot accompany video keyframes.
+
 ## [5.1.0-alpha.52] - 2026-12-14
 
 ### Added

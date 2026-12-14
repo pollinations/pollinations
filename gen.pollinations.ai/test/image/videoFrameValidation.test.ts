@@ -96,31 +96,71 @@ describe("video frame capabilities", () => {
         expect(result.error?.issues[0]?.path).toEqual(["reference_audios"]);
     });
 
-    it.each(["reference_images", "reference_videos", "reference_audios"])(
-        "rejects Seedance Flash frames combined with %s before dispatch",
-        (field) => {
-            const result = ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.5-flash",
-                image: ["https://example.com/frame.png"],
-                [field]: ["https://example.com/reference"],
-            });
-            expect(
-                result.error?.issues.map((issue) => issue.message),
-            ).toContain(
-                "Seedance Flash keyframes cannot be combined with reference images, videos or audio.",
+    it.each([
+        ["bytedance/seedance-2.0", "reference_images", 9],
+        ["bytedance/seedance-2.0", "reference_videos", 3],
+        ["bytedance/seedance-2.5", "reference_images", 30],
+        ["bytedance/seedance-2.5", "reference_videos", 10],
+    ] as const)(
+        "limits %s %s to %i independently of frames",
+        (model, field, limit) => {
+            const urls = Array.from(
+                { length: limit },
+                (_, i) => `https://example.com/${i}`,
             );
+            const params = { model, aspectRatio: "adaptive" };
+            expect(
+                ImageParamsSchema.parse({ ...params, [field]: urls })[field],
+            ).toEqual(urls);
+            const result = ImageParamsSchema.safeParse({
+                ...params,
+                [field]: [...urls, "https://example.com/extra"],
+            });
+            expect(result.error?.issues[0]?.path).toEqual([field]);
         },
     );
 
-    it("rejects a FLUX 3.1 Video start frame combined with references", () => {
-        const result = ImageParamsSchema.safeParse({
-            model: "black-forest-labs/flux-3.1-video",
-            image: ["https://example.com/frame.png"],
-            reference_videos: ["https://example.com/reference.mp4"],
-        });
-        expect(result.error?.issues.map((issue) => issue.message)).toContain(
-            "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
-        );
+    it.each([
+        "bytedance/seedance-2.0",
+        "bytedance/seedance-2.5",
+        "bytedance/seedance-2.5-flash",
+        "black-forest-labs/flux-3.1-video",
+        "alibaba/wan-2.7",
+        "alibaba/wan-3.0",
+        "minimax/minimax-h3-max",
+    ])("checks %s frames against each supported reference type", (model) => {
+        for (const field of [
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ]) {
+            if (model === "alibaba/wan-2.7" && field === "reference_audios")
+                continue;
+            const params = {
+                model,
+                [field]: ["https://example.com/reference"],
+            };
+            expect(ImageParamsSchema.safeParse(params).success, field).toBe(
+                true,
+            );
+            const result = ImageParamsSchema.safeParse({
+                ...params,
+                image: ["https://example.com/frame.png"],
+            });
+            if (
+                model === "bytedance/seedance-2.0" &&
+                field !== "reference_images"
+            ) {
+                expect(result.success, field).toBe(true);
+            } else {
+                expect(result.error?.issues, field).toContainEqual(
+                    expect.objectContaining({
+                        path: ["image"],
+                        message: expect.stringContaining(field),
+                    }),
+                );
+            }
+        }
     });
 
     it("accepts 2:1 only for FLUX 3.1 Video", () => {

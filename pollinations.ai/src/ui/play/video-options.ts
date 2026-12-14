@@ -1,4 +1,34 @@
+import type { ModelInfo } from "@pollinations/sdk";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
+
+export const REFERENCE_CAPABILITY = {
+    image: "reference_images",
+    video: "reference_videos",
+    audio: "reference_audios",
+} as const;
+
+export function videoReferenceOptions(
+    model?: Pick<
+        ModelInfo,
+        | "max_video_reference_images"
+        | "max_reference_videos"
+        | "max_reference_audios"
+        | "frame_conflicts"
+    >,
+    audioLimit = model?.max_reference_audios,
+) {
+    const limits = {
+        image: model?.max_video_reference_images,
+        video: model?.max_reference_videos,
+        audio: audioLimit,
+    };
+    return {
+        limits,
+        conflictsWithFrames: (media: keyof typeof limits) =>
+            model?.frame_conflicts?.includes(REFERENCE_CAPABILITY[media]) ??
+            false,
+    };
+}
 
 // Suggestions for Play when a model has no catalog list. Auto is a UI choice.
 const basic = ["16:9", "9:16", "1:1"];
@@ -37,6 +67,5 @@ export function videoOptions(
               ? "on"
               : "optional",
         defaultSound: soundToggle ?? true,
-        exclusiveReferences: rules?.exclusiveReferences ?? false,
     } as const;
 }

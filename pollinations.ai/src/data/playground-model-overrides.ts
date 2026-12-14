@@ -27,7 +27,6 @@ type PlaygroundModelOverride = {
     ratioPreset?: string;
     defaultRatio?: string;
     soundToggleDefault?: boolean;
-    exclusiveReferences?: boolean;
     autoDurationWithReferenceVideo?: boolean;
     maxDurationWithReference?: number;
 };

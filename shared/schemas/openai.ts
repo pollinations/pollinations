@@ -907,7 +907,7 @@ export const OpenAIModelSchema = z
         per_user_rpm: z.number().positive().nullable().optional(),
         max_reference_images:
             ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts; 0 when it accepts none. Omitted when the model declares no limit.",
+                "Maximum input images, counting keyframes for video models. For separate video guidance limits see /video/models. Omitted when unspecified.",
             ),
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(

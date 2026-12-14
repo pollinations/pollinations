@@ -449,37 +449,68 @@ test("Pro Replace bills the 4K boundary clip once from the provider receipt", as
     expect(balance.tierBalance).toBe(100);
 });
 
-test("Seedance rejects excess reference audio before submitting to Replicate", async ({
-    paidApiKey,
-    mocks,
-}) => {
-    await mocks.enable("tinybird", "replicate", "media");
-    const url = new URL("https://gen.pollinations.ai/video/audio-limit");
-    url.searchParams.set("model", "bytedance/seedance-2.0");
-    url.searchParams.set("reference_images", INPUT_IMAGE_URL);
-    url.searchParams.set(
-        "reference_audios",
-        Array.from(
-            { length: 4 },
-            (_, i) => `https://media.example.test/${i}.mp3`,
-        ).join("|"),
-    );
-    const context = createExecutionContext();
-    const response = await worker.fetch(
-        new Request(url, {
-            headers: { authorization: `Bearer ${paidApiKey}` },
-        }),
-        withInlineGenerationCoordinator(env),
-        context,
-    );
-    await waitOnExecutionContext(context);
-    expect(response.status).toBe(400);
-    expect(await response.text()).toContain("at most 3 reference audio clips");
-    expect(mocks.replicate.state.calls).toHaveLength(0);
-    expect(
-        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
-    ).toBe(false);
-});
+const referenceUrls = (count: number) =>
+    Array.from(
+        { length: count },
+        (_, i) => `https://media.example.test/${i}`,
+    ).join("|");
+
+test.for([
+    [
+        "video",
+        {
+            reference_images: INPUT_IMAGE_URL,
+            reference_audios: referenceUrls(4),
+        },
+        "at most 3 reference audio clips",
+    ],
+    [
+        "video",
+        { reference_images: referenceUrls(10) },
+        "at most 9 reference images",
+    ],
+    [
+        "image",
+        { reference_videos: referenceUrls(4) },
+        "at most 3 reference videos",
+    ],
+    [
+        "image",
+        { image: INPUT_IMAGE_URL, reference_images: referenceUrls(1) },
+        "cannot combine",
+    ],
+] as const)(
+    "Seedance rejects invalid /%s references %j before submitting to Replicate",
+    async ([route, references, message], { mocks }) => {
+        await mocks.enable("tinybird", "replicate", "media");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const url = new URL(
+            `https://gen.pollinations.ai/${route}/reference-limit`,
+        );
+        url.searchParams.set("model", "bytedance/seedance-2.0");
+        for (const [field, urls] of Object.entries(references))
+            url.searchParams.set(field, urls);
+        const context = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(url, {
+                headers: { authorization: `Bearer ${key}` },
+            }),
+            withInlineGenerationCoordinator(env),
+            context,
+        );
+        await waitOnExecutionContext(context);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain(message);
+        expect(mocks.replicate.state.calls).toHaveLength(0);
+        const balance = await getUserBalance(drizzle(env.DB), userId);
+        expect(balance.packBalance).toBe(100);
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+    },
+);
 
 test("Pro Replace rejects an oversized source before submitting to Replicate", async ({
     paidApiKey,

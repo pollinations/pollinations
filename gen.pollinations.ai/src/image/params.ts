@@ -312,49 +312,43 @@ export const ImageParamsSchema = z
                 message: `${data.model} supports at most ${definition.maxReferenceImages} reference image${definition.maxReferenceImages === 1 ? "" : "s"}.`,
             });
         }
-        const audioLimit = definition.maxReferenceAudios;
-        if (
-            audioLimit !== undefined &&
-            (data.reference_audios?.length ?? 0) > audioLimit
-        ) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ["reference_audios"],
-                message: `${data.model} supports at most ${audioLimit} reference audio clip${audioLimit === 1 ? "" : "s"}.`,
-            });
-        }
         const references = [
-            {
-                field: "reference_images" as const,
-                values: data.reference_images ?? [],
-                capability: "reference_images" as const,
-            },
-            {
-                field: "reference_videos" as const,
-                values: data.reference_videos ?? [],
-                capability: "reference_videos" as const,
-            },
-            {
-                field: "reference_audios" as const,
-                values: data.reference_audios ?? [],
-                capability: "reference_audios" as const,
-            },
-        ];
-        if (
-            data.model === "black-forest-labs/flux-3.1-video" &&
-            data.image?.length &&
-            references.some(({ values }) => values.length > 0)
-        ) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ["image"],
-                message:
-                    "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
-            });
+            ["reference_images", definition.maxVideoReferenceImages, "image"],
+            ["reference_videos", definition.maxReferenceVideos, "video"],
+            ["reference_audios", definition.maxReferenceAudios, "audio clip"],
+        ] as const;
+        let referenceCount = 0;
+        for (const [field, limit, label] of references) {
+            const count = data[field]?.length ?? 0;
+            if (!count) continue;
+            referenceCount += count;
+            if (!definition.videoCapabilities?.includes(field)) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: [field],
+                    message: `${data.model} does not support ${field}.`,
+                });
+            } else if (limit !== undefined && count > limit) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: [field],
+                    message: `${data.model} supports at most ${limit} reference ${label}${limit === 1 ? "" : "s"}.`,
+                });
+            }
+            if (
+                data.image.length &&
+                definition.frameConflicts?.includes(field)
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message: `${data.model} cannot combine image frames with ${field}.`,
+                });
+            }
         }
         if (
             data.model === "black-forest-labs/flux-3.1-video" &&
-            references.reduce((sum, { values }) => sum + values.length, 0) > 8
+            referenceCount > 8
         ) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
@@ -362,28 +356,6 @@ export const ImageParamsSchema = z
                 message:
                     "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
             });
-        }
-        if (
-            data.model === "bytedance/seedance-2.5-flash" &&
-            data.image?.length &&
-            references.some(({ values }) => values.length > 0)
-        ) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ["image"],
-                message:
-                    "Seedance Flash keyframes cannot be combined with reference images, videos or audio.",
-            });
-        }
-        for (const { field, values, capability } of references) {
-            if (values.length === 0) continue;
-            if (!definition.videoCapabilities?.includes(capability)) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: [field],
-                    message: `${data.model} does not support ${field}.`,
-                });
-            }
         }
         if (
             data.model === "heygen/heygen-avatar-6" ||

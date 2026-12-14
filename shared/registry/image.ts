@@ -24,6 +24,12 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
+export const VIDEO_REFERENCE_FIELDS = [
+    "reference_images",
+    "reference_videos",
+    "reference_audios",
+] as const;
+
 // aspectRatio values these models accept; params.ts rejects the rest.
 const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
 export const LTX_ASPECT_RATIOS = ["16:9", "9:16"] as const;
@@ -1485,6 +1491,9 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        frameConflicts: ["reference_images"],
+        maxVideoReferenceImages: 9,
+        maxReferenceVideos: 3,
         maxReferenceImages: 2, // Video keyframe slots: start + end.
         maxReferenceAudios: 3,
         // Replicate: total 15 s; needs a reference image or video.
@@ -1708,6 +1717,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_images",
             "reference_videos",
         ],
+        frameConflicts: ["reference_images", "reference_videos"],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 2,
         maxDuration: 15,
@@ -1777,6 +1787,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        frameConflicts: VIDEO_REFERENCE_FIELDS,
         maxReferenceImages: 2, // Video keyframe slots: start + end.
         maxReferenceAudios: 5,
         // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
@@ -2572,6 +2583,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
+        frameConflicts: VIDEO_REFERENCE_FIELDS,
         maxReferenceImages: 2,
         minDuration: 4,
         maxDuration: 30,
@@ -2663,6 +2675,9 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        frameConflicts: VIDEO_REFERENCE_FIELDS,
+        maxVideoReferenceImages: 30,
+        maxReferenceVideos: 10,
         maxReferenceImages: 2, // Video keyframe slots: start + end.
         maxReferenceAudios: 10,
         // Replicate: total 30 s; needs a reference image or video.
@@ -2991,6 +3006,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
+        frameConflicts: VIDEO_REFERENCE_FIELDS,
         maxReferenceImages: 1, // Opening frame only.
         minDuration: 5,
         maxDuration: 20,
@@ -3207,6 +3223,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        frameConflicts: VIDEO_REFERENCE_FIELDS,
         maxReferenceImages: 2,
         maxReferenceAudios: 3,
         // fal reference-to-video: 2-15 s per clip, 15 s total.

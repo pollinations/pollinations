@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { freeModelRpm } from "./free-model-limits.ts";
+import { VIDEO_REFERENCE_FIELDS } from "./image";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
@@ -218,8 +219,28 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    // 0: the model rejects reference images (image/params.ts).
-    max_reference_images: z.number().int().nonnegative().optional(),
+    max_reference_images: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+            "Maximum images in the image parameter, including video keyframes. Zero means no image input through this parameter.",
+        ),
+    max_video_reference_images: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Maximum guidance images in reference_images, counted separately from video keyframes. Omitted when unspecified.",
+        ),
+    frame_conflicts: z
+        .array(z.enum(VIDEO_REFERENCE_FIELDS))
+        .optional()
+        .describe(
+            "Reference parameters that cannot be combined with first or last frames in image. Omitted when no conflict is declared.",
+        ),
     max_reference_videos: z.number().int().positive().optional(),
     max_reference_audios: z.number().int().positive().optional(),
     audio_input_constraints: z
@@ -424,6 +445,10 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
+        max_video_reference_images: service.maxVideoReferenceImages,
+        frame_conflicts: service.frameConflicts
+            ? [...service.frameConflicts]
+            : undefined,
         max_reference_videos: service.maxReferenceVideos,
         max_reference_audios: service.maxReferenceAudios,
         audio_input_constraints: service.audioInputConstraints,

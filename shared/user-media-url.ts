@@ -69,15 +69,16 @@ export async function fetchUserMedia(
             signal,
         });
         const location = response.headers.get("location");
-        const next = location ? validateUserMediaUrl(location, url) : null;
         if (
             redirect !== "follow" ||
             hop >= 3 ||
             ![301, 302, 303, 307, 308].includes(response.status) ||
-            !next?.ok
+            !location
         ) {
             return response;
         }
+        const next = validateUserMediaUrl(location, url);
+        if (!next.ok) return response;
         await response.body?.cancel();
         url = next.url;
     }

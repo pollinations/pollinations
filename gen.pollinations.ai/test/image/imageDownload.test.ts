@@ -153,22 +153,18 @@ describe("downloadUserImage", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    // Shorteners keep working, but every redirect target meets the same guard
-    // as the URL the caller gave.
     it("follows a redirect to a public host and refuses one to a private host", async () => {
         const fetchSpy = vi
             .spyOn(globalThis, "fetch")
-            .mockImplementation(async (input) => {
-                const location = {
-                    "https://short.example/a": "https://cdn.example/a.png",
-                    "https://short.example/b": "http://127.0.0.1/admin",
-                }[String(input)];
-                return location
-                    ? new Response(null, { status: 302, headers: { location } })
-                    : new Response(new Uint8Array([1]), {
-                          headers: { "content-type": "image/png" },
-                      });
-            });
+            .mockResolvedValueOnce(
+                Response.redirect("https://cdn.example/a.png"),
+            )
+            .mockResolvedValueOnce(
+                new Response(new Uint8Array([1]), {
+                    headers: { "content-type": "image/png" },
+                }),
+            )
+            .mockResolvedValue(Response.redirect("http://127.0.0.1/admin"));
 
         const { mimeType } = await downloadUserImage("https://short.example/a");
         expect(mimeType).toBe("image/png");

@@ -117,12 +117,11 @@ describe("imageUrlToBase64Transform", () => {
     });
 
     it("does not follow redirects when fetching images", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response(null, {
-                status: 302,
-                headers: { location: "https://cdn.example.com/image.png" },
-            }),
-        );
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                Response.redirect("https://cdn.example.com/image.png"),
+            );
 
         await expect(
             transform(

@@ -400,8 +400,8 @@ def generate_image(
     )
     prompt = f"{prompt} {load_shared('bee')} {IMAGE_STYLE_SUFFIX} {lettering}"
 
-    # Strip single quotes — they cause 400 errors from the image API even when URL-encoded
-    sanitized = prompt.replace("'", "")
+    # ASCII apostrophes can cause HTTP 400 even when encoded. Preserve punctuation in headings.
+    sanitized = prompt.replace("'", "’")
     encoded_prompt = quote(sanitized)
     base_url = f"{POLLINATIONS_IMAGE_BASE}/{encoded_prompt}"
 

@@ -60,7 +60,7 @@ env:
 
 jobs:
   posts:
-    if: ${{ (inputs.job || (github.event.schedule == '0 6 * * *' && 'morning' || github.event.schedule == '0 14 * * 3' && 'wednesday' || 'afternoon')) != 'afternoon' && (inputs.run || 'all') != 'deliver' }}
+    if: ${{ github.ref == 'refs/heads/main' && (inputs.job || (github.event.schedule == '0 6 * * *' && 'morning' || github.event.schedule == '0 14 * * 3' && 'wednesday' || 'afternoon')) != 'afternoon' && (inputs.run || 'all') != 'deliver' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -212,7 +212,7 @@ jobs:
     needs: posts
     # After the posts, even when one failed, so a failed month never stops the day's
     # posts; the model and community posts only after they were written.
-    if: ${{ !cancelled() && (inputs.run || 'all') != 'preview' && (inputs.run || 'all') != 'write + save' && (needs.posts.result == 'success' || !contains(fromJSON('["models", "community", "wednesday"]'), inputs.job || (github.event.schedule == '0 14 * * 3' && 'wednesday' || ''))) }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && (inputs.run || 'all') != 'preview' && (inputs.run || 'all') != 'write + save' && (needs.posts.result == 'success' || !contains(fromJSON('["models", "community", "wednesday"]'), inputs.job || (github.event.schedule == '0 14 * * 3' && 'wednesday' || ''))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

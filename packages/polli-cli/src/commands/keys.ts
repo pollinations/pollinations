@@ -81,7 +81,7 @@ export const keyLimits = (opts: {
     if (opts.models) limits.allowedModels = opts.models;
     if (opts.budget !== undefined) {
         const budget = Number(opts.budget);
-        if (!Number.isFinite(budget) || budget < 0) {
+        if (!opts.budget.trim() || !Number.isFinite(budget) || budget < 0) {
             fail("--budget must be a non-negative number");
         }
         limits.pollenBudget = budget;
@@ -115,13 +115,17 @@ const list = new Command("list")
                 apiKey: key,
             });
 
-            if (!res.data?.length) {
-                printInfo("No API keys found.");
-                return;
+            if (!Array.isArray(res.data)) {
+                fail("Invalid API key list response");
             }
 
             if (getOutputMode() === "json") {
                 printResult(res.data);
+                return;
+            }
+
+            if (res.data.length === 0) {
+                printInfo("No API keys found.");
                 return;
             }
 

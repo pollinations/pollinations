@@ -11,7 +11,6 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
-import { logGptImageError } from "../utils/gptImageLogger.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -83,25 +82,17 @@ function tokenCount(value: unknown): number {
 export async function checkMaiInputs(
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
 ): Promise<Awaited<ReturnType<typeof downloadUserImage>>[]> {
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    await requireSafePrompt(prompt);
     return await Promise.all(
         safeParams.image.map(async (imageUrl) => {
             const image = await downloadUserImage(imageUrl);
             const imageSafetyResult = await analyzeImageSafety(image.buffer);
             if (!imageSafetyResult.safe) {
-                const error = UpstreamError.fromProvider(400, {
+                throw UpstreamError.fromProvider(400, {
                     message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
                 });
-                await logGptImageError(
-                    prompt,
-                    safeParams,
-                    userInfo,
-                    error,
-                    imageSafetyResult,
-                );
-                throw error;
             }
             return image;
         }),

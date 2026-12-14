@@ -102,6 +102,11 @@ test("account mutations and agent sync reject bursts before D1", async () => {
         ["POST", "/my-models/endpoint-agents"],
         ["POST", "/agents"],
         ["POST", "/agents/example/sync"],
+        [
+            "POST",
+            "/agents/example/sync",
+            { Authorization: "Bearer sk_example" },
+        ],
         ["POST", "/sites/example/upload"],
         ["PUT", "/sites/example"],
         ["DELETE", "/sites/example"],

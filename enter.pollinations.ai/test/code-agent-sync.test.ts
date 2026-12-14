@@ -1,5 +1,6 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { runtimeModule, sdkModules } from "virtual:code-agent-sdk";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { CODE_AGENT_BASE_URL_PLACEHOLDER } from "@shared/community-endpoints.ts";
 import { communityEndpoint } from "@shared/db/better-auth.ts";
 import {
@@ -166,7 +167,7 @@ describe("code agent sync", () => {
 describe("code agent sync access", () => {
     it("syncs only for the agent's owner", async () => {
         const id = crypto.randomUUID();
-        const { userId } = await createTestApiKey();
+        const { id: keyId, userId } = await createTestApiKey();
         const other = await createTestApiKey();
         await drizzle(env.DB)
             .insert(communityEndpoint)
@@ -189,6 +190,13 @@ describe("code agent sync access", () => {
 
         expect((await sync(id)).status).toBe(401);
         expect((await sync(id, other.key)).status).toBe(404);
+        // An agent the owner calls gets a run token for the owner's key.
+        const runToken = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: keyId,
+            parentRequestId: crypto.randomUUID(),
+        });
+        expect((await sync(id, runToken)).status).toBe(403);
         expect(upstream).not.toHaveBeenCalled();
     });
 

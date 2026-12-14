@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setImageEnv } from "../../src/image/env.ts";
+import { syncImageEnv } from "../../src/image/env.ts";
+
+function setImageEnv(vars: Record<string, string>) {
+    syncImageEnv(vars as never, Object.keys(vars) as never);
+}
+
 import {
     callAzureFlux2,
     callAzureFlux11Pro,

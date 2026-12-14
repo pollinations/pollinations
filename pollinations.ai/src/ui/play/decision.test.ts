@@ -3,14 +3,12 @@ import { decisionForm } from "./decision";
 
 describe("Decide form", () => {
     const model = "typesafe/jev-1.14";
-    it.each(["respan/span-01-lite", "subquadratic/subq-snap-1.2"])(
-        "falls back to yes/no for unsupported links to %s",
-        (id) => {
-            for (const questionType of ["choice", "score"] as const) {
-                const form = decisionForm(id, { questionType });
-                expect(form.types).toEqual(["noul"]);
-                expect(form.question?.type).toBe("noul");
-            }
+    it.each(["choice", "score"])(
+        "falls back to yes/no for a Span link requesting %s",
+        (questionType) => {
+            const form = decisionForm("respan/span-01-lite", { questionType });
+            expect(form.types).toEqual(["noul"]);
+            expect(form.question?.type).toBe("noul");
         },
     );
     it.each([

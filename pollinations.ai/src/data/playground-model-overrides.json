@@ -165,11 +165,6 @@
         "source": "shared/registry/audio.ts",
         "audioTask": "music-and-sound-effects"
     },
-    "subquadratic/subq-snap-1.2": {
-        "reason": "Keep the existing yes/no form until the configured route is available for verification.",
-        "source": "Vercel /v1/decisions returned model not found on 2026-12-14 (PR #21132).",
-        "decisionQuestionTypes": ["noul"]
-    },
     "x-ai/grok-imagine-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",

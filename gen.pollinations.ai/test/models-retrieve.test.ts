@@ -822,12 +822,53 @@ test("model listings expose pricing variants so agents can price long-context ca
     }
 });
 
-test("model listings expose reference media limits on /v1/models", async () => {
-    type ListedModel = {
-        id: string;
-        max_reference_images?: number;
-        max_reference_videos?: number;
-    };
+test("native catalogs separate video guidance limits from keyframes", async () => {
+    for (const path of ["/models", "/image/models", "/video/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status, path).toBe(200);
+        const models = (await response.json()) as ModelInfo[];
+        expect(
+            models.find((m) => m.name === "bytedance/seedance-2.0"),
+            path,
+        ).toMatchObject({
+            max_reference_images: 9,
+            video_capabilities: expect.arrayContaining([
+                "start_frame",
+                "end_frame",
+            ]),
+            max_reference_videos: 3,
+            frame_conflicts: "images",
+        });
+        expect(
+            models.find((m) => m.name === "bytedance/seedance-2.5"),
+            path,
+        ).toMatchObject({
+            max_reference_images: 30,
+            video_capabilities: expect.arrayContaining([
+                "start_frame",
+                "end_frame",
+            ]),
+            max_reference_videos: 10,
+            frame_conflicts: "all",
+        });
+        for (const name of ["alibaba/happywan", "alibaba/happywan-prime"]) {
+            expect(
+                models.find((m) => m.name === name)?.frame_conflicts,
+                name,
+            ).toBe("all");
+        }
+        const framesOnly = models.find((m) => m.name === "google/veo-3.1-fast");
+        expect(framesOnly, path).toBeDefined();
+        expect(framesOnly).not.toHaveProperty("frame_conflicts");
+        expect(framesOnly?.video_capabilities).toEqual(
+            expect.arrayContaining(["start_frame", "end_frame"]),
+        );
+        expect(framesOnly).not.toHaveProperty("max_reference_images");
+    }
+});
+
+test("lists and retrieves video guidance limits separately from frame capabilities on /v1/models", async () => {
+    type ListedModel = ModelInfo & { id: string };
     const list = (await (await fetchWorker("/v1/models")).json()) as {
         data: ListedModel[];
     };
@@ -836,14 +877,41 @@ test("model listings expose reference media limits on /v1/models", async () => {
 
     for (const model of list.data) {
         const info = registry.resolve(model.id)?.info;
+        expect(model).not.toHaveProperty("frame_conflicts");
         expect(model.max_reference_images, model.id).toEqual(
             info?.max_reference_images,
         );
         expect(model.max_reference_videos, model.id).toEqual(
             info?.max_reference_videos,
         );
+        if (info?.category !== "video") continue;
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(model.video_capabilities, model.id).toEqual(
+            info.video_capabilities,
+        );
+        expect(retrieved.video_capabilities, model.id).toEqual(
+            model.video_capabilities,
+        );
+        expect(retrieved.max_reference_images, model.id).toEqual(
+            model.max_reference_images,
+        );
+        expect(retrieved).not.toHaveProperty("frame_conflicts");
     }
-    expect(list.data.some((model) => model.max_reference_images)).toBe(true);
+    expect(
+        list.data.find((m) => m.id === "bytedance/seedance-2.0")
+            ?.max_reference_images,
+    ).toBe(9);
+    expect(
+        list.data.find((m) => m.id === "bytedance/seedance-2.5")
+            ?.max_reference_images,
+    ).toBe(30);
+    expect(
+        list.data.find((m) => m.id === "google/veo-3.1-fast"),
+    ).not.toHaveProperty("max_reference_images");
 });
 
 test("lists and retrieves the same image output format contracts", async () => {

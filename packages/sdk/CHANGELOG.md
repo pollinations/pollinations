@@ -2,6 +2,21 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.53] - 2026-12-14
+
+### Added
+
+- Optional `ModelInfo.frame_conflicts` indicates which references cannot be used
+  with keyframes. `all` excludes every reference type and `images` excludes only
+  `reference_images`.
+
+### Breaking change
+
+- On video models, `max_reference_images` now limits guidance images in
+  `reference_images`. It is omitted when no limit is declared. For frame
+  controls, check `start_frame` and `end_frame` in `video_capabilities` instead.
+  Each accepts one image.
+
 ## [5.1.0-alpha.52] - 2026-12-14
 
 ### Added

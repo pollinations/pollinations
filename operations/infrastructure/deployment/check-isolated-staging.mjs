@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { get } from "node:https";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
 import { enterPages } from "./staging-pages.mjs";
 
-// Explicit opt-in live checks. Never follow redirects to a different account.
+// Never follow redirects automatically or forward cookies between accounts.
 async function check(url, status = 200, options = {}) {
     const response = await fetch(url, {
         ...options,
@@ -237,3 +239,45 @@ assert.match(image.headers.get("x-robots-tag") ?? "", /noindex/);
 await check(target, 404);
 await check(`${media}/upload`, 404, { method: "POST" });
 await check(`${media}/auth/login`, 404);
+
+// This also contacts production Enter. Stop at Google's redirect, before sign-in.
+if (process.argv.includes("--team-login")) {
+    const site = new URL(gate).origin;
+    const start = await check(`${site}/auth/login`, 302);
+    const target = new URL(start.headers.get("location"));
+    const issuer = "https://enter.pollinations.ai";
+    assert.equal(
+        target.origin + target.pathname,
+        `${issuer}/api/auth/oauth2/authorize`,
+    );
+    assert.equal(
+        target.searchParams.get("redirect_uri"),
+        `${site}/auth/callback`,
+    );
+    assert.equal(target.searchParams.get("prompt"), "select_account");
+
+    // Node fetch sends Sec-Fetch-Mode: cors. Better Auth handles navigations differently.
+    const request = get(`${issuer}/api/auth/oauth2/authorize${target.search}`, {
+        headers: {
+            Accept: "text/html",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        },
+        signal: AbortSignal.timeout(15000),
+    });
+    const [response] = await once(request, "response");
+    response.resume();
+    assert.equal(response.statusCode, 302);
+    const next = new URL(response.headers.location, issuer);
+    assert.equal(
+        next.origin,
+        "https://accounts.google.com",
+        "Expected Google's chooser immediately after Continue with Google",
+    );
+    assert.equal(next.searchParams.get("prompt"), "select_account");
+    assert.equal(
+        next.searchParams.get("redirect_uri"),
+        `${issuer}/api/auth/callback/google`,
+    );
+    console.log("Verified direct redirect to Google's account chooser");
+}

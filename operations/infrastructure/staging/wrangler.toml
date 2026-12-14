@@ -1,4 +1,4 @@
-# From the repo root, verify with:
+# Build @pollinations/ui first (npm run build --workspace @pollinations/ui). From the root:
 # npx wrangler deploy --profile myceli-staging-deploy --config operations/infrastructure/staging/wrangler.toml --dry-run
 # Removing --dry-run attaches the apex. First verify Enter migration 0100 and the staging secret.
 name = "staging-gate"
@@ -12,7 +12,13 @@ routes = [{ pattern = "pollinations.dev", custom_domain = true }]
 [secrets]
 required = ["POLLINATIONS_AUTH_SESSION_SECRET"]
 
-[[rules]]
-type = "Text"
-globs = ["**/*.svg"]
-fallthrough = true
+[build]
+command = "npx --no-install vite build operations/infrastructure/staging"
+
+# Only public login assets exist here. The website is behind the Worker.
+[assets]
+directory = "./dist"
+
+[[services]]
+binding = "WEBSITE"
+service = "website"

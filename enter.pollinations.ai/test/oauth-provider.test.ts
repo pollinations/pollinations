@@ -228,19 +228,27 @@ describe("Better Auth OAuth Provider", () => {
 
 const stagingOrigin = "https://pollinations.dev";
 function gate(path: string, init?: RequestInit) {
-    return stagingRequest(new Request(new URL(path, stagingOrigin), init), {
-        baseUrl: BASE,
-        sessionSecret: "test-session-secret-at-least-32-characters",
-        fetch: (input, options) => SELF.fetch(input, options),
-    });
+    return stagingRequest(
+        new Request(new URL(path, stagingOrigin), init),
+        {
+            baseUrl: BASE,
+            sessionSecret: "test-session-secret-at-least-32-characters",
+            fetch: (input, options) => SELF.fetch(input, options),
+        },
+        SELF,
+    );
 }
 
-test("keeps the staging welcome page private and refuses alternate origins", async () => {
+test("keeps the staging website private and refuses alternate origins", async () => {
     const home = await gate("/");
     const body = await home.text();
-    expect(body.includes("<svg")).toBe(true);
-    expect(body).toContain("Continue with Pollinations");
-    expect(body).not.toContain("Welcome to staging");
+    expect(body).toContain("/_gate/login.js");
+    expect(body).toContain("Sign in with Pollinations");
+    expect(body).not.toContain("/auth/logout");
+    expect((await gate("/api/auth/ok")).status).toBe(404);
+    const deepLink = await gate("/play", { headers: { Accept: "text/html" } });
+    expect(await deepLink.text()).toBe(body);
+    expect((await gate("/play", { method: "POST" })).status).toBe(404);
     expect(home.headers.get("Cache-Control")).toContain("no-store");
     expect(home.headers.get("X-Robots-Tag")).toContain("noindex");
     expect((await gate("/auth/session")).status).toBe(401);
@@ -258,9 +266,13 @@ test("keeps the staging welcome page private and refuses alternate origins", asy
     ).toBe(403);
     expect(
         (
-            await stagingRequest(new Request(stagingOrigin), {
-                sessionSecret: "",
-            })
+            await stagingRequest(
+                new Request(stagingOrigin),
+                {
+                    sessionSecret: "",
+                },
+                SELF,
+            )
         ).status,
     ).toBe(503);
 });
@@ -306,8 +318,13 @@ test.for(["admin", "team", "user,team", "user"])(
         }
         if (!session) throw new Error("Missing staging session");
         const headers = { Cookie: session };
-        const home = await gate("/", { headers });
-        expect(await home.text()).toContain("Welcome to staging");
+        // Use the real Enter Worker as the downstream service in this test.
+        const home = await gate("/api/auth/ok", { headers });
+        expect(await home.json()).toMatchObject({ ok: true });
+        const downstream = await gate("/api/auth/get-session", {
+            headers: { Cookie: `${session}; ${enterCookie}` },
+        });
+        expect(await downstream.json()).toBeNull();
         expect(home.headers.get("Cache-Control")).toContain("no-store");
         if (role === "team") {
             const { profile } = await completeFlow(sessionToken);

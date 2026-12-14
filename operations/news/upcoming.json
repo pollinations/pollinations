@@ -3,7 +3,7 @@
     "date": "2026-12-18",
     "emoji": "💡",
     "title": "Safety checks get a small fee",
-    "text": "Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.\n\n- **$0.0001–$0.00015 per 1,000 characters** checked\n- A 2,000-character prompt checked for everything: **about $0.0008**\n- **Charged even when a check blocks** the request\n\n[Read the safety docs](https://gen.pollinations.ai/docs/tag/safety).",
+    "text": "Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.\n\n- **$0.10–$0.15 per million characters** checked\n- A 2,000-character prompt checked for everything: **about $0.0008**\n- **Charged even when a check blocks** the request\n\n[Read the safety docs](https://gen.pollinations.ai/docs/tag/safety).",
     "kind": "product"
   }
 ]

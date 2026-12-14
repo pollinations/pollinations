@@ -453,7 +453,7 @@ test("Seedance rejects excess reference audio before submitting to Replicate", a
     paidApiKey,
     mocks,
 }) => {
-    await mocks.enable("replicate", "media");
+    await mocks.enable("tinybird", "replicate", "media");
     const url = new URL("https://gen.pollinations.ai/video/audio-limit");
     url.searchParams.set("model", "bytedance/seedance-2.0");
     url.searchParams.set("reference_images", INPUT_IMAGE_URL);
@@ -476,6 +476,9 @@ test("Seedance rejects excess reference audio before submitting to Replicate", a
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("at most 3 reference audio clips");
     expect(mocks.replicate.state.calls).toHaveLength(0);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
 });
 
 test("Pro Replace rejects an oversized source before submitting to Replicate", async ({

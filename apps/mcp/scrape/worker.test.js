@@ -295,7 +295,8 @@ function wedgeHarness({ evaluate, frameContent }) {
                     goto: async () => {},
                     waitForSelector: async () => {},
                     evaluate: evaluate ?? (async () => {}),
-                    content: async () => "<html><body>never reached</body></html>",
+                    content: async () =>
+                        "<html><body>never reached</body></html>",
                     mainFrame: () => "main",
                     frames: () =>
                         frameContent
@@ -339,7 +340,11 @@ test("a jsCode script that never settles is cut off at the tool timeout, not pin
         result.content[0].text,
         /Timeout after 1s - the page script, frames or artifacts never finished/,
     );
-    assert.equal(h.closedPages(), 1, "the page is closed so the session is freed");
+    assert.equal(
+        h.closedPages(),
+        1,
+        "the page is closed so the session is freed",
+    );
     assert.equal(h.state.closed, 1);
     // The seconds actually held are still billed, on a 504 receipt.
     assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "504");

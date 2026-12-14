@@ -13,6 +13,41 @@ import type { FallbackMap } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import { CHAT_PARAMETERS } from "./text-parameters";
 
+// Google's Gemini 3.7/3.8 Flash introductory pricing runs through
+// 2026-12-31; list rates double on 2027-01-01 (see the matching getter in
+// text.ts). Read the rates at request time so warm workers also quote the
+// cutover.
+const GEMINI_FLASH_INTRO_END = Date.parse("2027-01-01T00:00:00Z");
+
+function geminiFlashRouteCost() {
+    const introRate = (intro: number) => () =>
+        perMillion(intro * (Date.now() < GEMINI_FLASH_INTRO_END ? 1 : 2)) *
+        1.055;
+    return {
+        get promptTextTokens() {
+            return introRate(0.75)();
+        },
+        get promptCachedTokens() {
+            return introRate(0.075)();
+        },
+        get promptCacheWriteTokens() {
+            return introRate(0.75)();
+        },
+        get promptAudioTokens() {
+            return introRate(0.75)();
+        },
+        get promptImageTokens() {
+            return introRate(0.75)();
+        },
+        get promptVideoTokens() {
+            return introRate(0.75)();
+        },
+        get completionTextTokens() {
+            return introRate(3.75)();
+        },
+    };
+}
+
 // Public chat-audio voices also accepted by direct OpenAI; amuch/dan are Azure-only.
 const OPENAI_CHAT_AUDIO_VOICES = [
     "alloy",
@@ -1235,15 +1270,7 @@ export const TEXT_FALLBACKS = {
             provider: "openrouter",
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
-            },
+            cost: geminiFlashRouteCost(),
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
                 storageCostPerMillionTokenHours: 0.5 * 1.055,
@@ -1256,15 +1283,7 @@ export const TEXT_FALLBACKS = {
             provider: "openrouter",
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
-            },
+            cost: geminiFlashRouteCost(),
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
                 storageCostPerMillionTokenHours: 0.5 * 1.055,

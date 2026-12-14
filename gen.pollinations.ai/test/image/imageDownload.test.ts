@@ -153,6 +153,20 @@ describe("downloadUserImage", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
+    it("keeps an uploaded image's URL out of errors shared with other callers", async () => {
+        const imageUrl = `https://media.pollinations.ai/i_${"a".repeat(64)}`;
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+        fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+        const missing = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(missing).toMatchObject({ status: 400 });
+        expect(missing.message).not.toContain("i_");
+        // A storage failure is not the caller's error: it stays retryable.
+        fetchMock.mockResolvedValueOnce(new Response("", { status: 500 }));
+        const failed = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(failed).toMatchObject({ status: 502 });
+        expect(failed.message).not.toContain("i_");
+    });
+
     it("stops reading an image that streams past the size cap", async () => {
         // Never completes: the cap has to end this, not the end of the body.
         const endless = new ReadableStream({

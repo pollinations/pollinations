@@ -426,12 +426,22 @@ export async function resolveEditDimensionsForImage(
     const imageUrls = safeParams.image;
     if (!imageUrls?.length) return safeParams;
     try {
-        // The header holds the size, so the rest of the file is never read.
-        const { bytes, mimeType } = await fetchUserImage(imageUrls[0], {
-            signal: AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS),
+        // The header usually holds the size, so the rest of the file is not
+        // read. Large metadata can push a JPEG's size past the prefix; then
+        // the whole file is read, as before.
+        const signal = AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS);
+        const probe = await fetchUserImage(imageUrls[0], {
+            signal,
             prefixBytes: EDIT_IMAGE_PROBE_BYTES,
         });
-        const source = readImageDimensions(bytes, mimeType);
+        const source =
+            readImageDimensions(probe.bytes, probe.mimeType) ??
+            (probe.bytes.byteLength < EDIT_IMAGE_PROBE_BYTES
+                ? undefined
+                : await fetchUserImage(imageUrls[0], { signal }).then(
+                      ({ bytes, mimeType }) =>
+                          readImageDimensions(bytes, mimeType),
+                  ));
         if (!source) return safeParams;
 
         const targetLongEdge = Math.max(safeParams.width, safeParams.height);

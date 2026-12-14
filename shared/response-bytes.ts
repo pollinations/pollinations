@@ -55,10 +55,7 @@ export async function readResponseBytes(
     return bytes;
 }
 
-/**
- * Return the response with a body that fails once more than `maxBytes` arrive,
- * for an untrusted body that is relayed or read later rather than here.
- */
+/** Enforce the byte limit without buffering the body. */
 export function limitResponseBytes(
     response: Response,
     maxBytes: number,

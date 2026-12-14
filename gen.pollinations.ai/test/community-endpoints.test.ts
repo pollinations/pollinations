@@ -2773,15 +2773,11 @@ describe("community endpoint helpers", () => {
     it("fails a community answer read whole once it outgrows the JSON cap", async () => {
         const secret = "test-secret";
         const endpoint = await chatEndpoint(secret);
-        const modelDefinition = communityModelDefinition(endpoint);
-        const requestData = {
-            model: endpoint.modelId,
-            messages: [{ role: "user", content: "hi" }],
-        };
+        const messages = [{ role: "user", content: "hi" }];
         const context = await communityEndpointGatewayContext({
             endpoint,
-            modelDefinition,
-            requestData,
+            modelDefinition: communityModelDefinition(endpoint),
+            requestData: { model: endpoint.modelId, messages },
             secret,
             portkeyGatewayUrl: "https://portkey.test",
             userApiKey: "sk_user_key",
@@ -2802,9 +2798,9 @@ describe("community endpoint helpers", () => {
         );
         vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
 
-        await expect(
-            generateTextPortkey(requestData.messages, context),
-        ).rejects.toThrow("Community endpoint response is too large");
+        await expect(generateTextPortkey(messages, context)).rejects.toThrow(
+            "Community endpoint response is too large",
+        );
         await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
     });
 

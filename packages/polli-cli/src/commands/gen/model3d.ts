@@ -1,8 +1,11 @@
-import { statSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { fail, getOutputMode, printInfo, printMeta } from "../../lib/output.js";
-import { prepareOutputPath } from "../../lib/output-file.js";
+import {
+    availableDefaultOutputPath,
+    prepareOutputPath,
+} from "../../lib/output-file.js";
 
 // The response's Content-Type, not the model name, decides the file
 // extension: nvidia/asset-harvester returns PLY, everything else GLB.
@@ -58,27 +61,7 @@ export function createModel3dCommand() {
             const path = `/3d/${encodedPrompt}?${params}`;
 
             // Before the paid request, so a bad --output folder costs nothing.
-            if (opts.output !== undefined) {
-                prepareOutputPath(opts.output);
-            } else {
-                // Both default destinations are possible until the response
-                // tells us which format was generated.
-                for (const extension of [
-                    DEFAULT_EXTENSION,
-                    ...Object.values(EXTENSION_BY_CONTENT_TYPE),
-                ]) {
-                    const output = `model.${extension}`;
-                    if (
-                        statSync(output, {
-                            throwIfNoEntry: false,
-                        })?.isDirectory()
-                    ) {
-                        fail(
-                            `Cannot write to ${output}: it is a directory. Pass --output <path> to save to another file.`,
-                        );
-                    }
-                }
-            }
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
             if (isHuman)
                 printInfo("Generating 3D model (this can take a while)...");
 
@@ -90,7 +73,9 @@ export function createModel3dCommand() {
                     .toLowerCase();
                 const extension =
                     EXTENSION_BY_CONTENT_TYPE[contentType] ?? DEFAULT_EXTENSION;
-                const output = opts.output ?? `model.${extension}`;
+                const output =
+                    opts.output ??
+                    availableDefaultOutputPath(`model.${extension}`);
 
                 const buffer = Buffer.from(await res.arrayBuffer());
                 writeFileSync(output, buffer);

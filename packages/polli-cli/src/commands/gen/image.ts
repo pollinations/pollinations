@@ -9,7 +9,10 @@ import {
     printInfo,
     printMeta,
 } from "../../lib/output.js";
-import { prepareOutputPath } from "../../lib/output-file.js";
+import {
+    availableDefaultOutputPath,
+    prepareOutputPath,
+} from "../../lib/output-file.js";
 
 // The response's Content-Type, not the model name, decides the file
 // extension: zimage, flux and most other models return JPEG.
@@ -90,7 +93,9 @@ export function createImageCommand() {
                     .toLowerCase();
                 const extension =
                     EXTENSION_BY_CONTENT_TYPE[contentType] ?? "png";
-                const output = opts.output ?? `image.${extension}`;
+                const output =
+                    opts.output ??
+                    availableDefaultOutputPath(`image.${extension}`);
 
                 const buffer = Buffer.from(await res.arrayBuffer());
                 writeFileSync(output, buffer);

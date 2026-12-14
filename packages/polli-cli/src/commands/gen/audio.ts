@@ -9,7 +9,10 @@ import {
     printInfo,
     printMeta,
 } from "../../lib/output.js";
-import { prepareOutputPath } from "../../lib/output-file.js";
+import {
+    availableDefaultOutputPath,
+    prepareOutputPath,
+} from "../../lib/output-file.js";
 import { playAudio } from "../../lib/play.js";
 import { readStdin } from "../../lib/stdin.js";
 
@@ -115,8 +118,12 @@ export function createAudioCommand() {
             }
 
             // Before the paid request, so a bad --output folder costs nothing.
-            prepareOutputPath(output);
-            if (opts.timestamps) prepareOutputPath(`${output}.json`);
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
+            if (opts.timestamps) {
+                if (opts.output === undefined)
+                    output = availableDefaultOutputPath(output);
+                prepareOutputPath(`${output}.json`);
+            }
             if (isHuman) printInfo("Generating audio...");
 
             try {
@@ -136,9 +143,14 @@ export function createAudioCommand() {
                         .split(";")[0]
                         .trim()
                         .toLowerCase();
-                    if (!opts.output && contentType === "audio/wav") {
+                    if (
+                        opts.output === undefined &&
+                        contentType === "audio/wav"
+                    ) {
                         output = "speech.wav";
                     }
+                    if (opts.output === undefined)
+                        output = availableDefaultOutputPath(output);
                     buffer = Buffer.from(await res.arrayBuffer());
                 }
 

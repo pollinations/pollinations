@@ -1,7 +1,9 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { MCP_USER_ID_HEADER } from "@shared/registry/mcp.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute, resolver } from "hono-openapi";
@@ -32,6 +34,10 @@ const ToolkitSchema = z.object({
 const SearchSchema = z.object({
     search: z.string().trim().max(100).optional(),
 });
+const COMPOSIO_TIMEOUT_MS = 15_000;
+const MAX_CONNECT_BODY_BYTES = 16 * 1024;
+const MAX_ERROR_BODY_BYTES = 8 * 1024;
+
 const ConnectSchema = z
     .object({
         toolkit: z
@@ -42,6 +48,15 @@ const ConnectSchema = z
             .regex(/^[a-z0-9_-]+$/i),
     })
     .strict();
+
+const ConnectionIdParamSchema = z.object({
+    id: z
+        .string()
+        .min(1)
+        .max(200)
+        .regex(/^[A-Za-z0-9_.:-]+$/)
+        .refine((id) => id !== "." && id !== "..", "Invalid connection ID"),
+});
 
 function composioRequest(
     c: Context<Env & AuthEnv>,
@@ -56,18 +71,34 @@ function composioRequest(
         new Request(`https://composio.internal${path}`, {
             ...init,
             headers,
+            signal: init?.signal ?? AbortSignal.timeout(COMPOSIO_TIMEOUT_MS),
         }),
     );
 }
 
 async function forwardComposioResponse(response: Response): Promise<Response> {
     if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as {
-            message?: string;
-        } | null;
-        throw new HTTPException(response.status as ContentfulStatusCode, {
-            message: body?.message || "Connected apps request failed",
-        });
+        let message = "Connected apps request failed";
+        try {
+            const text = await readResponseText(
+                response,
+                MAX_ERROR_BODY_BYTES,
+                () => new Error("Error body too large"),
+            );
+            const parsed = JSON.parse(text) as { message?: unknown } | null;
+            if (typeof parsed?.message === "string" && parsed.message.trim()) {
+                message = parsed.message.slice(0, 500);
+            }
+        } catch {
+            // Fall back to generic message when upstream error is oversized or non-JSON.
+        } finally {
+            await response.body?.cancel().catch(() => {});
+        }
+        const status =
+            response.status >= 400 && response.status < 600
+                ? (response.status as ContentfulStatusCode)
+                : 502;
+        throw new HTTPException(status, { message });
     }
     return new Response(response.body, response);
 }
@@ -150,6 +181,16 @@ export const integrationsRoutes = new Hono<Env>()
                 200: { description: "Hosted authentication URL" },
             },
         }),
+        bodyLimit({
+            maxSize: MAX_CONNECT_BODY_BYTES,
+            onError: (c) =>
+                c.json(
+                    {
+                        error: `Request body must be at most ${MAX_CONNECT_BODY_BYTES} bytes`,
+                    },
+                    413,
+                ),
+        }),
         validator("json", ConnectSchema),
         async (c) => {
             const callbackUrl = new URL(
@@ -177,11 +218,12 @@ export const integrationsRoutes = new Hono<Env>()
                 ...authErrors,
             },
         }),
+        validator("param", ConnectionIdParamSchema),
         async (c) =>
             forwardComposioResponse(
                 await composioRequest(
                     c,
-                    `/connections/${encodeURIComponent(c.req.param("id"))}`,
+                    `/connections/${encodeURIComponent(c.req.valid("param").id)}`,
                     { method: "DELETE" },
                 ),
             ),

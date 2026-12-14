@@ -300,6 +300,14 @@ const sandboxKey = (tierBalance = 10, pollenBudget?: number) =>
 const questPollen = async (userId: string) =>
     (await getUserBalance(drizzle(env.DB), userId)).tierBalance;
 
+async function keyBudget(id: string) {
+    const [key] = await drizzle(env.DB)
+        .select({ remaining: apikey.pollenBalance })
+        .from(apikey)
+        .where(eq(apikey.id, id));
+    return key.remaining;
+}
+
 const keeps = () => drizzle(env.DB).select().from(sandboxKeep);
 
 afterEach(() => {
@@ -616,6 +624,53 @@ test("sandbox create bursts are rejected before authentication on both API versi
     expect(limit).toHaveBeenCalledTimes(2);
 });
 
+test("concurrent creates share one key budget even when the wallet covers both", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey(10, LEASE_300S);
+    const results = await Promise.all([
+        createSandbox(owner.key),
+        createSandbox(owner.key),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 402]);
+    expect(e2b.sandboxes).toHaveLength(1);
+    expect(e2b.leases()).toHaveLength(1);
+    expect(await keyBudget(owner.id)).toBe(0);
+    expect(await questPollen(owner.userId)).toBeCloseTo(10 - LEASE_300S, 8);
+    expect(
+        await env.DB.prepare(
+            "SELECT count(*) FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(owner.userId)
+            .first<number>("count(*)"),
+    ).toBe(0);
+});
+
+test("a failed resume returns its key reservation for the next lease", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey(10, LEASE_300S);
+    e2b.sandboxes.push(
+        keptSandbox("paused", owner.userId, { state: "paused" }),
+    );
+    const path = "/v2/sandboxes/paused/connect";
+    const providerFetch = globalThis.fetch;
+    let heldBudget: number | null | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.url === E2B + path) {
+            heldBudget = await keyBudget(owner.id);
+            return new Response("resume failed", { status: 503 });
+        }
+        return providerFetch(request);
+    });
+    expect((await post(owner.key, path)).status).toBe(503);
+    expect(heldBudget).toBe(0);
+    expect(await keyBudget(owner.id)).toBeCloseTo(LEASE_300S, 8);
+    expect(await questPollen(owner.userId)).toBe(10);
+    vi.stubGlobal("fetch", providerFetch);
+    expect((await post(owner.key, path)).status).toBe(201);
+    expect(await keyBudget(owner.id)).toBe(0);
+});
+
 test("provider expiry frees a confirmed slot for the next create", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();
@@ -787,7 +842,7 @@ test.each([
 
 test("failed create releases the hold before DELETE and preserves the original error if DELETE fails", async () => {
     const e2b = stubE2b();
-    const owner = await sandboxKey();
+    const owner = await sandboxKey(10, 1);
     await env.DB.exec(
         `CREATE TRIGGER fail_kept_lease BEFORE INSERT ON sandbox_keep WHEN EXISTS (SELECT 1 FROM wallet_hold) BEGIN SELECT RAISE(ABORT, 'keep write failed'); END;`,
     );
@@ -813,6 +868,7 @@ test("failed create releases the hold before DELETE and preserves the original e
         expect(response.status).toBe(500);
         expect(heldAtDelete).toBe(0);
         expect(await countHolds()).toBe(0);
+        expect(await keyBudget(owner.id)).toBe(1);
         expect(e2b.leases()).toHaveLength(0);
         expect(await questPollen(owner.userId)).toBe(10);
     } finally {
@@ -2030,11 +2086,7 @@ test.each(
             tierBalance,
             packBalance,
         });
-        const [key] = await db
-            .select({ remaining: apikey.pollenBalance })
-            .from(apikey)
-            .where(eq(apikey.id, owner.id));
-        expect(key.remaining).toBe(budget);
+        expect(await keyBudget(owner.id)).toBe(budget);
     },
 );
 

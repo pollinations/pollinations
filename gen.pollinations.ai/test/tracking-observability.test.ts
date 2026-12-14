@@ -3076,6 +3076,7 @@ describe("tracking observability", () => {
                     prices: communityEndpointPrices(endpoint),
                 }),
             });
+            await resetGenerationModelRegistryCache(env);
             const model = endpoint.modelId;
             const events: Record<string, unknown>[] = [];
             let upstreamCalls = 0;

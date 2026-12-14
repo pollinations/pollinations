@@ -2,7 +2,6 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
-    evictDurableObject,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
@@ -112,10 +111,7 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../src/audio/communityEndpoint.ts";
-import {
-    communityCatalog,
-    getCommunityModelSnapshot,
-} from "../src/community-models.ts";
+import { getCommunityModelSnapshot } from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
     callCommunityVideoEndpoint,
@@ -129,10 +125,7 @@ import {
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
 import { generateTextPortkey } from "../src/text/generateTextPortkey.ts";
-import {
-    resetGenerationModelRegistryCache,
-    startCatalogInterval,
-} from "./helpers/catalog-cache.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -267,15 +260,13 @@ fixtureTest(
             .update(userTable)
             .set({ banned: true })
             .where(eq(userTable.id, ownerUserId));
-        // A missing shared snapshot while recovery is throttled must not
-        // restore the owner's former permissions from stale community data.
+        // A missing shared snapshot must not restore the owner's former
+        // permissions from stale community data.
         const { keys } = await env.KV.list({ prefix: "community-catalog:" });
         await env.KV.delete(keys[0].name);
-        await evictDurableObject(communityCatalog(env));
         const unavailable = await getGenerationModelRegistry(env);
         expect(unavailable.visibleEntries().length).toBeGreaterThan(0);
         expect(unavailable.resolve(before[0].id)).toBeNull();
-        await startCatalogInterval(env);
         const context = createExecutionContext();
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -329,7 +320,7 @@ type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
  * Insert rows the way Enter writes them. Tests can keep their readable flat
  * fixtures while this helper packs the variant fields into `payload`.
  */
-function insertCommunityEndpoints(
+async function insertCommunityEndpoints(
     values: CommunityEndpointFixture | CommunityEndpointFixture[],
 ) {
     const rows = (Array.isArray(values) ? values : [values]).map((row) => {
@@ -412,7 +403,9 @@ function insertCommunityEndpoints(
             payload: JSON.stringify(payload),
         };
     });
-    return db.insert(communityEndpointTable).values(rows);
+    await db.insert(communityEndpointTable).values(rows);
+    // Publish as the next minute cron would.
+    await resetGenerationModelRegistryCache(env);
 }
 const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
@@ -470,6 +463,7 @@ async function maturePendingCommunityEndpoint(id: string): Promise<void> {
             ),
         })
         .where(eq(communityEndpointTable.id, id));
+    await resetGenerationModelRegistryCache(env);
 }
 
 async function createEnterCommunityApi(): Promise<Hono<Env>> {
@@ -537,7 +531,10 @@ async function fetchEnterApi(
     envOverride: typeof env = enterTestEnv,
 ): Promise<Response> {
     const ctx = createExecutionContext();
-    return app.fetch(request, envOverride, ctx);
+    const response = await app.fetch(request, envOverride, ctx);
+    // Publish Enter's writes as the next minute cron would.
+    if (request.method !== "GET") await resetGenerationModelRegistryCache(env);
+    return response;
 }
 
 async function fetchGen(

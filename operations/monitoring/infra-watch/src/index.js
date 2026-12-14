@@ -54,11 +54,15 @@ import {
     lasted,
     legacyDown,
     lineColor,
+    lockedOut,
+    MEMORY_WORKERS,
+    memoryKills,
     modelOf,
     noteworthy,
     paymentsFailing,
     pings,
     renderCard,
+    STRANDED_HOLD_SECONDS,
     signInFailing,
     snapshot,
     step,
@@ -88,6 +92,18 @@ const AGENT_MAX_TOKENS = 6000;
 // Community listing changes are given to it once a day, from 12:00 UTC: a
 // check's listings day is its UTC date 12 hours earlier.
 const LISTINGS_DAY_STARTS_MS = 12 * 60 * 60 * 1000;
+
+// Cloudflare's Workers invocation analytics for this account, read for the
+// last 30 minutes with an Account Analytics Read token.
+const CLOUDFLARE_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql";
+const CLOUDFLARE_ACCOUNT = "b6ec751c0862027ba269faf7029b2501";
+const MEMORY_WINDOW_MS = 30 * 60 * 1000;
+// One account's holds past any normal request and still counting towards
+// its limit (HOLD_TTL_SECONDS): a lookup on wallet_hold_user_created.
+const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest
+    FROM wallet_hold
+    WHERE user_id = ? AND created_at > unixepoch() - 3600
+        AND created_at <= unixepoch() - ${STRANDED_HOLD_SECONDS}`;
 
 const getJson = (url) =>
     withTimeout(20_000, async (signal) => {
@@ -252,6 +268,7 @@ export class Watch extends DurableObject {
 
     async run() {
         const now = Date.now();
+        const saved = (await this.ctx.storage.get("state")) ?? {};
         let found;
         // Sign-up bursts per email domain; null when the read failed, so
         // their open cards are left as they are.
@@ -271,6 +288,8 @@ export class Watch extends DurableObject {
             payments,
             gpuPools,
             signIn,
+            memory,
+            { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
             isUp(PUBLIC),
             isUp(UPSTREAM),
@@ -284,6 +303,8 @@ export class Watch extends DurableObject {
             this.gpuPools(),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
+            this.memory(now),
+            this.lockouts(saved.open?.lockout?.info.accounts),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -327,6 +348,18 @@ export class Watch extends DurableObject {
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
         if (signIn) Object.assign(found, signInFailing(signIn));
+        if (memory) Object.assign(found, memoryKills(memory));
+        else
+            found.memoryFeed = {
+                kind: "SOURCE_DOWN",
+                source: "Cloudflare Workers analytics",
+            };
+        if (lockouts) Object.assign(found, lockedOut(lockouts));
+        else {
+            found.holdsFeed = { kind: "SOURCE_DOWN", source: lockoutSource };
+            if (found.analytics && lockoutSource === "Tinybird")
+                found.analytics.lockoutsPaused = true;
+        }
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -338,7 +371,6 @@ export class Watch extends DurableObject {
             if (info.kind === "SIGNUP_BURST")
                 info.sweepPending = sweeps[info.domain]?.followup === true;
 
-        const saved = (await this.ctx.storage.get("state")) ?? {};
         // A card closed by a check whose state save then failed: its record
         // says closed while the saved state still has it open. The record
         // wins, so a new failure opens a new card instead of editing this one.
@@ -382,6 +414,8 @@ export class Watch extends DurableObject {
             payments === null && "payments",
             gpuPools === null && "gpu:",
             signIn === null && "signin",
+            memory === null && "memory:",
+            lockouts === null && "lockout",
         ].filter(Boolean);
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))
@@ -699,6 +733,80 @@ export class Watch extends DurableObject {
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
+        }
+    }
+
+    // Invocations Cloudflare ended for exceeding memory, per minute, Worker
+    // and version; null when they couldn't be read. A killed Worker reports
+    // nothing itself, so this is Cloudflare's own count.
+    async memory(now) {
+        try {
+            const token = this.env.CLOUDFLARE_ANALYTICS_TOKEN;
+            if (!token) throw new Error("CLOUDFLARE_ANALYTICS_TOKEN missing");
+            const query = `{ viewer { accounts(filter: { accountTag: "${CLOUDFLARE_ACCOUNT}" }) {
+                workersInvocationsAdaptive(limit: 1000, filter: {
+                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
+                    status: "exceededMemory",
+                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
+                }) {
+                    sum { requests }
+                    dimensions { datetimeMinute scriptName scriptVersion }
+                }
+            } } }`;
+            const body = await withTimeout(20_000, async (signal) => {
+                const res = await fetch(CLOUDFLARE_GRAPHQL, {
+                    method: "POST",
+                    signal,
+                    headers: {
+                        authorization: `Bearer ${token}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({ query }),
+                });
+                if (!res.ok) {
+                    res.body?.cancel();
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                return res.json();
+            });
+            if (body.errors?.length) throw new Error(body.errors[0].message);
+            return body.data.viewer.accounts[0].workersInvocationsAdaptive.map(
+                ({ sum, dimensions }) => ({
+                    at: Date.parse(dimensions.datetimeMinute),
+                    worker: dimensions.scriptName,
+                    version: dimensions.scriptVersion,
+                    kills: sum.requests,
+                }),
+            );
+        } catch (error) {
+            console.error(`memory: ${error.message}`);
+            return null;
+        }
+    }
+
+    // The accounts refused at the paid request limit in the last 30 minutes,
+    // plus accounts on the open card. A refusal ages out before a hold
+    // expires. Check D1 before declaring a quiet account recovered.
+    async lockouts(previous = []) {
+        const refused = await this.tinybird("infra_watch_request_limit");
+        if (!refused) return { rows: null, source: "Tinybird" };
+        try {
+            const rows = [];
+            for (const { user_id } of previous)
+                if (!refused.some((r) => r.user_id === user_id))
+                    refused.push({ user_id, refusals: null });
+            for (const { user_id, refusals } of refused)
+                rows.push({
+                    user_id,
+                    refusals,
+                    ...(await this.env.DB.prepare(STRANDED_HOLDS_SQL)
+                        .bind(user_id)
+                        .first()),
+                });
+            return { rows };
+        } catch (error) {
+            console.error(`lockouts: ${error.message}`);
+            return { rows: null, source: "D1 wallet_hold lookup" };
         }
     }
 

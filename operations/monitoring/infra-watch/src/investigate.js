@@ -157,7 +157,10 @@ const TOOL_SPECS = [
 
 // Model cards use measured timeline entries. Sign-up bursts use account facts.
 export const investigates = (key, kind) =>
-    !modelOf(key) && kind !== "SIGNUP_BURST";
+    !modelOf(key) &&
+    !["SIGNUP_BURST", "MEMORY_EXCEEDED", "LOCKOUT", "SOURCE_DOWN"].includes(
+        kind,
+    );
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));

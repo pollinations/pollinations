@@ -544,26 +544,34 @@ export class Pollinations {
             );
         }
 
-        const body: Record<string, unknown> = {
-            prompt,
-            model: options.model,
-        };
+        const { image, model } = options;
+        const images = Array.isArray(image) ? image : image ? [image] : [];
+        let body: BodyInit;
+        let headers: Record<string, string>;
 
-        if (options.image) {
-            // The JSON edits endpoint follows the OpenAI shape: a single URL
-            // string or an array of { image_url } objects.
-            body.image = Array.isArray(options.image)
-                ? options.image.map((image_url) => ({ image_url }))
-                : options.image;
+        if (images.some((entry) => typeof entry !== "string")) {
+            const form = new FormData();
+            form.append("prompt", prompt);
+            if (model !== undefined) form.append("model", model);
+            for (const entry of images) form.append("image", entry);
+            body = form;
+            // Let fetch set the multipart boundary.
+            headers = this.getHeaders();
+        } else {
+            // JSON edits use a single URL or an array of { image_url } objects.
+            body = JSON.stringify({
+                prompt,
+                model,
+                image: Array.isArray(image)
+                    ? image.map((image_url) => ({ image_url }))
+                    : image || undefined,
+            });
+            headers = this.getHeaders("application/json");
         }
 
         const json = await fetchWithTimeout(
             `${this.baseUrl}/v1/images/edits`,
-            {
-                method: "POST",
-                headers: this.getHeaders("application/json"),
-                body: JSON.stringify(body),
-            },
+            { method: "POST", headers, body },
             this.imageTimeout,
             options.signal,
             async (response) => {

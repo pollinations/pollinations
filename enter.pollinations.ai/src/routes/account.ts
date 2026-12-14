@@ -2090,8 +2090,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json(
                     {
                         error: "rate_limited",
-                        message:
-                            "You can create one key every 10 seconds. Please retry.",
+                        message: `You can create one key every ${KEY_CREATION_COOLDOWN_SECONDS} seconds. Please retry.`,
                     },
                     429,
                     { "Retry-After": String(KEY_CREATION_COOLDOWN_SECONDS) },

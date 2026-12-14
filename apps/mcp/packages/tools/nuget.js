@@ -23,6 +23,20 @@ function isPrerelease(version) {
     return build < 0 || separator < build;
 }
 
+function normalizeNuGetVersion(value) {
+    const match =
+        /^(\d+(?:\.\d+){0,3})(-[0-9a-z-]+(?:\.[0-9a-z-]+)*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i.exec(
+            value,
+        );
+    if (!match) return value.toLowerCase();
+    const parts = match[1]
+        .split(".")
+        .map((part) => part.replace(/^0+(?=\d)/, ""));
+    while (parts.length < 3) parts.push("0");
+    if (parts[3] === "0") parts.pop();
+    return parts.join(".") + (match[2] ?? "").toLowerCase();
+}
+
 export const nugetTools = [
     [
         "nuget_package",
@@ -70,11 +84,14 @@ export const nugetTools = [
             const stable = versions.filter(
                 (item) => !isPrerelease(String(item.version ?? "")),
             );
+            const normalized = version
+                ? normalizeNuGetVersion(version)
+                : undefined;
             const resolved = version
                 ? versions.find(
                       (item) =>
-                          String(item.version).toLowerCase() ===
-                          version.toLowerCase(),
+                          normalizeNuGetVersion(String(item.version)) ===
+                          normalized,
                   )
                 : undefined;
             if (version && !resolved)

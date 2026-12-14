@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
     fstatSync,
     mkdirSync,
@@ -343,6 +344,8 @@ describe("ssh connections", () => {
             "utf8",
         );
         expect(config).toContain("ServerAliveInterval 30");
+        // ssh skips the block for names that could break the quoting.
+        expect(config).toContain(`Host *.polli "!*'*" !*!*`);
         // SHARES_CONNECTIONS is false on win32: Windows' ssh cannot reuse one
         // connection between ssh, scp and rsync, so the file must not offer it.
         if (process.platform === "win32") {
@@ -350,6 +353,24 @@ describe("ssh connections", () => {
         } else {
             expect(config).toContain("ControlMaster auto");
             expect(config).toContain("ControlPersist 10m");
+            // The shell that runs ProxyCommand passes a host name with shell
+            // syntax to the proxy unchanged.
+            const host = '$(echo a)`echo b`;echo c|"\\x.polli';
+            const command = config
+                .match(/ProxyCommand (.*)/)?.[1]
+                .replace("%h", () => host);
+            const args = execFileSync(
+                "sh",
+                ["-c", `exec printf '%s\\n' ${command}`],
+                { encoding: "utf8" },
+            );
+            expect(args.split("\n").slice(-5)).toEqual([
+                "sandbox",
+                "proxy",
+                "--",
+                host,
+                "",
+            ]);
         }
     });
 
@@ -430,7 +451,9 @@ describe("ssh connections", () => {
         vi.spyOn(process.stdin, "destroy").mockReturnValue(process.stdin);
         const { proxy } = await import("./ssh.js");
 
-        await proxy("box1.polli");
+        // Windows' own ssh runs ProxyCommand without a shell, which leaves
+        // the quotes around %h in place.
+        await proxy("'box1.polli'");
 
         expect(calls).toEqual([
             "https://gen.pollinations.ai/alpha/e2b/sandboxes/box1/connect",

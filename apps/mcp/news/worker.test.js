@@ -895,6 +895,47 @@ test("Wayback returns exact capture links and passes bounded CDX parameters", as
     await c.close();
 });
 
+test("Wayback includes older captures when only an upper date bound is supplied", async (t) => {
+    const header = ["timestamp", "original", "statuscode", "mimetype"];
+    const olderCaptures = [
+        ["20180101000000", "https://example.com/", "200", "text/html"],
+        ["20190101000000", "https://example.com/", "200", "text/html"],
+    ];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const { searchParams } = new URL(input);
+        assert.equal(searchParams.get("to"), "2020");
+        assert.equal(searchParams.get("limit"), "-2");
+        // A latest-block seek without a lower bound can skip all older captures.
+        const skipsOlderBlocks =
+            !searchParams.has("from") &&
+            searchParams.get("fastLatest") === "true";
+        return Response.json(
+            skipsOlderBlocks ? [header] : [header, ...olderCaptures],
+        );
+    });
+
+    const c = await client();
+    try {
+        for (const from of [undefined, "2017"]) {
+            const result = await c.callTool({
+                name: "wayback_snapshots",
+                arguments: {
+                    url: "https://example.com/",
+                    from,
+                    to: "2020",
+                    limit: 2,
+                },
+            });
+            assert.deepEqual(
+                JSON.parse(result.content[0].text).map((row) => row.timestamp),
+                ["20190101000000", "20180101000000"],
+            );
+        }
+    } finally {
+        await c.close();
+    }
+});
+
 test("Atom xml:base applies through feed, entry and link", () => {
     const result = parseFeed(
         `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.net/base/"><title>Feed</title><entry xml:base="posts/"><title>One</title><link xml:base="2026/" href="hello"/></entry></feed>`,

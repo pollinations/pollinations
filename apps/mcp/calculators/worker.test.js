@@ -259,6 +259,19 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
         /changes needs at least one unit/,
     );
 });
+test("time_math rejects misspelled change units beside a valid unit", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-01",
+            changes: { months: 1, day: 2 },
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /day/);
+});
+
 test("cron uses exclusive starts, OR semantics, DST and bounded impossible schedules", {
     timeout: 10000,
 }, async (t) => {
@@ -2195,6 +2208,27 @@ test("distance_between returns kilometres, bearing and the midpoint", async (t) 
         data.midpoint.longitude > 33 && data.midpoint.longitude < 35,
         JSON.stringify(data.midpoint),
     );
+});
+
+test("distance_between wraps a rounded north bearing back to zero", async (t) => {
+    const c = await clientFor(t);
+    const points = {
+        from_latitude: 0,
+        from_longitude: 0,
+        to_latitude: 1,
+    };
+    for (const [longitude, bearing] of [
+        [-0.0005, 0],
+        [0.0005, 0],
+        [-0.002, 359.9],
+    ]) {
+        const data = await call(c, "distance_between", {
+            ...points,
+            to_longitude: longitude,
+        });
+        assert.equal(data.initial_bearing_degrees, bearing);
+        assert.equal(data.compass, "N");
+    }
 });
 
 test("distance_between follows the shortest path across the antimeridian", async (t) => {

@@ -273,27 +273,23 @@ export function openaiUsageToUsage(openaiUsage: {
             rawCompletionReasoningTokens,
         );
 
+    const promptTokens = toNonNegativeTokens(openaiUsage.prompt_tokens);
+    const completionTokens = toNonNegativeTokens(openaiUsage.completion_tokens);
+
     const cappedPromptDetails = promptDetailsAreAdditive
         ? promptDetails
-        : capDetailsToTotal(openaiUsage.prompt_tokens, promptDetails);
+        : capDetailsToTotal(promptTokens, promptDetails);
     const cappedCompletionDetails = completionDetailsAreAdditive
         ? completionDetails
-        : capDetailsToTotal(openaiUsage.completion_tokens, completionDetails);
+        : capDetailsToTotal(completionTokens, completionDetails);
 
     const promptTextTokens = promptDetailsAreAdditive
         ? promptTokens
-        : Math.max(
-              0,
-              openaiUsage.prompt_tokens - sumTokens(cappedPromptDetails),
-          );
+        : Math.max(0, promptTokens - sumTokens(cappedPromptDetails));
 
     const completionTextTokens = completionDetailsAreAdditive
         ? completionTokens
-        : Math.max(
-              0,
-              openaiUsage.completion_tokens -
-                  sumTokens(cappedCompletionDetails),
-          );
+        : Math.max(0, completionTokens - sumTokens(cappedCompletionDetails));
 
     const [
         cappedPromptCachedTokens,

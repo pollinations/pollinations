@@ -1738,7 +1738,15 @@ export class Pollinations {
                 if (!response.ok) {
                     await this.handleErrorResponse(response);
                 }
-                return response.json() as Promise<DecisionResponse>;
+                const data = (await response.json()) as DecisionResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid decision response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

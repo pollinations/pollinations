@@ -6,5 +6,9 @@ import { createRoot } from "react-dom/client";
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing sign-in root");
 createRoot(root).render(
-    <DashboardSignIn appName="Staging" audience="team" onSignIn={signIn} />,
+    <DashboardSignIn
+        appName="the staging site"
+        audience="team"
+        onSignIn={signIn}
+    />,
 );

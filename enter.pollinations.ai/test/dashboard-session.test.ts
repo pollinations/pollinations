@@ -238,7 +238,10 @@ test("all three apps confirm the account and keep sign-out independent", async (
         expect(response.status).toBe(200);
         expect(vi.mocked(fetch)).toHaveBeenCalledWith(
             `http://localhost:7181/v0/pipes/${pipe === "economics_pollen_usage_api" ? "economics_pollen_usage_snapshot_api" : pipe}.json`,
-            { headers: { Authorization: "Bearer test_economics_read_token" } },
+            {
+                headers: { Authorization: "Bearer test_economics_read_token" },
+                signal: expect.any(AbortSignal),
+            },
         );
     }
     const unknown = await economics.app.request(

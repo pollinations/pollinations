@@ -128,6 +128,7 @@ function pickCallerMetadata(
     const out: Record<string, unknown> = {};
     const redirectUris = cleanRedirectUris(metadata?.redirectUris ?? []);
     if (isPublishable && redirectUris.length > 0) {
+        redirectUris.forEach(validateRedirectUriFormat);
         out.redirectUris = redirectUris;
     }
     if (typeof metadata?.redirectOrigin === "string")
@@ -264,11 +265,6 @@ export async function createApiKeyForUser({
     }
     const effectivePollenBudget = isPublishable ? 0 : pollenBudget;
     const callerMetadata = pickCallerMetadata(metadata, isPublishable);
-    if (Array.isArray(callerMetadata.redirectUris)) {
-        for (const uri of callerMetadata.redirectUris as string[]) {
-            validateRedirectUriFormat(uri);
-        }
-    }
 
     const safeAccountPerms =
         sanitizeAuthorizeAccountPermissions(accountPermissions);

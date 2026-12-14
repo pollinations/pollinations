@@ -255,15 +255,12 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
                         <Surface
                             as="li"
                             key={`${item.date}-${item.title}`}
-                            className="flex flex-col gap-2"
+                            // Announced changes lead across the row, highlighted until they start.
+                            className={`flex flex-col gap-2 ${item.date > today ? "bg-theme-bg-active sm:col-span-2" : ""}`}
                         >
-                            <Eyebrow>
-                                {item.date === today
-                                    ? "Today"
-                                    : formatNewsDate(item.date)}
-                            </Eyebrow>
+                            <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
                             <strong className="text-sm text-theme-text-strong">
-                                {item.title}
+                                {item.emoji} {item.title}
                             </strong>
                             <Markdown className="text-xs leading-5 text-theme-text-base">
                                 {text}

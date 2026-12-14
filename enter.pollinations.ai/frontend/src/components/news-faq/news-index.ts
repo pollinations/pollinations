@@ -46,6 +46,7 @@ export function formatNewsDate(date: string): string {
 
 export type DailyItem = {
     date: string;
+    emoji?: string;
     title: string;
     text: string;
     /** PRs the item comes from; a few older items have none. */
@@ -60,7 +61,7 @@ export function newsDaily(index: NewsIndex): DailyItem[] {
 }
 
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/;
-const CLOSING_LINK = /(^|[.!?]\s+)\[[^\]]+\]\([^)\s]+\)\.?\s*$/;
+const CLOSING_LINK = /(^|[.!?]\s+|\n\s*)\[[^\]]+\]\([^)\s]+\)\.?\s*$/;
 
 /**
  * Moves a daily item's link under its title: a closing call to action

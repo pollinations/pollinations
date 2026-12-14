@@ -178,6 +178,9 @@ The community report optionally reads `/models/status?minutes=10080&traffic=regu
 | `models` (retiring) | A `RETIRE` row in a PR description (below), from the dailies' `changelog` | its `Effective` date |
 | `api` | The dailies' `changelog` (the docs PR's `api_changes`) | the docs PR's merge day |
 | `daily` | Each daily summary's `daily` items | the day |
+| `daily` (announced) | `operations/news/upcoming.json` on `main`: hand-written `{date, emoji, title, text, kind}` items, added by PR | the day the change starts |
+
+Enter's Updates shows an item dated after today as `Upcoming · <date>` on its own highlighted row above the others; on the day it becomes an ordinary card and leaves with the 30-day window. The index picks up a merged `upcoming.json` at its next run (after `news-posts.yml` or at 06:30), or dispatch `news-build-index.yml`.
 
 Announce a decided retirement with a row in the PR description. Registry comments are never read: a provider's deadline (`// Provider retires this route on …`) is an internal reminder, and most end in a reroute.
 

@@ -228,6 +228,15 @@ describe("model news cards", () => {
             text: "Upload up to 400 MiB through the media store.",
             link: { label: "Media store", href: "https://example.com" },
         });
+        // A link after a bullet list closes the item too.
+        expect(
+            itemLink(
+                "A fee.\n\n- **$1** each\n\n[Read the docs](https://example.com/d).",
+            ),
+        ).toEqual({
+            text: "A fee.\n\n- **$1** each",
+            link: { label: "Read the docs", href: "https://example.com/d" },
+        });
     });
 
     it("puts the endpoint summary first in the API row details", () => {

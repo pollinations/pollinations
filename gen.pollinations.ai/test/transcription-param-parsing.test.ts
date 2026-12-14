@@ -106,7 +106,9 @@ test("transcription refuses an upload over 50 MB before parsing it", async ({
     );
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({
-        error: { message: "Request body exceeds the 51 MiB limit" },
+        error: {
+            message: expect.stringContaining("compress the file"),
+        },
     });
     await waitOnExecutionContext(ctx);
     expect(

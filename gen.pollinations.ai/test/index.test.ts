@@ -246,6 +246,10 @@ describe("gen worker routing", () => {
         });
 
         expect(response.status).toBe(413);
+        // A refusal says how to send the media instead.
+        expect(await response.text()).toContain(
+            "https://media.pollinations.ai/upload",
+        );
     });
 
     it("serves root metadata for social previews", async () => {

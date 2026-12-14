@@ -23,7 +23,8 @@ const cases = [
         },
         text: "models:3 account:profile",
     },
-    { permissions: { models: [], account: [] }, text: "-" },
+    { permissions: { models: [], account: [] }, text: "models:none" },
+    { permissions: { account: [] }, text: "-" },
     { permissions: null, text: null },
 ];
 

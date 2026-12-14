@@ -64,10 +64,10 @@ export const addKeyLimitOptions = (command: Command) =>
         .option("--models <models...>", MODELS_HELP)
         .option("--budget <dollars>", "Budget cap in US dollars");
 
-/** Validate the key limit flags into key body fields. `--no-budget` (false) clears the budget. */
+/** Validate the key limit flags into key body fields. `--no-models` and `--no-budget` (false) allow no models and clear the budget. */
 export const keyLimits = (opts: {
     expiresIn?: string;
-    models?: string[];
+    models?: string[] | false;
     budget?: string | false;
 }) => {
     const limits: {
@@ -82,7 +82,7 @@ export const keyLimits = (opts: {
         }
         limits.expiresIn = expiresIn;
     }
-    if (opts.models) limits.allowedModels = opts.models;
+    if (opts.models !== undefined) limits.allowedModels = opts.models || [];
     if (opts.budget === false) limits.pollenBudget = null;
     else if (opts.budget !== undefined) {
         const budget = Number(opts.budget);
@@ -98,10 +98,13 @@ const formatPerms = (p: KeyInfo["permissions"]) => {
     if (!p) return "-";
     const parts: string[] = [];
     for (const [key, v] of Object.entries(p)) {
-        if (!v?.length) continue;
-        parts.push(
-            v.length <= 2 ? `${key}:${v.join("|")}` : `${key}:${v.length}`,
-        );
+        // An empty model list blocks generation; don't show it as unrestricted.
+        if (key === "models" && v?.length === 0) parts.push("models:none");
+        else if (v?.length) {
+            parts.push(
+                v.length <= 2 ? `${key}:${v.join("|")}` : `${key}:${v.length}`,
+            );
+        }
     }
     return parts.join(" ") || "-";
 };
@@ -341,7 +344,6 @@ Examples:
                 opts.permissions === false ? null : opts.permissions,
         };
         if (opts.allModels) body.allowedModels = null;
-        if (opts.models === false) body.allowedModels = [];
         // On update the API takes an expiry date (4-digit year), not a duration.
         // Whole seconds, as stored, so an unchanged expiry doesn't count as extended.
         if (expiresIn) {

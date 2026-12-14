@@ -5,10 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { stagingRequest } from "../../operations/infrastructure/staging/worker.ts";
-import {
-    oauthSignInCallback,
-    stagingSignInCallback,
-} from "../frontend/src/lib/oauth-sign-in.ts";
+import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
 import {
     confirmDashboardAccount,
     signInWithProvider,
@@ -482,12 +479,11 @@ test.for(["admin", "team", "user,team", "user"])(
         expect(refusal.headers.get("Location")).toBe(
             `${enterOrigin}/error?error=staging_is_invite-only`,
         );
-        expect(stagingSignInCallback(destination.pathname)).toBe(
-            `${enterOrigin}/keys`,
-        );
-        expect(stagingSignInCallback("//example.com")).toBe(
-            `${enterOrigin}/account`,
-        );
+        expect(
+            (
+                await gate("/auth/enter?next=//example.com", { headers })
+            ).headers.get("Location"),
+        ).toBe(`${enterOrigin}/account`);
         expect(
             (
                 await gate("/auth/enter?next=https://example.com", { headers })

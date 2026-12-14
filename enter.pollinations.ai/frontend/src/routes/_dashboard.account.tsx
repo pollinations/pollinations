@@ -44,7 +44,6 @@ type DiscordConnection = {
 export const Route = createFileRoute("/_dashboard/account")({
     beforeLoad: ({ context, location }) => {
         if (!context.user && !context.sessionUnavailable) {
-            if (config.isolatedStaging) return;
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },

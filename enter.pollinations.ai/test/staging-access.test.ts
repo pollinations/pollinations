@@ -4,6 +4,7 @@ import {
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
 import { parseGithubIdList } from "@shared/auth/github-id-list.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { describe, expect, it } from "vitest";
 
 describe("parseGithubIdList", () => {
@@ -42,6 +43,34 @@ describe("parseGithubIdList", () => {
 });
 
 describe("assertStagingAccess", () => {
+    it("only replaces the second allowlist on isolated Enter and Gen", () => {
+        const user = { email: "tester@example.com" };
+        const env = {
+            ENVIRONMENT: "staging",
+            BETTER_AUTH_URL: STAGING_WORKERS.enter,
+        };
+        for (const PREVIEW_SERVICE of ["enter", "gen"]) {
+            const isolated = { ...env, PREVIEW_SERVICE };
+            expect(() => assertStagingAccess(isolated, user)).not.toThrow();
+            expect(() => assertStagingAccess(isolated, null)).toThrow(
+                StagingAccessDeniedError,
+            );
+            expect(() =>
+                assertStagingAccess(
+                    {
+                        ...isolated,
+                        BETTER_AUTH_URL:
+                            "https://staging.enter.pollinations.ai",
+                    },
+                    user,
+                ),
+            ).toThrow(StagingAccessDeniedError);
+        }
+        expect(() => assertStagingAccess(env, user)).toThrow(
+            StagingAccessDeniedError,
+        );
+    });
+
     const allowlist = "36901823,5099901";
     const emailAllowlist = "elliot@pollinations.ai";
 

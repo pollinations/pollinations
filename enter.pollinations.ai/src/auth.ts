@@ -487,7 +487,7 @@ export function createAuth(
                             throw accountAlreadyConnected(account.providerId);
                         }
                         // Developers can inspect this D1. Keep the provider ID
-                        // for future logins without storing Google credentials.
+                        // for future logins without storing provider credentials.
                         if (isolatedStaging) {
                             return {
                                 data: {

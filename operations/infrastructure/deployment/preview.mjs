@@ -75,7 +75,7 @@ async function dashboard(request, env, ctx, pass) {
     const url = new URL(request.url);
     if (url.origin !== env.BETTER_AUTH_URL) return;
     const { pathname, search } = url;
-    // Keep direct sign-in links on the same two destinations as Google callbacks.
+    // Keep direct sign-in links on the same two destinations as OAuth callbacks.
     if (request.method === "GET" && pathname === "/sign-in") {
         const target =
             url.searchParams.get("next") === "/keys" ? "/keys" : "/account";
@@ -97,9 +97,12 @@ async function dashboard(request, env, ctx, pass) {
             )
         )
             return env.DASHBOARD.fetch(request);
-        // Google may take longer than the pass. Better Auth verifies the state
+        // OAuth may take longer than the pass. Better Auth verifies the state
         // from the gated sign-in request. Its destination checks the pass again.
-        if (pathname === "/api/auth/callback/google") {
+        if (
+            pathname === "/api/auth/callback/google" ||
+            pathname === "/api/auth/callback/github"
+        ) {
             const response = await worker.fetch(request, env, ctx);
             if (response.status < 400) return response;
             // A failed browser callback must never render an API error body.
@@ -167,7 +170,7 @@ async function dashboard(request, env, ctx, pass) {
             response.headers.set(name, value);
         response.headers.set(
             "Content-Security-Policy",
-            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} ${gate}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+            `default-src 'self'; connect-src 'self' ${env.GEN_BASE_URL} ${gate}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
         );
         return response;
     }
@@ -176,14 +179,19 @@ async function dashboard(request, env, ctx, pass) {
 
     // Rebuild Better Auth's input. No arbitrary callbacks, linking or providers.
     const input = await request.json().catch(() => null);
-    if (input?.provider !== "google")
+    if (input?.provider !== "google" && input?.provider !== "github")
         return new Response(null, { status: 403, headers });
-    const callbackURL =
-        input.callbackURL === `${url.origin}/keys`
-            ? input.callbackURL
-            : `${url.origin}/account`;
+    // Enter's normal login returns to /sign-in?next=… . Only forward
+    // the two known dashboard destinations, never a caller-supplied URL.
+    const target = URL.parse(input.callbackURL);
+    const keys =
+        target?.origin === url.origin &&
+        (target.pathname === "/keys" ||
+            (target.pathname === "/sign-in" &&
+                target.searchParams.get("next") === "/keys"));
+    const callbackURL = url.origin + (keys ? "/keys" : "/account");
     const post = new Request(request, {
-        body: JSON.stringify({ provider: "google", callbackURL }),
+        body: JSON.stringify({ provider: input.provider, callbackURL }),
     });
     post.headers.set("Content-Type", "application/json");
     return worker.fetch(post, env, ctx);
@@ -235,7 +243,7 @@ export default {
             if (rest.length) request.headers.set("Cookie", rest.join("; "));
             else request.headers.delete("Cookie");
         }
-        // Validate the invitation even on a cache hit, before Gen checks billing.
+        // Validate the key even on a cache hit, before Gen checks billing.
         const authorization = request.headers.get("Authorization") ?? "";
         if (
             env.PREVIEW_SERVICE === "gen" &&

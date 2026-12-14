@@ -80,15 +80,26 @@ if (process.argv.includes("--login")) {
         302,
     );
     assert.equal(refusal.headers.get("location"), `${gate}?next=invite`);
-    const interrupted = await check(`${enter}/api/auth/callback/google`, 302);
-    assert.equal(
-        new URL(interrupted.headers.get("location"), enter).pathname,
-        "/error",
-    );
-    await check(gate, 401, { method: "POST", headers: { Origin: enter } });
-    for (const url of [login, `${enter}/api/session-token`]) {
-        await check(url, 403, { method: "POST", headers: { Origin: enter } });
+    for (const provider of ["github", "google"]) {
+        const interrupted = await check(
+            `${enter}/api/auth/callback/${provider}`,
+            302,
+        );
+        assert.equal(
+            new URL(interrupted.headers.get("location"), enter).pathname,
+            "/error",
+        );
+        await check(login, 403, {
+            method: "POST",
+            headers: { Origin: enter, "Content-Type": "application/json" },
+            body: JSON.stringify({ provider }),
+        });
     }
+    await check(gate, 401, { method: "POST", headers: { Origin: enter } });
+    await check(`${enter}/api/session-token`, 403, {
+        method: "POST",
+        headers: { Origin: enter },
+    });
     for (const path of ["/api/auth/get-session", "/api/account/media"]) {
         await check(enter + path, 403, {
             headers: { "Sec-Fetch-Site": "same-origin" },
@@ -135,7 +146,7 @@ await check(`${gen}/account/balance`, 401);
 await check(`${enter}/api/app-lookup?client_id=pk_other`, 404);
 await check(`${gen}/models`, 403, { headers: { Authorization: "test" } });
 for (const path of [
-    "/api/auth/callback/github",
+    "/api/auth/callback/discord",
     "/api/account/media",
     "/api/admin",
     "/api/quests/catalog",

@@ -47,14 +47,10 @@ export function DashboardPending() {
     });
     if (config.isolatedStaging) {
         return dashboardReady ? (
-            <PageLoading
-                titles={[
-                    pathname === "/keys" ? "Keys" : "Staging test account",
-                ]}
-            />
+            <PageLoading titles={[pathname === "/keys" ? "Keys" : "Account"]} />
         ) : (
             <AuthModalLoading
-                title="Staging test account"
+                title="Pollinations"
                 subject={<StagingBar />}
                 message="Checking your session…"
             />

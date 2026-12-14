@@ -147,8 +147,6 @@ function deployApi(name) {
                 run_worker_first: true,
             },
         }),
-        // Manage STAGING_ALLOWED_EMAILS on both preview Workers in Cloudflare.
-        // Missing or empty lists deny access. Keep invites across code deploys.
         keep_vars: true,
         vars: {
             ENVIRONMENT: "staging",

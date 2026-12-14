@@ -383,15 +383,17 @@ test("checks staging access against the Google email", () => {
     );
 });
 
-test("the isolated Google callback returns uninvited testers to the staging sign-in page", async ({
-    mocks,
-}) => {
-    await mocks.enable("google", "tinybird");
+async function isolatedSignIn(
+    provider: "github" | "google",
+    service?: "enter",
+) {
     const origin = STAGING_WORKERS.enter;
     const auth = createAuth({
         ...env,
         ENVIRONMENT: "staging",
         BETTER_AUTH_URL: origin,
+        PREVIEW_SERVICE: service,
+        STAGING_ALLOWED_GITHUB_IDS: "",
         STAGING_ALLOWED_EMAILS: "invited@example.com",
     } as unknown as Cloudflare.Env);
     const start = await auth.handler(
@@ -399,7 +401,7 @@ test("the isolated Google callback returns uninvited testers to the staging sign
             method: "POST",
             headers: { Origin: origin, "Content-Type": "application/json" },
             body: JSON.stringify({
-                provider: "google",
+                provider,
                 callbackURL: `${origin}/account`,
             }),
         }),
@@ -410,10 +412,46 @@ test("the isolated Google callback returns uninvited testers to the staging sign
     if (!cookie || !state) throw new Error("Missing staging OAuth state");
     const callback = await auth.handler(
         new Request(
-            `${origin}/api/auth/callback/google?code=test-code&state=${state}`,
+            `${origin}/api/auth/callback/${provider}?code=test-code&state=${state}`,
             { headers: { Cookie: cookie, Accept: "text/html" } },
         ),
     );
+    return callback;
+}
+
+for (const provider of ["github", "google"] as const) {
+    test(`team-gated Enter accepts an unrelated ${provider} account without retaining provider tokens`, async ({
+        mocks,
+    }) => {
+        await mocks.enable(provider, "tinybird");
+        const response = await isolatedSignIn(provider, "enter");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            `${STAGING_WORKERS.enter}/account`,
+        );
+        expect(
+            response.headers.has("set-cookie") &&
+                response.headers.get("set-cookie")?.includes("session_token="),
+        ).toBe(true);
+        const accounts = await drizzle(env.DB)
+            .select({
+                access: accountTable.accessToken,
+                refresh: accountTable.refreshToken,
+                id: accountTable.idToken,
+            })
+            .from(accountTable)
+            .where(eq(accountTable.providerId, provider));
+        expect(accounts.length).toBeGreaterThan(0);
+        for (const account of accounts)
+            expect(account).toEqual({ access: null, refresh: null, id: null });
+    });
+}
+
+test("an unwrapped isolated Google callback still refuses uninvited users", async ({
+    mocks,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const callback = await isolatedSignIn("google");
     expect(callback.status).toBe(302);
     expect(callback.headers.get("location")).toBe(
         "/error?error=staging_is_invite-only",

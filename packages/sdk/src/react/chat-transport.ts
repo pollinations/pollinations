@@ -96,7 +96,7 @@ export function sanitizeAssistantOutput(output: unknown): unknown[] {
             typeof item === "object" &&
             (item as { type?: unknown }).type === "function_call" &&
             typeof (item as { name?: unknown }).name === "string" &&
-            ((item as { name: string }).name).startsWith("mcp__") &&
+            (item as { name: string }).name.startsWith("mcp__") &&
             typeof (item as { call_id?: unknown }).call_id === "string"
         ) {
             allowedCallIds.add((item as { call_id: string }).call_id);

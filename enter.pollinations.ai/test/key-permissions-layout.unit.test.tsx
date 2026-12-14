@@ -241,12 +241,22 @@ describe("key permissions layout", () => {
         );
     });
 
-    it("shows requested sandbox access without adding unrequested account grants", () => {
-        const html = renderToStaticMarkup(
-            <Editor visiblePermissions={new Set(["machines"])} />,
-        );
-        expect(html).toContain("Run hosted sandboxes");
-        expect(html).not.toContain("See your name and email");
-        expect(html).not.toContain("Manage keys, agents and models");
-    });
+    it.each([
+        ["machines", "Run hosted sandboxes"],
+        [
+            "computer",
+            "Run commands and read or modify files on your private Computer",
+        ],
+        ["connectors", "Act on your connected accounts"],
+    ])(
+        "shows requested %s access without adding unrequested account grants",
+        (permission, label) => {
+            const html = renderToStaticMarkup(
+                <Editor visiblePermissions={new Set([permission])} />,
+            );
+            expect(html).toContain(label);
+            expect(html).not.toContain("See your name and email");
+            expect(html).not.toContain("Manage keys, agents and models");
+        },
+    );
 });

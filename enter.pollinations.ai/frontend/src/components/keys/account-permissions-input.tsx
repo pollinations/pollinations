@@ -19,19 +19,19 @@ export const accountPermissions = [
         label: "Manage keys, agents and models",
     },
     {
+        id: "machines",
+        section: "tools",
+        label: "Run hosted sandboxes",
+    },
+    {
         id: "computer",
-        section: "account",
+        section: "tools",
         label: "Run commands and read or modify files on your private Computer",
     },
     {
         id: "connectors",
-        section: "account",
-        label: "Act on your connected accounts, such as Gmail, GitHub and Slack",
-    },
-    {
-        id: "machines",
         section: "tools",
-        label: "Run hosted sandboxes",
+        label: "Act on your connected accounts, such as Gmail, GitHub and Slack",
     },
 ] as const;
 

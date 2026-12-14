@@ -4,7 +4,10 @@ import { WalletKindIcon } from "@pollinations/ui/wallet";
 import type { ConsentPermission } from "@shared/auth/authorize-config.ts";
 import type { FC, ReactNode } from "react";
 import { useRef, useState } from "react";
-import { AccountPermissionsInput } from "./account-permissions-input.tsx";
+import {
+    AccountPermissionsInput,
+    accountPermissions,
+} from "./account-permissions-input.tsx";
 import { KeyLimitInput } from "./key-limit-input.tsx";
 import { ModelPermissionsInput } from "./model-permissions-input.tsx";
 
@@ -203,7 +206,11 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
                         .
                     </p>
                     {(!visiblePermissions ||
-                        visiblePermissions.has("machines")) && (
+                        accountPermissions.some(
+                            ({ id, section }) =>
+                                section === "tools" &&
+                                visiblePermissions.has(id),
+                        )) && (
                         <ul className="text-sm">
                             <AccountPermissionsInput
                                 {...accountPermissionProps}

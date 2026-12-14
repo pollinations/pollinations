@@ -1075,6 +1075,38 @@ test("returns OpenAI errors for invalid Scribe events without billing", async ()
     expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
 });
 
+test("closes a Scribe session whose queued audio overflows", async () => {
+    const session = await openPaidScribeSession({
+        name: "scribe-realtime-queue-overflow-key",
+    });
+    await session.initialClientMessage;
+    // Hold the provider connection so appended audio stays queued.
+    const original = session.upstream.fetchMock.getMockImplementation();
+    let release = () => {};
+    session.upstream.fetchMock.mockImplementation((input, init) =>
+        new Request(input, init).url.includes("elevenlabs")
+            ? new Promise((resolve) => {
+                  release = () => resolve(new Response(null, { status: 503 }));
+              })
+            : (original as typeof fetch)(input, init),
+    );
+    const error = nextJsonMessage(session.client);
+    const closed = nextClose(session.client);
+    const append = JSON.stringify({
+        type: "input_audio_buffer.append",
+        audio: zeroAudioBase64(32),
+    });
+    for (let i = 0; i <= 512; i++) session.client.send(append);
+    await expect(error).resolves.toMatchObject({
+        type: "error",
+        error: { message: "Realtime audio queue is full." },
+    });
+    expect((await closed).code).toBe(1008);
+    release();
+    await closeRealtimeSession(session);
+    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+});
+
 test("sanitizes Scribe provider errors and settles accepted audio", async () => {
     const session = await openPaidScribeSession({
         name: "scribe-realtime-provider-error-key",

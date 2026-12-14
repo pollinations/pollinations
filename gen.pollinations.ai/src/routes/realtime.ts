@@ -192,7 +192,7 @@ async function connectOpenAIRealtime(
     } else {
         endpoint.searchParams.set("model", deployment);
     }
-    const response = (await fetch(endpoint.toString(), {
+    const response = await connectRealtime(endpoint.toString(), {
         headers: {
             ...(direct
                 ? { Authorization: `Bearer ${apiKey}` }
@@ -203,7 +203,7 @@ async function connectOpenAIRealtime(
             ),
             "Upgrade": "websocket",
         },
-    })) as WebSocketResponse;
+    });
 
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
@@ -287,7 +287,7 @@ async function connectScribeRealtime(
         });
     }
 
-    const response = (await fetch(
+    const response = await connectRealtime(
         buildScribeRealtimeUrl(config, c.var.model.resolved),
         {
             headers: {
@@ -295,7 +295,7 @@ async function connectScribeRealtime(
                 Upgrade: "websocket",
             },
         },
-    )) as WebSocketResponse;
+    );
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
         upstreamSocket.binaryType = "arraybuffer";
@@ -437,6 +437,31 @@ function scribeSession(
         },
     };
 }
+
+const REALTIME_CONNECT_TIMEOUT_MS = 10_000;
+
+/** Bound only the upgrade handshake; the connected socket has no deadline. */
+async function connectRealtime(
+    url: string,
+    init: RequestInit,
+): Promise<WebSocketResponse> {
+    const deadline = new AbortController();
+    const timer = setTimeout(
+        () => deadline.abort(),
+        REALTIME_CONNECT_TIMEOUT_MS,
+    );
+    try {
+        return (await fetch(url, {
+            ...init,
+            signal: deadline.signal,
+        })) as WebSocketResponse;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+// Audio held while the upstream connects or the wallet hold grows.
+const MAX_SCRIBE_QUEUE_FRAMES = 512;
+const MAX_SCRIBE_QUEUE_BYTES = 8 * 1024 * 1024;
 
 const SCRIBE_ERROR_MESSAGE_TYPES = new Set([
     "auth_error",
@@ -1355,12 +1380,28 @@ function proxyScribeOpenAIRealtime(
     const sendQueue = () => {
         for (const input of queue.splice(0)) sendQueuedInput(input);
     };
+    const hold = (input: QueuedScribeInput) => {
+        queue.push(input);
+        const bytes = queue.reduce((n, q) => n + q.payload.length, 0);
+        if (
+            queue.length <= MAX_SCRIBE_QUEUE_FRAMES &&
+            bytes <= MAX_SCRIBE_QUEUE_BYTES
+        ) {
+            return;
+        }
+        queue.length = 0;
+        closed = true;
+        sendRealtimeError(downstream, "Realtime audio queue is full.", "audio");
+        if (upstream) closeSocket(upstream, 1008, "Audio queue full");
+        closeSocket(downstream, 1008, "Audio queue full");
+        scheduleRealtimeSettlement(c, tracking);
+    };
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
         // hold grows, so a session sends no more audio until it is funded.
         if (tracking.funding) {
-            queue.push(input);
+            hold(input);
             return;
         }
         upstream.send(input.payload);
@@ -1535,7 +1576,7 @@ function proxyScribeOpenAIRealtime(
             audioSeconds: inspected.audioSeconds,
         };
         if (upstream && isOpen(upstream)) sendQueuedInput(input);
-        else queue.push(input);
+        else hold(input);
         ensureUpstream();
     };
 

@@ -1006,6 +1006,10 @@ test("missing full page and action API errors are not successful empty responses
     const c = await client(t);
     for (const [body, message] of [
         [{ query: { pages: [{ missing: true }] } }, /page not found/],
+        [
+            { query: { pages: [{ title: "Wikipedia:", invalid: true }] } },
+            /Invalid Wikipedia page title/,
+        ],
         [{ error: { info: "Please wait." } }, /Please wait/],
     ]) {
         mock.method(globalThis, "fetch", async () => Response.json(body));
@@ -1944,4 +1948,42 @@ test("RFC section truncation distinguishes exact boundaries from omitted lines",
         assert.equal(result.content, section);
         assert.equal(result.truncated, true);
     }
+});
+
+test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {
+    const text = [
+        "Appendix A.  Example Messages",
+        "Appendix A.1.  Addressing Examples",
+        "Appendix A.1.1.  Simple Addressing",
+        "First example.",
+        "Appendix A.1.2.  Mailboxes",
+        "Second example.",
+        "Appendix A.2.  Reply Messages",
+        "Reply example.",
+        "Appendix B.  Differences",
+    ].join("\n");
+    const parent = extractSection(text, { section: "A" });
+    assert.match(parent.content, /Reply example/);
+    assert.doesNotMatch(parent.content, /Appendix B/);
+    const subsection = extractSection(text, { section: "A.1" });
+    assert.match(subsection.content, /Second example/);
+    assert.doesNotMatch(subsection.content, /Appendix A\.2/);
+    assert.equal(subsection.truncated, false);
+    assert.equal(
+        extractSection(text, { section: "A.1", maxLines: 1 }).truncated,
+        true,
+    );
+});
+
+test("RFC sections recognize colon-delimited appendix titles", () => {
+    const text = [
+        "Appendix A: Example",
+        "A.1.  First example",
+        "Example text.",
+        "Appendix B: Another example",
+    ].join("\n");
+    const result = extractSection(text, { section: "A" });
+    assert.match(result.content, /Example text/);
+    assert.doesNotMatch(result.content, /Appendix B/);
+    assert.equal(result.truncated, false);
 });

@@ -4,9 +4,6 @@ import { numberOption } from "../../lib/number-option.js";
 import { fail, getOutputMode, printResult } from "../../lib/output.js";
 import { readStdin } from "../../lib/stdin.js";
 
-// The API accepts at most 32 text inputs per embeddings request.
-const MAX_EMBEDDING_BATCH_SIZE = 32;
-
 interface EmbeddingResponse {
     data: Array<{ embedding: number[] | string; index: number }>;
     model: string;
@@ -16,7 +13,7 @@ interface EmbeddingResponse {
 export function createEmbeddingsCommand() {
     return new Command("embeddings")
         .description(
-            `Generate vector embeddings for up to ${MAX_EMBEDDING_BATCH_SIZE} texts (stdin: one per line)`,
+            "Generate vector embeddings for up to 32 texts (stdin: one per line)",
         )
         .argument("[inputs...]", "Texts to embed (or pipe via stdin)")
         .option("--model <model>", "Embedding model")
@@ -32,12 +29,6 @@ export function createEmbeddingsCommand() {
                 : (await readStdin()).split(/\r?\n/).filter(Boolean);
             if (inputs.length === 0) {
                 fail("No input provided. Pass as arguments or pipe via stdin.");
-            }
-
-            if (inputs.length > MAX_EMBEDDING_BATCH_SIZE) {
-                fail(
-                    `Pass at most ${MAX_EMBEDDING_BATCH_SIZE} texts per request. Split larger inputs into smaller batches.`,
-                );
             }
 
             const body: Record<string, unknown> = { input: inputs };

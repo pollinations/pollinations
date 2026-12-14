@@ -21,16 +21,22 @@ const passSeconds = 60;
 const imageId = /^[a-f0-9]{64}$/;
 type Service = { fetch(request: Request): Promise<Response> };
 
-const login = `<!doctype html>
+function loginPage(headers: Headers, status = 200) {
+    headers.set("Content-Type", "text/html; charset=utf-8");
+    return new Response(
+        `<!doctype html>
 <html lang="en" class="polli-ui-root"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in to the staging site · Pollinations</title>
 <link rel="stylesheet" href="/_gate/login.css">
 <script type="module" src="/_gate/login.js"></script>
-</head><body class="bg-app-bg"><div id="root"></div>
+</head><body class="bg-app-bg"><div id="root"${status === 503 ? " data-unavailable" : ""}></div>
 <noscript><a href="/auth/login">Sign in with Pollinations</a></noscript>
-</body></html>`;
+</body></html>`,
+        { status, headers },
+    );
+}
 
 export async function stagingRequest(
     request: Request,
@@ -123,8 +129,7 @@ export async function stagingRequest(
                 !request.headers.get("Accept")?.includes("text/html")
             )
                 return new Response(null, { status: 404, headers });
-            headers.set("Content-Type", "text/html; charset=utf-8");
-            return new Response(login, { headers });
+            return loginPage(headers);
         }
 
         if (enter) {
@@ -139,7 +144,14 @@ export async function stagingRequest(
             );
             if (renew) return new Response(null, { status: 204, headers });
             const page = url.searchParams.get("next");
-            const path = page === "keys" || page === "error" ? page : "account";
+            // Preserve the invite refusal after a slow Google account choice.
+            // Never forward arbitrary callback parameters to Enter.
+            const path =
+                page === "invite"
+                    ? "error?error=staging_is_invite-only"
+                    : page === "keys" || page === "error"
+                      ? page
+                      : "account";
             headers.set("Location", `${STAGING_WORKERS.enter}/${path}`);
             return new Response(null, { status: 302, headers });
         }
@@ -181,8 +193,11 @@ export async function stagingRequest(
         page.headers.delete("Access-Control-Allow-Origin");
         return page;
     } catch (error) {
-        if (error instanceof AuthUnavailableError)
+        if (error instanceof AuthUnavailableError) {
+            if (!renew && request.headers.get("Accept")?.includes("text/html"))
+                return loginPage(headers, 503);
             return new Response(error.message, { status: 503, headers });
+        }
         throw error;
     }
 }

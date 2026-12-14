@@ -63,6 +63,15 @@ export function SignInScreen({
                         isSigningIn={signingInWith === "google"}
                         disabled={signingInWith === "github"}
                     />
+                    {config.isolatedStaging && (
+                        <Button
+                            as="a"
+                            intent="neutral"
+                            href="https://pollinations.dev/"
+                        >
+                            Back to staging
+                        </Button>
+                    )}
                     {onCancel && (
                         <Button
                             intent="neutral"

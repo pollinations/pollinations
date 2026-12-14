@@ -9,6 +9,11 @@ createRoot(root).render(
     <DashboardSignIn
         appName="the staging site"
         audience="team"
+        sessionError={
+            root.hasAttribute("data-unavailable")
+                ? "Staging is temporarily unavailable. Reload to try again."
+                : null
+        }
         onSignIn={signIn}
     />,
 );

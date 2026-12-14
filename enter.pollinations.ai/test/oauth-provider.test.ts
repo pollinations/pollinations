@@ -454,6 +454,10 @@ test.for(["admin", "team", "user,team", "user"])(
         expect(enter.status).toBe(302);
         const destination = new URL(enter.headers.get("Location") ?? "");
         expect(destination.href).toBe(`${enterOrigin}/keys`);
+        const refusal = await gate("/auth/enter?next=invite", { headers });
+        expect(refusal.headers.get("Location")).toBe(
+            `${enterOrigin}/error?error=staging_is_invite-only`,
+        );
         expect(stagingSignInCallback(destination.pathname)).toBe(
             `${enterOrigin}/keys`,
         );

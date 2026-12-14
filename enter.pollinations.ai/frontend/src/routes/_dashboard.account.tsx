@@ -75,7 +75,9 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
-            window.location.href = config.isolatedStaging ? "/" : "/news";
+            window.location.href = config.isolatedStaging
+                ? "/account"
+                : "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
             setSignOutError("Couldn’t sign out. Please try again.");
@@ -85,9 +87,13 @@ function AccountPage() {
 
     const identity = (
         <>
-            <Section title="Profile">
+            <Section
+                title={
+                    config.isolatedStaging ? "Staging test account" : "Profile"
+                }
+            >
                 <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-4">
+                    <div className="flex min-w-0 items-center gap-4">
                         {user.image ? (
                             <img
                                 src={user.image}
@@ -99,7 +105,11 @@ function AccountPage() {
                                 className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-theme-bg-subtle text-theme-text-muted"
                                 aria-hidden="true"
                             >
-                                <GitHubIcon className="h-7 w-7" />
+                                {config.isolatedStaging ? (
+                                    <GoogleIcon className="h-7 w-7" />
+                                ) : (
+                                    <GitHubIcon className="h-7 w-7" />
+                                )}
                             </div>
                         )}
                         <div className="min-w-0">
@@ -122,9 +132,26 @@ function AccountPage() {
                         className="shrink-0 self-start sm:self-center"
                         onClick={() => void handleSignOut()}
                     >
-                        {isSigningOut ? "Signing out…" : "Sign out"}
+                        {isSigningOut
+                            ? "Signing out…"
+                            : config.isolatedStaging
+                              ? "Sign out of test account"
+                              : "Sign out"}
                     </Button>
                 </Surface>
+                {config.isolatedStaging && (
+                    <Text size="sm" tone="muted">
+                        You’ll stay signed in to the staging site.{" "}
+                        <InlineLink
+                            href="https://pollinations.dev/"
+                            tone="quiet"
+                            external={false}
+                            className="whitespace-nowrap"
+                        >
+                            Back to staging
+                        </InlineLink>
+                    </Text>
+                )}
             </Section>
 
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}

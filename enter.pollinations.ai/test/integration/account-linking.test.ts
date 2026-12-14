@@ -383,6 +383,46 @@ test("checks staging access against the Google email", () => {
     );
 });
 
+test("the isolated Google callback returns uninvited testers to the staging sign-in page", async ({
+    mocks,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const origin = STAGING_WORKERS.enter;
+    const auth = createAuth({
+        ...env,
+        ENVIRONMENT: "staging",
+        BETTER_AUTH_URL: origin,
+        STAGING_ALLOWED_EMAILS: "invited@example.com",
+    } as unknown as Cloudflare.Env);
+    const start = await auth.handler(
+        new Request(`${origin}/api/auth/sign-in/social`, {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            body: JSON.stringify({
+                provider: "google",
+                callbackURL: `${origin}/account`,
+            }),
+        }),
+    );
+    const { url } = (await start.json()) as { url: string };
+    const state = new URL(url).searchParams.get("state");
+    const cookie = start.headers.get("set-cookie");
+    if (!cookie || !state) throw new Error("Missing staging OAuth state");
+    const callback = await auth.handler(
+        new Request(
+            `${origin}/api/auth/callback/google?code=test-code&state=${state}`,
+            { headers: { Cookie: cookie, Accept: "text/html" } },
+        ),
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toBe(
+        "/error?error=staging_is_invite-only",
+    );
+    expect(callback.headers.get("set-cookie") ?? "").not.toContain(
+        "session_token=",
+    );
+});
+
 test("the preview accepts either invite and rechecks an existing session after removal", async ({
     sessionToken,
 }) => {

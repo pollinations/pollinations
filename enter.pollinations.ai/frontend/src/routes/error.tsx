@@ -45,11 +45,15 @@ function ErrorPage() {
     if (config.isolatedStaging && !isBanned) {
         return (
             <SignInScreen
-                title="Sign in to your staging account"
+                title={
+                    isStagingInviteOnly
+                        ? "This account isn’t invited"
+                        : "Staging sign-in interrupted"
+                }
                 description={
                     isStagingInviteOnly
-                        ? "This Google account hasn’t been invited to staging. Try an invited account."
-                        : "We couldn’t sign you in. Try again with an invited Google account."
+                        ? "You still have team access to staging. Choose an invited Google account to open the test dashboard."
+                        : "Your team access is still active. Try signing in to the test dashboard again."
                 }
                 callbackURL={`${config.baseUrl}/account`}
             />

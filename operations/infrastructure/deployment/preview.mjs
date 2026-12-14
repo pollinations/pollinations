@@ -49,8 +49,16 @@ async function dashboard(request, env, ctx, pass) {
             return env.DASHBOARD.fetch(request);
         // Google may take longer than the pass. Better Auth verifies the state
         // from the gated sign-in request. Its destination checks the pass again.
-        if (pathname === "/api/auth/callback/google")
-            return worker.fetch(request, env, ctx);
+        if (pathname === "/api/auth/callback/google") {
+            const response = await worker.fetch(request, env, ctx);
+            if (response.status < 400) return response;
+            // A failed browser callback must never render an API error body.
+            await response.body?.cancel();
+            return new Response(null, {
+                status: 303,
+                headers: { ...headers, Location: "/error" },
+            });
+        }
         const browserApi =
             (pathname === "/api/auth/get-session" ||
                 pathname === "/api/account/media") &&
@@ -87,10 +95,14 @@ async function dashboard(request, env, ctx, pass) {
                 status: 403,
                 headers: { ...headers, "X-Staging-Team-Required": "1" },
             });
-        const next =
-            pathname === "/keys" || pathname === "/error"
-                ? pathname.slice(1)
-                : "account";
+        const invite =
+            pathname === "/error" &&
+            url.searchParams.get("error") === "staging_is_invite-only";
+        const next = invite
+            ? "invite"
+            : pathname === "/keys" || pathname === "/error"
+              ? pathname.slice(1)
+              : "account";
         return new Response(null, {
             status: 302,
             headers: { ...headers, Location: `${gate}?next=${next}` },

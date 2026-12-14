@@ -167,8 +167,8 @@ function DashboardLayout() {
     if (config.isolatedStaging && !user && !data.sessionUnavailable) {
         return (
             <SignInScreen
-                title="Sign in to your staging account"
-                description="You have team access. Use an invited Google account for test credits and API keys."
+                title="Staging test account"
+                description="You’re signed in to the staging site. Use an invited Google account for test credits and API keys."
                 callbackURL={stagingSignInCallback(pathname)}
             />
         );

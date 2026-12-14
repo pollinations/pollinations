@@ -145,14 +145,23 @@ export function createAuth(
             message: `Only one ${connectableProviders[providerId]} account can be connected.`,
         });
 
-    const assertStagingSignIn = (user: {
-        githubId?: number;
-        email?: string | null;
-    }) => {
+    const assertStagingSignIn = (
+        user: {
+            githubId?: number;
+            email?: string | null;
+        },
+        browserCallback = false,
+    ) => {
         try {
             assertStagingAccess(env, user);
         } catch (error) {
             if (error instanceof StagingAccessDeniedError) {
+                // Profile mapper errors bypass Better Auth's errorURL. Only
+                // the browser callback redirects. Session APIs still return 403.
+                if (isolatedStaging && browserCallback)
+                    throw new APIError("FOUND", undefined, {
+                        Location: "/error?error=staging_is_invite-only",
+                    });
                 throw new APIError("FORBIDDEN", { message: error.message });
             }
             throw error;
@@ -594,7 +603,7 @@ export function createAuth(
                         profile.email_verified === true
                             ? profile.email.toLowerCase()
                             : undefined;
-                    assertStagingSignIn({ email: profile.email });
+                    assertStagingSignIn({ email: profile.email }, true);
                     return {};
                 },
             },

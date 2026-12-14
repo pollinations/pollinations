@@ -43,6 +43,16 @@ if (process.argv.includes("--login")) {
         await (await check(gate)).text(),
         /Sign in to the staging site/,
     );
+    const refusal = await check(
+        `${enter}/error?error=staging_is_invite-only&next=discard`,
+        302,
+    );
+    assert.equal(refusal.headers.get("location"), `${gate}?next=invite`);
+    const interrupted = await check(`${enter}/api/auth/callback/google`, 302);
+    assert.equal(
+        new URL(interrupted.headers.get("location"), enter).pathname,
+        "/error",
+    );
     await check(gate, 401, { method: "POST", headers: { Origin: enter } });
     for (const url of [login, `${enter}/api/session-token`]) {
         await check(url, 403, { method: "POST", headers: { Origin: enter } });

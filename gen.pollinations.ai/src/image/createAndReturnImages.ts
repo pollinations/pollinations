@@ -5,10 +5,6 @@ import {
 } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
-import {
-    getOpenAIImageUsage,
-    openaiImageUsageToUsage,
-} from "@shared/registry/usage-headers.ts";
 import debug from "debug";
 import { isRetryableFallbackError } from "../fallback.ts";
 import {
@@ -113,6 +109,24 @@ const logError = debug("pollinations:error");
 const logOps = debug("pollinations:ops");
 const logCloudflare = debug("pollinations:cloudflare");
 
+type AzureGPTImageTokenDetails = {
+    cached_tokens?: number;
+    image_tokens?: number;
+    text_tokens?: number;
+};
+
+type AzureGPTImageUsage = {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    prompt_tokens_details?: AzureGPTImageTokenDetails;
+    completion_tokens_details?: AzureGPTImageTokenDetails;
+    input_tokens?: number;
+    output_tokens?: number;
+    input_tokens_details?: AzureGPTImageTokenDetails;
+    output_tokens_details?: AzureGPTImageTokenDetails;
+};
+
 export type ImageGenerationResult = {
     buffer: Buffer;
     mimeType?: string;
@@ -124,6 +138,64 @@ export type AuthResult = {
     tokenAuth: boolean;
     userId: string | null;
 };
+
+function safeTokenCount(value: unknown): number {
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function mapAzureGPTImageUsage(
+    usage: AzureGPTImageUsage | undefined,
+    separateCompletionTextTokens: boolean,
+) {
+    const promptTokens =
+        safeTokenCount(usage?.prompt_tokens) ||
+        safeTokenCount(usage?.input_tokens);
+    const completionTokens =
+        safeTokenCount(usage?.completion_tokens) ||
+        safeTokenCount(usage?.output_tokens) ||
+        safeTokenCount(usage?.total_tokens);
+
+    const promptDetails =
+        usage?.prompt_tokens_details || usage?.input_tokens_details;
+    const completionDetails =
+        usage?.completion_tokens_details || usage?.output_tokens_details;
+
+    const promptCachedTokens = safeTokenCount(promptDetails?.cached_tokens);
+    const promptImageTokens = safeTokenCount(promptDetails?.image_tokens);
+    const promptTextTokens =
+        safeTokenCount(promptDetails?.text_tokens) ||
+        Math.max(promptTokens - promptCachedTokens - promptImageTokens, 0);
+
+    const completionTextTokens = separateCompletionTextTokens
+        ? safeTokenCount(completionDetails?.text_tokens)
+        : 0;
+    const completionImageTokens =
+        safeTokenCount(completionDetails?.image_tokens) ||
+        Math.max(completionTokens - completionTextTokens, 0);
+    // Bill from reported usage only: no output tokens means no usage.
+    if (!completionImageTokens) {
+        throw new UpstreamError(502, {
+            message: "GPT Image response did not include valid token usage",
+        });
+    }
+
+    const totalTokenCount =
+        safeTokenCount(usage?.total_tokens) ||
+        promptTextTokens +
+            promptCachedTokens +
+            promptImageTokens +
+            completionTextTokens +
+            completionImageTokens;
+
+    return {
+        promptTextTokens,
+        promptCachedTokens,
+        promptImageTokens,
+        completionTextTokens,
+        completionImageTokens,
+        totalTokenCount,
+    };
+}
 
 /**
  * Resizes an input image buffer for GPT Image editing to reduce token costs.
@@ -778,6 +850,7 @@ const callGPTImageWithEndpoint = async (
 
     const data = (await response.json()) as {
         data?: Array<{ b64_json?: string }>;
+        usage?: AzureGPTImageUsage;
     };
 
     if (!data.data?.[0]?.b64_json) {
@@ -787,16 +860,13 @@ const callGPTImageWithEndpoint = async (
     // Convert base64 to buffer
     const imageBuffer = base64ToBuffer(data.data[0].b64_json);
 
-    const openaiUsage = getOpenAIImageUsage(data);
-    if (!openaiUsage?.output_tokens) {
-        throw new UpstreamError(502, {
-            message: "GPT Image response did not include valid token usage",
-        });
-    }
-    // gpt-image-1.5 prices text output separately.
-    const usage = openaiImageUsageToUsage(
-        openaiUsage,
+    const usage = mapAzureGPTImageUsage(
+        data.usage,
         config.modelName === "gpt-image-1.5",
+    );
+
+    logCloudflare(
+        `GPT Image billable usage: promptText=${usage.promptTextTokens}, promptCached=${usage.promptCachedTokens}, promptImage=${usage.promptImageTokens}, completionText=${usage.completionTextTokens}, completionImage=${usage.completionImageTokens}`,
     );
 
     return {

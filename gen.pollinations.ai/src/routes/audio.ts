@@ -4461,6 +4461,10 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             file,
             modelId: candidate.id,
             responseFormat: responseFormat ?? "json",
+            // DeepInfra bills its top-level duration, OVH its usage.seconds.
+            meter: isDeepInfra
+                ? (body) => body.duration
+                : (body) => (body.usage as { seconds?: unknown })?.seconds,
         });
     });
     c.var.track.overrideResponseTracking(result.clone());

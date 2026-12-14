@@ -114,6 +114,8 @@ export async function openAICompatibleTranscription(opts: {
     modelId: string;
     responseFormat: string;
     untrusted?: boolean;
+    /** The billed field, for first-party providers that keep their own. */
+    meter?: (body: Record<string, unknown>) => unknown;
 }): Promise<Response> {
     const { url, modelId, file } = opts;
     let response: Response;
@@ -148,7 +150,12 @@ export async function openAICompatibleTranscription(opts: {
     );
     // The duration is the meter, so an endpoint that does not report one is a
     // provider regression rather than a free request.
-    const duration = communityTranscriptionSeconds(body);
+    const record = (body ?? {}) as Record<string, unknown>;
+    const metered = opts.meter
+        ? opts.meter(record)
+        : communityTranscriptionSeconds(body);
+    const duration =
+        typeof metered === "number" && metered > 0 ? metered : null;
     if (duration === null) {
         throw new UpstreamError(502, {
             message:
@@ -156,7 +163,6 @@ export async function openAICompatibleTranscription(opts: {
             requestUrl: new URL(url),
         });
     }
-    const record = body as Record<string, unknown>;
     if (typeof record.text !== "string") {
         throw new UpstreamError(502, {
             message: "Transcription endpoint did not return transcription text",

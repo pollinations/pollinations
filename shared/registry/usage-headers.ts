@@ -87,11 +87,6 @@ export type OpenAIImageUsage = {
         text_tokens: number;
         image_tokens: number;
     };
-    /** Optional in the OpenAI schema; gpt-image-1.5 reports text output here. */
-    output_tokens_details?: {
-        text_tokens?: number;
-        image_tokens?: number;
-    };
 };
 
 export const OPENAI_EMBEDDING_USAGE_PATHS = {
@@ -345,25 +340,11 @@ export function responsesUsageToUsage(responsesUsage: {
     });
 }
 
-/**
- * `splitOutputText` bills reported text output at the text rate, for models
- * that price it; otherwise every output token is an image token.
- */
-export function openaiImageUsageToUsage(
-    usage: OpenAIImageUsage,
-    splitOutputText = false,
-): Usage {
-    const textOutput = splitOutputText
-        ? Math.min(
-              usage.output_tokens_details?.text_tokens ?? 0,
-              usage.output_tokens,
-          )
-        : 0;
+export function openaiImageUsageToUsage(usage: OpenAIImageUsage): Usage {
     return {
         promptTextTokens: usage.input_tokens_details.text_tokens,
         promptImageTokens: usage.input_tokens_details.image_tokens,
-        ...(textOutput ? { completionTextTokens: textOutput } : {}),
-        completionImageTokens: usage.output_tokens - textOutput,
+        completionImageTokens: usage.output_tokens,
     };
 }
 

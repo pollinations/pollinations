@@ -10,6 +10,7 @@ import {
     type CommunityEndpointPrices,
     type CommunityEndpointVisibility,
     communityEndpointPriceFieldsForModality,
+    isFreeCommunityEndpoint,
     MAX_COMMUNITY_PRICE_PER_IMAGE,
     MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     MAX_COMMUNITY_PRICE_PER_SECOND,
@@ -19,6 +20,7 @@ import {
     normalizeCommunityEndpointInputModalities,
     normalizeCommunityEndpointModality,
 } from "@shared/community-endpoints.ts";
+import { freeModelRpm } from "@shared/registry/free-model-limits.ts";
 import type { McpServerId } from "@shared/registry/mcp.ts";
 import type { ModelInputModality, Usage } from "@shared/registry/registry.ts";
 import type { SafetyFeature } from "@shared/schemas/safety.ts";
@@ -129,6 +131,19 @@ export type CommunityEndpoint =
     | PromptAgentCommunityEndpoint
     | CodeAgentCommunityEndpoint
     | EndpointAgentCommunityEndpoint;
+
+export function effectiveEndpointRpm(
+    endpoint: CommunityEndpoint,
+): number | null {
+    if (!("perUserRpm" in endpoint)) return null;
+    if (
+        endpoint.type === "proxy" &&
+        (endpoint.visibility === "private" || isFreeCommunityEndpoint(endpoint))
+    ) {
+        return freeModelRpm(endpoint.perUserRpm);
+    }
+    return endpoint.perUserRpm;
+}
 
 export type EditableEndpoint =
     | ProxyCommunityEndpoint

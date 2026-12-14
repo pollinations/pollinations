@@ -21,11 +21,8 @@ function previewLinks(source: string) {
         source
             .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
             .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter)
-            // The SDK has an absolute upload URL. CSP keeps uploads closed until Media is ready.
-            .replaceAll(
-                "https://media.pollinations.ai",
-                "https://media.pollinations.dev",
-            )
+            // Generated images use the team gate. Uploads stay closed.
+            .replaceAll("https://media.pollinations.ai", STAGING_WORKERS.media)
     );
 }
 

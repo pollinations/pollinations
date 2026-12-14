@@ -240,6 +240,24 @@ function gate(path: string, init?: RequestInit) {
     );
 }
 
+test("staging Media redirects only image reads to the authenticated site", async () => {
+    const media = "https://media.pollinations.dev";
+    const id = "b".repeat(64);
+    for (const method of ["GET", "HEAD"]) {
+        const response = await gate(`${media}/${id}?discard=1`, { method });
+        expect(response.status).toBe(302);
+        expect(response.headers.get("Location")).toBe(
+            `${stagingOrigin}/media/${id}`,
+        );
+        expect(response.headers.get("Cache-Control")).toContain("no-store");
+        expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+    }
+    expect((await gate(`${media}/auth/login`)).status).toBe(404);
+    expect((await gate(`${media}/${id}`, { method: "POST" })).status).toBe(404);
+    expect((await gate(`${media}/${id}.svg`)).status).toBe(404);
+});
+
 test("keeps the staging website private and refuses alternate origins", async () => {
     expect((await gate(`/media/${"a".repeat(64)}`)).status).toBe(404);
     const home = await gate("/");

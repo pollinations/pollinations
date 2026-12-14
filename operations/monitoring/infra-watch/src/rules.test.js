@@ -6,6 +6,7 @@ import {
     CONFIRM_CHECKS,
     communityDown,
     conditions,
+    dailyDigest,
     duration,
     earlyErrors,
     gpuPoolsMissing,
@@ -24,7 +25,6 @@ import {
     snapshot,
     step,
     waiting,
-    weakDigest,
 } from "./rules.js";
 
 const row = (model, ok, total, extra = {}) => ({
@@ -126,26 +126,56 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("primary-weak models are counted per UTC day and posted the next day", () => {
-    const day = Date.parse("2026-12-11T00:00:00Z");
-    let r = weakDigest(undefined, ["a/model"], day + MIN);
-    for (let t = 2; t <= 3; t++)
-        r = weakDigest(r.state, ["a/model", "b/model"], day + t * MIN);
-    assert.equal(r.post, null);
-    assert.deepEqual(r.state, {
-        day: "2026-12-11",
-        counts: { "a/model": 3, "b/model": 2 },
-    });
-    r = weakDigest(r.state, ["b/model"], day + 24 * 60 * MIN);
-    assert.deepEqual(r.state, {
-        day: "2026-12-12",
-        counts: { "b/model": 1 },
-    });
-    assert.match(r.post.text, /Primary weak · 2026-12-11 UTC/);
-    assert.match(r.post.text, /• a\/model · 3 min\n• b\/model · 2 min$/);
-    // A day without primary-weak models posts nothing.
-    r = weakDigest({ day: "2026-12-12", counts: {} }, [], day + 48 * 60 * MIN);
-    assert.equal(r.post, null);
+test("the daily lists models whose callers got errors, a failed fallback included, then real fallback rescues", () => {
+    const fallback = { fallback_used: true };
+    const rows = [
+        // 12% of callers failed: no fallback.
+        row("a/model", 880, 1000),
+        route("a/model", "bfl", 880, 1000),
+        // Primary failed 300 of 1000; the fallback answered 300.
+        row("b/model", 1000, 1000, { fallback_rescues: 300 }),
+        route("b/model", "deepinfra", 700, 1000),
+        route("b/model", "groq", 300, 300, fallback),
+        // Primary failed every request and the fallback answered with 4xx:
+        // callers got errors, and nothing was saved.
+        row("c/model", 0, 500, { errors_4xx: 500 }),
+        route("c/model", "openrouter", 0, 500),
+        route("c/model", "deepinfra", 0, 500, { ...fallback, errors_4xx: 500 }),
+        // 200 rescues, all of them 503 spills off a full primary queue.
+        row("d/model", 1000, 1000, { fallback_rescues: 200 }),
+        route("d/model", "gpu", 800, 1000, { retried_503s: 200 }),
+        route("d/model", "fal", 200, 200, fallback),
+        // A long name loses its provider first.
+        row("black-forest-labs/flux.1.1-pro", 900, 1000),
+        // A community model is never listed.
+        row("x/model", 0, 1000),
+    ];
+    const official = new Set([
+        "a/model",
+        "b/model",
+        "c/model",
+        "d/model",
+        "black-forest-labs/flux.1.1-pro",
+    ]);
+    const card = dailyDigest(rows, official, "2026-12-13");
+    assert.deepEqual(
+        plain(card.text)
+            .split("\n")
+            .slice(2, -2)
+            .map((line) => line.slice(2, -2).trimEnd()),
+        [
+            "USERS GOT ERRORS          failed",
+            "c/model                      500 100%",
+            "a/model                      120  12%",
+            "flux.1.1-pro                 100  10%",
+            "",
+            "FALLBACK SAVED IT          saved",
+            "b/model                      300  30%",
+        ],
+    );
+    assert.match(plain(card.text), /DAILY · 13 Dec/);
+    // A day without either posts nothing.
+    assert.equal(dailyDigest(rows.slice(8, 11), official, "2026-12-13"), null);
 });
 
 test("platform drop against the previous 50 minutes", () => {

@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { Command } from "commander";
-import { resolveHarnessKey } from "../harnesses/keys.js";
+import { resolveHarnessKey, revokeHarnessKeys } from "../harnesses/keys.js";
 import { fail, printInfo, printResult, printSuccess } from "../lib/output.js";
 import { fetchMcpCatalog, resolveServers } from "../mcp/catalog.js";
 import {
@@ -85,13 +85,26 @@ const runRemove = async (client: McpClientAdapter, servers: string[]) => {
             servers.length ? servers : undefined,
         );
         const removed = result.removed ?? [];
-        if (removed.length === 0) {
+        const remaining = client.status(context()).installed;
+        let revokedKeys = 0;
+        if (remaining.length === 0) {
+            revokedKeys = await revokeHarnessKeys(
+                context(),
+                `mcp-${client.id}`,
+            );
+        }
+        if (removed.length === 0 && revokedKeys === 0) {
             printInfo(
                 `${client.label}: no Pollinations-owned MCP entries found; nothing changed.`,
             );
-        } else {
+        } else if (removed.length > 0) {
             printSuccess(
                 `${client.label}: removed ${removed.join(", ")}. Other MCP entries were left untouched.`,
+            );
+        }
+        if (revokedKeys > 0) {
+            printInfo(
+                `${client.label}: revoked ${revokedKeys} Pollinations API ${revokedKeys === 1 ? "key" : "keys"}.`,
             );
         }
         printResult({ ...result });

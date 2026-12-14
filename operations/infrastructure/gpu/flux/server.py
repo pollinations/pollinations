@@ -1,5 +1,4 @@
 import os
-import sys
 import time
 import uuid
 from typing import List, Dict, Any
@@ -257,14 +256,14 @@ async def _generate(request: ImageRequest):
         return JSONResponse(content=response_content)
     
     except torch.cuda.OutOfMemoryError as e:
-        logger.error(f"CUDA OOM Error: {str(e)} - Exiting to trigger systemd restart")
-        # Exit with non-zero status to trigger systemd restart
-        sys.exit(1)
+        logger.error(f"CUDA OOM Error: {str(e)} - Exiting to trigger supervisor restart")
+        # Exit the worker process so its supervisor restarts it.
+        os._exit(1)
     except Exception as e:
         error_msg = str(e).lower()
         if "out of memory" in error_msg or "cuda error" in error_msg:
             logger.error(f"CUDA error detected: {str(e)} - Exiting to trigger restart")
-            sys.exit(1)
+            os._exit(1)
         logger.error(f"Unexpected error during generation: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
 

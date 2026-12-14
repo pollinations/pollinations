@@ -3,54 +3,40 @@ import {
     createPollinationsAuth,
     type PollinationsAuthConfig,
 } from "@pollinations/auth/server";
+import { parseSigned, serialize, serializeSigned } from "hono/utils/cookie";
 import { STAGING_GATE } from "../../../enter.pollinations.ai/src/staging-client";
-import mark from "../../../packages/ui/src/brand/mark.svg";
+import { STAGING_WORKERS } from "../../../shared/public-urls";
 
-const errors = {
-    team_required:
-        "This account doesn't have staging access. Try your team account.",
-    cancelled: "Sign-in cancelled. You can try again.",
-    invalid_state: "This sign-in link has expired. Please try again.",
-    unavailable: "Sign-in is temporarily unavailable. Please try again.",
-};
+// Only this short-lived proof crosses hosts. Both Better Auth sessions stay host-only.
+const passName = "__Secure-staging_enter";
+const passOptions = {
+    domain: new URL(STAGING_GATE.origin).hostname,
+    path: "/",
+    httpOnly: true,
+    secure: true,
+    sameSite: "Lax",
+} as const;
+const passSeconds = 60;
 
-function page(signedIn: boolean, error: string | null) {
-    const message =
-        error && Object.hasOwn(errors, error)
-            ? errors[error as keyof typeof errors]
-            : "Use your Pollinations team account to continue.";
-    return `<!doctype html>
-<html lang="en"><head>
+const imageId = /^[a-f0-9]{64}$/;
+type Service = { fetch(request: Request): Promise<Response> };
+
+const login = `<!doctype html>
+<html lang="en" class="polli-ui-root"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Staging · Pollinations</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100svh;display:grid;place-items:center;padding:20px;background:#f4f6ef;color:#19291c;font:16px/1.5 system-ui,sans-serif}
-main{width:min(100%,26rem);padding:clamp(24px,6vw,42px);border:1px solid #dfe5da;border-radius:26px;background:#fff;box-shadow:0 12px 40px #1a33150a}
-header{display:flex;align-items:center;gap:8px;font-weight:650;letter-spacing:-.03em}
-svg{width:30px}
-small{margin-left:auto;background:#e8f4cf;border-radius:18px;padding:4px 12px;font-weight:500;letter-spacing:0}
-h1{font:500 2.45rem/1.1 Georgia,serif;letter-spacing:-.045em;margin:40px 0 12px}
-p{margin:0 0 28px;color:#51604f}
-a,button{display:block;width:100%;text-align:center;text-decoration:none;background:#203523;color:white;border:0;border-radius:99px;padding:13px;font:inherit;font-weight:600;cursor:pointer}
-a:hover,button:hover{background:#355538}
-:focus-visible{outline:3px solid #538528;outline-offset:4px}
-</style></head>
-<body><main><header>${mark}Pollinations<small>Staging</small></header>
-${
-    signedIn
-        ? `<h1>Welcome to staging</h1><p>You're signed in. Your test account is separate from your team login.</p>
-<form action="/auth/logout" method="post"><button>Sign out</button></form>`
-        : `<h1>Team sign-in</h1><p>${message}</p>
-<a href="/auth/login">Continue with Pollinations</a>`
-}
-</main></body></html>`;
-}
+<title>Sign in to the staging site · Pollinations</title>
+<link rel="stylesheet" href="/_gate/login.css">
+<script type="module" src="/_gate/login.js"></script>
+</head><body class="bg-app-bg"><div id="root"></div>
+<noscript><a href="/auth/login">Sign in with Pollinations</a></noscript>
+</body></html>`;
 
 export async function stagingRequest(
     request: Request,
     config: Pick<PollinationsAuthConfig, "sessionSecret" | "baseUrl" | "fetch">,
+    website: Service,
+    media: Service,
 ) {
     const url = new URL(request.url);
     const headers = new Headers({
@@ -58,14 +44,40 @@ export async function stagingRequest(
         "X-Robots-Tag": "noindex, nofollow",
         "Referrer-Policy": "same-origin",
         "Content-Security-Policy":
-            "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
+    // Keep the team session host-only. A redirect never grants access to Media.
+    if (url.origin === STAGING_WORKERS.media) {
+        const id = url.pathname.slice(1);
+        if (
+            (request.method !== "GET" && request.method !== "HEAD") ||
+            !imageId.test(id)
+        )
+            return new Response(null, { status: 404, headers });
+        headers.set("Location", `${STAGING_GATE.origin}/media/${id}`);
+        return new Response(null, { status: 302, headers });
+    }
     if (url.origin !== STAGING_GATE.origin)
         return new Response(null, { status: 404, headers });
+    // Allow crawling so search engines see X-Robots-Tag: noindex.
+    // Disallow would hide it and let linked URLs be indexed without content.
     if (url.pathname === "/robots.txt")
-        return new Response("User-agent: *\nDisallow: /\n", { headers });
+        return new Response("User-agent: *\nAllow: /\n", { headers });
     if (!config.sessionSecret || config.sessionSecret.length < 32)
         return new Response(null, { status: 503, headers });
+
+    const passKey = `staging-enter:v1:${config.sessionSecret}`;
+    if (url.pathname === "/auth/enter/check") {
+        const cookies = await parseSigned(
+            request.headers.get("Cookie") ?? "",
+            passKey,
+            passName,
+        );
+        return new Response(null, {
+            status: Number(cookies[passName]) > Date.now() ? 204 : 403,
+            headers,
+        });
+    }
 
     const auth = createPollinationsAuth({
         ...config,
@@ -76,6 +88,10 @@ export async function stagingRequest(
     if (response) {
         for (const [name, value] of headers) response.headers.set(name, value);
         if (url.pathname === "/auth/logout" && response.status === 204) {
+            response.headers.append(
+                "Set-Cookie",
+                serialize(passName, "", { ...passOptions, maxAge: 0 }),
+            );
             response.headers.set("Location", "/");
             return new Response(null, {
                 status: 303,
@@ -85,16 +101,85 @@ export async function stagingRequest(
         return response;
     }
 
-    if (url.pathname !== "/" || request.method !== "GET")
+    const enter = url.pathname === "/auth/enter";
+    const renew = enter && request.method === "POST";
+    if (renew) {
+        if (request.headers.get("Origin") !== STAGING_WORKERS.enter)
+            return new Response(null, { status: 403, headers });
+        headers.set("Access-Control-Allow-Origin", STAGING_WORKERS.enter);
+        headers.set("Access-Control-Allow-Credentials", "true");
+        headers.set("Vary", "Origin");
+    } else if (request.method !== "GET" && request.method !== "HEAD")
         return new Response(null, { status: 404, headers });
     try {
         const user = await auth.getUser(request, (cookie) =>
             headers.append("Set-Cookie", cookie),
         );
-        headers.set("Content-Type", "text/html; charset=utf-8");
-        return new Response(page(!!user, url.searchParams.get("auth_error")), {
-            headers,
-        });
+        if (renew && !user) return new Response(null, { status: 401, headers });
+        if (!user) {
+            if (
+                !enter &&
+                url.pathname !== "/" &&
+                !request.headers.get("Accept")?.includes("text/html")
+            )
+                return new Response(null, { status: 404, headers });
+            headers.set("Content-Type", "text/html; charset=utf-8");
+            return new Response(login, { headers });
+        }
+
+        if (enter) {
+            headers.append(
+                "Set-Cookie",
+                await serializeSigned(
+                    passName,
+                    String(Date.now() + passSeconds * 1000),
+                    passKey,
+                    { ...passOptions, maxAge: passSeconds },
+                ),
+            );
+            if (renew) return new Response(null, { status: 204, headers });
+            const page = url.searchParams.get("next");
+            const path = page === "keys" || page === "error" ? page : "account";
+            headers.set("Location", `${STAGING_WORKERS.enter}/${path}`);
+            return new Response(null, { status: 302, headers });
+        }
+
+        // Serve only generated images. Never forward a team cookie to Media or
+        // serve arbitrary uploads and active document types on the login origin.
+        if (url.pathname.startsWith("/media/")) {
+            const id = url.pathname.slice("/media/".length);
+            if (!imageId.test(id))
+                return new Response(null, { status: 404, headers });
+            const file = await media.fetch(
+                new Request(new URL(`/${id}`, url), { method: request.method }),
+            );
+            const type = file.headers.get("content-type")?.split(";")[0];
+            if (
+                !file.ok ||
+                !type ||
+                !/^image\/(jpeg|png|webp|gif|avif)$/.test(type)
+            ) {
+                await file.body?.cancel();
+                return new Response(null, { status: 404, headers });
+            }
+            headers.set("Content-Type", type);
+            headers.set(
+                "Content-Security-Policy",
+                "default-src 'none'; sandbox",
+            );
+            headers.set("X-Content-Type-Options", "nosniff");
+            return new Response(file.body, { headers });
+        }
+
+        // Only the gate receives the team session. The site serves static files.
+        const asset = await website.fetch(
+            new Request(url, { method: request.method }),
+        );
+        const page = new Response(asset.body, asset);
+        headers.delete("Content-Security-Policy");
+        for (const [name, value] of headers) page.headers.set(name, value);
+        page.headers.delete("Access-Control-Allow-Origin");
+        return page;
     } catch (error) {
         if (error instanceof AuthUnavailableError)
             return new Response(error.message, { status: 503, headers });
@@ -103,9 +188,21 @@ export async function stagingRequest(
 }
 
 export default {
-    fetch(request: Request, env: { POLLINATIONS_AUTH_SESSION_SECRET: string }) {
-        return stagingRequest(request, {
-            sessionSecret: env.POLLINATIONS_AUTH_SESSION_SECRET,
-        });
+    fetch(
+        request: Request,
+        env: {
+            POLLINATIONS_AUTH_SESSION_SECRET: string;
+            WEBSITE: Service;
+            MEDIA: Service;
+        },
+    ) {
+        return stagingRequest(
+            request,
+            {
+                sessionSecret: env.POLLINATIONS_AUTH_SESSION_SECRET,
+            },
+            env.WEBSITE,
+            env.MEDIA,
+        );
     },
 };

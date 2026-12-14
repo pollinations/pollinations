@@ -3,6 +3,13 @@
 export const INVITE_REF_COOKIE = "invite_ref";
 
 export const authAdditionalFields = {
+    session: {
+        googleVerified: {
+            type: "boolean",
+            input: false,
+            defaultValue: false,
+        },
+    },
     user: {
         questPollenRestricted: {
             type: "boolean",

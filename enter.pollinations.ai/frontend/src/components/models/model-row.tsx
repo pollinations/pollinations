@@ -18,6 +18,7 @@ import { freeModelAccess } from "@shared/registry/free-model-limits.ts";
 import { type FC, Fragment } from "react";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
+import { formatModelDuration } from "./formatters.ts";
 import { ModelDescription } from "./model-description.tsx";
 import { CAPABILITY_ICON, ContextIcon, MODALITY_ICON } from "./model-icons.tsx";
 import {
@@ -45,22 +46,6 @@ import {
     useModelPricingSelection,
 } from "./price-badge.tsx";
 import type { ModelPrice } from "./types.ts";
-
-function formatVideoDuration(model: ModelPrice): string | null {
-    if (model.allowedDurations?.length) {
-        const ds = [...model.allowedDurations].sort((a, b) => a - b);
-        if (ds.length === 1) return `${ds[0]}s`;
-        return `${ds[0]}–${ds[ds.length - 1]}s`;
-    }
-    if (model.minDuration != null && model.maxDuration != null) {
-        return model.minDuration === model.maxDuration
-            ? `${model.minDuration}s`
-            : `${model.minDuration}–${model.maxDuration}s`;
-    }
-    if (model.minDuration != null) return `${model.minDuration}s+`;
-    if (model.maxDuration != null) return `≤${model.maxDuration}s`;
-    return null;
-}
 
 // One of the model's facts on the capabilities line: an icon and a value, its
 // meaning on hover like the icons beside it.
@@ -159,7 +144,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
     const showAlpha = isAlpha(model);
     const pricing = useModelPricingSelection(model);
 
-    const videoDuration = formatVideoDuration(model);
+    const duration = formatModelDuration(model);
     const baseModel = model.agent ? model.baseModel : undefined;
     const publisher = model.brandUrl && model.publisher;
     const title = getModelDisplayName(model) || model.name;
@@ -219,11 +204,11 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 label={`Context window: ${model.contextLength.toLocaleString("en")} tokens`}
             />
         ),
-        videoDuration && (
+        duration && (
             <ModelFact
                 Icon={ClockIcon}
-                value={videoDuration}
-                label={`Video length: ${videoDuration}`}
+                value={duration}
+                label={`Duration: ${duration}`}
             />
         ),
         model.perUserRpm != null && (

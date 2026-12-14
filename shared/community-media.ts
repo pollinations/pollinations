@@ -15,6 +15,11 @@ const CommunityVideoUsageSchema = z.object({
     usage: z.object({ duration: z.number().positive().nullish() }).nullish(),
 });
 
+// The longest video the public API accepts (image/params.ts `duration`).
+const MAX_COMMUNITY_VIDEO_SECONDS = 120;
+// Frame counts rarely land on whole seconds: 81 frames at 16 fps is 5.06 s.
+const COMMUNITY_VIDEO_SECONDS_SLACK = 1;
+
 /** Prefer reported seconds; a validated request duration is the fallback. */
 export function communityVideoSeconds(
     body: unknown,
@@ -28,6 +33,14 @@ export function communityVideoSeconds(
         throw UpstreamError.fromProvider(502, {
             message:
                 "Community video endpoint returned invalid usage.duration or no billable duration; report generated seconds in usage.duration or supply a request duration",
+        });
+    }
+    // The endpoint's owner earns from the seconds it reports, so a clip longer
+    // than the caller asked for is never billed.
+    const limit = requestedDuration ?? MAX_COMMUNITY_VIDEO_SECONDS;
+    if (!(duration <= limit + COMMUNITY_VIDEO_SECONDS_SLACK)) {
+        throw UpstreamError.fromProvider(502, {
+            message: `Community video endpoint reported ${duration} seconds in usage.duration, more than the ${limit}-second limit for this request`,
         });
     }
     return duration;

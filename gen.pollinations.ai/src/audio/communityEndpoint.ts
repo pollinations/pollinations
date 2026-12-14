@@ -18,6 +18,7 @@ import {
 import { readResponseText } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -102,6 +103,20 @@ export async function callCommunitySpeechEndpoint(
             ),
         },
     });
+}
+
+const MIN_AUDIO_BYTES_PER_SECOND = 250;
+
+async function audioSeconds(file: Blob): Promise<number> {
+    try {
+        const source = new BlobSource(file);
+        return await new Input({
+            formats: ALL_FORMATS,
+            source,
+        }).computeDuration();
+    } catch {
+        return Number.NaN;
+    }
 }
 
 export type CommunityTranscriptionOptions = {
@@ -201,6 +216,20 @@ export async function callCommunityTranscriptionEndpoint(
             }),
     );
     const transcript = parseCommunityTranscription(text);
+    // The endpoint's owner earns from the seconds it reports, so more than the
+    // upload holds, plus one 30-second whisper window, is never billed. Most
+    // uploads pass the cheap 2 kbit/s size check; quieter compressed audio is
+    // measured, and audio that cannot be measured fails.
+    const fits = (seconds: number) => transcript.duration <= seconds + 30;
+    if (
+        !fits(options.file.size / MIN_AUDIO_BYTES_PER_SECOND) &&
+        !fits(await audioSeconds(options.file))
+    ) {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message: `Community transcription endpoint reported ${transcript.duration} seconds, more than the uploaded audio holds`,
+            requestUrl: new URL(upstreamUrl),
+        });
+    }
     return buildTranscriptionResponse({
         normalized: {
             text: transcript.text,

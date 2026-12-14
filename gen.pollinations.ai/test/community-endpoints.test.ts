@@ -1743,6 +1743,59 @@ describe("community endpoint helpers", () => {
             });
         });
 
+        // "a sprout" is 8 bytes, so up to 1,032 text tokens; 65,536 tokens per
+        // input image; 1024x1024 output is at most 16,384 tokens.
+        it.each([
+            [1032, 0, 16_384, 0, "bills"],
+            [1033, 0, 16_384, 0, "rejects"],
+            [12, 1, 16_384, 0, "rejects"],
+            [12, 0, 16_385, 0, "rejects"],
+            [12, 65_536, 16_384, 1, "bills"],
+            [12, 65_537, 16_384, 1, "rejects"],
+        ])(
+            "text %i, input image %i, output %i tokens with %i input images: %s",
+            async (text, inputImage, output, inputImages, outcome) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async (input) =>
+                        new Request(input).url === TEST_INPUT_IMAGE_URL
+                            ? new Response(new Uint8Array(TEST_PNG_BYTES))
+                            : Response.json({
+                                  data: [{ b64_json: "iVBORw0KGgo=" }],
+                                  usage: {
+                                      input_tokens: text + inputImage,
+                                      output_tokens: output,
+                                      total_tokens: text + inputImage + output,
+                                      input_tokens_details: {
+                                          text_tokens: text,
+                                          image_tokens: inputImage,
+                                      },
+                                  },
+                              }),
+                    ),
+                );
+
+                const call = callCommunityImageEndpoint(
+                    await imageEndpoint("tokens"),
+                    "a sprout",
+                    {
+                        ...imageParams,
+                        image: Array(inputImages).fill(TEST_INPUT_IMAGE_URL),
+                    },
+                    secret,
+                );
+                if (outcome === "bills") {
+                    await expect(call).resolves.toMatchObject({
+                        trackingData: {
+                            usage: { completionImageTokens: output },
+                        },
+                    });
+                } else {
+                    await expect(call).rejects.toMatchObject({ status: 502 });
+                }
+            },
+        );
+
         it("forwards edits as multipart and bills provider image-token usage", async () => {
             const fetchMock = vi.fn(async (input, init) => {
                 const request = new Request(input, init);
@@ -2106,6 +2159,45 @@ describe("community endpoint helpers", () => {
             },
         );
 
+        it.each([
+            [{ duration: 5 }, 6, "bills"],
+            [{ duration: 5 }, 6.5, "rejects"],
+            [{}, 121, "bills"],
+            [{}, 121.5, "rejects"],
+        ])(
+            "requested %j, reported %s seconds: %s",
+            async (params, duration, outcome) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async () =>
+                        Response.json({
+                            data: [{ b64_json: TEST_MP4_BASE64 }],
+                            usage: { duration },
+                        }),
+                    ),
+                );
+
+                const call = callCommunityVideoEndpoint(
+                    await videoEndpoint(),
+                    "a sprout",
+                    params,
+                    secret,
+                );
+                if (outcome === "bills") {
+                    await expect(call).resolves.toMatchObject({
+                        trackingData: {
+                            usage: { completionVideoSeconds: duration },
+                        },
+                    });
+                } else {
+                    await expect(call).rejects.toMatchObject({
+                        status: 502,
+                        message: expect.stringContaining("usage.duration"),
+                    });
+                }
+            },
+        );
+
         it("preserves upstream video failures", async () => {
             vi.stubGlobal(
                 "fetch",
@@ -2278,6 +2370,79 @@ describe("community endpoint helpers", () => {
             await expect(call).rejects.toThrow("response_format=verbose_json");
             await expect(call).rejects.toMatchObject({ status: 502 });
         });
+
+        // 200 seconds of 8-bit mono WAV at 100 Hz: 20,044 bytes, so 0.8 kbit/s.
+        const quietAudio = () => {
+            const bytes = new Uint8Array(44 + 20_000).fill(128);
+            const view = new DataView(bytes.buffer);
+            bytes.set(new TextEncoder().encode("RIFF"), 0);
+            view.setUint32(4, 36 + 20_000, true);
+            bytes.set(new TextEncoder().encode("WAVEfmt "), 8);
+            for (const [offset, value] of [
+                [16, 16],
+                [24, 100],
+                [28, 100],
+            ]) {
+                view.setUint32(offset, value, true);
+            }
+            for (const [offset, value] of [
+                [20, 1],
+                [22, 1],
+                [32, 1],
+                [34, 8],
+            ]) {
+                view.setUint16(offset, value, true);
+            }
+            bytes.set(new TextEncoder().encode("data"), 36);
+            view.setUint32(40, 20_000, true);
+            return bytes;
+        };
+
+        // Each upload may report its audio plus a 30-second window. 4,000
+        // unreadable bytes hold 16 seconds at 2 kbit/s; the quiet WAV is
+        // smaller than 2 kbit/s, so its 200 seconds are measured.
+        it.each([
+            ["4,000-byte", 46, "bills"],
+            ["4,000-byte", 46.5, "rejects"],
+            ["quiet 200-second", 230, "bills"],
+            ["quiet 200-second", 230.5, "rejects"],
+        ])(
+            "%s upload reporting %s seconds: %s",
+            async (upload, seconds, outcome) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async () =>
+                        Response.json({ text: "Hello", usage: { seconds } }),
+                    ),
+                );
+
+                const call = callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    {
+                        file: new File(
+                            [
+                                upload === "4,000-byte"
+                                    ? new Uint8Array(4_000)
+                                    : quietAudio(),
+                            ],
+                            "sample.wav",
+                            { type: "audio/wav" },
+                        ),
+                    },
+                    secret,
+                );
+                if (outcome === "bills") {
+                    const response = await call;
+                    expect(
+                        response.headers.get(
+                            USAGE_TYPE_HEADERS.promptAudioSeconds,
+                        ),
+                    ).toBe(String(seconds));
+                } else {
+                    await expect(call).rejects.toMatchObject({ status: 502 });
+                }
+            },
+        );
 
         it("fails rather than billing zero when the upstream reports no duration", async () => {
             vi.stubGlobal(

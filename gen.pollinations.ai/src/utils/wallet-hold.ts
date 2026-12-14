@@ -33,6 +33,9 @@ const BYTES_PER_TOKEN = 4;
 // Answer size assumed when a request sets no limit. Nothing is sent upstream,
 // so a longer answer overruns its hold, up to the model's own maximum.
 export const ASSUMED_OUTPUT_TOKENS = 16_384;
+// Share of a request's own answer limit set aside. Most answers stop far short
+// of it, so a longer one overruns its hold, up to the limit it asked for.
+export const HELD_SHARE_OF_OUTPUT_LIMIT = 0.25;
 // An attached image bills a bounded number of tokens whatever its file size.
 const IMAGE_TOKENS = 4096;
 // Set aside for a request whose cost is not known before it runs, or all
@@ -185,7 +188,7 @@ export function textAttemptCost(
           )
         : 0;
     const outputTokens = Math.min(
-        requested || ASSUMED_OUTPUT_TOKENS,
+        requested * HELD_SHARE_OF_OUTPUT_LIMIT || ASSUMED_OUTPUT_TOKENS,
         positiveInteger(definition.maxCompletionTokens) ??
             Number.POSITIVE_INFINITY,
         window,

@@ -56,6 +56,7 @@ export const economicsRoutes = new Hono<Env>()
             );
         const upstream = await fetch(url.toString(), {
             headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(15_000),
         });
         return c.newResponse(upstream.body, {
             status: (upstream.ok ? upstream.status : 502) as StatusCode,

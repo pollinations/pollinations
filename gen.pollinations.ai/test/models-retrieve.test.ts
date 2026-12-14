@@ -909,7 +909,17 @@ test("lists and retrieves the same image output format contracts", async () => {
 });
 
 test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const kling = ["16:9", "9:16", "1:1"];
     const expected = [
+        ["kwaivgi/kling-v3.0-std", { aspect_ratios: kling }],
+        ["kwaivgi/kling-v3.0-pro", { aspect_ratios: kling }],
+        [
+            "kwaivgi/kling-v4.0-flash",
+            { aspect_ratios: [...kling, "4:3", "3:4", "21:9"] },
+        ],
+        ["prunaai/p-video-2-pro-replace", { aspect_ratios: [] }],
+        ["prunaai/p-video-2-pro-lipsync", { aspect_ratios: [] }],
+        ["prunaai/p-video-upscale", { aspect_ratios: [] }],
         ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
         ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
         ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],

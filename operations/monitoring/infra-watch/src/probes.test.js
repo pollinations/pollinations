@@ -20,7 +20,7 @@ test("failures back off across restarts, cap below seven days, and fallback succ
     let now = Date.parse("2026-09-21T00:00:00Z");
     let previous;
     assert.equal(nextProbeAt(previous), 0);
-    for (const hours of [8, 16, 32, 64, 128, 144, 144, 144]) {
+    for (const hours of [24, 48, 96, 144, 144]) {
         previous = JSON.parse(
             JSON.stringify(
                 recordProbe(previous, {
@@ -41,7 +41,7 @@ test("failures back off across restarts, cap below seven days, and fallback succ
         operation: "edit",
     });
     assert.equal(previous.failures, 0);
-    assert.equal(nextProbeAt(previous), now + 4 * HOUR);
+    assert.equal(nextProbeAt(previous), now + 12 * HOUR);
     assert.equal(previous.operation, "edit");
     for (const status of [402, "ERR", "INVALID"]) {
         previous = recordProbe(previous, {
@@ -51,11 +51,11 @@ test("failures back off across restarts, cap below seven days, and fallback succ
             operation: "edit",
         });
         assert.equal(previous.failures, 0);
-        assert.equal(nextProbeAt(previous), now + 4 * HOUR);
+        assert.equal(nextProbeAt(previous), now + 12 * HOUR);
     }
     // A broken stream is a failure, like a 5xx.
     previous = recordProbe(previous, { timestamp: now, status: "PROTOCOL" });
-    assert.equal(nextProbeAt(previous), now + 8 * HOUR);
+    assert.equal(nextProbeAt(previous), now + 24 * HOUR);
 });
 
 const text = (name, health, extra) => ({
@@ -90,6 +90,7 @@ test("probes community text and image proxies at 80% health or less, without rea
         // No sample: busy with real traffic, so not due.
         { ...text("community/o/unsampled"), health: { success_rate: null } },
         text("community/o/backoff", 10),
+        text("community/o/recent", 10),
         // Healthy in the catalog, failing in the last 4 hours.
         text("community/o/slipping", 92),
         text("community/o/edge", 95),
@@ -125,8 +126,10 @@ test("probes community text and image proxies at 80% health or less, without rea
         { ...traffic("community/o/quiet", 10), is_rollup: 0 },
     ];
     const schedule = {
-        "community/o/backoff": { lastAt: now - 7 * HOUR, failures: 1 },
-        "community/o/weak": { lastAt: now - 4 * HOUR, failures: 0 },
+        "community/o/backoff": { lastAt: now - 23 * HOUR, failures: 1 },
+        "community/o/weak": { lastAt: now - 12 * HOUR, failures: 0 },
+        // Probed 4 hours ago: not due again until 12 hours have passed.
+        "community/o/recent": { lastAt: now - 4 * HOUR, failures: 0 },
     };
     assert.deepEqual(
         dueProbes(catalog, rows, schedule, now).map((m) => m.name),

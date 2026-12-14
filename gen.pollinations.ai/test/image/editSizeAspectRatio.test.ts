@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { resolveEditDimensionsForImage } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
-function pngDataUri(width: number, height: number): string {
-    const bytes = new Uint8Array(33);
+function pngDataUri(width: number, height: number, size = 33): string {
+    const bytes = new Uint8Array(size);
     bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
     bytes.set([0, 0, 0, 13, 73, 72, 68, 82], 8);
     const view = new DataView(bytes.buffer);
@@ -71,6 +71,39 @@ describe("image edit dimensions", () => {
             expect(resolved.dimensionsExplicit).toBe(false);
         },
     );
+
+    it("reads the size of an inline image from its first bytes", async () => {
+        // Over the 20 MiB image limit, so decoding it whole would fail.
+        const large = pngDataUri(800, 1200, 21 * 1024 * 1024);
+        // MIME-style base64 wraps every 76 characters.
+        const [header, data] = large.split(",");
+        const wrapped = `${header},${data.slice(0, 400_000).replace(/.{76}/g, "$&\n")}`;
+        for (const image of [large, wrapped]) {
+            const resolved = await resolveEditDimensionsForImage(
+                makeParams({ image: [image] }),
+            );
+            expect(resolved).toMatchObject({ width: 688, height: 1024 });
+        }
+    });
+
+    it("reads the whole image when metadata hides the size from the probe", async () => {
+        // Five 60,000-byte comment segments push the JPEG frame header past
+        // the probe's prefix.
+        const comment = new Uint8Array(60_004);
+        comment.set([0xff, 0xfe, 0xea, 0x62]);
+        const frame = [0xff, 0xc0, 0, 17, 8, 0x02, 0x1c, 0x06, 0x00, 3];
+        const jpeg = Buffer.concat([
+            Buffer.from([0xff, 0xd8]),
+            ...Array(5).fill(comment),
+            Buffer.from([...frame, ...new Array(12).fill(0)]),
+        ]);
+        const resolved = await resolveEditDimensionsForImage(
+            makeParams({
+                image: [`data:image/jpeg;base64,${jpeg.toString("base64")}`],
+            }),
+        );
+        expect(resolved).toMatchObject({ width: 1024, height: 368 });
+    });
 
     it("leaves an explicit size unchanged", async () => {
         const params = makeParams({

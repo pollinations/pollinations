@@ -105,20 +105,37 @@ describe("video frame capabilities", () => {
         expect(parse("black-forest-labs/flux-3-max").success).toBe(false);
     });
 
-    // The ratios each model accepted before the registry held these lists:
-    // params.ts checks for MiniMax and Gemini Omni, adapter checks for the
-    // rest. Every other model accepts all ratios except 2:1.
-    const H3_MAX = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+    it.each([
+        "kwaivgi/kling-v3.0-std",
+        "kwaivgi/kling-v3.0-pro",
+        "kwaivgi/kling-v3.0-pro:azure",
+        "kwaivgi/kling-v4.0-flash",
+    ])("%s keeps accepting ignored ratios with a start frame", (model) => {
+        for (const aspectRatio of ASPECT_RATIOS) {
+            const result = ImageParamsSchema.safeParse({
+                model,
+                image: ["https://example.com/start.png"],
+                aspectRatio,
+            });
+            expect(result.success, aspectRatio).toBe(aspectRatio !== "2:1");
+        }
+    });
+
+    // The ratios accepted without a start frame before the registry held these lists.
+    const WIDESCREEN = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
     const RECRAFT = ["1:1", "4:3", "3:4", "16:9", "9:16", "adaptive"];
     it.each([
+        ["kwaivgi/kling-v3.0-std", ["16:9", "9:16", "1:1"]],
+        ["kwaivgi/kling-v3.0-pro", ["16:9", "9:16", "1:1"]],
+        ["kwaivgi/kling-v4.0-flash", WIDESCREEN],
+        ["prunaai/p-video-2-pro-replace", []],
+        ["prunaai/p-video-2-pro-lipsync", []],
+        ["prunaai/p-video-upscale", []],
         ["minimax/minimax-h3", ["16:9"]],
-        ["minimax/minimax-h3-max", H3_MAX],
-        ["minimax/minimax-h3-max-turbo", H3_MAX],
+        ["minimax/minimax-h3-max", WIDESCREEN],
+        ["minimax/minimax-h3-max-turbo", WIDESCREEN],
         ["google/gemini-omni-1.2-flash", ["16:9", "9:16"]],
-        [
-            "black-forest-labs/flux-3-max",
-            ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
-        ],
+        ["black-forest-labs/flux-3-max", WIDESCREEN],
         [
             "black-forest-labs/flux-3.1-video",
             ["21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"],

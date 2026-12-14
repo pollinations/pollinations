@@ -81,3 +81,98 @@ it("falls back to writeText when ClipboardItem is unavailable", async () => {
     await act(async () => click());
     expect(writeText).toHaveBeenCalledExactlyOnceWith("Fetched docs");
 });
+
+it("falls back to writeText when the browser rejects a promised clipboard representation", async () => {
+    class TestClipboardItem {
+        constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal("ClipboardItem", TestClipboardItem);
+    const write = vi.fn(async () => {
+        throw new DOMException(
+            "Unsupported representation",
+            "NotSupportedError",
+        );
+    });
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { write, writeText } });
+    const onCopied = vi.fn();
+    const onCopyError = vi.fn();
+    const click = await render({
+        value: async () => "Fetched docs",
+        onCopied,
+        onCopyError,
+    });
+
+    await act(async () => click());
+
+    expect(write).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Fetched docs");
+    expect(onCopied).toHaveBeenCalledOnce();
+    expect(onCopyError).not.toHaveBeenCalled();
+});
+
+it.each(["constructor", "write"] as const)(
+    "handles synchronous %s failure followed by an asynchronous fetch rejection",
+    async (failure) => {
+        const unsupported = new TypeError("Unsupported clipboard item");
+        class TestClipboardItem {
+            constructor() {
+                if (failure === "constructor") throw unsupported;
+            }
+        }
+        vi.stubGlobal("ClipboardItem", TestClipboardItem);
+        const write = vi.fn(() => {
+            throw unsupported;
+        });
+        const writeText = vi.fn(async () => {});
+        vi.stubGlobal("navigator", { clipboard: { write, writeText } });
+        const fetchError = new Error("Could not fetch docs");
+        let reject!: (error: Error) => void;
+        const pending = new Promise<string>((_resolve, fail) => {
+            reject = fail;
+        });
+        const onCopied = vi.fn();
+        const onCopyError = vi.fn();
+        const click = await render({
+            value: () => pending,
+            onCopied,
+            onCopyError,
+        });
+
+        await act(async () => {
+            const copied = click();
+            reject(fetchError);
+            await copied;
+        });
+
+        expect(writeText).not.toHaveBeenCalled();
+        expect(onCopied).not.toHaveBeenCalled();
+        expect(onCopyError).toHaveBeenCalledExactlyOnceWith(fetchError);
+    },
+);
+
+it("reports failure if both clipboard write methods reject", async () => {
+    class TestClipboardItem {}
+    vi.stubGlobal("ClipboardItem", TestClipboardItem);
+    const denied = new DOMException("Permission denied", "NotAllowedError");
+    const write = vi.fn(async () => {
+        throw new TypeError("Unsupported representation");
+    });
+    const writeText = vi.fn(async () => {
+        throw denied;
+    });
+    vi.stubGlobal("navigator", { clipboard: { write, writeText } });
+    const onCopied = vi.fn();
+    const onCopyError = vi.fn();
+    const click = await render({
+        value: async () => "Fetched docs",
+        onCopied,
+        onCopyError,
+    });
+
+    await act(async () => click());
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Fetched docs");
+    expect(onCopied).not.toHaveBeenCalled();
+    expect(onCopyError).toHaveBeenCalledExactlyOnceWith(denied);
+});

@@ -108,12 +108,22 @@ export function CopyButton({
                 const blob = text.then(
                     (content) => new Blob([content], { type: "text/plain" }),
                 );
-                await Promise.all([
-                    blob,
-                    clipboard.write([
-                        new ClipboardItem({ "text/plain": blob }),
-                    ]),
-                ]);
+                // Observe rejection even if constructing or writing the item
+                // throws before Promise.all can attach its handlers.
+                void blob.catch(() => {});
+                try {
+                    await Promise.all([
+                        blob,
+                        clipboard.write([
+                            new ClipboardItem({ "text/plain": blob }),
+                        ]),
+                    ]);
+                } catch {
+                    // Some browsers expose write but reject a promised
+                    // representation. Try text when the payload is available;
+                    // the browser still decides whether to allow the write.
+                    await clipboard.writeText(await text);
+                }
             } else {
                 await clipboard.writeText(await text);
             }

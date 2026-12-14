@@ -153,6 +153,38 @@ describe("downloadUserImage", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
+    it("keeps a stored upload's storage failures retryable", async () => {
+        const imageUrl = `https://media.pollinations.ai/i_${"a".repeat(64)}`;
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+        fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+        const missing = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(missing).toMatchObject({ status: 400 });
+        // A storage failure is not the caller's error: it stays retryable.
+        fetchMock.mockResolvedValueOnce(new Response("", { status: 500 }));
+        const failed = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(failed).toMatchObject({ status: 502 });
+        // The connection drops after the headers, or before them.
+        fetchMock.mockResolvedValueOnce(
+            new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new Uint8Array([137, 80, 78, 71]));
+                        controller.error(
+                            new TypeError("Network connection lost"),
+                        );
+                    },
+                }),
+            ),
+        );
+        const cut = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(cut).toMatchObject({ status: 502 });
+        fetchMock.mockRejectedValueOnce(
+            new TypeError("Network connection lost"),
+        );
+        const unreachable = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(unreachable).toMatchObject({ status: 502 });
+    });
+
     it("stops reading an image that streams past the size cap", async () => {
         // Never completes: the cap has to end this, not the end of the body.
         const endless = new ReadableStream({

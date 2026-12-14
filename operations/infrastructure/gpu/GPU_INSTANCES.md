@@ -541,8 +541,18 @@ balances requests across them.
 | zimage-vast-01 | 52731560 | 53578 / Florida, US | 0.998059 at qualification | $0.540889/hr | ACTIVE — production |
 
 The active Vast worker costs `$0.540889/hr`, or **$389.44 per 30-day month** in
-Vast credits. Requests beyond its three admitted generation slots receive 503
-and spill to the hidden Fal fallback.
+Vast credits. Production `zimage-vast-01` (`52731560`) currently runs the
+512×512 + 2x SPAN pipeline with `QUEUE_LIMIT=3` in `.env.zimage`, shedding
+requests beyond three admitted slots with `503` to the hidden Fal fallback.
+
+Config D (768×768 max generation, 6-step `res_2m` + `bong_tangent`, Lanczos
+upscale, and `QUEUE_LIMIT=5` without SPAN) is **pending rollout**: update
+`zimage/server.py`, `dimensions.py`, `schedule.py`, `scheduler.py`, and
+`QUEUE_LIMIT=5` in `.env.zimage`, then confirm five concurrent admissions, a
+prompt `503` on the sixth, and `models/status` spillover before changing this
+note. On an isolated RTX 5090 canary, Config D averaged **1.27s** per
+1024×1024 JPEG (vs **0.98s** current prod), peaked at **22.60 GB** VRAM (vs
+**20.77 GB**), and sustained **47.4 RPM** across 25 consecutive images.
 
 **Replacement validation (2026-09-26):**
 

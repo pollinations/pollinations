@@ -16,7 +16,7 @@ Models may require specific checks. Required checks are listed as `required_safe
 | `sexual`, `violence` (one charge for either or both) | $0.00015 |
 | `shield` | $0.00015 |
 
-A 2,000-character prompt checked for everything costs about $0.0008. The fee applies even when a check blocks the request. An identical prompt checked again reuses the earlier result for free, and checks the platform runs on its own stay free. The Safety tab of the [model list](https://enter.pollinations.ai/models) will show these prices.
+A 2,000-character prompt checked for everything costs about $0.0008. The fee applies even when a check blocks the request. Checks the platform runs on its own stay free. The Safety tab of the [model list](https://enter.pollinations.ai/models) will show these prices.
 
 Use `safe` as a query parameter or JSON body field, or send the same value in the `Pollinations-Safe` header.
 

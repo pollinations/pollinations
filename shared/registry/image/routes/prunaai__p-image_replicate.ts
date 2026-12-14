@@ -5,6 +5,6 @@ export const parent = "prunaai/p-image";
 export const order = 0;
 
 export default {
-            provider: "replicate",
-            addedDate: new Date("2026-10-24").getTime(),
-        } satisfies FallbackDefinition;
+    provider: "replicate",
+    addedDate: new Date("2026-10-24").getTime(),
+} satisfies FallbackDefinition;

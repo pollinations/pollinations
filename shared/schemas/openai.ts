@@ -2,11 +2,11 @@
 
 import { z } from "zod";
 import { MODEL_CATEGORIES } from "../registry/model-constants.ts";
+import { ModelInfoSchema } from "../registry/model-info.ts";
 import {
     AGENT_FIELD_DESCRIPTIONS,
     ModelHealthSchema,
 } from "../registry/model-metadata.ts";
-import { ModelInfoSchema } from "../registry/model-info.ts";
 import {
     AUDIO_VOICES,
     DEFAULT_TEXT_MODEL,

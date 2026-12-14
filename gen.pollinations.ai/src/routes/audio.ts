@@ -7,15 +7,15 @@ import {
 } from "@shared/error.ts";
 import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
-    AUDIO_SERVICES,
-    type AudioModelName,
-} from "@shared/registry/audio/index.ts";
-import {
     AUDIO_VOICES,
     GEMINI_TTS_VOICES,
     MAI_VOICE_21_VOICES,
     resolveElevenLabsVoiceId,
 } from "@shared/registry/audio/constants.ts";
+import {
+    AUDIO_SERVICES,
+    type AudioModelName,
+} from "@shared/registry/audio/index.ts";
 import {
     durationError,
     type ModelDefinition,

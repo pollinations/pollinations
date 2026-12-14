@@ -5,5 +5,5 @@ export const parent = "lightricks/ltx-2.5-pro";
 export const order = 0;
 
 export default {
-            provider: "azure",
-        } satisfies FallbackDefinition;
+    provider: "azure",
+} satisfies FallbackDefinition;

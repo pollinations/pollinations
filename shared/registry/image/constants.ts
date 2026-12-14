@@ -67,12 +67,13 @@ export const RECRAFT_FAL_ASPECT_RATIOS = [
     "adaptive",
 ] as const;
 
-export const GPT_IMAGE_26_GIF: NonNullable<ModelDefinition["outputFormats"]>[string] =
-    {
-        mode: "selectable",
-        input_modalities: ["text"],
-        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
-    };
+export const GPT_IMAGE_26_GIF: NonNullable<
+    ModelDefinition["outputFormats"]
+>[string] = {
+    mode: "selectable",
+    input_modalities: ["text"],
+    frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+};
 
 export const GPT_IMAGE_26_BILLING: BillingRules = {
     adjustments: [

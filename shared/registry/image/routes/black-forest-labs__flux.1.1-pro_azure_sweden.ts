@@ -5,5 +5,5 @@ export const parent = "black-forest-labs/flux.1.1-pro";
 export const order = 0;
 
 export default {
-            provider: "azure",
-        } satisfies FallbackDefinition;
+    provider: "azure",
+} satisfies FallbackDefinition;

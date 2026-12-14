@@ -5,9 +5,9 @@ export const parent = "x-ai/grok-imagine-video";
 export const order = 0;
 
 export default {
-            provider: "fal",
-            cost: {
-                promptImageTokens: 0.002,
-                completionVideoSeconds: 0.07,
-            },
-        } satisfies FallbackDefinition;
+    provider: "fal",
+    cost: {
+        promptImageTokens: 0.002,
+        completionVideoSeconds: 0.07,
+    },
+} satisfies FallbackDefinition;

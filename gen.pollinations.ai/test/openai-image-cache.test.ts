@@ -120,6 +120,121 @@ describe("OpenAI image cache", () => {
             false,
         );
     });
+    function b64App(
+        prompt: string,
+        image: () => Response,
+        tracked: Response[] = [],
+    ) {
+        return new Hono<Env>()
+            .use("*", async (c, next) => {
+                c.set("track", {
+                    overrideResponseTracking: (r: Response) => tracked.push(r),
+                } as never);
+                c.set("model", {
+                    requested: "flux",
+                    resolved: "flux",
+                    definition: {} as never,
+                });
+                c.req.addValidatedData("json", {
+                    prompt,
+                    response_format: "b64_json",
+                });
+                await next();
+            })
+            .post("/v1/images/generations", formatOpenAIImageResponse, image);
+    }
+
+    it.each([0, 1, 2, 3, 4, 1000, 1001])(
+        "streams a %i-byte image as the same b64_json JSON",
+        async (size) => {
+            const bytes = Uint8Array.from({ length: size }, (_, i) => i * 7);
+            // Uneven chunks put 3-byte group boundaries mid-chunk.
+            const chunks = [1, 2, 5, 7, 11];
+            const prompt = 'a "quoted" prompt \\ with ünïcode';
+            const app = b64App(
+                prompt,
+                () =>
+                    new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                let offset = 0;
+                                for (let i = 0; offset < size; i++) {
+                                    const end =
+                                        offset + chunks[i % chunks.length];
+                                    controller.enqueue(
+                                        bytes.slice(offset, end),
+                                    );
+                                    offset = end;
+                                }
+                                controller.close();
+                            },
+                        }),
+                        { headers: { "content-type": "image/jpeg" } },
+                    ),
+            );
+            const response = await app.request("/v1/images/generations", {
+                method: "POST",
+            });
+            expect(response.headers.get("content-type")).toBe(
+                "application/json",
+            );
+            const text = await response.text();
+            const parsed = JSON.parse(text);
+            expect(text).toBe(
+                JSON.stringify({
+                    created: parsed.created,
+                    data: [
+                        {
+                            b64_json: Buffer.from(bytes).toString("base64"),
+                            media_type: "image/jpeg",
+                            revised_prompt: prompt,
+                        },
+                    ],
+                    usage: parsed.usage,
+                }),
+            );
+        },
+    );
+
+    it("starts sending b64_json before the whole image has arrived", async () => {
+        let source!: ReadableStreamDefaultController<Uint8Array>;
+        const tracked: Response[] = [];
+        const app = b64App(
+            "a circle",
+            () =>
+                new Response(
+                    new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            source = controller;
+                            controller.enqueue(new Uint8Array([1, 2, 3]));
+                        },
+                    }),
+                    { headers: { "content-type": "image/png" } },
+                ),
+            tracked,
+        );
+        // A buffering formatter would wait here for an image that never ends.
+        const response = await app.request("/v1/images/generations", {
+            method: "POST",
+        });
+        const reader = (
+            response.body as ReadableStream<Uint8Array>
+        ).getReader();
+        const decoder = new TextDecoder();
+        let text = "";
+        while (!text.includes("AQID"))
+            text += decoder.decode((await reader.read()).value);
+        source.enqueue(new Uint8Array([4]));
+        source.close();
+        for (let r = await reader.read(); !r.done; r = await reader.read())
+            text += decoder.decode(r.value);
+        expect(JSON.parse(text).data[0].b64_json).toBe("AQIDBA==");
+        // Tracking gets the image headers without a body to clone.
+        expect(tracked).toHaveLength(1);
+        expect(tracked[0].body).toBeNull();
+        expect(tracked[0].headers.get("content-type")).toBe("image/png");
+    });
+
     it.each(["json", "multipart"])(
         "rejects an invalid %s edit response format",
         async (encoding) => {

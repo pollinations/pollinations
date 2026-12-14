@@ -15,11 +15,20 @@ import { logger } from "@/middleware/logger.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
 import { isTextResultHeader } from "@/utils/text-cache.ts";
 
-async function drainResponse(response: Response): Promise<void> {
+async function drainResponse(response: Response, prefixLength = 0) {
     const reader = response.body?.getReader();
-    if (!reader) return;
-    while (!(await reader.read()).done) {
-        // Draining completes the existing cache transform/clone.
+    if (!reader) return new Uint8Array(0);
+    const prefix = new Uint8Array(prefixLength);
+    let size = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        // A copy, so a small error body does not keep the whole prefix alive.
+        if (done) return prefix.slice(0, size);
+        if (size < prefixLength) {
+            const chunk = value.subarray(0, prefixLength - size);
+            prefix.set(chunk, size);
+            size += chunk.length;
+        }
     }
 }
 
@@ -31,9 +40,7 @@ async function captureError(
     response: Response,
     chatMessage: string | undefined,
 ): Promise<GenerationErrorSnapshot> {
-    const body = new Uint8Array(
-        (await response.arrayBuffer()).slice(0, ERROR_BODY_BYTES),
-    );
+    const body = await drainResponse(response, ERROR_BODY_BYTES);
     return {
         httpStatus: response.status,
         headers: [...response.headers.entries()].filter(([name]) => {

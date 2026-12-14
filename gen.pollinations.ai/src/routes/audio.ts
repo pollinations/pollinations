@@ -2005,7 +2005,7 @@ export async function generateSoundEffect(opts: {
             await fetch(data.audio.url),
             data.audio.url,
         );
-        return new Response(await audio.arrayBuffer(), {
+        return new Response(audio.body, {
             headers: {
                 "Content-Type": "audio/mpeg",
                 ...buildUsageHeaders(
@@ -2032,19 +2032,12 @@ export async function generateSoundEffect(opts: {
         modelName === "elevenlabs/eleven-text-to-sound-v3"
             ? Number(body.duration_seconds ?? 5)
             : getElevenLabsMeteredInputSeconds(response, log);
-    const audioBuffer = await response.arrayBuffer();
-
     const usageHeaders = buildUsageHeaders(
         modelName,
         createCompletionAudioSecondsUsage(meteredSeconds),
     );
 
-    log.info("Sound effect success: {bytes} bytes, {duration}s metered", {
-        bytes: audioBuffer.byteLength,
-        duration: meteredSeconds,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(response.body, {
         status: 200,
         headers: { "Content-Type": contentType, ...usageHeaders },
     });
@@ -2482,7 +2475,6 @@ export async function generateQwenTts(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await audioResponse.arrayBuffer();
 
     const usageHeaders = {
         ...buildUsageHeaders(
@@ -2492,12 +2484,7 @@ export async function generateQwenTts(opts: {
         "x-tts-voice": qwenVoice,
     };
 
-    log.info("Qwen TTS success: {bytes} bytes, {chars} chars", {
-        bytes: audioBuffer.byteLength,
-        chars: data.usage?.characters ?? text.length,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(audioResponse.body, {
         status: 200,
         headers: { "Content-Type": "audio/wav", ...usageHeaders },
     });
@@ -3298,7 +3285,7 @@ const STABLE_AUDIO_3_LARGE_A2A_ENDPOINT =
 const STABILITY_RESULTS_ENDPOINT = "https://api.stability.ai/v2beta/results";
 
 // fal returns the generated file as a URL (or {url}) on a fal.media CDN, not
-// inline bytes — we fetch it and stream the bytes back to the caller.
+// inline bytes — we fetch it and stream the bytes into Media.
 type FalAudioOutput = {
     audio?: string | { url?: string; content_type?: string };
     seed?: number;
@@ -3388,7 +3375,6 @@ export async function generateStableAudio3Medium(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await fileResponse.arrayBuffer();
     // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
     // application/octet-stream — only trust the header when it's a real audio/*
     // type, otherwise label it audio/mpeg so clients play it correctly.
@@ -3408,11 +3394,7 @@ export async function generateStableAudio3Medium(opts: {
         },
     );
 
-    log.info("Stable Audio 3 Medium success: {bytes} bytes", {
-        bytes: audioBuffer.byteLength,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(fileResponse.body, {
         status: 200,
         headers: {
             "Content-Type": contentType,
@@ -3552,16 +3534,11 @@ export async function generateStableAudio3Large(opts: {
             continue;
         }
 
-        const audioBuffer = await pollResponse.arrayBuffer();
         const usageHeaders = buildUsageHeaders("stability-ai/stable-audio-3", {
             completionAudioTokens: 1,
         });
 
-        log.info("Stable Audio 3 Large success: {bytes} bytes", {
-            bytes: audioBuffer.byteLength,
-        });
-
-        return new Response(audioBuffer, {
+        return new Response(pollResponse.body, {
             status: 200,
             headers: {
                 "Content-Type":

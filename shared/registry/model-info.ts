@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { freeModelRpm } from "./free-model-limits.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
@@ -21,6 +22,7 @@ import {
     type ModelName,
     PRICE_UNITS,
     type PriceDefinition,
+    sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
 } from "./registry";
 
@@ -336,7 +338,9 @@ export function modelInfoFromDefinition(
         community: options.community ?? false,
         agent: options.agent || undefined,
         verified: options.verified || undefined,
-        per_user_rpm: service.perUserRpm,
+        per_user_rpm: sharesFreeModelLimits(service, options.agent)
+            ? freeModelRpm(service.perUserRpm)
+            : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:
             service.costVariants && service.costVariantMetadata

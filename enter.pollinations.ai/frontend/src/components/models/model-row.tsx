@@ -14,6 +14,7 @@ import {
 } from "@pollinations/ui/gen";
 import { isNewModel } from "@shared/model-recency.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import { freeModelAccess } from "@shared/registry/free-model-limits.ts";
 import { type FC, Fragment } from "react";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
@@ -31,7 +32,6 @@ import {
     isPaidOnly,
 } from "./model-info.ts";
 import {
-    type BalanceAccess,
     BalanceAccessChip,
     ModelHealthIndicator,
     ModelRateValue,
@@ -92,18 +92,12 @@ export const PerPollenEstimate: FC<{
     const isUnavailable = value === "—";
     const requestLabel = value === "1" ? "request" : "requests";
     const tooltipLabel = isFree
-        ? "This model is free to use."
+        ? freeModelAccess(isPaidOnly(model))
         : isUnavailable
           ? "Usage data from the last 7 days is unavailable, so this estimate cannot be calculated."
           : `About ${value} ${requestLabel} per $1. Estimated from the median observed cost over the last 7 days.`;
     const tooltip = isFree ? (
-        <span>
-            This model is{" "}
-            <strong className="font-semibold text-theme-text-strong">
-                free
-            </strong>{" "}
-            to use.
-        </span>
+        tooltipLabel
     ) : isUnavailable ? (
         <span>
             <strong className="font-semibold text-theme-text-strong">
@@ -163,11 +157,6 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
     const showNew = isNewModel(model.addedDate);
     const showPaidOnly = isPaidOnly(model);
     const showAlpha = isAlpha(model);
-    const balanceAccess: BalanceAccess = model.free
-        ? "free"
-        : showPaidOnly
-          ? "paid"
-          : "quest";
     const pricing = useModelPricingSelection(model);
 
     const videoDuration = formatVideoDuration(model);
@@ -238,7 +227,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             />
         ),
         model.perUserRpm != null && (
-            <PerUserRateLimit value={model.perUserRpm} />
+            <PerUserRateLimit value={model.perUserRpm} shared={model.free} />
         ),
     ].filter(Boolean);
 
@@ -261,7 +250,12 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                     pricing={pricing}
                     className="w-full"
                     align="left"
-                    requestBadge={<BalanceAccessChip access={balanceAccess} />}
+                    requestBadge={
+                        <BalanceAccessChip
+                            access={showPaidOnly ? "paid" : "quest"}
+                            freeModel={model.free}
+                        />
+                    }
                     hasTools={pollinationsTools}
                     requestEstimate={
                         !model.agent && (

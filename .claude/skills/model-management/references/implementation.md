@@ -78,7 +78,9 @@ Check the [website’s Playground overrides](../../../../pollinations.ai/src/dat
 - Canonicalize all stale stored aliases found by the same registry-wide audit in
   one D1 migration PR. Replace old IDs, preserve unrelated fields and array
   order, deduplicate old/new pairs, prove idempotence, and verify all
-  audited old-ID counts are zero after deployment.
+  audited old-ID counts are zero using Tinybird snapshots whose `synced_at`
+  follows deployment. If a field is missing or stale, report the gap under
+  [Production D1 Query Safety](../../../../AGENTS.md#production-d1-query-safety-critical).
 - Keep every migration statement within D1's per-query CPU limit: one statement
   per alias, and prefilter with `instr()` inside `CASE` so JSON functions never
   run on non-matching rows. A single whole-table JSON scan fails with error

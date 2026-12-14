@@ -147,6 +147,12 @@ export const wikidataTools = [
                 origin: "*",
             }).toString();
             const data = await fetchJson(url, "Wikidata search");
+            // Wikidata answers HTTP 200 with an error body, for example for an
+            // unknown language code.
+            if (data.error)
+                throw new Error(
+                    data.error.info ?? "Wikidata rejected the search.",
+                );
             return {
                 query,
                 language,

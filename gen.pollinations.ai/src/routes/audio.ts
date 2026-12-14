@@ -26,7 +26,10 @@ import {
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
-import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+import {
+    fetchUserMedia,
+    validateUserMediaUrl,
+} from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
     mediaResponseHeaders,
@@ -274,7 +277,7 @@ async function fetchReferenceAudio(referenceAudioUrl: string): Promise<File> {
 
     let response: Response;
     try {
-        response = await fetch(url, {
+        response = await fetchUserMedia(url, {
             headers: { "User-Agent": "Pollinations/1.0" },
             signal: AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
         });

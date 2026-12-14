@@ -2,7 +2,10 @@ import type { ImageInputErrorCode } from "@shared/error.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
-import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+import {
+    fetchUserMedia,
+    validateUserMediaUrl,
+} from "@shared/user-media-url.ts";
 
 /**
  * A user-supplied image we could not use.
@@ -90,11 +93,11 @@ export type FetchUserImageOptions = {
     /** Bytes still available for this image. Defaults to the per-image cap. */
     maxBytes?: number;
     /**
-     * `"manual"` refuses redirects outright. A redirect is followed to a host
-     * the URL guard never saw, so the strict paths decline rather than
-     * re-validate a moving target.
+     * `"manual"` refuses redirects outright. Otherwise up to three redirects
+     * are followed, each target checked by the same URL guard; any other
+     * redirect is refused.
      */
-    redirect?: RequestRedirect;
+    redirect?: "manual";
     signal?: AbortSignal;
 };
 
@@ -194,11 +197,14 @@ export async function fetchUserImage(
 
     let response: Response;
     try {
-        response = await fetch(url, {
-            ...(redirect && { redirect }),
-            headers: { "User-Agent": "Pollinations/1.0" },
-            ...(signal && { signal }),
-        });
+        response = await fetchUserMedia(
+            url,
+            {
+                headers: { "User-Agent": "Pollinations/1.0" },
+                ...(signal && { signal }),
+            },
+            redirect === "manual" ? 0 : undefined,
+        );
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
@@ -209,11 +215,7 @@ export async function fetchUserImage(
         );
     }
 
-    if (
-        redirect === "manual" &&
-        response.status >= 300 &&
-        response.status < 400
-    ) {
+    if (response.status >= 300 && response.status < 400) {
         throw new UserImageError(
             `Media URL ${imageUrl} redirects. Please provide a direct public URL.`,
             "invalid_image_url",

@@ -30,10 +30,13 @@ function isBlockedUserMediaHost(hostname: string): boolean {
  * Apply the same URL policy to every user-supplied media fetch: HTTP(S) only,
  * with credentialed hosts, loopback names, and literal IP addresses refused.
  */
-export function validateUserMediaUrl(value: string): UserMediaUrlValidation {
+export function validateUserMediaUrl(
+    value: string,
+    base?: URL,
+): UserMediaUrlValidation {
     let url: URL;
     try {
-        url = new URL(value);
+        url = new URL(value, base);
     } catch {
         return { ok: false, reason: "invalid" };
     }
@@ -47,4 +50,31 @@ export function validateUserMediaUrl(value: string): UserMediaUrlValidation {
     }
 
     return { ok: true, url };
+}
+
+/**
+ * Fetch a URL that already passed `validateUserMediaUrl`, following up to
+ * `maxRedirects` redirects by hand so every target meets the same policy. A
+ * redirect whose target fails the policy, or that comes after the last allowed
+ * hop, is returned for the caller to refuse.
+ */
+export async function fetchUserMedia(
+    url: URL,
+    init: RequestInit,
+    maxRedirects = 3,
+): Promise<Response> {
+    for (let hop = 0; ; hop++) {
+        const response = await fetch(url, { ...init, redirect: "manual" });
+        const location = response.headers.get("location");
+        const next = location ? validateUserMediaUrl(location, url) : null;
+        if (
+            hop >= maxRedirects ||
+            ![301, 302, 303, 307, 308].includes(response.status) ||
+            !next?.ok
+        ) {
+            return response;
+        }
+        await response.body?.cancel();
+        url = next.url;
+    }
 }

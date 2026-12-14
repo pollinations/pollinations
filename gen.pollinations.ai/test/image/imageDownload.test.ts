@@ -153,6 +153,42 @@ describe("downloadUserImage", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
+    // Shorteners keep working, but every redirect target meets the same guard
+    // as the URL the caller gave.
+    it("follows a redirect to a public host and refuses one to a private host", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input) => {
+                const location = {
+                    "https://short.example/a": "https://cdn.example/a.png",
+                    "https://short.example/b": "http://127.0.0.1/admin",
+                }[String(input)];
+                return location
+                    ? new Response(null, { status: 302, headers: { location } })
+                    : new Response(new Uint8Array([1]), {
+                          headers: { "content-type": "image/png" },
+                      });
+            });
+
+        const { mimeType } = await downloadUserImage("https://short.example/a");
+        expect(mimeType).toBe("image/png");
+
+        await expect(
+            downloadUserImage("https://short.example/b"),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "invalid_image_url",
+        });
+        expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([
+            "https://short.example/a",
+            "https://cdn.example/a.png",
+            "https://short.example/b",
+        ]);
+        for (const [, init] of fetchSpy.mock.calls) {
+            expect(init?.redirect).toBe("manual");
+        }
+    });
+
     it("stops reading an image that streams past the size cap", async () => {
         // Never completes: the cap has to end this, not the end of the body.
         const endless = new ReadableStream({

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { savedEndpointPriceKeys } from "../frontend/src/components/community-endpoints/price-table.tsx";
 import {
     agentToForm,
+    effectiveEndpointRpm,
     emptyAgentForm,
     emptyForm,
     endpointToForm,
@@ -84,35 +85,53 @@ describe("community endpoint per-user RPM input", () => {
         });
     });
 
-    it("edits queued publication values instead of the current private values", () => {
-        const endpoint: ProxyCommunityEndpoint = {
-            id: "endpoint-id",
-            modelId: "owner/model",
-            name: "model",
-            title: "Model",
-            description: null,
-            type: "proxy",
-            modality: "text",
-            imagePricing: "request",
-            inputModalities: ["text"],
-            advertised: {},
-            perUserRpm: null,
-            paidOnly: false,
-            fallbacks: [],
-            api: "responses",
-            url: "https://example.com/v1/responses",
-            upstreamModel: "model",
-            requiredSafetyFeatures: [],
-            visibility: "private",
-            pending: {
-                effectiveAt: "2026-08-28T12:00:00.000Z",
-                visibility: "public",
-                paidOnly: true,
-                promptTextPrice: 0.000002,
-                promptCachedPrice: 0.000001,
-            },
-            ...communityEndpointPrices({}),
+    const endpoint: ProxyCommunityEndpoint = {
+        id: "endpoint-id",
+        modelId: "owner/model",
+        name: "model",
+        title: "Model",
+        description: null,
+        type: "proxy",
+        modality: "text",
+        imagePricing: "request",
+        inputModalities: ["text"],
+        advertised: {},
+        perUserRpm: null,
+        paidOnly: false,
+        fallbacks: [],
+        api: "responses",
+        url: "https://example.com/v1/responses",
+        upstreamModel: "model",
+        requiredSafetyFeatures: [],
+        visibility: "private",
+        pending: {
+            effectiveAt: "2026-08-28T12:00:00.000Z",
+            visibility: "public",
+            paidOnly: true,
+            promptTextPrice: 0.000002,
+            promptCachedPrice: 0.000001,
+        },
+        ...communityEndpointPrices({}),
+    };
+    it("shows the effective free limit without overwriting the publisher setting", () => {
+        const free = {
+            ...endpoint,
+            visibility: "public" as const,
+            pending: null,
+            perUserRpm: 30,
         };
+        expect(effectiveEndpointRpm(free)).toBe(20);
+        expect(endpointToForm(free).perUserRpm).toBe("30");
+        expect(effectiveEndpointRpm({ ...free, perUserRpm: null })).toBe(20);
+        expect(effectiveEndpointRpm({ ...free, perUserRpm: 5 })).toBe(5);
+        const priced = { ...free, promptTextPrice: 0.000002 };
+        expect(effectiveEndpointRpm(priced)).toBe(30);
+        expect(effectiveEndpointRpm({ ...priced, visibility: "private" })).toBe(
+            20,
+        );
+    });
+
+    it("edits queued publication values instead of the current private values", () => {
         const form = endpointToForm(endpoint);
 
         expect(form).toMatchObject({

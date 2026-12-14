@@ -126,6 +126,17 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
 
         const db = drizzle(c.env.DB, { schema });
         const questId = `promo:${promo.eventId}`;
+        // ponytail: count-then-insert isn't atomic, so simultaneous redemptions
+        // at the limit can overshoot it slightly; fine for event-sized limits.
+        const [redeemed] = await db
+            .select({ count: count() })
+            .from(schema.rewards)
+            .where(eq(schema.rewards.questId, questId));
+        if ((redeemed?.count ?? 0) >= promo.maxRedemptions) {
+            throw new HTTPException(410, {
+                message: "This code has been fully redeemed",
+            });
+        }
         const [alreadyRedeemedByUser] = await db
             .select({ id: schema.rewards.id })
             .from(schema.rewards)
@@ -139,17 +150,6 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
         if (alreadyRedeemedByUser) {
             throw new HTTPException(409, {
                 message: "You have already redeemed a code for this event",
-            });
-        }
-        // ponytail: count-then-insert isn't atomic, so simultaneous redemptions
-        // at the limit can overshoot it slightly; fine for event-sized limits.
-        const [redeemed] = await db
-            .select({ count: count() })
-            .from(schema.rewards)
-            .where(eq(schema.rewards.questId, questId));
-        if ((redeemed?.count ?? 0) >= promo.maxRedemptions) {
-            throw new HTTPException(410, {
-                message: "This code has been fully redeemed",
             });
         }
         const { rewardIds } = await recordRewards(db, [

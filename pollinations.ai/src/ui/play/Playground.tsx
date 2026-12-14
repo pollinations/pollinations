@@ -1427,8 +1427,7 @@ export function Playground({
                 image ??
                 visibleModels.find(
                     (model) =>
-                        model.category === "image" &&
-                        model.outputFormats?.gif,
+                        model.category === "image" && model.outputFormats?.gif,
                 ) ??
                 visibleModels.find((model) => model.category === "image");
             setParams((previous) => ({

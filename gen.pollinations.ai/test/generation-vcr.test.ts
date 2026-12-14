@@ -4484,6 +4484,40 @@ test("image backend validation errors return client-facing 400", async ({
     await waitEmptyBody400();
 });
 
+test("refused large JSON image edits return tracked 400", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    // Over 1 MiB, so Media reads it; the data URL is not valid base64.
+    const body = JSON.stringify({
+        prompt: "make it blue",
+        image: `data:image/png;base64,${"A".repeat(1024 * 1024)}!`,
+    });
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.length),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body,
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+        error: { message: "Invalid inline image data URL" },
+    });
+    await wait();
+
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        eventType: "generate.image",
+        responseStatus: 400,
+    });
+});
+
 test("malformed image edit multipart bodies return tracked 400", async ({
     paidApiKey,
     mocks,

@@ -168,15 +168,15 @@ async function parseEditInput(c: Context): Promise<{
     response_format: "url" | "b64_json";
     extra: Record<string, unknown>;
 }> {
+    const inputError = c.get("inputError");
+    if (inputError)
+        throw new UpstreamError(inputError.status, {
+            message: inputError.message,
+        });
     const contentType = c.req.header("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
         // Media has already stored the uploaded files; their fields hold URLs.
-        const inputError = c.get("inputError");
-        if (inputError)
-            throw new UpstreamError(inputError.status, {
-                message: inputError.message,
-            });
         const formData = c.get("formData");
         if (!formData)
             throw new UpstreamError(400, {

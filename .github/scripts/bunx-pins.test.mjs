@@ -92,10 +92,7 @@ const autoFix = await readFile(
 );
 
 test("auto-fix router starts from a pinned claude-code-router version", () => {
-    assert.match(
-        autoFix,
-        /bunx @musistudio\/claude-code-router@2\.0\.0 start/,
-    );
+    assert.match(autoFix, /bunx @musistudio\/claude-code-router@2\.0\.0 start/);
     assert.doesNotMatch(
         autoFix,
         /bunx @musistudio\/claude-code-router(?!@2\.0\.0)\s+start/,
@@ -127,9 +124,5 @@ test("auto-fix setup run block parses in Bash", () => {
         input: script,
         encoding: "utf8",
     });
-    assert.equal(
-        result.status,
-        0,
-        result.error?.message || result.stderr,
-    );
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
 });

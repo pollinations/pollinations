@@ -1197,7 +1197,6 @@ export class Watch extends DurableObject {
                 },
                 toolsFor(data, tinybird),
             );
-            if (!text) console.error("investigator: no answer");
         } catch (error) {
             console.error(`investigator: ${error.message}`);
         }

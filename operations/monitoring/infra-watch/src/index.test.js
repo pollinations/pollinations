@@ -180,7 +180,7 @@ async function fake(input, init = {}) {
         await world.aiGate;
         await sleep(world.aiDelay);
         world.answers++;
-        const content = `Line ${world.answers}.`;
+        const content = world.aiReply ?? `Line ${world.answers}.`;
         return Response.json({ choices: [{ message: { content } }] });
     }
     // The weekly eval's index: no run unless a test sets one.
@@ -547,6 +547,23 @@ it("retries an unavailable measurement at the same bounds after a restart", asyn
 const burst = (failures) => [
     { minute: "2026-11-30 10:12:00", failures, ok: 1000 },
 ];
+
+it("counts a quiet investigation without logging an error or adding a note", async () => {
+    const stub = watch();
+    const errors = vi.spyOn(console, "error");
+    world.aiReply = "";
+    world.early = burst(30);
+    await stub.check();
+    await settle(stub);
+
+    expect(world.answers).toBe(1);
+    expect((await stored(stub, "ai")).count).toBe(1);
+    expect(await stored(stub, "lines:m1")).toMatchObject({
+        pending: false,
+        lines: [],
+    });
+    expect(errors).not.toHaveBeenCalled();
+});
 
 it("never edits a closed card back to open", async () => {
     const stub = watch();

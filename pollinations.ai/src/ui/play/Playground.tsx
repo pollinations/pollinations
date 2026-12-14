@@ -163,6 +163,7 @@ function errorMessage(error: unknown, canReuseSeed: boolean): string {
 }
 
 type PlaygroundModel = MediaModelMetadata & {
+    aspectRatios?: string[];
     id: string;
     aliases: string[];
     title: string;
@@ -236,6 +237,7 @@ function playgroundModel(
         supportedEndpoints: model.supported_endpoints ?? [],
         videoCapabilities: model.video_capabilities ?? [],
         resolutions: model.resolutions ?? [],
+        aspectRatios: model.aspect_ratios,
         minDuration: model.min_duration,
         maxDuration: model.max_duration,
         defaultDuration: model.default_duration,
@@ -1522,6 +1524,7 @@ export function Playground({
     const videoConfig = videoOptions(
         currentModel?.id ?? "",
         currentModel?.videoCapabilities ?? [],
+        currentModel?.aspectRatios,
     );
     const videoSound = sound ? sound === "on" : videoConfig.defaultSound;
     const {

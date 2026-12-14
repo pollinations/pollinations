@@ -899,6 +899,9 @@ export const OpenAIModelSchema = z
         allowed_durations: ModelInfoSchema.shape.allowed_durations.describe(
             "Exact `duration` values in seconds when the model accepts a fixed set instead of a range.",
         ),
+        flat_rate: ModelInfoSchema.shape.flat_rate.describe(
+            "True when the model bills a flat price per request instead of per-token usage.",
+        ),
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),

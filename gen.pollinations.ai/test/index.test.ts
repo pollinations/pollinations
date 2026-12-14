@@ -867,6 +867,31 @@ describe("gen worker routing", () => {
         expect(await retrieved.json()).toMatchObject({ paid_only: true });
     });
 
+    it("marks flat-rate billing on the OpenAI-compatible model list", async () => {
+        const response = await fetchWorker("/v1/models", envWithEnter());
+        const models = (await response.json()) as {
+            data: { id: string; flat_rate?: boolean }[];
+        };
+        // Flat-rate services bill per request, not per token; the richer
+        // `/models` listing already exposes this and callers picking between
+        // per-token and per-request pricing need it on this endpoint too.
+        const flatRateModel = models.data.find(
+            (model) => model.id === "google/lyria-3.5",
+        );
+        expect(flatRateModel?.flat_rate).toBe(true);
+        // Token-billed models omit the flag entirely.
+        expect(
+            models.data.find((model) => model.id === "openai/gpt-5-nano")
+                ?.flat_rate,
+        ).toBeUndefined();
+
+        const retrieved = await fetchWorker(
+            "/v1/models/google/lyria-3.5",
+            envWithEnter(),
+        );
+        expect(await retrieved.json()).toMatchObject({ flat_rate: true });
+    });
+
     it.each(["/models", "/audio/models"] as const)(
         "advertises transcription endpoints on %s",
         async (path) => {

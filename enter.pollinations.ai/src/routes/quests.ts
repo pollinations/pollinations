@@ -17,7 +17,7 @@ import {
 } from "./quest-leaderboard.ts";
 
 // Bumped to v33: the Discord boost quest has ended.
-const CACHE_KEY = "quests:catalog:v33";
+const CACHE_KEY = "quests:catalog:v34";
 const CACHE_TTL = 60;
 
 export type QuestCatalogResponse = {

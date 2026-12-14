@@ -335,7 +335,7 @@ test("catalog returns quest definitions without ledger stats", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -475,12 +475,12 @@ test("catalog returns quest definitions without ledger stats", async ({
     });
 });
 
-test("catalog lists the pull request and issue rewards", async ({
+test("catalog lists the pull request and issue rewards, each priced per item", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -504,7 +504,7 @@ test("catalog lists the pull request and issue rewards", async ({
         category: "contribute",
         state: "available",
         repeatable: true,
-        rewardAmount: 5,
+        rewardAmount: 0,
         balanceBucket: "tier",
     });
     expect(
@@ -513,7 +513,7 @@ test("catalog lists the pull request and issue rewards", async ({
         category: "contribute",
         state: "available",
         repeatable: true,
-        rewardAmount: 2,
+        rewardAmount: 0,
         balanceBucket: "tier",
         url: "https://github.com/pollinations/pollinations/issues/new/choose",
     });
@@ -524,7 +524,7 @@ test("catalog hides assigned and closed GitHub quest issues", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
 
     seedQuestIssue(mocks.github.state, {
         issueNumber: 801,
@@ -592,7 +592,7 @@ test("catalog keeps the last GitHub quest issues while GitHub is rate limited", 
         reward: 10,
     });
     const catalogIds = async () => {
-        await env.KV.delete("quests:catalog:v33");
+        await env.KV.delete("quests:catalog:v34");
         const response = await SELF.fetch(
             "http://localhost:3000/api/quests/catalog",
         );
@@ -629,7 +629,7 @@ test("quest checks reuse the GitHub quest issues the catalog just fetched", asyn
         completedByGithubId: user.githubId,
         completedByLogin: user.githubUsername,
     });
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -653,7 +653,7 @@ test("catalog keeps a reopened multi-winner quest available", async ({
     mocks,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
 
     // Multi-winner quests are reopened after each winner, but GitHub keeps the
     // merged PRs that closed them before the reopen.
@@ -686,7 +686,7 @@ test("account quests merge earned rewards into completed status", async ({
 }) => {
     const db = drizzle(env.DB, { schema });
     await mocks.enable("github", "tinybird");
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
     const user = await getOnlyUser();
 
     const createKeyResponse = await SELF.fetch(
@@ -2454,7 +2454,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
         }
     }
 
-    await env.KV.delete("quests:catalog:v33");
+    await env.KV.delete("quests:catalog:v34");
     mocks.github.state.requests = [];
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -2799,6 +2799,7 @@ test("from the cutover a merged PR pays its Dev board Reward, or a higher quest 
     for (const [issueNumber, reward] of [
         [9410, 10],
         [9411, 1],
+        [9412, null],
     ] as const) {
         seedQuestIssue(mocks.github.state, {
             issueNumber,
@@ -2823,8 +2824,24 @@ test("from the cutover a merged PR pays its Dev board Reward, or a higher quest 
         pr(9606, { reward: -1 }),
         pr(9607, { reward: 3, closingIssues: [9410] }),
         pr(9608, { reward: 10, closingIssues: [9411] }),
-        // Merged before the cutover: labels and the 5 default still apply.
-        pr(9609, { mergedAt: "2026-12-20T23:59:59Z", reward: 1 }),
+        // A quest without a bounty pays only the board amount.
+        pr(9610, { closingIssues: [9412] }),
+        pr(9611, { reward: 0 }),
+        // Opened before the cutover: labels and the 5 default still apply.
+        pr(9609, { createdAt: "2026-12-20T23:59:59Z", reward: 1 }),
+        // A maintainer's PR pays the co-author it credits its own Reward.
+        pr(9612, {
+            authorLogin: "maintainer",
+            authorId: 777,
+            authorAssociation: "MEMBER",
+            coAuthors: [
+                {
+                    login: user.githubUsername ?? "",
+                    databaseId: user.githubId ?? 0,
+                },
+            ],
+            reward: 4,
+        }),
     );
 
     const paid = [
@@ -2833,6 +2850,7 @@ test("from the cutover a merged PR pays its Dev board Reward, or a higher quest 
         { questId: "github:merged_pr:9601", pollenAmount: 3 },
         { questId: "github:merged_pr:9603", pollenAmount: 0.5 },
         { questId: "github:merged_pr:9609", pollenAmount: 5 },
+        { questId: "github:merged_pr:9612", pollenAmount: 4 },
     ];
     expect(await checkPrRewards(user.id)).toEqual(paid);
 

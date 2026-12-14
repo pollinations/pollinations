@@ -58,6 +58,8 @@ export type MockGithubState = {
         number: number;
         authorLogin: string;
         mergedAt: string;
+        // Defaults to mergedAt.
+        createdAt?: string;
         authorId?: number;
         base?: string;
         labels?: string[];
@@ -90,17 +92,28 @@ export type MockGithubState = {
 
 const DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM";
 
-const projectItems = (item: { reward?: number; rewardProject?: string }) => ({
-    nodes:
-        item.reward === undefined
-            ? []
-            : [
-                  {
-                      project: { id: item.rewardProject ?? DEV_PROJECT_ID },
-                      fieldValueByName: { number: item.reward },
-                  },
-              ],
-});
+// Only a query that asks for the Reward gets it. GitHub returns null for items
+// on projects the token cannot read.
+const projectItems = (
+    item: { reward?: number; rewardProject?: string },
+    query = "",
+) =>
+    query.includes('fieldValueByName(name:"Reward")')
+        ? {
+              nodes:
+                  item.reward === undefined
+                      ? []
+                      : [
+                            null,
+                            {
+                                project: {
+                                    id: item.rewardProject ?? DEV_PROJECT_ID,
+                                },
+                                fieldValueByName: { number: item.reward },
+                            },
+                        ],
+          }
+        : undefined;
 
 export function createMockGithub(): MockAPI<MockGithubState> {
     const state: MockGithubState = {
@@ -124,16 +137,18 @@ export function createMockGithub(): MockAPI<MockGithubState> {
 
     const pullRequestNode = (
         pr: MockGithubState["mergedPullRequests"][number],
+        query?: string,
     ) => ({
         number: pr.number,
         title: `PR ${pr.number}`,
         url: `https://github.com/${REPO}/pull/${pr.number}`,
+        createdAt: pr.createdAt ?? pr.mergedAt,
         mergedAt: pr.mergedAt,
         author: { databaseId: pr.authorId ?? state.user.id },
         labels: {
             nodes: (pr.labels ?? []).map((name) => ({ name })),
         },
-        projectItems: projectItems(pr),
+        projectItems: projectItems(pr, query),
         closingIssuesReferences: {
             nodes: (pr.closingIssues ?? []).map((issue) =>
                 typeof issue === "number"
@@ -273,7 +288,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                         associatedPullRequests: {
                             nodes: [
                                 {
-                                    ...pullRequestNode(pr),
+                                    ...pullRequestNode(pr, body.query),
                                     authorAssociation:
                                         pr.authorAssociation ?? "CONTRIBUTOR",
                                     baseRefName: pr.base ?? "main",
@@ -306,7 +321,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                                 Date.parse(pr.mergedAt) <
                                     Date.parse(mergedBefore)),
                     )
-                    .map(pullRequestNode);
+                    .map((pr) => pullRequestNode(pr, body.query));
                 return c.json({
                     data: {
                         search: {
@@ -347,7 +362,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                     })),
                 },
                 labels: { nodes: issue.labels ?? [] },
-                projectItems: projectItems(issue),
+                projectItems: projectItems(issue, body.query),
                 closedByPullRequestsReferences: {
                     nodes: (issue.closedByPullRequestsReferences ?? []).map(
                         (pr) => ({

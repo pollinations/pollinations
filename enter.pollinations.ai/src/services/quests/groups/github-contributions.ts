@@ -20,7 +20,7 @@ import {
  * GitHub contribution rewards are checked lazily against GitHub itself. There
  * is no local GitHub mirror and no materialized quest table.
  *
- * A PR merged into main from REWARD_FIELD_START earns the Reward number on its
+ * A PR opened from REWARD_FIELD_START and merged into main earns the Reward on its
  * Dev board item, which Weaver sets and only the team can change, or the bounty
  * of the community quest it closes when that is higher; unpriced, it earns
  * nothing. An issue opened from then earns its author its own Reward when a
@@ -52,8 +52,9 @@ const ISSUE_REPORT_EXCLUDED_LABELS = new Set([
     "APP-SUBMISSION",
     "AUTOMATED",
 ]);
-// PRs merged and issues opened from this date are priced by the Reward field
-// on the Dev board (DEV_PROJECT_ID in apps/agents/weaver/organizer.py).
+// PRs and issues opened from this date are priced by the Reward field on the
+// Dev board, which Weaver fills (apps/agents/weaver/organizer.py). Earlier ones
+// keep the amount their opening comment announced.
 const REWARD_FIELD_START = "2026-12-21T00:00:00Z";
 const DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM";
 // The Reward field of the item's Dev board entry. A field is not a connection,
@@ -131,7 +132,8 @@ const mergedPrQuest: QuestDefinition = {
     scope: "perUser",
     // Each merged PR is its own reward (github:merged_pr:N), kept on this card.
     repeatable: true,
-    rewardAmount: PR_REWARD,
+    // Each PR has its own amount, so the card shows none.
+    rewardAmount: 0,
     balanceBucket: "tier",
 };
 
@@ -143,7 +145,8 @@ const reportedIssueQuest: QuestDefinition = {
     scope: "perUser",
     // Each fixed issue is its own reward (github:reported_issue:N).
     repeatable: true,
-    rewardAmount: ISSUE_REPORT_REWARD,
+    // Each issue has its own amount, so the card shows none.
+    rewardAmount: 0,
     balanceBucket: "tier",
     url: `https://github.com/${REPO}/issues/new/choose`,
 };
@@ -263,17 +266,21 @@ type MergedPr = {
     mergedAt: string;
 };
 
+// GitHub may return null for items on projects the token cannot read.
 type ProjectItems = {
     projectItems: {
-        nodes: {
-            project: { id: string };
-            fieldValueByName: { number?: number } | null;
-        }[];
-    };
+        nodes:
+            | ({
+                  project: { id: string } | null;
+                  fieldValueByName: { number?: number } | null;
+              } | null)[]
+            | null;
+    } | null;
 };
 
 type MergedPrNode = MergedPr &
     ProjectItems & {
+        createdAt: string;
         author: GitHubUser | null;
         labels: { nodes: { name: string }[] };
         closingIssuesReferences: {
@@ -392,7 +399,7 @@ query($query:String!){
 // ten times more, and the cached quest issues already carry the bounties.
 // Asking for 100 labels and closing issues costs the same 2 points as 10.
 const MERGED_PR_FIELDS = `
-        number title url mergedAt author{ ... on User{ databaseId } }
+        number title url createdAt mergedAt author{ ... on User{ databaseId } }
         labels(first:100){ nodes{ name } }
         closingIssuesReferences(first:100){
           nodes{ number repository{ nameWithOwner } }
@@ -467,8 +474,8 @@ function labelReward(labels: { name: string }[]): number {
 
 // The Reward on the item's Dev board entry, or 0 when unset or out of range.
 function boardReward({ projectItems }: ProjectItems): number {
-    const reward = projectItems.nodes.find(
-        ({ project }) => project.id === DEV_PROJECT_ID,
+    const reward = projectItems?.nodes?.find(
+        (item) => item?.project?.id === DEV_PROJECT_ID,
     )?.fieldValueByName?.number;
     return reward !== undefined && reward > 0 && reward <= MAX_REWARD_AMOUNT
         ? reward
@@ -1051,7 +1058,7 @@ export async function evaluateUser(
         }));
     const candidates: PrRewardCandidate[] = [
         ...[...mergedPrs, ...coAuthored].map((pr) => {
-            const priced = pr.mergedAt >= REWARD_FIELD_START;
+            const priced = pr.createdAt >= REWARD_FIELD_START;
             return {
                 pr,
                 closes: pr.closingIssuesReferences.nodes
@@ -1147,7 +1154,14 @@ export async function evaluateUser(
             ...prProposals,
             ...reportedIssues,
             ...advisories,
-            ...(mergedPr ? [{ quest: mergedPrQuest, userId: user.id }] : []),
+            ...(mergedPr
+                ? [
+                      {
+                          quest: { ...mergedPrQuest, rewardAmount: PR_REWARD },
+                          userId: user.id,
+                      },
+                  ]
+                : []),
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus
                 ? [{ quest: honeyCensusQuest, userId: user.id }]

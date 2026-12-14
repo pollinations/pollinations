@@ -339,6 +339,7 @@ class RewardCommentTest(unittest.TestCase):
         self.assertTrue(self.post(opened, item, amount=0.5).startswith("Earns 🌱 $0.50 in Quest balance\n"))
         self.assertTrue(self.post(opened, item, is_pr=False, amount=3).startswith("Earns 🌱 $3 in Quest balance\n"))
         self.assertIsNone(self.post(opened, item, amount=0))
+        self.assertIsNone(self.post(opened, item, amount=20_000))
 
     def test_app_submissions_access_requests_and_census_responses_get_no_reward_comment(self):
         fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority")}
@@ -368,54 +369,79 @@ class RewardCommentTest(unittest.TestCase):
 
 
 class RewardFieldTest(unittest.TestCase):
-    def run_main(self, item, is_pr=True, answer=None):
+    item = {"state": "open", "created_at": "2026-12-21T00:00:00Z", "user": {"type": "User"}, "labels": []}
+
+    def run_main(self, item, is_pr=True, board_amount=7.5, title=""):
         fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority", "Reward")}
         with patch.multiple(manager, IS_PULL_REQUEST=is_pr, ISSUE_NUMBER=42, ISSUE_NODE_ID="node", GITHUB_TOKEN="test",
-                            POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item), \
+                            POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item, ISSUE_TITLE=title), \
              patch.object(manager, "dev_fields", return_value=fields), \
-             patch.object(manager, "classify", return_value=answer or {"area": "Docs & support", "priority": "Low", "tier": "real"}), \
+             patch.object(manager, "classify", return_value={"area": "Docs & support", "priority": "Low", "tier": "real"}), \
              patch.object(manager, "item_source", return_value="Community"), \
              patch.object(manager, "add_to_dev", return_value="item"), patch.object(manager, "set_field"), \
-             patch.object(manager, "reward_on_board", return_value=5) as board, \
+             patch.object(manager, "reward_on_board", return_value=board_amount) as board, \
              patch.object(manager, "write_reward_comment") as comment:
             manager.main()
         return board, comment
 
-    def test_open_items_get_weavers_reward_and_the_comment_shows_the_board_amount(self):
-        item = {"state": "open", "created_at": "2026-12-21T00:00:00Z", "user": {"type": "User"}, "labels": []}
-        board, comment = self.run_main(item)
+    def test_the_comment_shows_the_amount_on_the_board(self):
+        board, comment = self.run_main(self.item)
         board.assert_called_once_with("item", {"id": "Reward", "options": {}}, "real")
-        comment.assert_called_once_with(5)
-        # Before the cutover the comment keeps the fixed amount.
-        board, comment = self.run_main({**item, "created_at": "2026-12-20T00:00:00Z"})
-        board.assert_called_once()
-        comment.assert_called_once_with(None)
+        comment.assert_called_once_with(7.5)
+        # Before the cutover, and for quest issues, the comment keeps the fixed amount.
+        for item, is_pr in (({**self.item, "created_at": "2026-12-20T00:00:00Z"}, True),
+                            ({**self.item, "labels": [{"name": "QUEST"}]}, False)):
+            _, comment = self.run_main(item, is_pr)
+            comment.assert_called_once_with()
+        # No amount on the board, no comment.
+        _, comment = self.run_main(self.item, board_amount=None)
+        comment.assert_not_called()
 
-    def test_quest_issues_closed_items_and_bots_get_no_board_reward(self):
-        item = {"state": "open", "created_at": "2026-12-21T00:00:00Z", "user": {"type": "User"}, "labels": []}
-        for changed, is_pr in (({"labels": [{"name": "QUEST"}]}, False), ({"state": "closed"}, True),
-                               ({"user": {"type": "Bot"}}, True)):
-            with self.subTest(changed=changed):
-                board, _ = self.run_main({**item, **changed}, is_pr)
+    def test_bots_and_issues_enter_does_not_pay_get_no_board_reward(self):
+        for changed, title, is_pr in (({"user": {"type": "Bot"}}, "", True), ({"labels": [{"name": "DRAFT-QUEST"}]}, "", False),
+                                      ({"labels": [{"name": "AUTOMATED"}]}, "", False), ({}, "[App Submission] x", False),
+                                      ({}, "[Community Model Publisher Access] me", False)):
+            with self.subTest(changed=changed, title=title):
+                board, _ = self.run_main({**self.item, **changed}, is_pr, title=title)
                 board.assert_not_called()
+        board, _ = self.run_main(self.item, is_pr=False)
+        board.assert_called_once()
 
-    def test_board_keeps_any_amount_already_set_and_fills_an_empty_one(self):
-        field = {"id": "Reward"}
-        for current, expected, writes in ((0, 0, 0), (7.5, 7.5, 0), (None, 3, 1)):
-            node = {"node": {"fieldValueByName": None if current is None else {"number": current}}}
-            with self.subTest(current=current), patch.multiple(manager, IS_PULL_REQUEST=True, DRY_RUN=False), \
-                 patch.object(manager, "graphql_request", side_effect=[node, {"updateProjectV2ItemFieldValue": {}}]) as gql:
-                self.assertEqual(manager.reward_on_board("item", field, "small"), expected)
-            self.assertEqual(gql.call_count, 1 + writes)
-            if writes:
-                self.assertEqual(gql.call_args.args[1]["amount"], 3)
+    def board(self, content, current=None, is_pr=True, tier="small"):
+        node = {"node": {"fieldValueByName": None if current is None else {"number": current}, "content": content}}
+        with patch.multiple(manager, IS_PULL_REQUEST=is_pr, DRY_RUN=False), \
+             patch.object(manager, "graphql_request", side_effect=[node, {"updateProjectV2ItemFieldValue": {}}]) as gql:
+            amount = manager.reward_on_board("item", {"id": "Reward"}, tier)
+        return amount, gql.call_args_list[1].args[1]["amount"] if gql.call_count > 1 else None
+
+    def test_board_fills_an_empty_reward_by_kind_and_keeps_any_set_value(self):
+        open_pr, open_issue = {"state": "OPEN"}, {"state": "OPEN", "labels": {"nodes": []}}
+        self.assertEqual(self.board(open_pr), (3, 3))
+        self.assertEqual(self.board(open_issue, is_pr=False), (1, 1))
+        self.assertEqual(self.board(open_pr, tier="none"), (0, 0))
+        self.assertEqual(self.board(open_pr, current=0), (0, None))
+        self.assertEqual(self.board(open_pr, current=7.5), (7.5, None))
+
+    def test_board_reads_state_and_labels_live(self):
+        for content in ({"state": "MERGED"}, {"state": "CLOSED", "labels": {"nodes": []}},
+                        {"state": "OPEN", "labels": {"nodes": [{"name": "QUEST"}]}},
+                        {"state": "OPEN", "labels": {"nodes": [{"name": "APP-SUBMISSION"}]}}):
+            with self.subTest(content=content):
+                self.assertEqual(self.board(content), (None, None))
+
+    def test_failed_board_read_fails_without_writing(self):
+        for response in ({}, {"node": None}, {"node": {"fieldValueByName": None, "content": None}}):
+            with self.subTest(response=response), patch.multiple(manager, IS_PULL_REQUEST=True, DRY_RUN=False), \
+                 patch.object(manager, "graphql_request", return_value=response) as gql, self.assertRaises(SystemExit):
+                manager.reward_on_board("item", {"id": "Reward"}, "major")
+            gql.assert_called_once()
 
     def test_dev_fields_require_a_number_reward_field(self):
         areas = ["Docs & support"]
         single = lambda name, options: {"id": name, "name": name, "options": [{"id": o, "name": o} for o in options]}
         nodes = [single("Area", areas), single("Priority", manager.PRIORITIES), single("Source", manager.SOURCES)]
         for reward, ok in (({"id": "R", "name": "Reward", "dataType": "NUMBER"}, True),
-                           ({"id": "R", "name": "Reward", "dataType": "TEXT"}, False), (None, False)):
+                           ({"id": "R", "name": "Reward", "dataType": "TEXT"}, False), (single("Reward", ["5"]), False), (None, False)):
             data = {"node": {"fields": {"nodes": nodes + ([reward] if reward else [])}}}
             with self.subTest(reward=reward), patch.object(manager, "graphql_request", return_value=data):
                 if ok:
@@ -423,7 +449,6 @@ class RewardFieldTest(unittest.TestCase):
                 else:
                     with self.assertRaises(SystemExit):
                         manager.dev_fields(areas)
-
 
 if __name__ == "__main__":
     unittest.main()

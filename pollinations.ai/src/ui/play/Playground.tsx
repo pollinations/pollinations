@@ -85,6 +85,7 @@ import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
+    selectTaskDraft,
     type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
@@ -1835,21 +1836,17 @@ export function Playground({
             videoReferences: referenceQueue,
             audioFiles,
         };
-        const draft = taskDrafts.current[next.id];
-        const saved =
-            !modelId || draft?.params.model === modelId ? draft : undefined;
+        const restored = selectTaskDraft(
+            taskDrafts.current[next.id],
+            next.id,
+            next.workspace.category,
+            modelId,
+        );
         linkedModelRef.current = "";
-        setParams({
-            ...(saved?.params ?? {
-                model: modelId,
-                prompt: draft?.params.prompt,
-            }),
-            task: saved || modelId ? next.id : undefined,
-            tab: next.workspace.category,
-        });
-        setReferenceImages(saved?.referenceImages ?? []);
-        setReferenceQueue(saved?.videoReferences ?? []);
-        setAudioFiles(saved?.audioFiles ?? []);
+        setParams(restored.params);
+        setReferenceImages(restored.referenceImages);
+        setReferenceQueue(restored.videoReferences);
+        setAudioFiles(restored.audioFiles);
     }
 
     function selectModel(model: PlaygroundModel, filter?: string) {

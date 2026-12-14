@@ -9,25 +9,69 @@ import os
 import time
 from collections import defaultdict
 from decimal import Decimal
+import re
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 STRIPE = "https://api.stripe.com/v1/"
 TINYBIRD = "https://api.europe-west2.gcp.tinybird.co"
 REPORT_TYPE = "tax.transactions.itemized.2"
+ALLOWED_HOSTS = frozenset({
+    "api.stripe.com",
+    "files.stripe.com",
+    "api.europe-west2.gcp.tinybird.co",
+})
+MAX_API_RESPONSE_BYTES = 1 * 1024 * 1024
+MAX_REPORT_CSV_BYTES = 32 * 1024 * 1024
+MONTH_RE = re.compile(r"^[0-9]{4}-[0-9]{2}$")
+REPORT_ID_RE = re.compile(r"^frr_[A-Za-z0-9]{1,124}$")
 ACCOUNTS = {
     "pollen": ("acct_1SrY3q7rcjS3l7tr", "STRIPE_API_KEY"),
     "kofi": ("acct_1QzdqWGHtmCJlpeq", "STRIPE_KOFI_API_KEY"),
 }
 
 
-def request(url, token, data=None, content_type="application/x-www-form-urlencoded"):
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError(f"Refused unexpected HTTP {code} redirect")
+
+
+_NO_REDIRECT_OPENER = build_opener(_NoRedirectHandler())
+
+
+def _validate_target_url(url):
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in ALLOWED_HOSTS
+        or parsed.port is not None
+        or parsed.username
+        or parsed.password
+    ):
+        raise ValueError("Refused request to disallowed host or scheme")
+
+
+def request(
+    url,
+    token,
+    data=None,
+    content_type="application/x-www-form-urlencoded",
+    max_bytes=MAX_API_RESPONSE_BYTES,
+):
+    _validate_target_url(url)
     headers = {"Authorization": f"Bearer {token}", "Content-Type": content_type}
-    with urlopen(Request(url, data=data, headers=headers), timeout=30) as response:
-        return response.read()
+    with _NO_REDIRECT_OPENER.open(
+        Request(url, data=data, headers=headers), timeout=30
+    ) as response:
+        body = response.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            raise ValueError(f"Upstream response exceeded {max_bytes} bytes")
+        return body
 
 
 def report_rows(token, account_id, month, report_id):
+    if not MONTH_RE.fullmatch(month or ""):
+        raise ValueError("Month must be in YYYY-MM format")
     start = dt.datetime.fromisoformat(f"{month}-01").replace(tzinfo=dt.UTC)
     end = (start + dt.timedelta(days=32)).replace(day=1)
     if end > dt.datetime.now(dt.UTC):
@@ -49,7 +93,7 @@ def report_rows(token, account_id, month, report_id):
                                     urlencode(fields, doseq=True).encode()))
         report_id = report["id"]
 
-    if not report_id.startswith("frr_") or not report_id[4:].isalnum():
+    if not REPORT_ID_RE.fullmatch(report_id or ""):
         raise ValueError("Invalid Stripe report ID")
     for _ in range(25):
         report = json.loads(request(STRIPE + "reporting/report_runs/" + report_id, token))
@@ -65,7 +109,11 @@ def report_rows(token, account_id, month, report_id):
     if urlsplit(url).netloc != "files.stripe.com" or urlsplit(url).scheme != "https":
         raise ValueError("Unexpected Stripe report file host")
     totals = defaultdict(int)
-    records = csv.DictReader(io.StringIO(request(url, token).decode("utf-8-sig")))
+    records = csv.DictReader(
+        io.StringIO(
+            request(url, token, max_bytes=MAX_REPORT_CSV_BYTES).decode("utf-8-sig")
+        )
+    )
     if not {"transaction_date", "currency", "tax_amount"}.issubset(records.fieldnames or []):
         raise ValueError("Unexpected Stripe report columns")
     for row in records:

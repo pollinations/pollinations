@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { compactCard } from "./compact.js";
 import {
     COMMUNITY_FAILURES,
     COMMUNITY_STUCK_MS,
@@ -1276,4 +1277,30 @@ test("lockout recovery shows the peak after fewer accounts are affected", () => 
             );
         }
     }
+});
+
+test("compact paid requests distinguish the hold, detection, refusal window and recovery", () => {
+    const found = (refusals) => lockedOut([{ oldest: 60, holds: 5, refusals }]);
+    const opened = step({}, found(23), 20 * MIN);
+    const peak = step(opened.state, found(44), 32 * MIN);
+    const active = compactCard("lockout", peak.state.open.lockout, {
+        now: 32 * MIN,
+    });
+    assert.equal(active.title, "Paid requests");
+    assert.match(
+        active.text,
+        /^\*\*Concurrency limit reached\*\*\n🟠 Degraded · 12 min ongoing/,
+    );
+    assert.match(
+        active.text,
+        /<t:60:t> · Oldest hold began\n<t:1200:t> · Possible lockout detected\n<t:1920:t> · 44 refusals in 30 min$/,
+    );
+    const easing = step(peak.state, found(15), 35 * MIN);
+    const closed = step(easing.state, {}, 62 * MIN).actions[0].incident;
+    const final = compactCard("lockout", closed);
+    assert.match(final.text, /Recovered · 42 min/);
+    assert.match(
+        final.text,
+        /<t:1920:t> · Peak of 44 refusals in 30 min\n<t:3720:t> · Lockout alert cleared$/,
+    );
 });

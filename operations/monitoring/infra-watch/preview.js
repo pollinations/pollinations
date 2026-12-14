@@ -24,7 +24,10 @@ const memory = memoryKills([
     { worker: "pollinations-gen-production", at: at("09:37"), kills: 11 },
 ]);
 const worker = step({}, memory, at("09:09"));
-const lockout = lockedOut([{ holds: 5, refusals: 44 }]);
+const lockout = (refusals) =>
+    lockedOut([{ holds: 5, oldest: at("09:07") / 1000, refusals }]);
+const detected = step({}, lockout(23), at("09:26"));
+const current = step(detected.state, lockout(44), at("09:38"));
 const cards = [
     compactCard("d1", recovery.actions[0].incident),
     compactCard("model:openai/gpt-6.3-astra", {
@@ -50,7 +53,7 @@ const cards = [
             routes: [{ provider: "openai", attempts: requests, failures }],
         })),
     }),
-    compactCard("lockout", step({}, lockout, at("09:26")).state.open.lockout),
+    compactCard("lockout", current.state.open.lockout, { now: at("09:38") }),
     compactCard(
         "memory:pollinations-gen-production",
         step(worker.state, {}, at("10:08")).actions[0].incident,

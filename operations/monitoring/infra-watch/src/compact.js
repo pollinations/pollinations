@@ -16,6 +16,9 @@ const time = (ms) => `<t:${Math.floor(ms / 1000)}:t>`;
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const inline = (value) => `\`${String(value).replace(/[`\r\n]/g, " ")}\``;
 
+const boldName = (value) =>
+    `**${value.replace(/[\r\n]/g, " ").replace(/[\\*`_~|<>[\]]/g, "\\$&")}**`;
+
 // Compare actual bad minutes, not the two overlapping lookback windows.
 // Remember covered minutes so a cleared D1 incident cannot reappear as
 // a new 30-minute burst. Never hide a separate non-database burst.
@@ -97,11 +100,12 @@ export function mismatchCard({ model, declared, served }, at) {
         title: "Community",
         color: 0x5796ee,
         text: [
-            "🔵 **Review** · Model name mismatch",
-            inline(model),
+            "**Model name mismatch**",
+            `🔵 Needs review · Observed ${time(at)}`,
+            "",
+            boldName(model),
             `Requested ${inline(declared)} · Reported ${inline(served)}`,
             "Check the model fingerprint before contacting the publisher.",
-            `Observed ${time(at)}`,
         ].join("\n"),
     };
 }
@@ -136,12 +140,12 @@ export function compactCard(key, incident, options) {
     let issue;
     let severe = info.severe;
     let timing = closed
-        ? `${time(openedAt)} → ${time(closedAt)} · ${duration(closedAt - openedAt)}`
+        ? duration(closedAt - openedAt)
         : `Detected ${time(openedAt)}`;
     const details = [];
     if (model) {
         title = "Model";
-        issue = inline(model);
+        issue = model;
         const sample = closed
             ? (timeline.findLast((s) => s.failures > 0) ?? timeline.at(-1))
             : timeline.at(-1);
@@ -187,7 +191,6 @@ export function compactCard(key, incident, options) {
             }
             details.push(...timeline.map(historyLine));
         } else details.push("Waiting for the first sample");
-        if (closed) timing = `Duration · ${duration(closedAt - openedAt)}`;
     } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
         const burst = kind === "EARLY_ERRORS" ? info : info.burst;
         const database =
@@ -235,32 +238,35 @@ export function compactCard(key, incident, options) {
         title = MEMORY_WORKERS[data.worker].replace(/^./, (c) =>
             c.toUpperCase(),
         );
-        issue = "Out of memory";
+        issue = "Memory limit exceeded";
         details.push(
             `**${closed ? "Peak · " : ""}${count(data.kills, "invocation")} killed in 30 min**`,
         );
         details.push(`128 MB limit · Last failure ${time(info.lastAt)}`);
-        if (closed)
-            timing = `${time(openedAt)} → ${time(closedAt)} · 30 min clear`;
+        if (closed) timing = "30 min clear";
     } else if (kind === "LOCKOUT") {
         title = "Paid requests";
-        issue = "Possible lockout";
+        issue = "Concurrency limit reached";
         const { accounts } = data;
-        const refusals = accounts.every((a) => a.refusals != null)
-            ? `${count(
-                  accounts.reduce((sum, a) => sum + a.refusals, 0),
-                  "refusal",
-              )} in 30 min`
-            : "Holds still active at last observation";
+        const holds = accounts.reduce((sum, a) => sum + a.holds, 0);
+        const oldest =
+            Math.min(...incident.start.accounts.map((a) => a.oldest)) * 1000;
+        const at = closed ? incident.peakAt : (options?.now ?? Date.now());
+        if (!closed) timing = `${duration(at - openedAt)} ongoing`;
         details.push(
-            `**${closed ? "Peak · " : ""}${count(accounts.length, "account")} · ${refusals}**`,
+            `**${count(accounts.length, "account")} affected** · ${count(holds, "hold")} at least 15 min old${closed ? " at peak" : ""}`,
+            "",
+            "**Timeline**",
+            `${time(oldest)} · Oldest hold began`,
+            `${time(openedAt)} · Possible lockout detected`,
         );
-        details.push(
-            `${count(
-                accounts.reduce((sum, a) => sum + a.holds, 0),
-                "hold",
-            )} at least 15 min old`,
-        );
+        if (accounts.every((a) => a.refusals != null)) {
+            const refused = accounts.reduce((sum, a) => sum + a.refusals, 0);
+            details.push(
+                `${at != null ? `${time(at)} · ` : ""}${closed ? "Peak of " : ""}${count(refused, "refusal")} in 30 min`,
+            );
+        }
+        if (closed) details.push(`${time(closedAt)} · Lockout alert cleared`);
     } else if (kind === "JOB_STALE") {
         const job = STALE_JOBS[info.job];
         title = `Job · ${job.name}`;
@@ -272,13 +278,15 @@ export function compactCard(key, incident, options) {
         );
     } else return renderCard(key, incident, options);
     const label = closed
-        ? "🟢 **Recovered**"
+        ? "🟢 Recovered"
         : severe
-          ? "🔴 **Failing**"
-          : "🟠 **Degraded**";
+          ? "🔴 Failing"
+          : "🟠 Degraded";
     return {
         title,
-        text: [`${label} · ${issue}`, ...details, timing].join("\n"),
+        text: [boldName(issue), `${label} · ${timing}`, "", ...details].join(
+            "\n",
+        ),
         color: closed ? 0x639922 : severe ? COLOR.EARLY_ERRORS : COLOR.DEGRADED,
         ping: incident.pinged ?? pings(incident),
     };

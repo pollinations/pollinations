@@ -1279,8 +1279,10 @@ function recordUpdate(incident, at) {
         (info.accounts &&
             impact(info) === impact(peak) &&
             total(info.accounts, "refusals") > total(peak.accounts, "refusals"))
-    )
+    ) {
         incident.peak = info;
+        incident.peakAt = at;
+    }
     const previous = timeline.at(-1);
     const detail = updateDetail(info);
     const color = statusColor(incident);

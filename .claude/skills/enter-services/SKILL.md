@@ -59,7 +59,7 @@ Check what a Worker has with `wrangler secret list --env staging`. Details:
 
 - Test token: `ENTER_API_TOKEN_STAGING` in `enter.pollinations.ai/.testingtokens`. If auth fails, run `npm run check-tokens` in `enter.pollinations.ai` before blaming the deploy; tokens expire without the file changing.
 - Agents are called by `owner/name` model id on staging, same as production.
-- Cheap read-only checks: `wrangler d1 migrations list DB --remote --env staging`, `wrangler secret list --env staging`, and the dispatch namespace list.
+- Check the staging workflow’s migration step, `wrangler secret list --env staging` and the dispatch namespace list. Do not expand Wrangler OAuth scopes to inspect D1.
 
 ---
 

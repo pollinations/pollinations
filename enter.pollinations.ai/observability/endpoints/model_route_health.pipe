@@ -43,17 +43,18 @@ SQL >
         -- totals, under one route that doesn't name it. Qualified for the
         -- same reason as `events.fallback_used` below.
         if(events.private_route, 'private', events.model_used) as model_used,
-        -- Read through an aggregate rather than as a plain key: provider is a
-        -- grouping key only at the route grain, so selecting it directly would
-        -- leave every rollup row blank — and consumers read it to tell a
-        -- community model from an official one.
-        topK(1)(model_provider_used)[1] as provider,
+        -- Keep provider and fallback role in the route identity, including
+        -- historical IDs shared by multiple providers. Mask private routes.
+        if(GROUPING(model_used) = 1,
+            topKIf(1)(route_provider, is_final)[1],
+            route_provider
+        ) as provider,
         -- 1 on the model total, 0 on a single route. From GROUPING rather than
         -- an empty-string test, so it stays correct whatever model_used holds.
         GROUPING(model_used) as is_rollup,
         -- On a route: whether it serves as a fallback. On the rollup: whether
         -- any fallback fired for this model at all.
-        max(fallback_used) as fallback_used,
+        max(events.fallback_used) as fallback_used,
         -- The two grains count different things on purpose.
         --
         -- A route counts every call it received, settled or retried elsewhere,
@@ -149,15 +150,17 @@ SQL >
             ),
             NULL
         ) as tokens_per_second
-    FROM generation_events_classified AS events
+    FROM (
+        SELECT *, if(private_route, 'private', model_provider_used) AS route_provider,
+            fallback_used AS route_fallback
+        FROM generation_events_classified
+    ) AS events
     WHERE start_time >= now() - interval least(greatest({{Int32(minutes, 60)}}, 1), 10080) minute
     AND ({{String(traffic, 'all')}} = 'all' OR traffic_group = {{String(traffic, 'all')}})
     -- Owner-only models stay out of this public listing.
     AND NOT private_model
-    -- provider is deliberately not a key: a route id already determines it, and
-    -- keying on it would make it unaggregatable and leave rollup rows blank.
     GROUP BY GROUPING SETS (
-        (model, event_type, model_used),
+        (model, event_type, model_used, route_provider, route_fallback),
         (model, event_type)
     )
     ORDER BY model, event_type, is_rollup DESC, total_requests DESC

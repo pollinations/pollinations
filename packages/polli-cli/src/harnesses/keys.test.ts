@@ -454,6 +454,7 @@ describe("harness key files with foreign shapes", () => {
     });
 
     it("keeps a healthy file silent and other harnesses' ids intact", async () => {
+        keyOwners.set("key-1", "Bearer sk_mac_login");
         writeKeyFile('{"pi":["key-1"],"codex":["key-2"]}');
         await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(1);
         expect(revoked).toEqual(["key-1"]);

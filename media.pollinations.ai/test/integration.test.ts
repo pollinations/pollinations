@@ -4594,6 +4594,19 @@ describe("media.pollinations.ai", () => {
             }
         });
 
+        it("stores a data URL whose media type has parameters", async () => {
+            const result = await ingest(
+                JSON.stringify({
+                    image: `data:image/png;name=a.png;base64,${Buffer.from(variant(22)).toString("base64")}`,
+                }),
+            );
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs[0]).toMatchObject({
+                sha256: sha256Hex(variant(22)),
+                contentType: "image/png",
+            });
+        });
+
         it("streams an image larger than one staging part", async () => {
             const bytes = new Uint8Array(9 * 1024 * 1024);
             for (let i = 0; i < bytes.length; i += 4096) bytes[i] = i & 0xff;

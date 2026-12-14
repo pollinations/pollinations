@@ -461,6 +461,54 @@ describe("OpenAI image cache", () => {
         expect(json.identity).toBe(multipart.identity);
     });
 
+    it("stores large generation data URIs, sharing one cache entry across accounts", async () => {
+        const bytes = new Uint8Array(1024 * 1024 + 1).fill(7);
+        const app = generationIdentityApp().basePath("/stored");
+        app.post(
+            "/v1/images/generations",
+            ...ingestAs(2 * 1024 * 1024),
+            validator("json", CreateImageRequestSchema),
+            prepareOpenAIImageGeneration,
+            (c) =>
+                c.json({
+                    body: c.var.generationRequestBody,
+                    identity: c.var.generationCacheBody,
+                }),
+        );
+        const body = JSON.stringify({
+            prompt: "a sunflower",
+            image: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+        });
+        const [a, b] = await Promise.all(
+            ["user_a", "user_b"].map(async (user) => {
+                const response = await app.fetch(
+                    new Request(
+                        "https://gen.pollinations.ai/stored/v1/images/generations",
+                        {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "Content-Length": String(body.length),
+                                "x-test-user": user,
+                            },
+                            body,
+                        },
+                    ),
+                    env,
+                );
+                expect(response.status).toBe(200);
+                return response.json<{ body: string; identity: string }>();
+            }),
+        );
+        // Each account replays its own stored copy; both share the result.
+        expect(a.body.length).toBeLessThan(1024);
+        expect(JSON.parse(a.body).image).toMatch(
+            /^https:\/\/media\.pollinations\.ai\/i_[0-9a-f]{64}$/,
+        );
+        expect(JSON.parse(a.body).image).not.toBe(JSON.parse(b.body).image);
+        expect(a.identity).toBe(b.identity);
+    });
+
     it.each(["json", "multipart"])(
         "passes an explicit seed through %s edits",
         async (encoding) => {

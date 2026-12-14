@@ -7,7 +7,9 @@ import {
     readResponsePrefix,
 } from "@shared/response-bytes.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
-import { DATA_URI_PATTERN } from "@/image/params.ts";
+
+export const DATA_URI_PATTERN =
+    /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
 
 /**
  * A user-supplied image we could not use.
@@ -250,10 +252,7 @@ export async function fetchUserImage(
     }
 
     const url = assertAllowedImageUrl(imageUrl);
-    // A stored upload's URL is private to its owner, but a failure is shared
-    // with every request that joined the same generation.
     const storedInput = /^\/i_[0-9a-f]{64}$/.test(url.pathname);
-    const shownUrl = storedInput ? "an uploaded image" : imageUrl;
 
     let response: Response;
     try {
@@ -271,7 +270,7 @@ export async function fetchUserImage(
                 message: "An uploaded image is temporarily unavailable",
             });
         throw new UserImageError(
-            transportMessage(shownUrl, error),
+            transportMessage(imageUrl, error),
             "failed_to_download_image",
             url,
         );
@@ -283,7 +282,7 @@ export async function fetchUserImage(
         response.status < 400
     ) {
         throw new UserImageError(
-            `Media URL ${shownUrl} redirects. Please provide a direct public URL.`,
+            `Media URL ${imageUrl} redirects. Please provide a direct public URL.`,
             "invalid_image_url",
             url,
             response.status,
@@ -298,7 +297,7 @@ export async function fetchUserImage(
                 upstreamStatus: response.status,
             });
         throw new UserImageError(
-            unreachableMessage(shownUrl, response),
+            unreachableMessage(imageUrl, response),
             "failed_to_download_image",
             url,
             response.status,
@@ -339,7 +338,7 @@ export async function fetchUserImage(
         // point, so blaming it would send callers looking at an image we never
         // actually read.
         throw new UserImageError(
-            `Failed to read media ${shownUrl}: ${error.message}`,
+            `Failed to read media ${imageUrl}: ${error.message}`,
             "failed_to_download_image",
             url,
         );
@@ -351,7 +350,7 @@ export async function fetchUserImage(
     );
     if (!mimeType) {
         throw new UserImageError(
-            `Unsupported media format from ${shownUrl}: the response carries no content-type and its type could not be detected.`,
+            `Unsupported media format from ${imageUrl}: the response carries no content-type and its type could not be detected.`,
             "unsupported_image_media_type",
             url,
         );

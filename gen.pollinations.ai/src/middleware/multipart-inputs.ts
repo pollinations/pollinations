@@ -1,3 +1,4 @@
+import { UpstreamError } from "@shared/error.ts";
 import { inputIdKey } from "@shared/stored-input.ts";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -99,3 +100,15 @@ export function ingestInputs(limits: {
 }
 
 export type StoredInput = { sha256: string; contentType: string };
+
+/** Raises Media's refusal of the request's inputs, if it refused them. */
+export function throwInputError(c: Context<Env>): void {
+    const error = c.var.inputError;
+    if (error)
+        throw new UpstreamError(error.status, { message: error.message });
+}
+
+export const raiseInputError = createMiddleware<Env>(async (c, next) => {
+    throwInputError(c);
+    await next();
+});

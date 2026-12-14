@@ -21,7 +21,10 @@ import {
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
-import { ingestInputs } from "../middleware/multipart-inputs.ts";
+import {
+    ingestInputs,
+    raiseInputError,
+} from "../middleware/multipart-inputs.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
 import { MAX_IMAGE_SIZE } from "../userImage.ts";
 import {
@@ -1349,15 +1352,25 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
+        // Validation errors on this route are not tracked, so Media's refusal
+        // is raised before validation replaces it.
+        every(
+            ingestInputs({
+                fileFields: [],
+                jsonFields: ["image"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            raiseInputError,
+        ),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
         every(prepareOpenAIImageGeneration, formatOpenAIImageResponse),
-        prepareGenerationRequest,
-        imageCache,
+        every(prepareGenerationRequest, imageCache),
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
         every(apiKeyBudgetReservation, handleImageGeneration),

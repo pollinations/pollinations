@@ -35,6 +35,7 @@ import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { inlineImageIdentity } from "@/userImage.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
+import { throwInputError } from "../middleware/multipart-inputs.ts";
 
 /** The most reference images any image model takes in one edit. */
 export const MAX_EDIT_IMAGES = Math.max(
@@ -157,6 +158,14 @@ function collectPassthrough(
     return result;
 }
 
+/**
+ * A stored upload or an inline data URI counts by its content, so the same
+ * image shares one cache entry however and by whom it was sent.
+ */
+function inputIdentity(c: Context<Env>, url: string) {
+    return c.var.storedInputs?.get(url) ?? inlineImageIdentity(url) ?? url;
+}
+
 /** Parse edits input from multipart or JSON. */
 async function parseEditInput(c: Context): Promise<{
     prompt: string;
@@ -168,11 +177,7 @@ async function parseEditInput(c: Context): Promise<{
     response_format: "url" | "b64_json";
     extra: Record<string, unknown>;
 }> {
-    const inputError = c.get("inputError");
-    if (inputError)
-        throw new UpstreamError(inputError.status, {
-            message: inputError.message,
-        });
+    throwInputError(c);
     const contentType = c.req.header("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
@@ -312,10 +317,6 @@ export async function prepareImageEditRequest(
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
     // Leave random seed selection to execution so retries without a seed still join.
-    // A stored upload or an inline data URI counts by its content, so the
-    // same image shares one cache entry however and by whom it was sent.
-    const inputIdentity = (url: string) =>
-        c.var.storedInputs?.get(url) ?? inlineImageIdentity(url) ?? url;
     c.set("generationRequestBody", JSON.stringify(body));
     c.set(
         "generationCacheBody",
@@ -323,7 +324,7 @@ export async function prepareImageEditRequest(
             JSON.stringify({
                 ...body,
                 image: body.image.map(({ image_url }) => ({
-                    image_url: inputIdentity(image_url),
+                    image_url: inputIdentity(c, image_url),
                 })),
             }),
         ),
@@ -470,6 +471,14 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
                         : c.var.model.resolved,
                     ...resolved,
                     ...collectPassthrough(body, ...CACHE_PARAMS),
+                    ...(body.image !== undefined && {
+                        image:
+                            typeof body.image === "string"
+                                ? inputIdentity(c, body.image)
+                                : body.image.map((url) =>
+                                      inputIdentity(c, url),
+                                  ),
+                    }),
                 }),
             ),
         );

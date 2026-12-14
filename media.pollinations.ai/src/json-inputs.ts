@@ -108,9 +108,12 @@ async function* scanJson(
                         header.startsWith("data:")) &&
                     header.length <= MAX_HEADER
                 ) {
-                    const match = /^data:([\w.+-]+\/[\w.+-]+);base64,$/.exec(
-                        header,
-                    );
+                    // Parameters such as ";charset=utf-8" are allowed and
+                    // dropped, as the image parameters accept them.
+                    const match =
+                        /^data:([\w.+-]+\/[\w.+-]+)(?:;[\w.+-]+=[^;,]+)*;base64,$/.exec(
+                            header,
+                        );
                     if (!match) continue;
                     yield {
                         kind: "start",

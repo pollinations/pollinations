@@ -10,7 +10,11 @@ afterEach(() => {
     setOutputMode("human");
 });
 
-function run(args: string[], quests: unknown[]) {
+function run(
+    args: string[],
+    quests: unknown[],
+    rewardResponse = () => Response.json({ rewards: [] }),
+) {
     setKeyOverride("sk_test");
     setOutputMode("json");
     const output: string[] = [];
@@ -19,9 +23,9 @@ function run(args: string[], quests: unknown[]) {
         return true;
     });
     vi.stubGlobal("fetch", async (url: string) =>
-        Response.json(
-            url.endsWith("/quests/rewards") ? { rewards: [] } : { quests },
-        ),
+        url.endsWith("/quests/rewards")
+            ? rewardResponse()
+            : Response.json({ quests }),
     );
     return questsCommand
         .parseAsync(args, { from: "user" })
@@ -150,5 +154,48 @@ it("counts older and repeated unclaimed rewards even when the newest was claimed
 
     const out = printed.join("");
     expect(out).toContain("2 reward(s) ready to claim (🌱 $10)");
-    expect(out).toMatch(/claimable\s+setup\s+🌱 \$5\s+claimed/);
+    expect(out).toMatch(/claimable\s+setup\s+🌱 \$5 ×2\s+claimed/);
+});
+
+describe("repeat quest reward history", () => {
+    const quest = QUESTS[1];
+    const latest = quest.reward;
+    const older = [
+        { ...latest, id: "old1", pollenAmount: 5, claimedAt: null },
+        {
+            ...latest,
+            id: "old2",
+            pollenAmount: 2,
+            balanceBucket: "pack",
+            claimedAt: null,
+        },
+    ];
+
+    it("keeps the latest catalog reward and lists every pending reward in JSON", async () => {
+        const out = await run(["--claimable"], [quest], () =>
+            Response.json({ rewards: [latest, ...older] }),
+        );
+        expect(out).toEqual([
+            { ...quest, status: "claimable", claimableRewards: older },
+        ]);
+    });
+
+    it("falls back to the catalog when the reward history request fails", async () => {
+        const warn = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+        const available = { ...quest, reward: older[0] };
+        const out = await run(
+            ["--claimable"],
+            [available],
+            () =>
+                new Response("service temporarily unavailable", {
+                    status: 503,
+                }),
+        );
+        expect(out).toEqual([
+            { ...available, status: "claimable", claimableRewards: [older[0]] },
+        ]);
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining("latest catalog rewards only"),
+        );
+    });
 });

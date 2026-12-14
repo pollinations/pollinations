@@ -1063,7 +1063,7 @@ function BusyPlaceholder({ category }: { category: "image" | "video" }) {
     );
 }
 
-function ResultPanel({ result }: { result: PlaygroundResult }) {
+export function ResultPanel({ result }: { result: PlaygroundResult }) {
     const [expanded, setExpanded] = useState(false);
     const inlineVideo = useRef<HTMLVideoElement>(null);
 

@@ -1,7 +1,7 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
-import { bytesToHex } from "@shared/client-ip.ts";
+import { bytesToHex, rateLimitAddress } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import {
@@ -114,6 +114,7 @@ interface Env extends LibraryEnv {
     REFUSAL_METRICS?: AnalyticsEngineDataset;
     REFUSAL_SERVICE?: string;
     UPLOAD_RATE_LIMITER?: RateLimit;
+    LIST_IP_RATE_LIMITER?: RateLimit;
     LIST_RATE_LIMITER?: RateLimit;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
     ENVIRONMENT?: string;
@@ -1172,8 +1173,17 @@ api.get(
             );
         }
 
-        // Anyone may list a gallery, so addresses cannot bound a flood:
-        // cap all listings together before D1.
+        // Bound each visitor address (IPv4 or IPv6 /64) before the shared
+        // location-wide cap so one address cannot lock out other gallery readers.
+        const clientIp = c.req.header("cf-connecting-ip");
+        if (clientIp) {
+            await limitRequests(
+                c,
+                "LIST_IP_RATE_LIMITER",
+                `list:ip:${rateLimitAddress(clientIp)}`,
+                60,
+            );
+        }
         await limitRequests(c, "LIST_RATE_LIMITER", "list", 60);
         const db = getDb(c.env.DB);
         const page = await listMedia(db, { tag, limit, cursor });

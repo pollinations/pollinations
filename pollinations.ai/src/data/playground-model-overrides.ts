@@ -1,27 +1,13 @@
-import type { PreviewFormats } from "../ui/play/image-output";
+import type { ModelInfo } from "@pollinations/sdk";
 import inventory from "./playground-model-overrides.json";
-
-// Play can preview these optional fields before the catalog SDK release.
-export type AudioCatalogMetadata = {
-    max_reference_audios?: number;
-    audio_input_constraints?: {
-        min_seconds?: number;
-        max_seconds?: number;
-        max_total_seconds?: number;
-        requires_reference_visual?: boolean;
-    };
-    transcription_options?: readonly string[];
-};
 
 type PlaygroundModelOverride = {
     reason: string;
     source: string;
     supports4K?: boolean;
-    imageFormats?: PreviewFormats;
-    decisionQuestionTypes?: string[];
+    allQuestionTypes?: boolean;
     audioTask?: string;
-    audioCatalog?: AudioCatalogMetadata;
-    audioGroup?: string;
+    audioInputConstraints?: ModelInfo["audio_input_constraints"];
     defaultRatio?: string;
     soundToggleDefault?: boolean;
 };
@@ -34,17 +20,9 @@ export function playgroundModelOverride(id: string) {
     return overrides.get(id);
 }
 
-export function playgroundAudioMetadata(
+export function audioInputConstraints(
     id: string,
-    catalog: AudioCatalogMetadata,
+    catalog: ModelInfo["audio_input_constraints"],
 ) {
-    const preview = playgroundModelOverride(id)?.audioCatalog;
-    return {
-        maxReferenceAudios:
-            catalog.max_reference_audios ?? preview?.max_reference_audios,
-        audioInputConstraints:
-            catalog.audio_input_constraints ?? preview?.audio_input_constraints,
-        transcriptionOptions:
-            catalog.transcription_options ?? preview?.transcription_options,
-    };
+    return catalog ?? playgroundModelOverride(id)?.audioInputConstraints;
 }

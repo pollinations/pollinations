@@ -79,8 +79,7 @@ import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import {
-    type AudioCatalogMetadata,
-    playgroundAudioMetadata,
+    audioInputConstraints,
     playgroundModelOverride,
 } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
@@ -98,13 +97,11 @@ import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
 import { decisionForm, questionTypeLabel, URGENCY_EXAMPLE } from "./decision";
 import {
-    type ImageFormats,
     imageActionLabel,
     imageFormatLabel,
     type imageMime,
     imageOutput,
     imageResult,
-    previewImageFormats,
 } from "./image-output";
 import { MediaModelOption } from "./MediaModelOption";
 import {
@@ -122,6 +119,7 @@ import {
 import {
     audioConstraintError,
     audioFilesForModelSwitch,
+    audioGroupForModel,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -190,7 +188,7 @@ type PlaygroundModel = MediaModelMetadata & {
     /** Catalog capabilities such as web_search, for the ability chips. */
     capabilities: string[];
     mcpServers?: string[];
-    outputFormats?: ImageFormats;
+    outputFormats?: ModelInfo["output_formats"];
     supportedEndpoints: string[];
     voices: string[];
     paidOnly: boolean;
@@ -205,8 +203,8 @@ type PlaygroundModel = MediaModelMetadata & {
     agent: boolean;
     addedDate?: number;
     referenceOptions: ReturnType<typeof videoReferenceOptions>;
-    audioInputConstraints?: AudioCatalogMetadata["audio_input_constraints"];
-    transcriptionOptions?: AudioCatalogMetadata["transcription_options"];
+    audioInputConstraints?: ModelInfo["audio_input_constraints"];
+    transcriptionOptions?: ModelInfo["transcription_options"];
 };
 
 const WORKSPACES = [
@@ -259,12 +257,10 @@ function isCommunityRun(model: { community: boolean; verified: boolean }) {
 }
 
 function playgroundModel(
-    model: ModelInfo & AudioCatalogMetadata & { added_date?: number },
+    model: ModelInfo & { added_date?: number },
 ): PlaygroundModel | null {
     const id = model.id ?? model.name;
     if (!id || !model.category) return null;
-    const override = playgroundModelOverride(id);
-    const audio = playgroundAudioMetadata(id, model);
 
     return {
         id,
@@ -273,7 +269,7 @@ function playgroundModel(
         description: model.description ?? "",
         category: model.category,
         inputModalities: model.input_modalities ?? [],
-        outputFormats: previewImageFormats(model, override?.imageFormats),
+        outputFormats: model.output_formats,
         supportedEndpoints: model.supported_endpoints ?? [],
         videoCapabilities: model.video_capabilities ?? [],
         capabilities: model.capabilities ?? [],
@@ -307,11 +303,12 @@ function playgroundModel(
             typeof model.brand_icon_url === "string"
                 ? model.brand_icon_url
                 : undefined,
-        referenceOptions: videoReferenceOptions(
-            model,
-            audio.maxReferenceAudios,
+        referenceOptions: videoReferenceOptions(model),
+        audioInputConstraints: audioInputConstraints(
+            id,
+            model.audio_input_constraints,
         ),
-        ...audio,
+        transcriptionOptions: model.transcription_options,
     };
 }
 
@@ -650,16 +647,6 @@ const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
 
 const imageFilterOptions = ["All", ...Object.values(imageFilters)];
 const audioFilters = ["All", ...new Set(Object.values(audioTaskGroups))];
-
-function audioGroupForModel(model: PlaygroundModel) {
-    const task = audioTaskForModel(model);
-    if (!task) return undefined;
-    const override = playgroundModelOverride(model.id);
-    return (
-        (override?.audioTask === task && override.audioGroup) ||
-        audioTaskGroups[task]
-    );
-}
 
 function acceptsFramePair(model: PlaygroundModel) {
     return (

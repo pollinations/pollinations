@@ -1,11 +1,12 @@
 import { Pollinations } from "@pollinations/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAudioModelsInfo } from "../../../../shared/registry/model-info";
-import { playgroundAudioMetadata } from "../../data/playground-model-overrides";
+import { audioInputConstraints } from "../../data/playground-model-overrides";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
     audioFilesForModelSwitch,
+    audioGroupForModel,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -248,25 +249,35 @@ describe("catalog-driven audio requests", () => {
         }
     });
 
-    it("uses preview metadata only for fields the catalog omits", () => {
+    it("uses local clip limits only when the catalog omits them", () => {
+        expect(audioInputConstraints("elevenlabs/music-v2", undefined)).toEqual(
+            { min_seconds: 10, max_seconds: 600 },
+        );
         expect(
-            playgroundAudioMetadata("elevenlabs/music-v2", {
-                max_reference_audios: 2,
-            }),
-        ).toMatchObject({
-            maxReferenceAudios: 2,
-            audioInputConstraints: { min_seconds: 10, max_seconds: 600 },
-        });
-        expect(
-            playgroundAudioMetadata("elevenlabs/music-v2", {
-                audio_input_constraints: { max_seconds: 8 },
-            }).audioInputConstraints,
+            audioInputConstraints("elevenlabs/music-v2", { max_seconds: 8 }),
         ).toEqual({ max_seconds: 8 });
+        expect(audioInputConstraints("elevenlabs/music-v2", {})).toEqual({});
+    });
+
+    it("keeps music and sound effects in separate groups on the shared speech route", () => {
+        const effects = {
+            id: "sonilo/sonilo-1.1-sfx",
+            supportedEndpoints: ["/v1/audio/speech"],
+        };
+        expect(audioTaskForModel(effects)).toBe("music-and-sound-effects");
+        expect(audioGroupForModel(effects)).toBe("Tools");
+        expect(audioGroupForModel({ ...effects, id: "google/lyria-3.5" })).toBe(
+            "Music",
+        );
         expect(
-            playgroundAudioMetadata("openai/gpt-transcribe", {
-                transcription_options: [],
-            }).transcriptionOptions,
-        ).toEqual([]);
+            audioGroupForModel({
+                ...effects,
+                supportedEndpoints: ["/v1/audio/transcriptions"],
+            }),
+        ).toBe("Transcribe");
+        expect(audioGroupForModel({ ...effects, id: "unknown" })).toBe(
+            "Speech",
+        );
     });
 
     it("hides transcription controls when the catalog lists no optional inputs", () => {

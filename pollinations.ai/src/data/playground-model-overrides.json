@@ -68,35 +68,29 @@
     "elevenlabs/eleven-text-to-sound-v2": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "sound-effects"
     },
     "elevenlabs/eleven-text-to-sound-v3": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "sound-effects"
     },
     "elevenlabs/music-v2": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "PR #20367, shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects",
-        "audioCatalog": {
-            "audio_input_constraints": {
-                "min_seconds": 10,
-                "max_seconds": 600
-            }
+        "audioTask": "music",
+        "audioInputConstraints": {
+            "min_seconds": 10,
+            "max_seconds": 600
         }
     },
     "elevenlabs/music-v2.5": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "PR #20367, shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects",
-        "audioCatalog": {
-            "audio_input_constraints": {
-                "min_seconds": 10,
-                "max_seconds": 600
-            }
+        "audioTask": "music",
+        "audioInputConstraints": {
+            "min_seconds": 10,
+            "max_seconds": 600
         }
     },
     "google/gemini-3-pro-image": {
@@ -112,17 +106,17 @@
     "google/gemini-decision-1": {
         "reason": "All three question types verified with text context on the production decisions endpoint (2026-11-20).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "google/lyria-3-clip-preview": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "google/lyria-3.5": {
         "reason": "The speech endpoint also serves music generation.",
         "source": "gen.pollinations.ai/src/audio/lyria.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "google/veo-3.1-fast": {
         "reason": "Expose the optional soundtrack.",
@@ -137,12 +131,12 @@
     "jaredpalmer/kev-4b": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "heygen/heygen-decision-1": {
         "reason": "Question types verified with text and media on OpenRouter.",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "kandinskylab/kandinsky-6.0-lite": {
         "reason": "Start in landscape when omitted dimensions would yield a square. Expose the optional soundtrack.",
@@ -164,27 +158,27 @@
     "liquid/d1.2": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "microsoft/microsoft-decision-1": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "microsoft/microsoft-decision-1.1": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "openai/gpt-6-luna-decisions": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "perplexity/pplx-decider-v1.2": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "prunaai/p-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",
@@ -196,36 +190,30 @@
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
         "soundToggleDefault": true
     },
-    "respan/span-01-lite": {
-        "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
-        "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul"]
-    },
     "sonilo/sonilo-1.1-sfx": {
         "reason": "Group video sound effects with the audio tools.",
         "source": "gen.pollinations.ai/src/audio/sonilo.ts",
-        "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "sound-effects"
     },
     "stability-ai/stable-audio-3": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "stability-ai/stable-audio-3-medium": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "typesafe/jev-1.14": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "vllm-sr/d3": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
+        "allQuestionTypes": true
     },
     "x-ai/grok-imagine-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",
@@ -245,10 +233,8 @@
     "elevenlabs/eleven-multilingual-sts-v2": {
         "reason": "Preview the audio input metadata proposed in #20367.",
         "source": "PR #20367, shared/registry/audio.ts",
-        "audioCatalog": {
-            "audio_input_constraints": {
-                "max_seconds": 300
-            }
+        "audioInputConstraints": {
+            "max_seconds": 300
         }
     }
 }

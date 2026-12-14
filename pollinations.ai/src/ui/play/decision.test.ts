@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { decisionForm } from "./decision";
 
 describe("Decide form", () => {
     const model = "typesafe/jev-1.14";
     it("uses a supported question when opening a link to a limited model", () => {
-        expect(
-            playgroundModelOverride("respan/span-01-lite")
-                ?.decisionQuestionTypes,
-        ).toEqual(["noul"]);
         const form = decisionForm("respan/span-01-lite", {
             questionType: "score",
         });

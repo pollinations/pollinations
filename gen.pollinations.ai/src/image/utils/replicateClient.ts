@@ -146,7 +146,10 @@ export async function runReplicatePrediction<TInput, TOutput>(
             : `${predictionDeadlineMinutes * 60}s`,
     });
     const apiOrigin = new URL(API_BASE).origin;
-    const pinReplicateUrl = (candidate: string | undefined, fallback: string) => {
+    const pinReplicateUrl = (
+        candidate: string | undefined,
+        fallback: string,
+    ) => {
         if (!candidate) return fallback;
         try {
             const parsed = new URL(candidate);

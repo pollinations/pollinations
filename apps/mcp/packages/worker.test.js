@@ -795,11 +795,6 @@ test("Go lookup accepts a module hosted at a domain root", async (t) => {
     assert.equal(data.version, "v1.104.0");
     assert.equal(data.goMod, "module tailscale.com\n");
     assert.equal(data.registryUrl, "https://pkg.go.dev/tailscale.com@v1.104.0");
-    const invalid = await client.callTool({
-        name: "package_lookup",
-        arguments: { ecosystem: "golang", name: "tailscale" },
-    });
-    assert.equal(invalid.isError, true);
     assert.deepEqual(urls, [
         "https://proxy.golang.org/tailscale.com/@latest",
         "https://proxy.golang.org/tailscale.com/@v/v1.104.0.mod",

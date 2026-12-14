@@ -117,7 +117,6 @@ type SchemaMatchesDefinition<
     TSchema = z.output<typeof ModelFileSchema>,
     TDef = ModelDefinition,
 > = [TSchema] extends [TDef] ? true : never;
-// biome-ignore lint/correctness/noUnusedVariables: compile-time assertion
 export const schemaMatchesDefinition: SchemaMatchesDefinition = true;
 
 // A fallback route is the difference from the model it serves: provider

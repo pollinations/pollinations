@@ -41,9 +41,6 @@
       "merge_sha": "5aa44f10fb183f740f5c3a6b3074c9a0e718ba7a",
       "merged_at": "2026-12-14T00:20:31Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
-        "deploy-applications.yml:Deploy operations/dashboards/observability",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-media"
       ]

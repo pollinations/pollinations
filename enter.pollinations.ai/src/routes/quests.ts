@@ -16,7 +16,7 @@ import {
     questStandingsResponseSchema,
 } from "./quest-leaderboard.ts";
 
-// Bumped to v33: the Discord boost quest has ended.
+// Bumped to v34: PR and issue cards no longer show a fixed reward.
 const CACHE_KEY = "quests:catalog:v34";
 const CACHE_TTL = 60;
 

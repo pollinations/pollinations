@@ -397,20 +397,22 @@ def reward_on_board(item_id: str, field: dict, tier: str) -> Optional[float]:
             ... on ProjectV2Item {
                 fieldValueByName(name: "Reward") { ... on ProjectV2ItemFieldNumberValue { number } }
                 content {
-                    ... on PullRequest { state }
-                    ... on Issue { state labels(first: 50) { nodes { name } } }
+                    ... on PullRequest { closed }
+                    ... on Issue { closed labels(first: 50) { nodes { name } } }
                 }
             }
         }
     }
     """
-    node = graphql_request(query, {"itemId": item_id}).get("node")
-    if not node or not node.get("content"):
+    node = graphql_request(query, {"itemId": item_id}).get("node") or {}
+    content = node.get("content") or {}
+    # A partial answer must not look like an empty Reward or an open item.
+    if "fieldValueByName" not in node or "closed" not in content or (not IS_PULL_REQUEST and "labels" not in content):
         fail(f"Failed to read Reward on #{ISSUE_NUMBER}")
-    labels = {label["name"].upper() for label in node["content"].get("labels", {}).get("nodes", [])}
-    if node["content"]["state"] != "OPEN" or labels & (UNPAID_ISSUE_LABELS | {"QUEST"}):
+    labels = {label["name"].upper() for label in content.get("labels", {}).get("nodes", [])}
+    if content["closed"] or labels & (UNPAID_ISSUE_LABELS | {"QUEST"}):
         return None
-    if node.get("fieldValueByName") and node["fieldValueByName"].get("number") is not None:
+    if (node["fieldValueByName"] or {}).get("number") is not None:
         return node["fieldValueByName"]["number"]
     amount = TIER_REWARDS[item_kind()][tier]
     mutation = """

@@ -415,7 +415,7 @@ class RewardFieldTest(unittest.TestCase):
         return amount, gql.call_args_list[1].args[1]["amount"] if gql.call_count > 1 else None
 
     def test_board_fills_an_empty_reward_by_kind_and_keeps_any_set_value(self):
-        open_pr, open_issue = {"state": "OPEN"}, {"state": "OPEN", "labels": {"nodes": []}}
+        open_pr, open_issue = {"closed": False}, {"closed": False, "labels": {"nodes": []}}
         self.assertEqual(self.board(open_pr), (3, 3))
         self.assertEqual(self.board(open_issue, is_pr=False), (1, 1))
         self.assertEqual(self.board(open_pr, tier="none"), (0, 0))
@@ -423,18 +423,26 @@ class RewardFieldTest(unittest.TestCase):
         self.assertEqual(self.board(open_pr, current=7.5), (7.5, None))
 
     def test_board_reads_state_and_labels_live(self):
-        for content in ({"state": "MERGED"}, {"state": "CLOSED", "labels": {"nodes": []}},
-                        {"state": "OPEN", "labels": {"nodes": [{"name": "QUEST"}]}},
-                        {"state": "OPEN", "labels": {"nodes": [{"name": "APP-SUBMISSION"}]}}):
+        for content, is_pr in (({"closed": True}, True), ({"closed": True, "labels": {"nodes": []}}, False),
+                               ({"closed": False, "labels": {"nodes": [{"name": "QUEST"}]}}, False),
+                               ({"closed": False, "labels": {"nodes": [{"name": "APP-SUBMISSION"}]}}, False)):
             with self.subTest(content=content):
-                self.assertEqual(self.board(content), (None, None))
+                self.assertEqual(self.board(content, is_pr=is_pr), (None, None))
 
     def test_failed_board_read_fails_without_writing(self):
-        for response in ({}, {"node": None}, {"node": {"fieldValueByName": None, "content": None}}):
-            with self.subTest(response=response), patch.multiple(manager, IS_PULL_REQUEST=True, DRY_RUN=False), \
+        issue = {"closed": False, "labels": {"nodes": []}}
+        for response, is_pr in (({}, True), ({"node": None}, True), ({"node": {"fieldValueByName": None, "content": None}}, True),
+                                ({"node": {"content": issue}}, False), ({"node": {"fieldValueByName": None, "content": {}}}, True),
+                                ({"node": {"fieldValueByName": None, "content": {"closed": False}}}, False)):
+            with self.subTest(response=response), patch.multiple(manager, IS_PULL_REQUEST=is_pr, DRY_RUN=False), \
                  patch.object(manager, "graphql_request", return_value=response) as gql, self.assertRaises(SystemExit):
                 manager.reward_on_board("item", {"id": "Reward"}, "major")
             gql.assert_called_once()
+        # Each of those answers comes from a field the live query selects.
+        query = " ".join(gql.call_args.args[0].split())
+        for selection in ('fieldValueByName(name: "Reward") { ... on ProjectV2ItemFieldNumberValue { number } }',
+                          "... on PullRequest { closed }", "... on Issue { closed labels(first: 50) { nodes { name } } }"):
+            self.assertIn(selection, query)
 
     def test_dev_fields_require_a_number_reward_field(self):
         areas = ["Docs & support"]

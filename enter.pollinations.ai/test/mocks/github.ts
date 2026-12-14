@@ -92,13 +92,19 @@ export type MockGithubState = {
 
 const DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM";
 
-// Only a query that asks for the Reward gets it. GitHub returns null for items
-// on projects the token cannot read.
+// Like GitHub, answer only the fields the query selects.
+const selects = (query: string | undefined, fields: string) =>
+    (query ?? "").replace(/\s+/g, "").includes(fields);
+
+// GitHub returns null for items on projects the token cannot read.
 const projectItems = (
     item: { reward?: number; rewardProject?: string },
-    query = "",
+    query?: string,
 ) =>
-    query.includes('fieldValueByName(name:"Reward")')
+    selects(
+        query,
+        'projectItems(first:10){nodes{project{id}fieldValueByName(name:"Reward"){...onProjectV2ItemFieldNumberValue{number}}}}',
+    )
         ? {
               nodes:
                   item.reward === undefined
@@ -142,7 +148,9 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         number: pr.number,
         title: `PR ${pr.number}`,
         url: `https://github.com/${REPO}/pull/${pr.number}`,
-        createdAt: pr.createdAt ?? pr.mergedAt,
+        ...(selects(query, "createdAt")
+            ? { createdAt: pr.createdAt ?? pr.mergedAt }
+            : {}),
         mergedAt: pr.mergedAt,
         author: { databaseId: pr.authorId ?? state.user.id },
         labels: {

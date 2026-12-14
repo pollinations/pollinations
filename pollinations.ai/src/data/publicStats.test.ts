@@ -40,6 +40,56 @@ describe("loading the public app directory", () => {
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 
+    it("skips rows without a valid name before reading their identity", async () => {
+        const app = { name: "Listed app", web_url: "https://listed.example" };
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () =>
+                Response.json({
+                    data: [null, { name: null }, {}, { name: 42 }, app],
+                }),
+            ),
+        );
+
+        await expect(fetchAppDirectory()).resolves.toEqual([app]);
+    });
+
+    it("stops when a later full page repeats in a different order", async () => {
+        const page = (prefix: string) =>
+            Array.from({ length: 1_000 }, (_, index) => ({
+                name: `${prefix} ${index}`,
+                web_url: `https://${prefix}-${index}.example`,
+            }));
+        const first = page("first");
+        const second = page("second");
+        const fetch = vi.fn(async (url: string) => {
+            const offset = Number(new URL(url).searchParams.get("offset"));
+            const pages = [first, second, [...second].reverse()];
+            return Response.json({ data: pages[offset / 1_000] ?? [] });
+        });
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(fetchAppDirectory()).resolves.toEqual([
+            ...first,
+            ...second,
+        ]);
+        expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("reports a failure rather than serving a partial directory at the page cap", async () => {
+        const fetch = vi.fn(async (url: string) => {
+            const offset = Number(new URL(url).searchParams.get("offset"));
+            const app = { name: `App at ${offset}` };
+            return Response.json({
+                data: offset < 100_000 ? Array(1_000).fill(app) : [],
+            });
+        });
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(fetchAppDirectory()).rejects.toThrow("page limit");
+        expect(fetch).toHaveBeenCalledTimes(100);
+    });
+
     it("terminates if an older endpoint ignores the requested offset", async () => {
         const data = Array.from({ length: 1_000 }, (_, index) => ({
             name: `App ${index}`,

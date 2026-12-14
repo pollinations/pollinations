@@ -106,34 +106,40 @@ export const newestFirst = (a: DirectoryApp, b: DirectoryApp) =>
     (b.approved_date || "").localeCompare(a.approved_date || "");
 
 const DIRECTORY_PAGE_SIZE = 1_000;
+const DIRECTORY_MAX_PAGES = 100;
 
 /** The community app directory; exact duplicates collapse, same-named apps stay. */
 export async function fetchAppDirectory(): Promise<DirectoryApp[]> {
     const catalog = new Map<string, DirectoryApp>();
-    let firstPageKeys: string | undefined;
+    const seenPages = new Set<string>();
 
-    for (let offset = 0; ; offset += DIRECTORY_PAGE_SIZE) {
+    for (let page = 0; page < DIRECTORY_MAX_PAGES; page++) {
         const rows = await tinybird<DirectoryApp>(
             "app_directory_public",
-            `&limit=${DIRECTORY_PAGE_SIZE}&offset=${offset}`,
+            `&limit=${DIRECTORY_PAGE_SIZE}&offset=${page * DIRECTORY_PAGE_SIZE}`,
         );
-        const keys = rows.map(appIdentity);
-        // An older pipe ignores offset. Stop if the first page comes back again
-        // rather than infinitely requesting it during a staggered deployment.
-        if (rows.length === DIRECTORY_PAGE_SIZE) {
-            const pageKeys = JSON.stringify(keys);
-            if (pageKeys === firstPageKeys) break;
-            if (offset === 0) firstPageKeys = pageKeys;
+        const entries = rows.flatMap((app) =>
+            typeof app?.name === "string" && app.name
+                ? [[appIdentity(app), app] as const]
+                : [],
+        );
+        // Older pipes may ignore offset; compare full pages in any order, even
+        // when a repeated page is not the first one.
+        if (rows.length >= DIRECTORY_PAGE_SIZE && entries.length > 0) {
+            const signature = JSON.stringify(
+                entries.map(([key]) => key).sort(),
+            );
+            if (seenPages.has(signature)) return [...catalog.values()];
+            seenPages.add(signature);
         }
-        for (const [index, app] of rows.entries()) {
-            if (!app.name) continue;
-            const key = keys[index];
+        for (const [key, app] of entries) {
             if (!catalog.has(key)) catalog.set(key, app);
         }
-        if (rows.length < DIRECTORY_PAGE_SIZE) break;
+        if (rows.length < DIRECTORY_PAGE_SIZE) return [...catalog.values()];
     }
 
-    return [...catalog.values()];
+    // Don't report a truncated catalog as complete when every page is full.
+    throw new Error("App directory exceeded its pagination page limit");
 }
 
 const loadDirectory = cachePublic(fetchAppDirectory);

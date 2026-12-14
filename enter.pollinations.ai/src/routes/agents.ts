@@ -635,7 +635,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 stored.visibility,
                 stored.pendingVisibility,
                 stored.pendingAt,
-                now,
+                now.getTime(),
             );
             const visibilityUpdate: Partial<
                 typeof schema.communityEndpoint.$inferInsert

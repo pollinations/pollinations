@@ -1475,7 +1475,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p"],
         title: "Seedance 2.0",
         description:
-            "Create a 720p video with synchronized sound. Guide it with reference images, video, or audio.",
+            "Create 720p video with synchronized sound. With a reference video, leave the aspect ratio, dimensions and duration unset to let the model choose the length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1702,7 +1702,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "1080p"],
         title: "Wan 2.7",
         description:
-            "Create video with sound using opening and closing images or visual references from pictures and clips.",
+            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2661,7 +2661,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p"],
         title: "Seedance 2.5",
         description:
-            "Create a four-second clip with synchronized sound, or use a reference video to guide an edit.",
+            "Create a four-second clip with synchronized sound. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -3348,7 +3348,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "P-Image-Edit",
         description:
-            "Quickly edit a photo by describing what to change, such as a color or background.",
+            "Provide at least one source image and describe what to change, such as the background or colors.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Pollinations route cap.
@@ -3472,7 +3472,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["768p", "480p", "1080p", "2k", "4k"],
         title: "P-Video-2-Pro-Replace",
         description:
-            "Use reference photos to replace up to two people in a clip of 10 seconds or less while preserving the scene, motion, and soundtrack.",
+            "Use photos to replace up to two people in a clip of 10 seconds or less. The result keeps the original length, scene, motion and soundtrack.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
         videoCapabilities: [
@@ -3500,7 +3500,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["source"],
         title: "P-Video-2-Pro-Lipsync",
         description:
-            "Dub an existing talking video with supplied speech while preserving the original framing and background.",
+            "Dub a video with new speech while preserving the original framing and background. The clip ends at 60 seconds or when either input ends, whichever comes first.",
         inputModalities: ["video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -3555,7 +3555,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["1080p", "720p", "2k", "4k"],
         title: "P-Video Upscale Turbo",
         description:
-            "Upscale a clip to 4K, preserve its aspect ratio and audio, and optionally interpolate to 60 fps.",
+            "Upscale a clip to 4K while preserving its length, aspect ratio and audio. Optionally increase the frame rate to 60 fps.",
         inputModalities: ["video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["reference_videos", "audio_output"],

@@ -639,7 +639,7 @@ const AUDIO_BASE_SERVICES = {
         },
         title: "Lyria 3.5",
         description:
-            "Compose a full song with vocals or instruments and describe how each section should sound.",
+            "Compose a song with vocals or instruments. Describe the approximate length and how each section should sound in the prompt.",
         inputModalities: ["text"],
         outputModalities: ["audio"],
     },
@@ -714,7 +714,7 @@ const AUDIO_BASE_SERVICES = {
         },
         title: "Sonilo 1.1 SFX",
         description:
-            "Add sound effects that follow the action in a video and download them as a separate track.",
+            "Generate a separate sound effects track that follows the action and matches the length of the input video.",
         inputModalities: ["text", "video"],
         outputModalities: ["audio"],
     },

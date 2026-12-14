@@ -6,6 +6,7 @@ import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { toDataUri } from "../utils/imageDownload.ts";
 import {
@@ -22,6 +23,8 @@ type HappyWanVariant = keyof typeof HAPPYWAN_MODELS;
 
 const HAPPYWAN_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
 const PREDICTION_DEADLINE_MINUTES = 15;
+const HAPPYWAN_FAL_POLL_TIMEOUT_MS = 10 * 60 * 1_000;
+const HAPPYWAN_FAL_REQUEST_TIMEOUT_MS = 30_000;
 
 /** Requested aspect ratio if Replicate supports it, else the closest match. */
 function happyWanAspect(safeParams: ImageParams): string | undefined {
@@ -189,9 +192,19 @@ export async function callHappyWanFalAPI(
             message: "HappyWan fal returned no job URLs",
         });
     }
+    assertFalQueueUrl(status_url, "HappyWan fal");
+    assertFalQueueUrl(response_url, "HappyWan fal");
+    const pollDeadline = Date.now() + HAPPYWAN_FAL_POLL_TIMEOUT_MS;
     for (;;) {
+        if (Date.now() >= pollDeadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: "HappyWan fal generation timed out",
+            });
+        }
         const response = await fetchUpstream(status_url, {
             headers,
+            redirect: "manual",
+            signal: AbortSignal.timeout(HAPPYWAN_FAL_REQUEST_TIMEOUT_MS),
             errorLabel: "HappyWan fal status check failed",
         });
         const { status } = (await response.json()) as { status?: string };
@@ -201,10 +214,12 @@ export async function callHappyWanFalAPI(
                 message: "HappyWan fal generation failed",
             });
         }
-        await sleep(2000);
+        await sleep(Math.min(2000, pollDeadline - Date.now()));
     }
     const response = await fetchUpstream(response_url, {
         headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(HAPPYWAN_FAL_REQUEST_TIMEOUT_MS),
         errorLabel: "HappyWan fal result fetch failed",
     });
     const units = falBillableUnits(response);

@@ -4,6 +4,7 @@ import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const KREA_ENDPOINT = "https://queue.fal.run/krea/v2/medium/text-to-image";
@@ -131,10 +132,13 @@ export async function callKreaImageAPI(
             message: "Krea returned an invalid submission",
         });
     }
+    assertFalQueueUrl(submission.status_url, "Krea");
+    assertFalQueueUrl(submission.response_url, "Krea");
 
     while (true) {
         const statusResponse = await fetchUpstream(submission.status_url, {
             headers: { Authorization: `Key ${apiKey}` },
+            redirect: "manual",
             signal: AbortSignal.timeout(remainingTime(deadline)),
             errorLabel: "Krea status check failed",
         });
@@ -158,6 +162,7 @@ export async function callKreaImageAPI(
 
     const resultResponse = await fetchUpstream(submission.response_url, {
         headers: { Authorization: `Key ${apiKey}` },
+        redirect: "manual",
         signal: AbortSignal.timeout(remainingTime(deadline)),
         errorLabel: "Krea result fetch failed",
     });

@@ -222,7 +222,9 @@ const videoParamsSchema = {
     reference_images: z
         .array(z.string())
         .optional()
-        .describe("Public HTTP(S) image URLs for visual guidance where supported"),
+        .describe(
+            "Public HTTP(S) image URLs for visual guidance where supported",
+        ),
     reference_videos: z
         .array(z.string())
         .optional()
@@ -230,7 +232,9 @@ const videoParamsSchema = {
     reference_audios: z
         .array(z.string())
         .optional()
-        .describe("Public HTTP(S) audio URLs for audio-driven video generation"),
+        .describe(
+            "Public HTTP(S) audio URLs for audio-driven video generation",
+        ),
     seed: z.number().int().optional().describe("Random seed"),
     safe: z
         .union([z.string(), z.boolean()])

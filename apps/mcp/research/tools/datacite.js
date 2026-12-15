@@ -192,7 +192,17 @@ export const dataciteTools = [
             const data = await fetchJson(
                 `${API_ROOT}/${encodeURIComponent(normalized)}`,
             );
-            return formatDetail(data?.data);
+            const record = data?.data;
+            if (
+                !record ||
+                typeof record !== "object" ||
+                Array.isArray(record) ||
+                !record.attributes ||
+                typeof (record.attributes.doi ?? record.id) !== "string"
+            ) {
+                throw new Error("Invalid DataCite DOI response");
+            }
+            return formatDetail(record);
         },
     ],
 ];

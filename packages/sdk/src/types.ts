@@ -536,6 +536,8 @@ export interface AudioGenerateOptions extends RequestOptions {
     instrumental?: boolean;
     /** Emotion or style for models that follow one, such as Gemini TTS */
     instructions?: string;
+    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
+    referenceVideo?: string;
 }
 
 /** Options for POST /v1/audio/speech */
@@ -544,8 +546,6 @@ export interface AudioSpeechOptions extends AudioGenerateOptions {
     speed?: number;
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
-    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
-    referenceVideo?: string;
 }
 
 export interface AudioSpeechWithTimestampsOptions extends RequestOptions {
@@ -942,6 +942,8 @@ export type ResponsesEvent =
               | "response.function_call_arguments.delta";
           item_id: string;
           output_index: number;
+          /** Which content part of the item the text belongs to */
+          content_index?: number;
           delta: string;
       }
     | {
@@ -1092,6 +1094,10 @@ export interface AccountProfile {
     name?: string | null;
     /** Only returned when the API key has the `profile` permission */
     email?: string | null;
+    /** Whether the account may manage community endpoints */
+    communityEndpointsAllowed: boolean;
+    /** Whether Discord account connections are available */
+    discordAvailable: boolean;
 }
 
 /** Account balance */

@@ -27,35 +27,5 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "enabled": true, "invocation_logs": false }
-  },
-  "env": {
-    "staging": {
-      "name": "pollinations-ffmpeg-mcp-staging",
-      "workers_dev": false,
-      "containers": [
-        {
-          "class_name": "FfmpegContainer",
-          "image": "./Dockerfile",
-          "max_instances": 10,
-          "instance_type": "basic"
-        }
-      ],
-      "durable_objects": {
-        "bindings": [
-          { "name": "FFMPEG", "class_name": "FfmpegContainer" }
-        ]
-      },
-      "migrations": [
-        { "tag": "v1", "new_sqlite_classes": ["FfmpegContainer"] }
-      ],
-      "services": [
-        { "binding": "MEDIA", "service": "pollinations-media-staging", "entrypoint": "MediaUpload" }
-      ],
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": { "enabled": true, "invocation_logs": false }
-      }
-    }
   }
 }

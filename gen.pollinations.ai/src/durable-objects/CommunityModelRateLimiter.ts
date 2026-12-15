@@ -1,5 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 
+import {
+    applySandflowLimit,
+    SANDFLOW_LEASE_MS,
+    type SandflowAction,
+    type SandflowQuota,
+} from "../model3d/sandflowLimits.ts";
+
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 // Avoid waking high-RPM buckets immediately after they refill.
@@ -86,6 +93,32 @@ export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings>
                       Math.max(dailyWait, minuteWait) / 1000,
                   ),
               };
+    }
+
+    // A distinct named instance shares quotas across all Sandflow models.
+    async sandflow(action: SandflowAction) {
+        return this.ctx.storage.transaction(async (tx) => {
+            const quota = (await tx.get<SandflowQuota>("sandflow")) ?? {
+                jobs: [],
+                calls: [],
+                pauseUntil: 0,
+            };
+            const now = Date.now();
+            const wait = applySandflowLimit(
+                quota,
+                action,
+                now,
+                this.env.ENVIRONMENT === "production",
+            );
+            if (wait === 0) {
+                await tx.put("sandflow", quota);
+                await tx.setAlarm(
+                    Math.max(now + SANDFLOW_LEASE_MS, quota.pauseUntil) +
+                        CLEANUP_GRACE_MS,
+                );
+            }
+            return wait;
+        });
     }
 
     async alarm(): Promise<void> {

@@ -1870,6 +1870,31 @@ describe("Pollinations simple text facade", () => {
         });
     });
 
+    it.each([
+        { kind: "null", choice: null },
+        { kind: "string", choice: "unexpected" },
+        { kind: "array", choice: ["unexpected"] },
+    ])(
+        "rejects malformed streaming choice rows ($kind) before yielding",
+        async ({ choice }) => {
+            fetchMock.mockResolvedValue(
+                makeResponse(
+                    `data: ${JSON.stringify({ choices: [choice] })}\n\ndata: [DONE]\n\n`,
+                    { kind: "stream", contentType: "text/event-stream" },
+                ),
+            );
+            const stream = newClient().chatStream([
+                { role: "user", content: "hello" },
+            ]);
+
+            await expect(stream.next()).rejects.toMatchObject({
+                name: "PollinationsError",
+                code: "MALFORMED_STREAM",
+                status: 502,
+            });
+        },
+    );
+
     it("rejects invalid JSON in a stream", async () => {
         fetchMock.mockResolvedValue(
             makeResponse("data: [invalid-json]\n\n", {
@@ -3304,4 +3329,30 @@ describe("device polling deadline", () => {
         await expect(auth.poll()).rejects.toMatchObject({ code: "CANCELLED" });
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+});
+
+it("forwards the video reference on synchronous and asynchronous audio GETs", async () => {
+    const client = newClient();
+    const referenceVideo = "https://example.test/video.mp4?version=2";
+    const options = { model: "sonilo/sonilo-1.1-sfx", referenceVideo };
+    fetchMock.mockResolvedValueOnce(
+        makeResponse(null, { contentType: "audio/mpeg" }),
+    );
+    fetchMock.mockResolvedValueOnce(
+        Response.json(
+            {
+                id: "a".repeat(64),
+                status: "pending",
+                status_url: "https://example.test/v1/jobs/" + "a".repeat(64),
+            },
+            { status: 202 },
+        ),
+    );
+    await client.audio("footsteps", options);
+    await client.audioAsync("footsteps", options);
+    for (const [url] of fetchMock.mock.calls) {
+        expect(new URL(url).searchParams.get("reference_video")).toBe(
+            referenceVideo,
+        );
+    }
 });

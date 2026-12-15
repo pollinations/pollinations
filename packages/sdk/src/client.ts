@@ -267,7 +267,13 @@ function parseChatStreamData(data: string): ChatStreamChunk {
         !parsed ||
         typeof parsed !== "object" ||
         !("choices" in parsed) ||
-        !Array.isArray((parsed as { choices: unknown }).choices)
+        !Array.isArray(parsed.choices) ||
+        parsed.choices.some(
+            (choice: unknown) =>
+                choice === null ||
+                typeof choice !== "object" ||
+                Array.isArray(choice),
+        )
     ) {
         throw new PollinationsError(
             "Invalid chat completion stream event",
@@ -289,8 +295,9 @@ function responsesError(
 }
 
 function parseResponsesEvent(data: string): ResponsesEvent {
+    let parsed: unknown;
     try {
-        return JSON.parse(data) as ResponsesEvent;
+        parsed = JSON.parse(data);
     } catch {
         throw new PollinationsError(
             "Invalid JSON in Responses stream",
@@ -298,6 +305,19 @@ function parseResponsesEvent(data: string): ResponsesEvent {
             502,
         );
     }
+    if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        !("type" in parsed) ||
+        typeof parsed.type !== "string"
+    ) {
+        throw new PollinationsError(
+            "Invalid Responses stream event",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    return parsed as ResponsesEvent;
 }
 
 /**
@@ -1420,6 +1440,7 @@ export class Pollinations {
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
+            reference_video: options.referenceVideo,
         });
     }
 

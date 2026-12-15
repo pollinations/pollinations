@@ -5,8 +5,6 @@ import {
     getTextModelsInfo,
 } from "../../../shared/registry/model-info";
 import { decisionForm } from "../ui/play/decision";
-import type { ImageFormats } from "../ui/play/image-output";
-import { previewImageFormats } from "../ui/play/image-output";
 import { playgroundModelOverride } from "./playground-model-overrides";
 import inventory from "./playground-model-overrides.json";
 
@@ -19,22 +17,19 @@ it("keeps model overrides aligned with public registry entries", () => {
         ].map((model) => [model.name, model]),
     );
     for (const id of Object.keys(inventory)) {
-        const model = models.get(id) as
-            | (ReturnType<typeof getAudioModelsInfo>[number] & {
-                  output_formats?: ImageFormats;
-              })
-            | undefined;
+        const model = models.get(id);
         const override = playgroundModelOverride(id);
         expect(model, id).toBeDefined();
         expect(override?.reason.trim(), id).toBeTruthy();
         expect(override?.source.trim(), id).toBeTruthy();
         if (!model || !override) continue;
 
-        if (model.frame_conflicts) {
-            expect(override, id).not.toHaveProperty("exclusiveReferences");
-        }
+        // These settings already have a source in the catalog or shared input rules.
         for (const key of [
+            "imageFormats",
             "audioCatalog",
+            "audioInputConstraints",
+            "exclusiveReferences",
             "ratioPreset",
             "requiresImage",
             "durationFromInput",
@@ -52,21 +47,9 @@ it("keeps model overrides aligned with public registry entries", () => {
             );
         }
 
-        if (override.imageFormats) {
-            expect(model.category, id).toBe("image");
-            const preview = previewImageFormats(
-                { ...model, output_formats: undefined },
-                override.imageFormats,
-            );
-            for (const [format, entry] of Object.entries(preview ?? {})) {
-                expect(model.input_modalities, `${id} ${format}`).toEqual(
-                    expect.arrayContaining(entry.input_modalities),
-                );
-                expect(
-                    model.output_formats?.[format],
-                    `${id} ${format}`,
-                ).toBeUndefined();
-            }
+        if (override.audioTask) {
+            expect(model.category, id).toBe("audio");
+            expect(["music", "sound-effects"]).toContain(override.audioTask);
         }
     }
 });

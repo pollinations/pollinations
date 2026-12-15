@@ -5,6 +5,7 @@ import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
     audioFilesForModelSwitch,
+    audioGroupForModel,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -281,6 +282,27 @@ describe("catalog-driven audio requests", () => {
                 false,
             ),
         ).toBeNull();
+    });
+
+    it("keeps music and sound effects in separate groups on the shared speech route", () => {
+        const effects = {
+            id: "sonilo/sonilo-1.1-sfx",
+            supportedEndpoints: ["/v1/audio/speech"],
+        };
+        expect(audioTaskForModel(effects)).toBe("music-and-sound-effects");
+        expect(audioGroupForModel(effects)).toBe("Tools");
+        expect(audioGroupForModel({ ...effects, id: "google/lyria-3.5" })).toBe(
+            "Music",
+        );
+        expect(
+            audioGroupForModel({
+                ...effects,
+                supportedEndpoints: ["/v1/audio/transcriptions"],
+            }),
+        ).toBe("Transcribe");
+        expect(audioGroupForModel({ ...effects, id: "unknown" })).toBe(
+            "Speech",
+        );
     });
 
     it("hides transcription controls when the catalog lists no optional inputs", () => {

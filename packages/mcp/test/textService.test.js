@@ -279,3 +279,37 @@ for (const [name, assistant] of [
         assert.deepEqual(sent.messages, messages);
     });
 }
+
+test("generateText forwards the documented completion token limit", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    let sent;
+    globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/text/models"))
+            return Response.json([{ name: "test-model" }]);
+        sent = JSON.parse(init.body);
+        return Response.json({ choices: [{ message: { content: "OK" } }] });
+    };
+    const [, , shape, generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    const schema = z.object(shape);
+    const params = {
+        model: "test-model",
+        messages: [{ role: "user", content: "Hi" }],
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    for (const limit of [128, 0]) {
+        await generateText(
+            schema.parse({ ...params, max_completion_tokens: limit }),
+            context,
+        );
+        assert.equal(sent.max_completion_tokens, limit);
+    }
+    assert.equal(
+        schema.safeParse({ ...params, max_completion_tokens: -1 }).success,
+        false,
+    );
+});

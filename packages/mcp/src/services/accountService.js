@@ -116,10 +116,16 @@ const deploySite = ({ name, files }, context) =>
 const deleteSite = ({ name }, context) =>
     callAccount(sitePath(name), context, { method: "DELETE" });
 
+const SITE_NAME = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const siteName = z
     .string()
+    .regex(
+        SITE_NAME,
+        "Site names are 3-32 lowercase letters, digits and hyphens, starting with a letter",
+    )
+    .refine((name) => !name.includes("--"), "Site names cannot contain --")
     .describe(
-        "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter",
+        "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit, without --",
     );
 
 export const accountTools = [

@@ -152,6 +152,28 @@ test("getUsage lists 20 requests unless told otherwise", () => {
     assert.equal(tools.getUsage.shape.limit.parse(undefined), 20);
 });
 
+test("site tools validate names with the account API syntax", () => {
+    for (const name of ["abc", "my-app", "a1b", "a-b-c"]) {
+        for (const tool of [tools.deploySite, tools.deleteSite]) {
+            assert.equal(tool.shape.name.parse(name), name);
+        }
+    }
+    for (const name of [
+        "ab",
+        "1abc",
+        "My-App",
+        "my--app",
+        "-abc",
+        "abc-",
+        "my_app",
+        "a".repeat(33),
+    ]) {
+        for (const tool of [tools.deploySite, tools.deleteSite]) {
+            assert.equal(tool.shape.name.safeParse(name).success, false, name);
+        }
+    }
+});
+
 test("returns the API's own error message on a missing permission", async (t) => {
     mockFetch(t, () =>
         Response.json(

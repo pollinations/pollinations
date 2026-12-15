@@ -1056,16 +1056,7 @@ export class Pollinations {
             this.jobPath(id),
             options.signal,
             async (response) => {
-                let data: unknown;
-                try {
-                    data = await response.json();
-                } catch {
-                    throw new PollinationsError(
-                        "Invalid media job status response",
-                        "INVALID_RESPONSE",
-                        502,
-                    );
-                }
+                const data: unknown = await response.json().catch(() => null);
                 if (!isMediaJobStatus(data, id)) {
                     throw new PollinationsError(
                         "Invalid media job status response",
@@ -1347,7 +1338,7 @@ export class Pollinations {
                 throw new PollinationsError(
                     "Request was cancelled",
                     "CANCELLED",
-                    499, // Client Closed Request
+                    499,
                 );
             }
             throw error;

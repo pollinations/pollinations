@@ -698,6 +698,7 @@ export const CompletionUsageSchema = z
                     .nonnegative()
                     .nullish(),
                 audio_tokens: z.number().int().nonnegative().nullish(),
+                image_tokens: z.number().int().nonnegative().nullish(),
                 reasoning_tokens: z.number().int().nonnegative().nullish(),
                 rejected_prediction_tokens: z
                     .number()
@@ -719,6 +720,7 @@ export const CompletionUsageSchema = z
                     .nullish(),
                 cache_type: z.string().nullish(),
                 image_tokens: z.number().int().nonnegative().nullish(),
+                video_tokens: z.number().int().nonnegative().nullish(),
             })
             .nullish(),
         reasoning_tokens: z.number().int().nonnegative().nullish(),
@@ -905,14 +907,17 @@ export const OpenAIModelSchema = z
         aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
         sizes: ModelInfoSchema.shape.sizes,
         per_user_rpm: z.number().positive().nullable().optional(),
-        max_reference_images:
-            ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts; 0 when it accepts none. Omitted when the model declares no limit.",
-            ),
+        max_reference_images: ModelInfoSchema.shape.max_reference_images,
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(
                 "Most reference or input videos one request accepts. Omitted when the model declares none.",
             ),
+        max_reference_audios:
+            ModelInfoSchema.shape.max_reference_audios.describe(
+                "Most reference or input audio clips one request accepts. Omitted when the model declares none.",
+            ),
+        audio_input_constraints: ModelInfoSchema.shape.audio_input_constraints,
+        transcription_options: ModelInfoSchema.shape.transcription_options,
         health: ModelHealthSchema.optional(),
         voices: ModelInfoSchema.shape.voices.describe(
             "Preset voice names for the `voice` parameter. Omitted when the model lists none.",

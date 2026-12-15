@@ -40,6 +40,8 @@ test("model cards and sign-up bursts use deterministic updates", () => {
     assert.equal(investigates("platform", "PLATFORM_DROP"), true);
     assert.equal(investigates("gen", "GEN_DOWN"), true);
     assert.equal(investigates("early", "EARLY_ERRORS"), true);
+    assert.equal(investigates("d1", "D1_PRESSURE"), true);
+    assert.equal(investigates("stale:product_event", "JOB_STALE"), true);
     assert.equal(investigates("model:a/model", "DEGRADED"), false);
     // A model card saved under a retired kind still gets no AI lines.
     assert.equal(investigates("model:a/model", "PRIMARY_WEAK"), false);

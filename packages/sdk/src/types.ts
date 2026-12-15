@@ -942,6 +942,8 @@ export type ResponsesEvent =
               | "response.function_call_arguments.delta";
           item_id: string;
           output_index: number;
+          /** Which content part of the item the text belongs to */
+          content_index?: number;
           delta: string;
       }
     | {

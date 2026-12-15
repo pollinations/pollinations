@@ -17,6 +17,13 @@ const text = (xml, tag) => {
     return match ? decodeEntities(match[1]).replace(/\s+/g, " ").trim() : null;
 };
 
+const attr = (tag, name) => {
+    const match = tag.match(
+        new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`),
+    );
+    return match ? decodeEntities(match[1] ?? match[2]) : null;
+};
+
 function parse(xml) {
     const papers = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(
         ([, entry]) => {
@@ -27,6 +34,9 @@ function parse(xml) {
                     `arXiv: ${text(entry, "summary") ?? "unrecognised entry"}`,
                 );
             const [, id, version] = match;
+            const primaryTag = entry.match(
+                /<arxiv:primary_category\b[^>]*>/,
+            )?.[0];
             return {
                 id,
                 version: version ? Number(version) : null,
@@ -36,13 +46,10 @@ function parse(xml) {
                 ),
                 published: text(entry, "published"),
                 updated: text(entry, "updated"),
-                primary_category:
-                    entry.match(
-                        /<arxiv:primary_category term="([^"]+)"/,
-                    )?.[1] ?? null,
-                categories: [
-                    ...entry.matchAll(/<category term="([^"]+)"/g),
-                ].map(([, term]) => term),
+                primary_category: primaryTag ? attr(primaryTag, "term") : null,
+                categories: [...entry.matchAll(/<category\b[^>]*>/g)]
+                    .map(([tag]) => attr(tag, "term"))
+                    .filter((term) => term !== null),
                 abstract: text(entry, "summary"),
                 comment: text(entry, "arxiv:comment"),
                 journal_ref: text(entry, "arxiv:journal_ref"),

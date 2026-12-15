@@ -115,7 +115,7 @@ one-line change.
 
 ## Deploy
 
-1. Copy this folder's [`agent.ts`](agent.ts) into a public GitHub repository with `agent.ts` at its root.
+1. Copy this folder's [`agent.ts`](agent.ts) into a public GitHub repository with `agent.ts` at its root, and replace the placeholder `repository` URL in [`agent.json`](agent.json) with that repository's URL.
 2. In [My listings](https://enter.pollinations.ai/my-models), choose **Create → Code agent** and enter your fork's URL.
 3. Edit `agent.ts`, push, then use **Sync** in the dashboard (or the workflow below).
 

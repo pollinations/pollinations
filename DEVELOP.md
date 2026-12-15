@@ -10,7 +10,8 @@ npm test --workspace @pollinations/sdk      # SDK tests
 npm test --workspace @pollinations/ui       # UI package tests
 npm test --workspace pollinations-gen       # gen.pollinations.ai tests
 npm run typecheck --workspace pollinations-gen
-cd enter.pollinations.ai && npm test && npm run typecheck
+npm test --workspace pollinations-enter      # enter.pollinations.ai tests
+npm run typecheck --workspace pollinations-enter
 ```
 
 Before opening a PR, format and lint the files you changed with `npm run format:changed` (Biome).

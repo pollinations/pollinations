@@ -11,8 +11,6 @@ import {
 import { LastEventsPanel } from "../components/pollen/last-events-panel.tsx";
 import { Footnotes } from "../components/pollen/pollen-balance.tsx";
 
-import { cliCommand } from "../lib/cli-command.ts";
-
 function stringArray(value: unknown): string[] | undefined {
     return Array.isArray(value) &&
         value.every((item) => typeof item === "string")
@@ -80,7 +78,7 @@ function ActivityPage() {
                             <div className="w-fit min-w-0 max-w-full">
                                 <CopyField
                                     label="Copy CLI command"
-                                    value={cliCommand("polli usage --history")}
+                                    value="polli usage --history"
                                     size="sm"
                                 />
                             </div>

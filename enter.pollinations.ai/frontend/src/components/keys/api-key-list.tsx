@@ -22,7 +22,6 @@ import {
 import { formatDistanceToNowStrict } from "date-fns";
 import type { FC } from "react";
 import { useState } from "react";
-import { cliCommand } from "../../lib/cli-command.ts";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
@@ -450,11 +449,11 @@ export const ApiKeyList: FC<
                             <div className="w-fit min-w-0 max-w-full">
                                 <CopyField
                                     label="Copy CLI command"
-                                    value={cliCommand(
+                                    value={
                                         secret
                                             ? "polli keys create --name my-bot"
-                                            : "polli keys create --name my-app --type publishable",
-                                    )}
+                                            : "polli keys create --name my-app --type publishable"
+                                    }
                                     size="sm"
                                 />
                             </div>

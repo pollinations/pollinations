@@ -72,7 +72,9 @@ One-time: `polli auth login` (device-flow; creates a key with `profile`, `usage`
 `printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token`. Verify
 with `polli auth status` (or `polli whoami`).
 Override the stored key for a single command with `--key <key>`, or set `POLLINATIONS_API_KEY` in the environment.
-Prefix any command with `POLLINATIONS_ENV=staging` to use staging; it keeps its own login, so run `POLLINATIONS_ENV=staging polli auth login` once. An exported `POLLINATIONS_API_KEY` wins over both logins.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Use `polli auth login --with-token` with a staging key on stdin. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
+
+`POLLINATIONS_ENV=staging` still selects legacy staging (staging.*.pollinations.ai).
 
 ## Recipes
 

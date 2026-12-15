@@ -262,6 +262,8 @@ export interface TextGenerateOptions extends RequestOptions {
     temperature?: number;
     /** Maximum tokens to generate */
     maxTokens?: number;
+    /** Maximum generated tokens, including reasoning. */
+    maxCompletionTokens?: number;
     /** Frequency penalty -2 to 2 */
     frequencyPenalty?: number;
     /** Presence penalty -2 to 2 */
@@ -335,6 +337,8 @@ export interface ChatOptions extends RequestOptions {
     topP?: number;
     /** Maximum tokens to generate */
     maxTokens?: number;
+    /** Maximum generated tokens, including reasoning. */
+    maxCompletionTokens?: number;
     /** Frequency penalty -2 to 2 */
     frequencyPenalty?: number;
     /** Presence penalty -2 to 2 */

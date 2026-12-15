@@ -15,8 +15,6 @@ import { z } from "zod";
 import type { Env } from "../env.ts";
 import type { AuthEnv } from "../middleware/auth.ts";
 
-// Event codes are short-lived, so they live in KV and expire with it.
-const PROMO_CODE_PREFIX = "promo-code:";
 const MAX_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 // Crockford base32 without I, L, O and U, so codes read aloud stay unambiguous.
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -29,12 +27,10 @@ type PromoCode = {
     expiresAt: string;
 };
 
-/** Uppercases and strips separators, so "abcd-efgh" matches "ABCDEFGH". */
-function normalizeCode(code: string): string {
-    return code.toUpperCase().replace(/[^0-9A-Z]/g, "");
-}
-
-const promoKey = (code: string) => `${PROMO_CODE_PREFIX}${normalizeCode(code)}`;
+// Event codes are short-lived, so they live in KV and expire with it. The key
+// ignores case and separators, so "abcd-efgh" matches "ABCDEFGH".
+const promoKey = (code: string) =>
+    `promo-code:${code.toUpperCase().replace(/[^0-9A-Z]/g, "")}`;
 
 /** Eight random characters (40 bits), shown as XXXX-XXXX. */
 function generateCode(): string {

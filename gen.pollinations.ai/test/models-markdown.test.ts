@@ -143,6 +143,9 @@ it("keeps JSON for callers that do not ask for markdown", async () => {
     });
 
     expect(response.headers.get("content-type")).toContain("application/json");
+    // The JSON depends on Accept too, so a shared cache must not hand it to a
+    // markdown caller.
+    expect(response.headers.get("vary")).toContain("Accept");
     expect(Array.isArray(await response.json())).toBe(true);
 });
 

@@ -354,8 +354,9 @@ const modelsListHandler = (
             // An agent picking a model pays for every byte it reads, and the
             // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
             // gets one line per model instead; anything else keeps the JSON.
+            // Both bodies depend on Accept, so caches must key on it.
+            c.header("Vary", "Accept", { append: true });
             if (acceptsMarkdown(c.req.header("accept") ?? "")) {
-                c.header("Vary", "Accept", { append: true });
                 // Cloudflare ignores Vary on cached responses, so the markdown
                 // body stays out of the shared cache, like the docs page.
                 c.header("Cache-Control", "private, max-age=300");

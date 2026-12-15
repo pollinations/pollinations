@@ -559,7 +559,12 @@ export async function getBalance(): Promise<AccountBalance> {
 export async function getUsage(
     options: UsageOptions & { format: "csv" },
 ): Promise<string>;
-export async function getUsage(options?: UsageOptions): Promise<UsageResponse>;
+export async function getUsage(
+    options?: UsageOptions & { format?: "json" },
+): Promise<UsageResponse>;
+export async function getUsage(
+    options: UsageOptions,
+): Promise<UsageResponse | string>;
 export async function getUsage(
     options?: UsageOptions,
 ): Promise<UsageResponse | string> {
@@ -582,8 +587,11 @@ export async function getDailyUsage(
     options: DailyUsageOptions & { format: "csv" },
 ): Promise<string>;
 export async function getDailyUsage(
-    options?: DailyUsageOptions,
+    options?: DailyUsageOptions & { format?: "json" },
 ): Promise<DailyUsageResponse>;
+export async function getDailyUsage(
+    options: DailyUsageOptions,
+): Promise<DailyUsageResponse | string>;
 export async function getDailyUsage(
     options?: DailyUsageOptions,
 ): Promise<DailyUsageResponse | string> {

@@ -2137,3 +2137,18 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("World Bank default historical window respects the supported year floor", async (t) => {
+    let requested;
+    mock.method(globalThis, "fetch", async (input) => {
+        requested = new URL(input).searchParams.get("date");
+        return Response.json([{}, []]);
+    });
+    const res = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        end_year: 1965,
+    });
+    assert.notEqual(res.isError, true);
+    assert.equal(requested, "1960:1965");
+    assert.deepEqual(value(res).years, { start: 1960, end: 1965 });
+});

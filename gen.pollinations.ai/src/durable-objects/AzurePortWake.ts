@@ -1,6 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { azureIngressToken } from "../routes/azure-sandboxes.ts";
-import { findSharedPort, type SharedPort, wakePort } from "../routes/e2b.ts";
+import {
+    findSharedPort,
+    type PortWake,
+    type SharedPort,
+    wakePort,
+} from "../routes/e2b.ts";
 import {
     type DiscordJob,
     reportDiscordWakeFailure,
@@ -81,7 +86,7 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
         if (batch.size === 16) await this.ctx.storage.setAlarm(Date.now());
     }
 
-    async wake(share: SharedPort) {
+    async wake(share: PortWake) {
         await this.pending;
         const result = await wakePort(this.env, this.ctx, share, () =>
             this.coordinate(share),
@@ -93,7 +98,7 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
 
     // Paid requests can check their leases concurrently. Serialize the
     // operations that can buy more time, then reread state inside the lock.
-    private coordinate(share: SharedPort) {
+    private coordinate(share: PortWake) {
         const next = this.pending.then(() =>
             wakePort(this.env, this.ctx, share),
         );

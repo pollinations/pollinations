@@ -115,6 +115,7 @@ Examples — vague vs. specific:
 A short (1-2 sentence) pixel art scene description for the PR image. Identify the project/tool's visual symbols, logo or mascot from the PR context, then describe the scene directly. The prompt is stored once in `image.prompt`.
 
 - Include project-specific characters/mascots (e.g. OpenClaw = crab mascot, not a claw machine).
+- Make the scene wordless. Show the change through objects and actions, e.g. a waveform tile sliding into a slot. Keep exact values and technical labels in the summary.
 - Lean into cuteness, coziness and friendship. The bee should feel emotionally connected to the scene.
 
 ## Social Selection

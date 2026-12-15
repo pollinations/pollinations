@@ -214,6 +214,10 @@ describe("retired accounting identities", () => {
         expect(
             resolveLedgerLabel("modal", "ltx-2", { month: "2026-02" }),
         ).toEqual({ kind: "model", model: "ltx-2" });
+        // Former canonical IDs that now resolve as aliases of a newer model.
+        expect(
+            resolveLedgerLabel("azure", "deepseek/deepseek-v4.1-flash"),
+        ).toEqual({ kind: "model", model: "deepseek/deepseek-v4.1-flash" });
         // A retired model's alias is still not an accounting identity.
         expect(
             resolveLedgerLabel("airforce", "imagen", { month: "2026-03" }).kind,

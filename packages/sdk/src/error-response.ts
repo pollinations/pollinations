@@ -15,10 +15,24 @@ function parseRetryAfter(response: Response): number | undefined {
     const httpDate =
         /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/;
     if (!httpDate.test(retryAfter)) return undefined;
-    // asctime dates carry no zone, but HTTP dates are always GMT.
-    const date = Date.parse(
-        retryAfter.endsWith("GMT") ? retryAfter : `${retryAfter} GMT`,
+    // RFC 850 (obsolete) dates carry a two-digit year. Date.parse uses a
+    // fixed century pivot, but RFC 9110 requires a rolling 50-year window:
+    // a date more than 50 years in the future is read as the same two-digit
+    // year in the past.
+    let dateInput = retryAfter.endsWith("GMT")
+        ? retryAfter
+        : `${retryAfter} GMT`;
+    const rfc850 = retryAfter.match(
+        /^((?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-)(\d{2})( \d{2}:\d{2}:\d{2} GMT)$/,
     );
+    if (rfc850) {
+        const twoDigitYear = Number(rfc850[2]);
+        const nowYear = new Date(Date.now()).getUTCFullYear();
+        let fullYear = 2000 + twoDigitYear;
+        if (fullYear - nowYear > 50) fullYear -= 100;
+        dateInput = `${rfc850[1]}${fullYear}${rfc850[3]}`;
+    }
+    const date = Date.parse(dateInput);
     if (!Number.isNaN(date)) {
         const delayMs = date - Date.now();
         return delayMs > 0 ? Math.ceil(delayMs / 1000) : undefined;

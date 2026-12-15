@@ -22,6 +22,7 @@ import {
     useRef,
     useState,
 } from "react";
+import { genDocsUrl } from "../../config.ts";
 import { CopyDocs } from "../copy-docs.tsx";
 import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
 import { McpServerList } from "./mcp-server-list.tsx";
@@ -610,7 +611,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         Avoid sensitive data.
                     </strong>{" "}
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <InlineLink href="https://gen.pollinations.ai/docs/tag/safety">
+                        <InlineLink href={genDocsUrl("/tag/safety")}>
                             Privacy filter
                         </InlineLink>
                         <span aria-hidden="true">·</span>

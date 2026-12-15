@@ -3,6 +3,7 @@ import {
     collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
+    upstreamRequestIdHeader,
 } from "@shared/error.ts";
 import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
@@ -26,7 +27,10 @@ import {
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
-import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+import {
+    fetchUserMedia,
+    validateUserMediaUrl,
+} from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
     mediaResponseHeaders,
@@ -53,7 +57,6 @@ import { toUpstreamError } from "@/model3d/modelUtils.ts";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
 import { arrayBufferToBase64, normalizeSeed } from "@/util.ts";
 import {
-    apiKeyBudgetReservation,
     generationAccess,
     requireGenerationAccess,
 } from "@/utils/generation-access.ts";
@@ -276,10 +279,10 @@ async function fetchReferenceAudio(referenceAudioUrl: string): Promise<File> {
 
     let response: Response;
     try {
-        response = await fetch(url, {
-            headers: { "User-Agent": "Pollinations/1.0" },
-            signal: AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
-        });
+        response = await fetchUserMedia(
+            url,
+            AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
+        );
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -965,10 +968,13 @@ export async function transcribeWithGpt(opts: {
             diarizedSegments: [],
         },
         responseFormat,
-        usageHeaders: buildUsageHeaders(
-            modelId,
-            createAudioSecondsUsage(transcript.usage.seconds),
-        ),
+        usageHeaders: {
+            ...buildUsageHeaders(
+                modelId,
+                createAudioSecondsUsage(transcript.usage.seconds),
+            ),
+            ...upstreamRequestIdHeader(response.headers),
+        },
     });
 }
 
@@ -2005,7 +2011,7 @@ export async function generateSoundEffect(opts: {
             await fetch(data.audio.url),
             data.audio.url,
         );
-        return new Response(await audio.arrayBuffer(), {
+        return new Response(audio.body, {
             headers: {
                 "Content-Type": "audio/mpeg",
                 ...buildUsageHeaders(
@@ -2032,19 +2038,12 @@ export async function generateSoundEffect(opts: {
         modelName === "elevenlabs/eleven-text-to-sound-v3"
             ? Number(body.duration_seconds ?? 5)
             : getElevenLabsMeteredInputSeconds(response, log);
-    const audioBuffer = await response.arrayBuffer();
-
     const usageHeaders = buildUsageHeaders(
         modelName,
         createCompletionAudioSecondsUsage(meteredSeconds),
     );
 
-    log.info("Sound effect success: {bytes} bytes, {duration}s metered", {
-        bytes: audioBuffer.byteLength,
-        duration: meteredSeconds,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(response.body, {
         status: 200,
         headers: { "Content-Type": contentType, ...usageHeaders },
     });
@@ -2482,7 +2481,6 @@ export async function generateQwenTts(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await audioResponse.arrayBuffer();
 
     const usageHeaders = {
         ...buildUsageHeaders(
@@ -2492,12 +2490,7 @@ export async function generateQwenTts(opts: {
         "x-tts-voice": qwenVoice,
     };
 
-    log.info("Qwen TTS success: {bytes} bytes, {chars} chars", {
-        bytes: audioBuffer.byteLength,
-        chars: data.usage?.characters ?? text.length,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(audioResponse.body, {
         status: 200,
         headers: { "Content-Type": "audio/wav", ...usageHeaders },
     });
@@ -3195,6 +3188,7 @@ export async function generateOpenAISpeech(opts: {
             "Content-Type":
                 response.headers.get("content-type") || "audio/mpeg",
             ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
+            ...upstreamRequestIdHeader(response.headers),
         },
     });
 }
@@ -3298,7 +3292,7 @@ const STABLE_AUDIO_3_LARGE_A2A_ENDPOINT =
 const STABILITY_RESULTS_ENDPOINT = "https://api.stability.ai/v2beta/results";
 
 // fal returns the generated file as a URL (or {url}) on a fal.media CDN, not
-// inline bytes — we fetch it and stream the bytes back to the caller.
+// inline bytes — we fetch it and stream the bytes into Media.
 type FalAudioOutput = {
     audio?: string | { url?: string; content_type?: string };
     seed?: number;
@@ -3388,7 +3382,6 @@ export async function generateStableAudio3Medium(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await fileResponse.arrayBuffer();
     // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
     // application/octet-stream — only trust the header when it's a real audio/*
     // type, otherwise label it audio/mpeg so clients play it correctly.
@@ -3408,11 +3401,7 @@ export async function generateStableAudio3Medium(opts: {
         },
     );
 
-    log.info("Stable Audio 3 Medium success: {bytes} bytes", {
-        bytes: audioBuffer.byteLength,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(fileResponse.body, {
         status: 200,
         headers: {
             "Content-Type": contentType,
@@ -3552,16 +3541,11 @@ export async function generateStableAudio3Large(opts: {
             continue;
         }
 
-        const audioBuffer = await pollResponse.arrayBuffer();
         const usageHeaders = buildUsageHeaders("stability-ai/stable-audio-3", {
             completionAudioTokens: 1,
         });
 
-        log.info("Stable Audio 3 Large success: {bytes} bytes", {
-            bytes: audioBuffer.byteLength,
-        });
-
-        return new Response(audioBuffer, {
+        return new Response(pollResponse.body, {
             status: 200,
             headers: {
                 "Content-Type":
@@ -4654,7 +4638,6 @@ export const audioRoutes = new Hono<Env>()
         audioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleVoiceChanger,
     )
     .post(
@@ -4710,7 +4693,6 @@ export const audioRoutes = new Hono<Env>()
         audioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleVoiceIsolator,
     )
     .post(
@@ -4881,7 +4863,6 @@ export const audioRoutes = new Hono<Env>()
         speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSpeech,
     )
     .post(
@@ -5007,7 +4988,6 @@ export const audioRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSpeechWithTimestamps,
     )
     .post(
@@ -5130,7 +5110,6 @@ export const audioRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleTranscription,
     );
 

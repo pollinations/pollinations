@@ -273,3 +273,55 @@ workerTest(
         expect(storedKey.pollenBalance).toBeCloseTo(1 - 0.01, 10);
     },
 );
+
+workerTest(
+    "fails without charging when the provider's output cannot be stored",
+    async () => {
+        const tinybird = createMockTinybird();
+        const mocks = createFetchMock({
+            tinybird,
+            elevenlabs: {
+                state: {},
+                reset() {},
+                handlerMap: {
+                    "api.elevenlabs.io": async () =>
+                        new Response(new Uint8Array([1, 2, 3]), {
+                            headers: {
+                                "content-type": "application/octet-stream",
+                                "character-cost": "60",
+                            },
+                        }),
+                },
+            },
+        });
+        await mocks.enable("elevenlabs", "tinybird");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 1 },
+        });
+        const form = new FormData();
+        form.set("model", "voice-isolator");
+        form.set("file", createWav(5));
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/audio/voice-isolator", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${key}` },
+                body: form,
+            }),
+            withInlineGenerationCoordinator({
+                ...env,
+                ELEVENLABS_API_KEY: "test",
+            }),
+            ctx,
+        );
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain("application/octet-stream");
+        await waitOnExecutionContext(ctx);
+        expect(
+            tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(1);
+    },
+);

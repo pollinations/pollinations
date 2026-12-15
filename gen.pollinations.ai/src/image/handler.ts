@@ -484,6 +484,7 @@ export async function generateImageOrVideoResponse(
         if (result.trackingData.pricingInput) {
             c.var.track.setPricingInput(result.trackingData.pricingInput);
         }
+        c.set("upstreamRequestId", result.trackingData.upstreamRequestId);
         const contentType =
             "stream" in result
                 ? result.mimeType

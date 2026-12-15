@@ -36,7 +36,9 @@ import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
     HELD_SHARE_OF_OUTPUT_LIMIT,
+    releaseFunds,
     reserveAttemptFunds,
+    takeKeyReservation,
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
@@ -581,7 +583,7 @@ describe("text requests through the gateway", () => {
                 }
                 if (
                     new URL(req.url).hostname !==
-                    "myceli-prod-eastus.openai.azure.com"
+                    "myceli-classic-eastus2.openai.azure.com"
                 )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);
@@ -621,7 +623,9 @@ describe("text requests through the gateway", () => {
         return { dispatched, events };
     }
 
-    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -687,7 +691,9 @@ describe("text requests through the gateway", () => {
         expect(budget?.left).toBe(0);
     });
 
-    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -757,7 +763,9 @@ describe("text requests through the gateway", () => {
         });
     });
 
-    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -1510,12 +1518,15 @@ describe("priced media and tools", () => {
 
         it("keeps the usual hold however small the key's budget", async () => {
             const balances = { tier: UNSIZED_HOLD, pack: 0 };
-            const { userId } = await account(balances);
+            const { userId, id } = await account(balances);
+            await db.run(
+                sql`UPDATE apikey SET pollen_balance = 0.001 WHERE id = ${id}`,
+            );
             const results = await Promise.allSettled(
                 Array.from({ length: 20 }, () => {
                     const c = attemptContext(
                         userId,
-                        { pollenBalance: 0.001 },
+                        { id, pollenBalance: 0.001 },
                         {
                             "v1:meter:tier": balances.tier,
                             "v1:meter:pack": balances.pack,
@@ -1527,6 +1538,7 @@ describe("priced media and tools", () => {
                 }),
             );
             expect(started(results)).toBe(1);
+            expect(await heldTotal(userId)).toBe(UNSIZED_HOLD);
         });
 
         it("runs one at a time on a Quest balance smaller than the hold, the whole balance set aside", async () => {
@@ -1724,5 +1736,76 @@ describe("priced media and tools", () => {
             const { tierBalance } = await getUserBalance(db, userId);
             expect(tierBalance).toBeCloseTo(tier - price, 8);
         });
+    });
+});
+
+describe("fixed-price account funds", () => {
+    it("reserves the key budget and releases an unused reservation once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = {
+            env,
+            var: {
+                auth: {
+                    user: { id: userId },
+                    requireUser: () => ({ id: userId }),
+                    apiKey: { id, pollenBalance: 1 },
+                },
+            },
+        } as unknown as Parameters<typeof requireAccountFunds>[0];
+        const remaining = async () =>
+            (
+                await db.get<{ remaining: number }>(sql`
+                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
+            `)
+            )?.remaining;
+        const reserved = await requireAccountFunds(ctx, 0.5);
+        expect(reserved?.keyReserved).toBe(0.5);
+        expect(await remaining()).toBe(0.5);
+        await releaseFunds(ctx, reserved);
+        await releaseFunds(ctx, reserved);
+        expect(await remaining()).toBe(1);
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
+    it("transfers the reservation to settlement exactly once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = {
+            env,
+            var: {
+                auth: {
+                    user: { id: userId },
+                    requireUser: () => ({ id: userId }),
+                    apiKey: { id, pollenBalance: 1 },
+                },
+            },
+        } as unknown as Parameters<typeof requireAccountFunds>[0];
+        const reserved = await requireAccountFunds(ctx, 0.5);
+        expect(reserved).toBeDefined();
+        const result = await billing.handleBalanceDeduction({
+            db: db as unknown as Parameters<
+                typeof billing.handleBalanceDeduction
+            >[0]["db"],
+            isBilledUsage: true,
+            totalPrice: 0.5,
+            userId,
+            apiKeyId: id,
+            apiKeyPollenBalance: 1,
+            apiKeyReservedAmount: takeKeyReservation(reserved),
+            walletHoldId: reserved?.id,
+        });
+        expect(result.billedPrice).toBe(0.5);
+        expect(takeKeyReservation(reserved)).toBe(0);
+        await releaseFunds(ctx, reserved);
+        const budget = await db.get<{ remaining: number }>(sql`
+            SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
+        `);
+        expect(budget?.remaining).toBe(0.5);
+        expect(await heldTotal(userId)).toBe(0);
     });
 });

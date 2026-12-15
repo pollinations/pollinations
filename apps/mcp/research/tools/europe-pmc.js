@@ -114,10 +114,12 @@ function articleUrl(result) {
     const source = result.source ?? "MED";
     const id =
         result.id ??
-        (source === "MED" ? result.pmid : source === "PMC" ? result.pmcid : null);
-    return id == null
-        ? null
-        : `https://europepmc.org/article/${source}/${id}`;
+        (source === "MED"
+            ? result.pmid
+            : source === "PMC"
+              ? result.pmcid
+              : null);
+    return id == null ? null : `https://europepmc.org/article/${source}/${id}`;
 }
 
 function articleSummary(result) {

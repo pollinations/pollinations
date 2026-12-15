@@ -18,6 +18,8 @@ const text = (xml, tag) => {
 };
 
 function parse(xml) {
+    if (!/<feed(?:\s|>)/.test(xml) || !/<\/feed\s*>\s*$/.test(xml))
+        throw new Error("Invalid arXiv feed");
     const papers = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(
         ([, entry]) => {
             const match = text(entry, "id")?.match(/abs\/(.+?)(?:v(\d+))?$/);

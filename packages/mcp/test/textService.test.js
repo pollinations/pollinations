@@ -313,3 +313,30 @@ test("generateText forwards the documented completion token limit", async (t) =>
         false,
     );
 });
+
+test("generateText rejects malformed successful chat envelopes", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const [, , , generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    for (const value of [null, {}, { choices: "invalid" }]) {
+        globalThis.fetch = async (input) =>
+            String(input).endsWith("/text/models")
+                ? Response.json([{ name: "test-model" }])
+                : Response.json(value);
+        await assert.rejects(
+            generateText(
+                {
+                    model: "test-model",
+                    messages: [{ role: "user", content: "Hi" }],
+                },
+                context,
+            ),
+            /Invalid chat completion response/,
+        );
+    }
+});

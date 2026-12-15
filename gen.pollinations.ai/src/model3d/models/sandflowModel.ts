@@ -84,11 +84,12 @@ export async function callSandflow(
     );
     async function request(url: string, init: RequestInit = {}) {
         if (!url?.startsWith("https://")) throw invalid();
-        const response = await fetch(url, { ...init, redirect: "error" }).catch(
-            () => {
-                throw invalid();
-            },
-        );
+        const response = await fetch(url, {
+            ...init,
+            redirect: "manual",
+        }).catch(() => {
+            throw invalid();
+        });
         if (response.status === 429) await limits.backoff(response);
         if (!response.ok)
             throw UpstreamError.fromProvider(
@@ -101,6 +102,8 @@ export async function callSandflow(
         const response = await request(base + path, {
             method,
             headers: {
+                Accept: "application/json",
+                "User-Agent": "Pollinations/1.0 (+https://pollinations.ai)",
                 Authorization: `Bearer ${key}`,
                 "Content-Type": "application/json",
                 ...(method === "POST"

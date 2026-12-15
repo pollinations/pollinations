@@ -3305,3 +3305,41 @@ describe("device polling deadline", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
+
+it("forwards documented audio synthesis controls on GET and POST", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () =>
+        makeResponse(null, { contentType: "audio/mpeg" }),
+    );
+    const controls = {
+        seconds: 2.5,
+        steps: 30,
+        negativePrompt: "noise",
+        loop: false,
+        promptInfluence: 0,
+    };
+    await client.audio("a melody", controls);
+    await client.audioSpeech("a melody", {
+        ...controls,
+        referenceAudio: "https://example.test/source.wav",
+        strength: 0,
+    });
+    const query = new URL(fetchMock.mock.calls[0][0]).searchParams;
+    const body = bodyOf(fetchMock.mock.calls[1]);
+    expect(Object.fromEntries(query)).toEqual({
+        seconds: "2.5",
+        steps: "30",
+        negative_prompt: "noise",
+        loop: "false",
+        prompt_influence: "0",
+    });
+    expect(body).toMatchObject({
+        seconds: 2.5,
+        steps: 30,
+        negative_prompt: "noise",
+        loop: false,
+        prompt_influence: 0,
+        reference_audio: "https://example.test/source.wav",
+        strength: 0,
+    });
+});

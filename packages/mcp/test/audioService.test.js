@@ -512,3 +512,32 @@ test("generateAudio with async=true returns the job id instead of waiting", asyn
     assert.equal(res.content[0].type, "text");
     assert.match(res.content[0].text, /"status": "pending"/);
 });
+
+test("generateAudio forwards the video reference for sound effects", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const urls = [];
+    globalThis.fetch = async (input) => {
+        urls.push(new URL(String(input)));
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const [, , shape, generateAudio] = audioTools.find(
+        ([name]) => name === "generateAudio",
+    );
+    const schema = z.object(shape);
+    const reference = "https://example.com/clip.mp4?version=2";
+    const params = {
+        text: "Sound effects",
+        model: "sonilo/sonilo-1.1-sfx",
+        async: true,
+    };
+    await generateAudio(
+        schema.parse({ ...params, reference_video: reference }),
+        CONTEXT,
+    );
+    assert.equal(urls[0].searchParams.get("reference_video"), reference);
+    await generateAudio(schema.parse(params), CONTEXT);
+    assert.equal(urls[1].searchParams.has("reference_video"), false);
+});

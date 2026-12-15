@@ -177,3 +177,26 @@ test("requires an API key before calling the API", async (t) => {
     }
     assert.equal(calls.length, 0);
 });
+
+test("account reports forward exact calendar windows and timezone", async (t) => {
+    const { z } = await import("zod");
+    const calls = mockFetch(t, () => Response.json({}));
+    const window = {
+        granularity: "month",
+        period: "2026-11",
+        timezone: "America/Sao_Paulo",
+    };
+    for (const [name, extra] of [
+        ["getUsage", {}],
+        ["getUsage", { daily: true }],
+        ["getEarnings", {}],
+    ]) {
+        const { shape, handler } = tools[name];
+        await handler(z.object(shape).parse({ ...window, ...extra }), CONTEXT);
+    }
+    for (const { url } of calls) {
+        for (const [key, value] of Object.entries(window)) {
+            assert.equal(url.searchParams.get(key), value);
+        }
+    }
+});

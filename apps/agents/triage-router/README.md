@@ -116,7 +116,7 @@ one-line change.
 ## Deploy
 
 1. Copy this folder's [`agent.ts`](agent.ts) into a public GitHub repository with `agent.ts` at its root.
-2. In [My listings](https://enter.pollinations.ai/my-models), choose **Create → Code agent** and enter your fork's URL.
+2. Set `repository` in [`agent.json`](agent.json) to that repository's URL and create the code agent with `npx @pollinations/cli agents create --config agent.json`, or choose **Create → Code agent** in [My listings](https://enter.pollinations.ai/my-models) and enter your repository URL.
 3. Edit `agent.ts`, push, then use **Sync** in the dashboard (or the workflow below).
 
 `npx @pollinations/cli agents sync <agent-id>` deploys the newest default-branch revision.

@@ -814,6 +814,52 @@ test("ClinicalTrials.gov search maps study fields and does not forward caller cr
     });
 });
 
+test("ClinicalTrials.gov search accepts expanded-access status filters", async (t) => {
+    const statuses = [
+        "AVAILABLE",
+        "NO_LONGER_AVAILABLE",
+        "TEMPORARILY_NOT_AVAILABLE",
+        "APPROVED_FOR_MARKETING",
+        "WITHHELD",
+    ];
+    const filters = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        const status = url.searchParams.get("filter.overallStatus");
+        filters.push(status);
+        return Response.json({
+            studies: [
+                {
+                    protocolSection: {
+                        statusModule: { overallStatus: status },
+                        designModule: { studyType: "EXPANDED_ACCESS" },
+                    },
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    for (const status of statuses) {
+        const result = await call(c, "clinicaltrials_search", {
+            query: "expanded access",
+            status,
+        });
+        assert.notEqual(result.isError, true, status);
+        assert.equal(value(result).studies[0].status, status);
+        assert.equal(value(result).studies[0].studyType, "EXPANDED_ACCESS");
+    }
+    const unfiltered = await call(c, "clinicaltrials_search", {
+        query: "expanded access",
+    });
+    assert.notEqual(unfiltered.isError, true);
+    const invalid = await call(c, "clinicaltrials_search", {
+        query: "expanded access",
+        status: "OPEN",
+    });
+    assert.equal(invalid.isError, true);
+    assert.deepEqual(filters, [...statuses, null]);
+});
+
 for (const modern of [false, true]) {
     test(`stateless ${modern ? "modern" : "legacy"} discovery`, async (t) => {
         const c = await client(t, modern);

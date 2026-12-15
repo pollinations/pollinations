@@ -140,6 +140,58 @@ export async function postChatCompletion(body, context) {
 }
 
 /**
+ * Split an RFC 8288 Link header into its comma-separated link-values,
+ * ignoring commas inside URI references and quoted parameter values.
+ * @param {string} header
+ * @returns {string[]}
+ */
+function splitLinkHeader(header) {
+    const values = [];
+    let start = 0;
+    let inUri = false;
+    let inQuotes = false;
+    for (let i = 0; i < header.length; i += 1) {
+        const char = header[i];
+        if (inQuotes) {
+            if (char === "\\") i += 1;
+            else if (char === '"') inQuotes = false;
+        } else if (inUri) {
+            if (char === ">") inUri = false;
+        } else if (char === "<") {
+            inUri = true;
+        } else if (char === '"') {
+            inQuotes = true;
+        } else if (char === ",") {
+            values.push(header.slice(start, i));
+            start = i + 1;
+        }
+    }
+    values.push(header.slice(start));
+    return values;
+}
+
+/**
+ * Find the URI reference of the Link value whose rel includes `enclosure`.
+ * @param {string | null | undefined} header
+ * @returns {string | undefined}
+ */
+function findEnclosureLink(header) {
+    if (!header) return undefined;
+    for (const value of splitLinkHeader(header)) {
+        const match = value.match(/^\s*<([^>]*)>(.*)$/);
+        if (!match) continue;
+        const [, url, params] = match;
+        const rel = params.match(
+            /(?:^|;)\s*rel\s*=\s*(?:"([^"]*)"|([^;\s,]+))/i,
+        );
+        if (!rel) continue;
+        const relationTypes = (rel[1] ?? rel[2]).toLowerCase().split(/\s+/);
+        if (relationTypes.includes("enclosure")) return url;
+    }
+    return undefined;
+}
+
+/**
  * @param {Response} response - Media response carrying the stored-file link
  * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
  */
@@ -147,9 +199,7 @@ export async function readMediaLink(response) {
     const contentType =
         response.headers.get("content-type") || "application/octet-stream";
 
-    const mediaUrl = response.headers
-        .get("Link")
-        ?.match(/^<([^>]+)>; rel="enclosure"$/)?.[1];
+    const mediaUrl = findEnclosureLink(response.headers.get("Link"));
     // The stored URL remains useful even if the unused response body fails.
     await response.body?.cancel().catch(() => undefined);
     if (!mediaUrl)

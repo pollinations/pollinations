@@ -220,3 +220,51 @@ test("readMediaLink preserves the missing-link error when cancellation fails", a
         /Media generation returned no public file URL/,
     );
 });
+
+test("readMediaLink accepts Link headers with parameters and multiple values", async () => {
+    const withParams = new Response(new Uint8Array([1]), {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: '<https://media.pollinations.ai/abc>; rel="enclosure"; type="video/mp4"',
+        },
+    });
+    assert.equal(
+        (await readMediaLink(withParams)).mediaUrl,
+        "https://media.pollinations.ai/abc",
+    );
+
+    const multiple = new Response(new Uint8Array([1]), {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: '<https://media.pollinations.ai/abc>; type="video/mp4", <https://media.pollinations.ai/def>; rel="enclosure"',
+        },
+    });
+    assert.equal(
+        (await readMediaLink(multiple)).mediaUrl,
+        "https://media.pollinations.ai/def",
+    );
+
+    const unquoted = new Response(new Uint8Array([1]), {
+        headers: {
+            "Content-Type": "audio/mpeg",
+            Link: "<https://media.pollinations.ai/ghi>; rel=enclosure",
+        },
+    });
+    assert.equal(
+        (await readMediaLink(unquoted)).mediaUrl,
+        "https://media.pollinations.ai/ghi",
+    );
+});
+
+test("readMediaLink still rejects responses without an enclosure link", async () => {
+    const response = new Response(new Uint8Array([1]), {
+        headers: {
+            "Content-Type": "image/jpeg",
+            Link: '<https://media.pollinations.ai/abc>; rel="next", <https://media.pollinations.ai/def>; type="image/jpeg"',
+        },
+    });
+    await assert.rejects(
+        readMediaLink(response),
+        /Media generation returned no public file URL/,
+    );
+});

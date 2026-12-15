@@ -214,6 +214,12 @@ export const audioTools = [
                 .string()
                 .optional()
                 .describe("Audio model. Use listModels with type=audio"),
+            reference_video: z
+                .url()
+                .optional()
+                .describe(
+                    "Public HTTP(S) video URL for sound effects where supported",
+                ),
             duration: z
                 .number()
                 .optional()

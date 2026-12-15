@@ -42,11 +42,28 @@ Use only Stripe sandbox settings and a sandbox webhook for
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
 
+### Production D1 access
+
+Before merging, configure these GitHub environments with branch restrictions
+and separate account-owned Cloudflare tokens. Scheduled workflows run from
+`main` as soon as the change lands. Keep each token in its environment only.
+
+| Environment | Allowed branch | Environment secret | D1 permission |
+| --- | --- | --- | --- |
+| `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` | Edit |
+| `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` | Read |
+| `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` | Edit |
+
+Fraud review keeps automatic bans off. Username sync updates user records.
+Verify both scheduled runs and the next required migration in Cloudflare's
+audit logs before retiring D1 access on the shared deployment credential.
+Worker deployments still use that credential, including the Enter reload after Gen.
+
 For a code-only hotfix, dispatch `Deploy / Cloudflare production` from the
 `production` branch and select `enter`, `gen`, or `media`. The workflow
 checks the latest production D1 migration attempt on GitHub. If the target
-and SQL fingerprint match its successful receipt, the migration job can finish
-without contacting D1. With the current Wrangler settings, the fingerprint
+and SQL fingerprint match its successful receipt, the workflow skips the
+protected migration job entirely. With the current Wrangler settings, the fingerprint
 covers top-level SQL migrations. Snapshot and deferred-file edits can reuse
 the receipt. Gen tests and Worker deployment checks still run as usual.
 

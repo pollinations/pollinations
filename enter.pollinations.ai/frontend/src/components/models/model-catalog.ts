@@ -58,8 +58,14 @@ export function parseModelCatalogResponse(data: unknown): ApiModelInfo[] {
     if (!Array.isArray(data) || data.length === 0) {
         throw new Error("Model catalog response was empty or malformed");
     }
-    const models = data as ApiModelInfo[];
-    if (!models.some((model) => getCatalogModelId(model))) {
+    const models = data.filter(
+        (model): model is ApiModelInfo =>
+            model !== null &&
+            typeof model === "object" &&
+            !Array.isArray(model) &&
+            Boolean(getCatalogModelId(model)),
+    );
+    if (models.length === 0) {
         throw new Error("Model catalog response had no usable model entries");
     }
     return models;
@@ -99,8 +105,10 @@ export async function fetchModelCatalog(
     return modelCatalogPromise;
 }
 
-export const getCatalogModelId = (model: ApiModelInfo): string =>
-    model.name || model.id || "";
+export function getCatalogModelId(model: ApiModelInfo): string {
+    if (typeof model.name === "string" && model.name.trim()) return model.name;
+    return typeof model.id === "string" && model.id.trim() ? model.id : "";
+}
 
 export const getCatalogDisplayName = (
     model: ApiModelInfo,

@@ -111,8 +111,15 @@ async function fetchEuropePmc(params) {
 }
 
 function articleUrl(result) {
-    const id = result.pmid ?? result.id;
-    return `https://europepmc.org/article/${result.source ?? "MED"}/${id}`;
+    const source = result.source ?? "MED";
+    const id =
+        result.id ??
+        (source === "MED"
+            ? result.pmid
+            : source === "PMC"
+              ? result.pmcid
+              : null);
+    return id == null ? null : `https://europepmc.org/article/${source}/${id}`;
 }
 
 function articleSummary(result) {

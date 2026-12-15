@@ -2137,3 +2137,28 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("Europe PMC links use the result identifier for its own source", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            hitCount: 2,
+            resultList: {
+                result: [
+                    { source: "PMC", id: "PMC123", pmid: "456" },
+                    { source: "MED", id: "456", pmid: "456" },
+                ],
+            },
+        }),
+    );
+    const res = await call(await client(t), "search_articles", {
+        query: "test",
+    });
+    assert.notEqual(res.isError, true);
+    assert.deepEqual(
+        value(res).articles.map((article) => article.url),
+        [
+            "https://europepmc.org/article/PMC/PMC123",
+            "https://europepmc.org/article/MED/456",
+        ],
+    );
+});

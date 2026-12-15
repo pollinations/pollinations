@@ -177,3 +177,16 @@ test("requires an API key before calling the API", async (t) => {
     }
     assert.equal(calls.length, 0);
 });
+
+test("account usage and earnings enforce the gateway query limits", () => {
+    for (const [schema, max] of [
+        [tools.getUsage.shape.limit, 50000],
+        [tools.getEarnings.shape.days, 365],
+    ]) {
+        assert.equal(schema.safeParse(max).success, true);
+        assert.equal(schema.safeParse(max + 1).success, false);
+        assert.equal(schema.safeParse(1).success, true);
+        assert.equal(schema.safeParse(0).success, false);
+        assert.equal(schema.safeParse(1.5).success, false);
+    }
+});

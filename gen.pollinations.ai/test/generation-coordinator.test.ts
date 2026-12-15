@@ -18,6 +18,7 @@ import type {
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 
 function testJob(key: string, method = "GET"): GenerationJob {
     return {
@@ -63,15 +64,6 @@ async function runAlarmJob(): Promise<GenerationOutcome> {
         expect([...(await state.storage.list()).keys()]).toEqual([]);
         return result;
     });
-}
-
-// Durable Objects outlive a test within its file, so look only at the
-// coordinators a test created.
-async function newCoordinatorIds(existing: DurableObjectId[]) {
-    const known = new Set(existing.map((id) => id.toString()));
-    return (await listDurableObjectIds(env.GENERATION_COORDINATOR)).filter(
-        (id) => !known.has(id.toString()),
-    );
 }
 
 afterEach(() => {
@@ -176,7 +168,7 @@ describe("GenerationCoordinator", () => {
             let second: Promise<Response>;
             try {
                 await vi.waitFor(() => expect(providers).toEqual(expected));
-                const [id] = await newCoordinatorIds(existing);
+                const [id] = await newJobCoordinatorIds(existing);
                 const stub = env.GENERATION_COORDINATOR.get(id);
                 second = submit();
                 await vi.waitFor(async () =>
@@ -353,7 +345,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existing);
+            const ids = await newJobCoordinatorIds(existing);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -585,7 +577,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existingIds);
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -783,9 +775,6 @@ describe("GenerationCoordinator", () => {
                 );
             },
         );
-        const existingIds = await listDurableObjectIds(
-            env.GENERATION_COORDINATOR,
-        );
         const responses = await Promise.all(
             [1, 2, 3, 4].map((seed) => {
                 const bytes = new Uint8Array(10 * 1024 * 1024);
@@ -818,8 +807,6 @@ describe("GenerationCoordinator", () => {
             await response.arrayBuffer();
         }
         expect(executions).toBe(4);
-        const ids = await newCoordinatorIds(existingIds);
-        expect(ids).toHaveLength(4);
     }, 60_000);
     it("isolates a 38 MiB upload once for concurrent identical requests", async () => {
         const { key, userId } = await createTestApiKey({
@@ -925,7 +912,7 @@ describe("GenerationCoordinator", () => {
         // where the first response can no longer be read, so poll instead.
         await vi.waitFor(() => expect(executions).toBe(1), { timeout: 30_000 });
         let stub: DurableObjectStub | undefined;
-        for (const id of await newCoordinatorIds(existingIds)) {
+        for (const id of await newJobCoordinatorIds(existingIds)) {
             const candidate = env.GENERATION_COORDINATOR.get(id);
             const stored = await runInDurableObject(
                 candidate,

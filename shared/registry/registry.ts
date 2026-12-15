@@ -267,6 +267,8 @@ export type ModelDefinition = {
     resolutions?: string[];
     /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
     aspectRatios?: readonly AspectRatio[];
+    /** Fixed shapes offered by a permissive adapter. Discovery only, never a request allowlist. */
+    selectableAspectRatios?: readonly AspectRatio[];
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
@@ -277,8 +279,12 @@ export type ModelDefinition = {
     billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
-    maxReferenceImages?: number; // Models with image input: effective accepted reference images
+    maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.
+    frameConflicts?: ModelInfo["frame_conflicts"];
     maxReferenceVideos?: number; // Models with video input: effective accepted reference videos
+    maxReferenceAudios?: number; // Models with audio input: effective accepted reference audio clips
+    audioInputConstraints?: ModelInfo["audio_input_constraints"];
+    transcriptionOptions?: ModelInfo["transcription_options"];
     supportsTransparency?: boolean; // Image-only: `transparent=true` returns a PNG with alpha; other models reject it
     /** Output-token limit enforced on public requests and fallback routes. */
     maxCompletionTokens?: number;
@@ -720,6 +726,14 @@ export const isFreeModel = (definition: ModelDefinition): boolean =>
     getCostSheetsForModel(definition).every((sheet) =>
         Object.values(sheet).every((rate) => rate === 0),
     );
+
+// Agents can bill the caller for delegated work even when their own price is zero.
+export function sharesFreeModelLimits(
+    definition: ModelDefinition,
+    agent = false,
+): boolean {
+    return !agent && isFreeModel(definition);
+}
 
 /** Why the registry refuses this duration for the model, or undefined when it accepts it. */
 export function durationError(

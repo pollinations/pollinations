@@ -27,6 +27,7 @@ const PROVIDER_NAMES: Record<string, string> = {
     perplexity: "Perplexity",
     quiverai: "QuiverAI",
     replicate: "Replicate",
+    sandflow: "Sandflow",
     stability: "Stability AI",
     vast: "Vast.ai",
     vercel: "Vercel AI Gateway",

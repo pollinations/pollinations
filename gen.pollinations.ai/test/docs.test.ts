@@ -169,6 +169,27 @@ describe("docs routes", () => {
         );
     });
 
+    it("keeps dark as the default while exposing the theme toggle", async () => {
+        // The reference styles itself from Scalar's theme variables, so light
+        // mode needs no extra CSS; forcing dark hid the toggle entirely.
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({ paths: {} }),
+        );
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs"),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toMatch(/"hideDarkModeToggle":\s*false/);
+        expect(html).not.toContain("forceDarkModeState");
+        // Dark stays the initial state.
+        expect(html).toMatch(/<html[^>]*class="[^"]*\bdark\b/);
+    });
+
     it("generates valid request examples from the checked-out Gen schema", async () => {
         // Enter and Media validate their own source schemas in their own suites.
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -456,10 +477,19 @@ describe("docs routes", () => {
         };
         const model3dBodySchema =
             model3dRequestBody.content["application/json"].schema;
-        expect(Object.keys(model3dBodySchema.properties)).toHaveLength(4);
+        expect(Object.keys(model3dBodySchema.properties)).toHaveLength(5);
         expect(Object.keys(model3dBodySchema.properties)).toEqual(
-            expect.arrayContaining(["model", "image", "resolution", "seed"]),
+            expect.arrayContaining([
+                "model",
+                "image",
+                "resolution",
+                "seed",
+                "effort",
+            ]),
         );
+        expect(model3dBodySchema.properties.effort).toMatchObject({
+            enum: ["low", "high", "max"],
+        });
         expect(model3dBodySchema.properties.safe).toBeUndefined();
         expect(
             (model3dBodySchema.properties.resolution as { default?: string })
@@ -828,7 +858,7 @@ describe("docs routes", () => {
         expect(html).toContain(".scalar-app .markdown table");
         expect(html).toContain("overflow-x: auto");
         expect(html).toContain(
-            'property="og:title" content="Docs | pollinations.ai"',
+            'property="og:title" content="AI API Docs for Images, Text, Video and Audio | pollinations.ai"',
         );
         expect(html).toContain(
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',
@@ -862,7 +892,7 @@ describe("docs routes", () => {
 
         expect(response.status).toBe(200);
         expect(html).toContain(
-            "<title>Pollinations Pay – Pollinations API Docs</title>",
+            "<title>Let Users Pay for AI in Your App – Pollinations API Docs</title>",
         );
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/pollinations-pay" />',
@@ -1290,11 +1320,19 @@ describe("docs routes", () => {
         expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/composio");
         expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/computer");
         expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/machines");
+        expect(mcpBody).toContain(
+            "https://gen.pollinations.ai/mcp/pollinations-code",
+        );
+        expect(mcpBody).toContain("https://gen.pollinations.ai/mcp/visuals");
         expect(mcpBody).toContain("### Pollinations MCP");
+        expect(mcpBody).toContain("### Code Mode MCP");
         expect(mcpBody).toContain("### FFmpeg MCP");
         expect(mcpBody).toContain("### Exa Search MCP");
         expect(mcpBody).toContain("### Connectors MCP");
         expect(mcpBody).toContain("### Computer MCP");
+        expect(mcpBody).toContain("and two tools");
+        expect(mcpBody).toContain("`javascript`");
+        expect(mcpBody).toContain("### Visuals MCP");
         expect(mcpBody).toContain("https://enter.pollinations.ai/my-models");
         expect(mcpBody).not.toContain("## Other built-in MCPs");
         expect(mcpBody).toContain("`generateImage`");

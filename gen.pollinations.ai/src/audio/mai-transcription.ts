@@ -1,4 +1,8 @@
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestIdHeader,
+} from "@shared/error.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
@@ -166,6 +170,7 @@ export async function transcribeMai(opts: {
                 modelId,
                 createAudioSecondsUsage(normalized.duration),
             ),
+            ...upstreamRequestIdHeader(response.headers),
             ...(gateway
                 ? {
                       [PROVIDER_BILLING_HEADERS.units]: String(

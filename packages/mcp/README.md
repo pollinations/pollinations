@@ -55,12 +55,13 @@ For all Pollinations-hosted MCP servers, see the
 | `isolateSpeech` | Remove background noise from a spoken audio or video URL | `/v1/audio/voice-isolator` |
 | `changeVoice` | Transform the speaker identity of an audio URL | `/v1/audio/voice-changer` |
 | `separateStems` | Split an audio URL into vocal and instrument stems (ZIP of MP3s) | `/alpha/audio/stem-separation` |
-| `generate3D` | Generate a GLB model | `/3d/{prompt}` |
+| `generate3D` | Generate a 3D model (GLB or PLY, depending on the model) | `/3d/{prompt}` |
 | `getGenerationJob` | Poll a media job started with `async=true`; returns the media link once it succeeds | `/v1/jobs/{id}`, `/v1/jobs/{id}/result` |
 | `createEmbeddings` | Create text or multimodal embeddings | `/v1/embeddings` |
-| `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` | Model registry routes |
+| `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `free`, `limit` | Model registry routes |
 | `getModelStatus` | Inspect recent requests, errors, and latency | `/models/status` |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
+| `listSkills` | List published Agent Skills, artifact URLs, and SHA-256 digests | `/.well-known/agent-skills/index.json` |
 | `getBalance` | Check the remaining balance; a key with its own budget needs no extra permission, otherwise `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
 | `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |
@@ -70,7 +71,7 @@ For all Pollinations-hosted MCP servers, see the
 | `createKey` | Create a secret or publishable app key; requires `account:keys` | `POST /account/keys` |
 | `revokeKey` | Revoke a key by id; requires `account:keys` | `DELETE /account/keys/{id}` |
 | `listSites` | Static sites and limits; requires `account:machines` | `/account/sites` |
-| `deploySite` | Publish inline files at `https://<name>.pollinations.app`; requires `account:machines` | `PUT /account/sites/{name}` |
+| `deploySite` | Publish inline files at `https://<name>.pollinations.app`; MCP request body ≤4 MiB; requires `account:machines` | `PUT /account/sites/{name}` |
 | `deleteSite` | Take a site offline; requires `account:machines` | `DELETE /account/sites/{name}` |
 
 Generated media is returned as an MCP resource link using the API's existing

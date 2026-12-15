@@ -10,7 +10,6 @@ import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 
 export const MAX_LARGE_CHAT_BODY = 100 * 1024 * 1024;
-const EXISTING_CHAT_BODY_LIMIT = 32 * 1024 * 1024;
 // Validation and caching each copy the compact body.
 const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
@@ -180,7 +179,7 @@ export async function readLargeChatBody(
     // UTF-8 bytes, not string length: non-Latin text is larger on the wire.
     if (Buffer.byteLength(body) > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
-            message: `Requests over ${EXISTING_CHAT_BODY_LIMIT / 2 ** 20} MiB must shrink to ${MAX_REWRITTEN_BODY / 2 ** 20} MiB after media offload`,
+            message: `Request body exceeds the ${MAX_REWRITTEN_BODY / 2 ** 20} MiB limit after media offload`,
         });
     }
     return body;
@@ -188,13 +187,10 @@ export async function readLargeChatBody(
 
 /** Large inline media become URLs before Hono or the provider constructs another JSON copy. */
 export const largeChatBody = createMiddleware<Env>(async (c, next) => {
+    // Bodies Hono would read whole must fit the copy budget; a body without
+    // Content-Length (NaN) is streamed too, since its size is unknown.
     const contentLength = Number(c.req.header("content-length"));
-    if (
-        !Number.isFinite(contentLength) ||
-        contentLength <= EXISTING_CHAT_BODY_LIMIT
-    ) {
-        return next();
-    }
+    if (contentLength <= MAX_REWRITTEN_BODY) return next();
     if (contentLength > MAX_LARGE_CHAT_BODY) {
         throw new HTTPException(413, {
             message: "Request body exceeds the 100 MiB limit",

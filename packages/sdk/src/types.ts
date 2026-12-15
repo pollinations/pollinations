@@ -37,6 +37,10 @@ export type ImageReasoningMode = "fast" | "balanced" | "pro";
 
 /** Options for image generation */
 export interface ImageGenerateOptions extends RequestOptions {
+    /** Aspect ratio override on supported native image models. */
+    aspectRatio?: string;
+    /** Background mode on supported image models. */
+    background?: "auto" | "opaque" | "transparent";
     /** Image model to use (server default: 'tongyi-mai/z-image-turbo') */
     model?: ImageModel;
     /** Image width in pixels (default: 1024) */

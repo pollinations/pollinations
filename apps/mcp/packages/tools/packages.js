@@ -183,7 +183,7 @@ export async function lookup({ ecosystem, name, version }) {
             ecosystem,
             name: data.name,
             fullName: data.full_name,
-            version: selected.version,
+            version: data.versions?.stable,
             revision: data.revision,
             description: data.desc,
             license: data.license,
@@ -234,7 +234,7 @@ export async function lookup({ ecosystem, name, version }) {
             homepage: pubspec.homepage ?? null,
             repository: pubspec.repository ?? null,
             environment: pubspec.environment ?? null,
-            dependencies: selected.dependencies ?? {},
+            dependencies: pubspec.dependencies ?? {},
             isDiscontinued: Boolean(data.isDiscontinued),
             registryUrl: `https://pub.dev/packages/${encoded}/versions/${encodeURIComponent(target.version)}`,
         };
@@ -352,7 +352,7 @@ export async function lookup({ ecosystem, name, version }) {
         throw new Error(
             version
                 ? "Crate version not found"
-            : "No non-yanked stable release; request an exact version",
+                : "No non-yanked stable release; request an exact version",
         );
     return {
         ecosystem,
@@ -402,14 +402,13 @@ export const packageTools = [
         "Read npm download counts for a package per day over a period: last-day, last-week, last-month, last-year, or a custom YYYY-MM-DD:YYYY-MM-DD range (npm caps ranges at 18 months). npm packages only.",
         {
             name: z.string().trim().min(1).max(214),
-            version: z
+            range: z
                 .string()
                 .trim()
-                .min(1)
-                .max(100)
-                .regex(/^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/)
-                .optional()
-                .describe("Exact version, or an npm dist-tag"),
+                .regex(
+                    /^(last-(day|week|month|year)|\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})$/,
+                )
+                .default("last-week"),
         },
         async ({ name, range }) => {
             if (

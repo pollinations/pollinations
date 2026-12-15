@@ -68,6 +68,8 @@ const PUBLIC_D1_ROUTES = [
     "/api/auth/oauth2/",
     // Also one Tinybird write per request, from a quota billing events share.
     "/api/referral",
+    // Page-view beacons: one Tinybird write each, D1 only when signed in.
+    "/api/analytics/",
 ];
 
 const app = new Hono<Env>()

@@ -369,4 +369,26 @@ describe("--estimate", () => {
         ]);
         expect(result).toMatchObject({ model: name, pollen: 0.24 });
     });
+
+    it("leaves megapixel completionImageTokens unpriced without dimensions", () => {
+        const model: MediaModel = {
+            name: "qwen-image-2.1",
+            flat_rate: true,
+            pricing: {
+                currency: "pollen",
+                completionImageTokens: "0.00000002",
+            },
+            pricing_units: {
+                completionImageTokens: { unit: "megapixel", quantity: 1e6 },
+            },
+        };
+        const out = estimateMediaCost(model, {
+            kind: "image",
+            width: Number.NaN,
+            height: Number.NaN,
+            references: 0,
+        });
+        expect(out.total).toBeNull();
+        expect(out.unpriced).toContain("completionImageTokens");
+    });
 });

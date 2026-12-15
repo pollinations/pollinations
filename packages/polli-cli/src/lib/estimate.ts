@@ -34,8 +34,8 @@ export interface MediaModel {
 
 export interface MediaRequest {
     kind: "image" | "video";
-    width: number;
-    height: number;
+    width?: number;
+    height?: number;
     references: number;
     resolution?: string;
     duration?: number;
@@ -88,8 +88,17 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             });
         };
 
-        if (field === "completionImageTokens" && declared?.unit === "megapixel")
-            add((req.width * req.height) / 1_000_000, "megapixel");
+        if (field === "completionImageTokens" && declared?.unit === "megapixel") {
+            if (
+                !Number.isFinite(req.width) ||
+                !Number.isFinite(req.height) ||
+                (req.width ?? 0) <= 0 ||
+                (req.height ?? 0) <= 0
+            )
+                unpriced.push(field);
+            else
+                add((req.width * req.height) / 1_000_000, "megapixel");
+        }
         else if (field === "completionImageTokens" && perImage) add(1, "image");
         else if (field === "promptImageTokens" && req.references === 0)
             continue;

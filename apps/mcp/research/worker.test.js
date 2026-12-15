@@ -2137,3 +2137,56 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("Wikidata preserves measurement uncertainty and coordinate globe", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.searchParams.get("action") === "wbgetentities") {
+            return Response.json({ entities: { Q42: { id: "Q42" } } });
+        }
+        return Response.json({
+            claims: {
+                P1: [{
+                    rank: "normal",
+                    mainsnak: {
+                        datatype: "quantity",
+                        datavalue: {
+                            value: {
+                                amount: "+123",
+                                unit: "1",
+                                lowerBound: "+113",
+                                upperBound: "+133",
+                            },
+                        },
+                    },
+                }],
+                P2: [{
+                    rank: "normal",
+                    mainsnak: {
+                        datatype: "globecoordinate",
+                        datavalue: {
+                            value: {
+                                latitude: 10,
+                                longitude: 20,
+                                precision: 0.1,
+                                globe: "http://www.wikidata.org/entity/Q111",
+                            },
+                        },
+                    },
+                }],
+            },
+        });
+    });
+    const res = await call(await client(t), "get_entity", {
+        id: "Q42",
+        resolve_labels: false,
+    });
+    assert.notEqual(res.isError, true);
+    const claims = value(res).claims;
+    assert.equal(claims.P1[0].value.lowerBound, "+113");
+    assert.equal(claims.P1[0].value.upperBound, "+133");
+    assert.equal(
+        claims.P2[0].value.globe,
+        "http://www.wikidata.org/entity/Q111",
+    );
+});

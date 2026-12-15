@@ -140,10 +140,9 @@ function chatMessages(request: CreateResponseRequest): ChatMessage[] {
             // Chat keeps one turn's text and parallel calls in one message.
             const previous = messages.at(-1);
             if (previous?.role === "assistant") {
-                previous.tool_calls = [
-                    ...(previous.tool_calls ?? []),
-                    toolCall,
-                ];
+                // Append in place: copying the array per call is quadratic.
+                previous.tool_calls ??= [];
+                previous.tool_calls.push(toolCall);
             } else {
                 messages.push({
                     role: "assistant",

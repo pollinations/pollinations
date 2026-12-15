@@ -19,7 +19,6 @@ import { accountClient, forgetSessionToken } from "../api.ts";
 import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
-import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
@@ -39,7 +38,6 @@ import {
     fetchAccountBalance,
 } from "../hooks/use-account-balance.ts";
 import { useSocialSignIn } from "../hooks/use-social-sign-in.ts";
-import { stagingSignInCallback } from "../lib/oauth-sign-in.ts";
 import { isOutageStatus, useOutage, useOutageRetry } from "../lib/outage.ts";
 
 const DASHBOARD_DATA_STALE_TIME = 30_000;
@@ -76,7 +74,7 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
-            // An invitation can be removed while a test session still exists.
+            // An invitation can be withdrawn while the dashboard is open.
             if (config.isolatedStaging && result?.error?.status === 403) {
                 forgetSessionToken();
                 lastDashboardSession = null;
@@ -164,26 +162,12 @@ function DashboardLayout() {
         router.invalidate(),
     );
 
-    if (config.isolatedStaging && !user && !data.sessionUnavailable) {
-        return (
-            <SignInScreen
-                title="Sign in to your staging account"
-                description="You have team access. Use an invited Google account for test credits and API keys."
-                callbackURL={stagingSignInCallback(pathname)}
-            />
-        );
-    }
-
     return (
         <DashboardShell
             navItems={
-                config.isolatedStaging
-                    ? DASHBOARD_NAV_ITEMS.filter(
-                          (item) => item.id === "keys" || item.id === "account",
-                      )
-                    : data.user || data.sessionUnavailable
-                      ? DASHBOARD_NAV_ITEMS
-                      : SIGNED_OUT_NAV_ITEMS
+                data.user || data.sessionUnavailable
+                    ? DASHBOARD_NAV_ITEMS
+                    : SIGNED_OUT_NAV_ITEMS
             }
             accountName={user?.name || data.githubUsername}
             githubAvatarUrl={data.user?.image || ""}
@@ -229,37 +213,22 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {config.isolatedStaging ? (
-                <div className="mb-4 rounded-lg bg-theme-bg-subtle px-4 py-3 text-sm">
-                    <strong>Isolated staging</strong> · Test credits only.
-                    Generation incurs real provider costs.
-                    <Suspense fallback={null}>
-                        <Await promise={data.balance}>
-                            {(balance) =>
-                                balance &&
-                                ` · ${balance.tierBalance + balance.packBalance} test credit`
-                            }
-                        </Await>
-                    </Suspense>
-                </div>
-            ) : (
-                data.user && (
-                    <Suspense fallback={null}>
-                        <Await promise={data.balance}>
-                            {(balance) =>
-                                // One banner: out of credit, it also carries the
-                                // request limit. The Credits page already shows
-                                // the balance, so there only the limit.
-                                balance &&
-                                (!onPollenPage && isOutOfCredit(balance) ? (
-                                    <OutOfPollenBanner {...balance} />
-                                ) : (
-                                    <RequestLimitBanner {...balance} />
-                                ))
-                            }
-                        </Await>
-                    </Suspense>
-                )
+            {data.user && (
+                <Suspense fallback={null}>
+                    <Await promise={data.balance}>
+                        {(balance) =>
+                            // One banner: out of credit, it also carries the
+                            // request limit. The Credits page already shows
+                            // the balance, so there only the limit.
+                            balance &&
+                            (!onPollenPage && isOutOfCredit(balance) ? (
+                                <OutOfPollenBanner {...balance} />
+                            ) : (
+                                <RequestLimitBanner {...balance} />
+                            ))
+                        }
+                    </Await>
+                </Suspense>
             )}
             {outagePageTitle ? (
                 <Section title={outagePageTitle}>

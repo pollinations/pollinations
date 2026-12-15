@@ -180,7 +180,7 @@ function DashboardLayout() {
             }
             signInBanner={
                 data.user || data.sessionUnavailable ? undefined : (
-                    <DashboardSignInBanner />
+                    <DashboardSignInBanner compact={pathname === "/help"} />
                 )
             }
             rowStatus={

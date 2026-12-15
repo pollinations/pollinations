@@ -229,7 +229,8 @@ We want AI tools to be:
 
 ## 📣 Stay Connected
 [Status](https://model-monitor.pollinations.ai) ·
-[News & FAQ](https://enter.pollinations.ai/news) ·
+[News](https://enter.pollinations.ai/news) ·
+[Help](https://enter.pollinations.ai/help) ·
 [𝕏 Twitter](https://x.com/pollinations_ai) · [Instagram](https://instagram.com/pollinations_ai) · [LinkedIn](https://www.linkedin.com/company/pollinations-ai) · [Facebook](https://facebook.com/pollinations) · [Reddit](https://www.reddit.com/r/pollinations_ai/) · [YouTube](https://www.youtube.com/c/pollinations)
 
 ## 📜 License

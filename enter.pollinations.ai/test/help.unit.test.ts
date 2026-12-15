@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
-import { parseHeading } from "../frontend/src/components/news-faq/faq-heading.ts";
 import {
-    faqQuestions,
-    faqSections,
-    findFaqQuestion,
-    searchFaq,
-} from "../frontend/src/components/news-faq/faq-topics.ts";
+    findHelpQuestion,
+    helpQuestions,
+    helpSections,
+    searchHelp,
+} from "../frontend/src/components/help/help-topics.ts";
+import { parseHeading } from "../frontend/src/components/help/parse-help.ts";
 
 it.each([
     ["🔑 Which key?", ["which-key"]],
@@ -22,26 +22,26 @@ it.each([
 });
 
 it("reads topics and questions from the Help file", () => {
-    for (const { id, title, questions } of faqSections) {
+    for (const { id, title, questions } of helpSections) {
         expect(id).not.toBe("");
         expect(title).not.toBe("");
         expect(questions.length).toBeGreaterThan(0);
     }
-    for (const { question, answer } of faqQuestions) {
+    for (const { question, answer } of helpQuestions) {
         expect(question).not.toBe("");
         expect(answer).not.toBe("");
     }
 });
 
 it("gives every question its own link targets", () => {
-    const anchors = faqQuestions.flatMap((item) => item.anchors);
+    const anchors = helpQuestions.flatMap((item) => item.anchors);
     expect(new Set(anchors).size).toBe(anchors.length);
 });
 
 it("links inside answers point at a question", () => {
-    for (const { answer } of faqQuestions) {
+    for (const { answer } of helpQuestions) {
         for (const [, anchor] of answer.matchAll(/\]\(#([\w-]+)\)/g)) {
-            expect(findFaqQuestion(anchor), anchor).toBeDefined();
+            expect(findHelpQuestion(anchor), anchor).toBeDefined();
         }
     }
 });
@@ -76,11 +76,11 @@ it.each([
     ["who-can-see-my-uploaded-files", "who-can-see-what-i-upload-or-generate"],
     ["where-can-i-get-help", "where-do-i-get-help"],
 ])("keeps the old link #%s working", (hash, questionId) => {
-    expect(findFaqQuestion(hash)?.anchors[0]).toBe(questionId);
+    expect(findHelpQuestion(hash)?.anchors[0]).toBe(questionId);
 });
 
 it("finds nothing for a fragment that is not a question", () => {
-    expect(findFaqQuestion("changelog")).toBeUndefined();
+    expect(findHelpQuestion("changelog")).toBeUndefined();
 });
 
 it.each([
@@ -93,11 +93,50 @@ it.each([
     ["my key leaked", "my-key-leaked-what-do-i-do"],
     ["delete account", "how-do-i-delete-my-account-and-my-data"],
 ])('search for "%s" finds the answer', (query, questionId) => {
-    expect(searchFaq(query).map((item) => item.anchors[0])).toContain(
+    expect(searchHelp(query).map((item) => item.anchors[0])).toContain(
         questionId,
     );
 });
 
 it("search returns nothing for words no answer uses", () => {
-    expect(searchFaq("zzzz qqqq")).toEqual([]);
+    expect(searchHelp("zzzz qqqq")).toEqual([]);
+});
+
+it.each([
+    ["quest", "what-is-a-quest"],
+    ["how do I get free credits", "what-is-a-quest"],
+    ["free models", "can-i-try-it-without-a-credit-card"],
+    ["rate limit", "are-there-rate-limits-and-where-do-i-see-them"],
+    ["api key", "which-key-should-i-use"],
+    ["login", "how-do-i-sign-in-and-how-do-i-keep-my-account-safe"],
+    ["delete file", "why-cant-i-delete-a-generated-file"],
+    ["promo", "redeem-code"],
+    ["why was I charged twice", "can-i-get-a-refund"],
+    ["coupon", "redeem-code"],
+    ["referral", "invite-friends"],
+    ["byop", "pollinations-pay"],
+    ["contact", "where-do-i-get-help"],
+    ["license", "who-owns-what-i-generate"],
+    ["payout", "when-are-earnings-credited-and-can-i-withdraw-them"],
+])("ranks the intended answer first for %s", (query, id) => {
+    expect(searchHelp(query)[0]?.anchors[0]).toBe(id);
+});
+
+it("keeps unrelated partial matches out of results", () => {
+    expect(searchHelp("quest").map((item) => item.anchors[0])).not.toContain(
+        "why-did-my-request-fail-or-run-slowly",
+    );
+    expect(
+        searchHelp("delete file").map((item) => item.anchors[0]),
+    ).not.toContain("how-do-i-delete-my-account-and-my-data");
+    expect(searchHelp("https")).toEqual([]);
+});
+
+it.each([
+    "what-limits-apply-to-free-models",
+    "how-long-are-my-files-kept",
+    "why-cant-i-delete-a-generated-file",
+    "where-should-i-start",
+])("opens the existing link #%s", (hash) => {
+    expect(findHelpQuestion(hash)).toBeDefined();
 });

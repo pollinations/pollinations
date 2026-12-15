@@ -2,7 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { DashboardSignInDialog } from "../components/auth/dashboard-sign-in-banner.tsx";
 import { isDashboardPath } from "../components/layout/dashboard-theme.ts";
-import { News } from "../components/news-faq/news.tsx";
+import { News } from "../components/news/news.tsx";
 
 type SignInSearch = {
     next?: string;

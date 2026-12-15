@@ -1,8 +1,3 @@
-/**
- * Dynamic balance examples component for FAQ
- * Shows 2 examples each from video, image, and text models
- */
-
 import { ChatIcon, ImageIcon, InlineLink, VideoIcon } from "@pollinations/ui";
 import { type FC, type ReactNode, useEffect, useMemo, useState } from "react";
 import { calculatePerPollen } from "./calculations.ts";
@@ -17,7 +12,7 @@ import { useModelStats } from "./use-model-stats.ts";
 type ExampleModel = {
     name: string;
     label: string;
-    perPollen: string;
+    perDollar: string;
     unit: string;
 };
 
@@ -27,10 +22,10 @@ const getUnit = (model: ModelPrice): string => {
     return "chat";
 };
 
-function estimateLabel({ perPollen, unit }: ExampleModel): string {
-    if (perPollen === "∞") return "Free";
-    const singular = perPollen === "1" || perPollen === "<1";
-    return `${perPollen} ${unit}${singular ? "" : "s"}`;
+function estimateLabel({ perDollar, unit }: ExampleModel): string {
+    if (perDollar === "∞") return "Free";
+    const singular = perDollar === "1" || perDollar === "<1";
+    return `${perDollar} ${unit}${singular ? "" : "s"}`;
 }
 
 const getExamples = (
@@ -49,21 +44,21 @@ const getExamples = (
             .map((m) => ({
                 name: m.name,
                 label: m.displayName || m.name,
-                perPollen: calculatePerPollen(m),
+                perDollar: calculatePerPollen(m),
                 unit: getUnit(m),
             }))
-            .filter((m) => m.perPollen !== "—")
+            .filter((m) => m.perDollar !== "—")
             .sort((a, b) => {
-                const aNum = parseFloat(a.perPollen.replace(/[KM]/g, "")) || 0;
-                const bNum = parseFloat(b.perPollen.replace(/[KM]/g, "")) || 0;
-                const aMult = a.perPollen.includes("M")
+                const aNum = parseFloat(a.perDollar.replace(/[KM]/g, "")) || 0;
+                const bNum = parseFloat(b.perDollar.replace(/[KM]/g, "")) || 0;
+                const aMult = a.perDollar.includes("M")
                     ? 1000000
-                    : a.perPollen.includes("K")
+                    : a.perDollar.includes("K")
                       ? 1000
                       : 1;
-                const bMult = b.perPollen.includes("M")
+                const bMult = b.perDollar.includes("M")
                     ? 1000000
-                    : b.perPollen.includes("K")
+                    : b.perDollar.includes("K")
                       ? 1000
                       : 1;
                 return bNum * bMult - aNum * aMult;
@@ -89,9 +84,9 @@ const CategorySection: FC<{
 
     return (
         <div className="min-w-0 rounded-xl bg-surface-block px-3 py-3">
-            <h6 className="flex items-center gap-2 text-sm font-semibold text-theme-text-strong">
+            <h5 className="flex items-center gap-2 text-sm font-semibold text-theme-text-strong">
                 {icon} {title}
-            </h6>
+            </h5>
             <ul className="mt-2 divide-y divide-divider">
                 {models.map((model) => (
                     <li key={model.name} className="py-2">
@@ -111,7 +106,7 @@ const CategorySection: FC<{
     );
 };
 
-export const PollenExamples: FC = () => {
+export const PriceExamples: FC = () => {
     const [catalogModels, setCatalogModels] = useState<ApiModelInfo[]>([]);
     const { stats } = useModelStats();
 
@@ -141,14 +136,19 @@ export const PollenExamples: FC = () => {
         examples.image.length === 0 &&
         examples.text.length === 0
     ) {
-        return null;
+        return (
+            <p className="text-sm text-theme-text-muted">
+                See current rates in{" "}
+                <InlineLink href="/models">Models</InlineLink>.
+            </p>
+        );
     }
 
     return (
         <div className="@container mt-1 space-y-3">
-            <h5 className="font-semibold text-theme-text-strong">
+            <h4 className="font-semibold text-theme-text-strong">
                 What $1 gets you
-            </h5>
+            </h4>
             <div className="grid gap-2.5 @min-[29rem]:grid-cols-3">
                 <CategorySection
                     icon={

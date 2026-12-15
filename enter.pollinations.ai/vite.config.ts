@@ -7,6 +7,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { createElement } from "react";
 import { defineConfig } from "vite";
+import { parseHelp } from "./frontend/src/components/help/parse-help.ts";
 import {
     NOT_FOUND_META,
     PAGE_TITLES,
@@ -40,6 +41,47 @@ const EMAIL_BRAND = {
         "@pollinations/ui/brand/polli/polli-lockup-horizontal-black.png",
     "email/mark.png": "@pollinations/ui/brand/mark-black.png",
 };
+
+// Make the same answers and deep links available before the dashboard loads.
+async function staticHelp() {
+    const { Markdown } = await import("@pollinations/ui/markdown");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const markdown = readFileSync(
+        new URL("./HELP.md", import.meta.url),
+        "utf8",
+    );
+    const sections = parseHelp(markdown).map(({ id, title, questions }) =>
+        createElement(
+            "section",
+            { id, className: "mt-8" },
+            createElement("h2", null, title),
+            ...questions.map(
+                ({ question, anchors: [anchor, ...previous], answer }) =>
+                    createElement(
+                        "article",
+                        { id: anchor, className: "mt-5" },
+                        createElement(
+                            "h3",
+                            null,
+                            ...previous.map((id) =>
+                                createElement("span", { id }),
+                            ),
+                            question,
+                        ),
+                        createElement(Markdown, { children: answer }),
+                    ),
+            ),
+        ),
+    );
+    return renderToStaticMarkup(
+        createElement(
+            "main",
+            { id: "faq" },
+            createElement("h1", null, PAGE_TITLES["/help"]),
+            ...sections,
+        ),
+    );
+}
 
 export default defineConfig(({ command, mode }) => ({
     root: "frontend",
@@ -106,7 +148,7 @@ export default defineConfig(({ command, mode }) => ({
             applyToEnvironment: (environment) => environment.name === "client",
             generateBundle: {
                 order: "post",
-                handler(_, bundle) {
+                async handler(_, bundle) {
                     const index = bundle["index.html"];
                     if (index?.type !== "asset")
                         throw new Error("index.html is missing");
@@ -117,7 +159,13 @@ export default defineConfig(({ command, mode }) => ({
                         this.emitFile({
                             type: "asset",
                             fileName: `${path.slice(1)}.html`,
-                            source: pageHtml(html, meta),
+                            source: pageHtml(
+                                html,
+                                meta,
+                                path === "/help"
+                                    ? await staticHelp()
+                                    : undefined,
+                            ),
                         });
                     }
                     this.emitFile({

@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import html from "../frontend/index.html?raw";
+import llms from "../frontend/public/llms.txt?raw";
+import sitemap from "../frontend/public/sitemap.xml?raw";
 import {
     NOT_FOUND_META,
     pageHtml,
@@ -63,6 +65,18 @@ test.each([
         meta.title.replaceAll("&", "&amp;"),
     );
     expect(body).toContain('<div id="root"></div>');
+});
+
+test("Help publishes a discoverable page with its content inside the app root", () => {
+    const meta = pageMeta("/help");
+    if (!meta) throw new Error("Missing Help metadata");
+    expect(sitemap).toContain(`<loc>${meta.canonical}</loc>`);
+    expect(llms).toContain(`](${meta.canonical})`);
+    const content =
+        '<main><h1>Help</h1><a href="/models">$1 &amp; up</a></main>';
+    expect(pageHtml(html, meta, content)).toContain(
+        `<div id="root">${content}</div>`,
+    );
 });
 
 test("the 404 page has its own title and no canonical URL", async () => {

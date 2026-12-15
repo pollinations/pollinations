@@ -51,11 +51,9 @@ const App: FC<PropsWithChildren> = () => {
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing root element");
 
-if (!rootElement.innerHTML) {
-    const root = ReactDOM.createRoot(rootElement);
-    root.render(
-        <StrictMode>
-            <App />
-        </StrictMode>,
-    );
-}
+// The first render replaces the static Help article with the dashboard.
+ReactDOM.createRoot(rootElement).render(
+    <StrictMode>
+        <App />
+    </StrictMode>,
+);

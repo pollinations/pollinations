@@ -13,22 +13,34 @@ export function DashboardSignInDialog({ onCancel }: { onCancel: () => void }) {
 }
 
 /** Below desktop the rail's sign-in button sits in a closed drawer. */
-export function DashboardSignInBanner() {
+export function DashboardSignInBanner({
+    compact = false,
+}: {
+    compact?: boolean;
+}) {
     const [open, setOpen] = useState(false);
     return (
         <aside
             aria-label="Sign in to Pollinations.ai"
-            className="flex w-full flex-col px-4 pb-3 sm:px-0 lg:hidden"
+            className={
+                compact
+                    ? "flex w-full items-center justify-between gap-3 px-4 sm:px-0 lg:hidden"
+                    : "flex w-full flex-col px-4 pb-3 sm:px-0 lg:hidden"
+            }
         >
-            <div className="flex min-h-10 items-center pl-12">
+            <div
+                className={
+                    compact ? "min-w-0" : "flex min-h-10 items-center pl-12"
+                }
+            >
                 <Text size="body" tone="muted">
                     Start building with Pollinations.
                 </Text>
             </div>
-            <div className="flex pl-12">
+            <div className={compact ? "shrink-0" : "flex pl-12"}>
                 <Button
                     intent="brand"
-                    size="lg"
+                    size={compact ? "sm" : "lg"}
                     className="polli:gap-2"
                     aria-haspopup="dialog"
                     onClick={() => setOpen(true)}

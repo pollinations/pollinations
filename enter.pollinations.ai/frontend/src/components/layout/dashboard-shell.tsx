@@ -140,7 +140,11 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         const scrollElement = mainScrollRef.current;
         if (!scrollElement) return;
 
-        if (sectionHash === "buy-pollen" || sectionHash === "connectors") {
+        if (
+            sectionHash === "buy-pollen" ||
+            sectionHash === "connectors" ||
+            sectionHash === "billing"
+        ) {
             const target = scrollElement.querySelector(`#${sectionHash}`);
             if (target instanceof HTMLElement) {
                 const scrollRect = scrollElement.getBoundingClientRect();
@@ -219,7 +223,12 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                     className={cn(
                         // The page starts on the profile row's line (the rail's py-4).
                         "min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
-                        signInBanner ? "pt-3" : "pt-16",
+                        // Keep the Help search and menu above scrolling questions on phones.
+                        activePage === "help"
+                            ? "max-lg:mt-16"
+                            : signInBanner
+                              ? "pt-3"
+                              : "pt-16",
                     )}
                 >
                     <main className="mx-auto flex max-w-[800px] flex-col gap-3">

@@ -428,8 +428,9 @@ describe("large chat route", () => {
             expect(response.status).toBe(413);
             await expect(response.json()).resolves.toMatchObject({
                 error: {
-                    message:
-                        "Request body exceeds the 16 MiB limit after media offload",
+                    message: expect.stringContaining(
+                        "Request body exceeds the 16 MiB limit after media offload.",
+                    ),
                 },
             });
             expect(

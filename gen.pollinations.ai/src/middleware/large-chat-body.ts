@@ -180,7 +180,7 @@ export async function readLargeChatBody(
     // UTF-8 bytes, not string length: non-Latin text is larger on the wire.
     if (Buffer.byteLength(body) > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
-            message: `Request body exceeds the ${MAX_REWRITTEN_BODY / 2 ** 20} MiB limit after media offload`,
+            message: `Request body exceeds the ${MAX_REWRITTEN_BODY / 2 ** 20} MiB limit after media offload. Pass large images, audio or files as URLs: upload them with \`polli upload <file>\` or POST https://media.pollinations.ai/upload.`,
         });
     }
     return body;

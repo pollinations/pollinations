@@ -35,10 +35,13 @@ function getValidationModels(type, context) {
     });
 }
 
-export const getImageModels = (context) => getValidationModels("image", context);
+export const getImageModels = (context) =>
+    getValidationModels("image", context);
 export const getTextModels = (context) => getValidationModels("text", context);
-export const getVideoModels = (context) => getValidationModels("video", context);
-export const getEmbeddingModels = (context) => getValidationModels("embedding", context);
+export const getVideoModels = (context) =>
+    getValidationModels("video", context);
+export const getEmbeddingModels = (context) =>
+    getValidationModels("embedding", context);
 export const getModel3dModels = (context) => getValidationModels("3d", context);
 
 async function validateAgainstRegistry(modelName, fetcher, kind, context) {

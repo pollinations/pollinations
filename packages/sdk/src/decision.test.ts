@@ -59,6 +59,35 @@ describe("decisions", () => {
         },
     );
 
+    it("forwards null noul criteria unchanged", async () => {
+        const fetchMock: ReturnType<typeof vi.fn> = vi.fn(async () =>
+            Response.json(response),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+        const client = new Pollinations({
+            apiKey: "sk_test",
+            baseUrl: "https://example.test",
+        });
+        const questionsWithNull = {
+            urgent: {
+                type: "noul" as const,
+                instructions: "Is this urgent?",
+                criteria: { true: null, false: "Not urgent" },
+            },
+        };
+
+        expect(
+            await client.decision({
+                state: "hello",
+                questions: questionsWithNull,
+            }),
+        ).toEqual(response);
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+            state: "hello",
+            questions: questionsWithNull,
+        });
+    });
+
     it("passes an explicit model through the top-level helper", async () => {
         const fetchMock: ReturnType<typeof vi.fn> = vi.fn(async () =>
             Response.json(response),

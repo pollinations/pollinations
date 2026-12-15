@@ -172,12 +172,7 @@ export type TextModel = string;
 
 /** Message roles for chat */
 export type MessageRole =
-    | "system"
-    | "developer"
-    | "user"
-    | "assistant"
-    | "tool"
-    | "function";
+    "system" | "developer" | "user" | "assistant" | "tool" | "function";
 
 /** Text content part */
 export interface TextContentPart {
@@ -627,12 +622,7 @@ export type TranscriptionModel =
 
 /** Response format for transcription */
 export type TranscriptionResponseFormat =
-    | "json"
-    | "text"
-    | "verbose_json"
-    | "srt"
-    | "vtt"
-    | "diarized_json";
+    "json" | "text" | "verbose_json" | "srt" | "vtt" | "diarized_json";
 
 /** Options for speech-to-text transcription */
 export interface TranscribeOptions extends RequestOptions {
@@ -711,10 +701,7 @@ export type EmbeddingContentPart =
  * parts (text, image_url, input_audio, video_url).
  */
 export type EmbeddingInput =
-    | string
-    | string[]
-    | EmbeddingContentPart
-    | EmbeddingContentPart[];
+    string | string[] | EmbeddingContentPart | EmbeddingContentPart[];
 
 /** Gemini text-specific task hint */
 export type EmbeddingTaskType =
@@ -861,6 +848,7 @@ export interface ResponsesInputMessage {
 }
 
 /** An input message, or an item from an earlier `output` */
+
 export type ResponsesInputItem = ResponsesInputMessage | ResponsesOutputItem;
 
 /** Options for the Responses API (POST /v1/responses) */
@@ -986,8 +974,8 @@ export interface NoulQuestion {
     instructions: DecisionContent;
     /** Optional descriptions of what true and false mean */
     criteria?: {
-        true?: DecisionContent;
-        false?: DecisionContent;
+        true?: DecisionContent | null;
+        false?: DecisionContent | null;
     };
 }
 
@@ -1384,7 +1372,7 @@ export interface CreatedKey {
         models?: string[];
         account?: string[];
     } | null;
-    pollenBudget: number | null;
+    pollenBalance: number | null;
     questPollenOnly?: boolean;
 }
 
@@ -1414,12 +1402,7 @@ export type ModelInputModality = "text" | "image" | "audio" | "video";
 
 /** Outputs produced by a model */
 export type ModelOutputModality =
-    | "text"
-    | "image"
-    | "audio"
-    | "video"
-    | "embedding"
-    | "3d";
+    "text" | "image" | "audio" | "video" | "embedding" | "3d";
 
 /** Per-model video frame-control capabilities (video models only) */
 export type VideoCapability =
@@ -1442,12 +1425,7 @@ export type ModelCapability =
 /** Model information */
 /** Model catalog to list: `/<kind>/models` on the API. */
 export type ModelKind =
-    | "text"
-    | "image"
-    | "video"
-    | "audio"
-    | "3d"
-    | "embeddings";
+    "text" | "image" | "video" | "audio" | "3d" | "embeddings";
 
 export interface ModelStatusOptions extends RequestOptions {
     traffic?: "all" | "regular";

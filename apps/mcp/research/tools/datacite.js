@@ -61,17 +61,19 @@ function formatPublisher(publisher) {
     return null;
 }
 
-function formatTitle(titles) {
+function pickTitle(titles) {
     if (!Array.isArray(titles)) return null;
-    let fallback = null;
-    for (const item of titles) {
-        const title = cleanText(item?.title);
-        if (!title) continue;
-        // DataCite reserves titleType for titles other than the main title.
-        if (!item.titleType) return title;
-        fallback ??= title;
-    }
-    return fallback;
+    const cleaned = titles
+        .map((entry) => ({
+            text: cleanText(entry?.title),
+            type:
+                typeof entry?.titleType === "string"
+                    ? entry.titleType.toLowerCase()
+                    : "",
+        }))
+        .filter((entry) => entry.text);
+    const main = cleaned.find((entry) => entry.type !== "subtitle");
+    return (main ?? cleaned[0])?.text ?? null;
 }
 
 function formatSummary(item) {
@@ -79,7 +81,7 @@ function formatSummary(item) {
     const doi = attrs.doi ?? item?.id ?? null;
     return {
         doi,
-        title: formatTitle(attrs.titles),
+        title: pickTitle(attrs.titles),
         creators: formatCreators(attrs.creators),
         publisher: formatPublisher(attrs.publisher),
         year: attrs.publicationYear ?? null,

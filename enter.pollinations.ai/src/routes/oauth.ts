@@ -1,4 +1,5 @@
 import { findUsableApiKey } from "@shared/auth/api-key.ts";
+import { validateRedirectUriFormat } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import { getRedirectUris } from "@shared/auth/api-key-metadata.ts";
 import {
@@ -143,6 +144,10 @@ export const oauthRoutes = new Hono<Env>()
                             "redirect_uri is not registered for this client_id",
                     });
                 }
+            } else {
+                // Enforce the same redirect URI scheme/format rules for keyless
+                // flows (https:// or loopback http://, no fragments or embedded URLs).
+                validateRedirectUriFormat(body.redirectUri);
             }
 
             const key = await findUsableApiKey(c.env, body.apiKey);

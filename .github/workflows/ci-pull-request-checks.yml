@@ -493,13 +493,53 @@ jobs:
         if: steps.website-files.outputs.any_changed == 'true'
         run: npm test --prefix pollinations.ai
 
+  # The only Windows job: the Ubuntu jobs cannot see polli-cli's platform
+  # assumptions (paths, /dev/null, chmod, symlinks).
+  windows:
+    name: Test polli-cli on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for polli-cli or workflow changes
+        id: changes
+        shell: bash
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- packages/polli-cli .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: packages/polli-cli/package-lock.json
+
+      # Separate steps: pwsh only fails a step on the last command's exit code.
+      - name: Install polli-cli dependencies
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm ci
+
+      - name: Test polli-cli
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm test
+
   # Carries the status-check name required by the main branch ruleset so the
   # jobs above gate merges without a ruleset change.
   gate:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website, windows]
     if: always()
 
     steps:

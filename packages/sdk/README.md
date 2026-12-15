@@ -334,9 +334,13 @@ function Transcribe() {
 
 `usePollinationsChatTransport` returns a transport for the Vercel AI SDK
 `useChat`. It streams `/v1/responses` from the browser with the signed-in
-user's key. Text arrives as text parts, server-run MCP tool calls arrive as tool
-parts with their results, and `message.metadata.usage` holds the usage of the
-reply. Assistant output is kept in `message.metadata.output` and sent back on
+user's key. Text arrives as text parts, server-run tool calls arrive as tool
+parts, with their results when the agent reports them, and
+`message.metadata.usage` holds the usage of the reply. `file` parts with an
+image media type are sent as image input. For other files, upload them first
+and set `url` to a public HTTPS link. The transport rejects local non-image
+files before sending the request. Assistant output is kept in
+`message.metadata.output` and sent back on
 later turns, preserving server tool results. Stream failures become `error`
 chunks. A rejected request makes the send
 fail, which `useChat` reports as an error. Caller-run function tools are not
@@ -449,18 +453,21 @@ Defaults are applied by the API; the SDK sends only options you provide.
 
 ## Image Editing
 
+Choose a model that accepts reference images. FLUX.2 Klein 4B supports both single- and multiple-image edits.
+
 ```javascript
 import { editImage } from '@pollinations/sdk';
 
 const result = await editImage('Make the sky purple', {
   image: 'https://example.com/photo.jpg',
-  model: 'black-forest-labs/flux.1-schnell',
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 await result.saveToFile('edited.png');
 
 // Multiple source images
 const result2 = await editImage('Combine these two scenes', {
   image: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 ```
 
@@ -661,6 +668,9 @@ audioEl.play();
 | `voice` | string | `'alloy'` | Voice to use (see voices below) |
 | `model` | string | `'openai/tts-1'` | `'openai/tts-1'`, `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
 | `duration` | number | - | Duration in seconds (for music models) |
+| `instrumental` | boolean | `false` | Music without vocals (ElevenLabs Music v2 and v2.5) |
+| `instructions` | string | - | Emotion or style, for models that follow one |
+| `responseFormat` | string | - | Output format, such as `'wav'`; depends on the model |
 | `seed` | number | random | Reproducible results |
 
 ### Available Voices

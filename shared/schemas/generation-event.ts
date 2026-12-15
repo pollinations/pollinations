@@ -22,6 +22,9 @@ export type TinybirdEvent = {
     // minted it. Groups one agent call's model steps and tool calls; the parent
     // row is free, so a run costs the sum over its children.
     parentRequestId?: string;
+    // The provider's own ID for the call (Azure: apim-request-id), so a request
+    // the provider names in a support or abuse notice maps to an account.
+    upstreamRequestId?: string;
     requestPath?: string;
     startTime: Date;
     endTime?: Date;

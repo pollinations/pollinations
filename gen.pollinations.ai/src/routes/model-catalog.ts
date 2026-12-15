@@ -167,6 +167,7 @@ export async function filterCatalogEntries(
     const words = query.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
     const capabilities = splitList(query.capabilities ?? "");
     const agent = query.agent === "true" || query.agent === "1";
+    const category = query.category ?? query.type;
     const free = query.free === "true" || query.free === "1";
     const filtered = entries.filter((entry) => {
         const { info } = entry;
@@ -174,8 +175,7 @@ export async function filterCatalogEntries(
             return false;
         if (query.agent !== undefined && Boolean(info.agent) !== agent)
             return false;
-        if (query.category !== undefined && info.category !== query.category)
-            return false;
+        if (category !== undefined && info.category !== category) return false;
         if (query.free !== undefined && isFreeEntry(entry) !== free)
             return false;
         const have: string[] = info.capabilities ?? [];

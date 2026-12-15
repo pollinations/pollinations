@@ -462,10 +462,10 @@ describe("long-context cost variants", () => {
                 promptTextTokens: 256_000,
             }).priceDefinition,
         ).toMatchObject({
-            promptTextTokens: (0.96 / 1e6) * 1.055,
-            promptCachedTokens: (0.192 / 1e6) * 1.055,
-            promptCacheWriteTokens: (1.2 / 1e6) * 1.055,
-            completionTextTokens: (3.84 / 1e6) * 1.055,
+            promptTextTokens: (0.6608 / 1e6) * 1.055,
+            promptCachedTokens: (0.1328 / 1e6) * 1.055,
+            promptCacheWriteTokens: (0.8256 / 1e6) * 1.055,
+            completionTextTokens: (2.6408 / 1e6) * 1.055,
         });
     });
 

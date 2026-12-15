@@ -43,11 +43,9 @@ test("private deployment has no public routes or preview URLs", () => {
             "utf8",
         ).replace(/^\s*\/\/.*$/gm, ""),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 test("private Worker leaves other routes to Gen", async () => {
     assert.equal(
@@ -232,12 +230,21 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
     for (const args of [
         { start: "2026-01-01" },
         { start: "2026-01-01", changes: {}, end: "2026-01-02" },
+        { start: "2026-01-31", changes: { months: 1, days: -1 } },
     ])
         assert.equal(
             (await client.callTool({ name: "time_math", arguments: args }))
                 .isError,
             true,
         );
+    const mixedSigns = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-31",
+            changes: { months: 1, days: -1 },
+        },
+    });
+    assert.match(mixedSigns.content[0].text, /same sign/);
     // An empty changes object must name the argument instead of surfacing
     // Temporal's "No valid fields: days,hours,microseconds,..." TypeError.
     const emptyChanges = await client.callTool({
@@ -250,6 +257,19 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
         /changes needs at least one unit/,
     );
 });
+test("time_math rejects misspelled change units beside a valid unit", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-01",
+            changes: { months: 1, day: 2 },
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /day/);
+});
+
 test("cron uses exclusive starts, OR semantics, DST and bounded impossible schedules", {
     timeout: 10000,
 }, async (t) => {
@@ -440,6 +460,26 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     }
 });
 
+test("loan payment preserves principal at subnormal interest rates", async (t) => {
+    const client = await clientFor(t);
+    for (const [principal, payment] of [
+        [0.12, 0.01],
+        [12.12, 1.01],
+        [120.12, 10.01],
+        [1000.12, 83.34],
+    ]) {
+        const result = await call(client, "loan_payment", {
+            principal,
+            annual_rate_percent: 5e-321,
+            years: 1,
+            payments_per_year: 12,
+        });
+        assert.equal(result.payment, payment);
+        assert.equal(result.total_paid, principal);
+        assert.equal(result.total_interest, 0);
+    }
+});
+
 test("contrast uses real ratios, with shorthand and sorted palette", async (t) => {
     const client = await clientFor(t);
     assert.equal(
@@ -613,6 +653,22 @@ test("currency tools use fixed public rates without forwarding caller credential
         });
         assert.equal(rejected.isError, true, date);
         assert.match(rejected.content[0].text, /not a calendar date/);
+    }
+    // Frankfurter answers a future day with the latest available rate; that is
+    // not the requested day's rate, so both tools must reject it.
+    for (const [name, args] of [
+        [
+            "currency_convert",
+            { amount: 1, from: "EUR", to: "USD", date: "2999-01-01" },
+        ],
+        [
+            "currency_rates",
+            { base: "EUR", symbols: ["USD"], date: "2999-01-01" },
+        ],
+    ]) {
+        const rejected = await client.callTool({ name, arguments: args });
+        assert.equal(rejected.isError, true, name);
+        assert.match(rejected.content[0].text, /No ECB rates/);
     }
     assert.equal(requests.length, 2);
     assert.equal((await call(client, "currency_list")).EUR, "Euro");
@@ -1075,6 +1131,29 @@ test("check_digit validates published test numbers", async (t) => {
     );
 });
 
+test("check_digit omits expected when the check digit is correct", async (t) => {
+    const client = await clientFor(t);
+    for (const [scheme, value] of [
+        ["isbn10", "080442957X"],
+        ["isbn13", "9780306406157"],
+        ["ean13", "4006381333931"],
+    ]) {
+        assert.deepEqual(
+            await call(client, "check_digit", { scheme, value }),
+            { valid: true, expected: null },
+            `${scheme} ${value}`,
+        );
+    }
+    assert.deepEqual(
+        await call(client, "check_digit", {
+            scheme: "ean13",
+            value: "4006381333932",
+        }),
+        { valid: false, expected: "1" },
+        "ean13 4006381333932",
+    );
+});
+
 test("check_digit rejects values that are not the shape of their scheme", async (t) => {
     const client = await clientFor(t);
     for (const args of [
@@ -1223,6 +1302,37 @@ test("integer_math uses the whole digit budget for a power", async (t) => {
     assert.match(overCap.content[0].text, /100001 digits/);
 });
 
+for (const [label, a, b] of [
+    ["positive", "9".repeat(100), "1000"],
+    ["negative", "-" + "9".repeat(800), "125"],
+]) {
+    test(`integer_math checks exact digit cap for ${label} powers`, async (t) => {
+        const client = await clientFor(t);
+        const exact = (BigInt(a) ** BigInt(b)).toString();
+        assert.equal(exact.replace(/^-/, "").length, 100000);
+        const result = await call(client, "integer_math", {
+            a,
+            operator: "power",
+            b,
+        });
+        assert.equal(result.result, exact);
+    });
+}
+
+test("integer_math still rejects exact powers over the digit cap", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "integer_math",
+        arguments: {
+            a: "1" + "0".repeat(99) + "1",
+            operator: "power",
+            b: "1000",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /100001 digits/);
+});
+
 test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "summarize_numbers", {
@@ -1306,6 +1416,19 @@ test("summarize_numbers stays accurate at extreme magnitudes", async (t) => {
         arguments: { numbers: [1e308, 1e308] },
     });
     assert.equal(result.isError, true);
+});
+
+test("summarize_numbers preserves small spreads around a large offset", async (t) => {
+    const client = await clientFor(t);
+    for (const offset of [0, 1e16, -1e16]) {
+        const result = await call(client, "summarize_numbers", {
+            numbers: [offset, offset + 2],
+        });
+        assert.equal(result.standard_deviation, 1.41421356237);
+        assert.equal(result.standard_deviation_population, 1);
+        assert.equal(result.variance, 2);
+        assert.equal(result.variance_population, 1);
+    }
 });
 
 test("summarize_numbers reports mode and variance", async (t) => {
@@ -2085,6 +2208,27 @@ test("distance_between returns kilometres, bearing and the midpoint", async (t) 
     );
 });
 
+test("distance_between wraps a rounded north bearing back to zero", async (t) => {
+    const c = await clientFor(t);
+    const points = {
+        from_latitude: 0,
+        from_longitude: 0,
+        to_latitude: 1,
+    };
+    for (const [longitude, bearing] of [
+        [-0.0005, 0],
+        [0.0005, 0],
+        [-0.002, 359.9],
+    ]) {
+        const data = await call(c, "distance_between", {
+            ...points,
+            to_longitude: longitude,
+        });
+        assert.equal(data.initial_bearing_degrees, bearing);
+        assert.equal(data.compass, "N");
+    }
+});
+
 test("distance_between follows the shortest path across the antimeridian", async (t) => {
     const c = await clientFor(t);
     const data = await call(c, "distance_between", {
@@ -2147,6 +2291,26 @@ test("distance_between returns zero for the same point and rejects bad latitudes
     });
     assert.equal(invalid.isError, true);
     assert.match(invalid.content[0].text, /latitude|90/i);
+});
+
+test("distance_between treats equivalent spherical coordinates as the same point", async (t) => {
+    const c = await clientFor(t);
+    for (const [latitude, from, to] of [
+        [0, 180, -180],
+        [45, -180, 180],
+        [90, 0, 120],
+        [-90, 120, -40],
+    ]) {
+        const data = await call(c, "distance_between", {
+            from_latitude: latitude,
+            from_longitude: from,
+            to_latitude: latitude,
+            to_longitude: to,
+        });
+        assert.equal(data.kilometers, 0);
+        assert.equal(data.initial_bearing_degrees, 0);
+        assert.equal(data.compass, "N");
+    }
 });
 
 test("color conversion round-trips hex, RGB and HSL", async (t) => {
@@ -2590,6 +2754,30 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
             "2011-12-31T19:00:00Z",
         ],
     );
+    // The same skip deep in the COUNT budget must not consume a COUNT slot:
+    // Apia's 3650-run series ends on local 2021-12-17, one day later than an
+    // identical series without the skip, so both the 3649th and the 3650th
+    // occurrence are still after 2021-12-15T00:00:00Z.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-15T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-15T17:00:00Z", "2021-12-16T17:00:00Z"],
+    );
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=3650",
+            dtstart: "2011-12-20T06:00:00",
+            timezone: "Pacific/Apia",
+            after: "2021-12-16T00:00:00Z",
+            count: 50,
+        }),
+        ["2021-12-16T17:00:00Z"],
+    );
 });
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {
@@ -2977,7 +3165,10 @@ test("url_parse keeps query keys that collide with object properties", async (t)
         url: "https://example.com/?toString=x&__proto__=y&constructor=z",
     });
     assert.deepEqual(result.query.toString, ["x"]);
-    assert.deepEqual(result.query.__proto__, ["y"]);
+    assert.deepEqual(
+        Object.getOwnPropertyDescriptor(result.query, "__proto__")?.value,
+        ["y"],
+    );
     assert.deepEqual(result.query.constructor, ["z"]);
     // An unknown scheme named like an object property has no default port.
     assert.equal(
@@ -3056,6 +3247,23 @@ test("levenshtein rejects input past the string cap", async (t) => {
         arguments: { a: oversized, b: "hello" },
     });
     assert.equal(result.isError, true);
+});
+
+test("levenshtein rejects quadratic cell products past the DP cell cap", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "levenshtein",
+        arguments: { a: "a".repeat(5000), b: "b".repeat(5000) },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /cell limit/i);
+
+    // Asymmetric inputs within the 2,000,000 cell budget still succeed.
+    const ok = await call(client, "levenshtein", {
+        a: "a".repeat(10000),
+        b: "b".repeat(100),
+    });
+    assert.equal(ok.distance, 10000);
 });
 
 test("levenshtein counts code points, not UTF-16 units", async (t) => {
@@ -3157,6 +3365,35 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&constructor;",
     ])
         assert.equal((await decode(text, "html")).output, text, text);
+});
+
+test("transform_encoding decodes legacy HTML numeric references as punctuation", async (t) => {
+    const client = await clientFor(t);
+    const { output } = await call(client, "transform_encoding", {
+        text: "&#128;15 &#x93;Hello&#x94;&#x97; &#129; &#x1f642;",
+        format: "html",
+        direction: "decode",
+    });
+    assert.equal(output, "€15 “Hello”— \u0081 🙂");
+});
+
+test("transform_encoding rejects incomplete explicit base64 padding", async (t) => {
+    const client = await clientFor(t);
+    for (const format of ["base64", "base64url"]) {
+        const malformed = await client.callTool({
+            name: "transform_encoding",
+            arguments: { text: "TQ=", format, direction: "decode" },
+        });
+        assert.equal(malformed.isError, true);
+        for (const text of ["TQ", "TQ==", "TQ= ="]) {
+            const result = await call(client, "transform_encoding", {
+                text,
+                format,
+                direction: "decode",
+            });
+            assert.equal(result.output, "M");
+        }
+    }
 });
 
 test("text stats counts characters, words, lines and sentences", async (t) => {

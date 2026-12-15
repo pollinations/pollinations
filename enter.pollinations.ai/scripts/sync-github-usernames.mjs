@@ -9,7 +9,8 @@
  *
  * Required environment variables:
  * - GITHUB_TOKEN              GitHub App installation token
- * - Wrangler-authenticated Cloudflare credentials with D1 write access
+ * - TINYBIRD_READ_TOKEN      Read the existing d1_user snapshot
+ * - Wrangler credentials for production D1 writes (unless --dry-run)
  *
  * Usage:
  *   node enter.pollinations.ai/scripts/sync-github-usernames.mjs
@@ -23,9 +24,8 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 export const enterWorkdir = fileURLToPath(new URL("../", import.meta.url));
 
-const D1_PAGE_SIZE = 5_000;
 const GITHUB_BATCH_SIZE = 100;
-const D1_WRITE_BATCH_SIZE = 500;
+const D1_WRITE_BATCH_SIZE = 50;
 const GITHUB_CONCURRENCY = 20;
 const MAX_RETRIES = 3;
 
@@ -64,66 +64,47 @@ export function selectUsernameChanges(users, githubUsers) {
         if (!githubUsername || githubUsername === user.githubUsername) {
             return [];
         }
-        return [{ githubId: user.githubId, githubUsername }];
+        return [
+            {
+                id: user.id,
+                githubId: user.githubId,
+                previousUsername: user.githubUsername,
+                githubUsername,
+            },
+        ];
     });
 }
 
-function escapeSqlText(value) {
-    return value.replaceAll("'", "''");
-}
+// The four-hour export replaces d1_user atomically. Use Infra Watch's
+// six-hour freshness limit and never fall back to reading production D1.
+const snapshotSql = `SELECT id, github_id AS githubId, github_username AS githubUsername,
+        toUnixTimestamp(synced_at) AS syncedAt
+    FROM d1_user
+    WHERE github_id IS NOT NULL AND synced_at = (SELECT max(synced_at) FROM d1_user)
+        AND synced_at >= now() - INTERVAL 6 HOUR
+    FORMAT JSON`;
 
-async function executeD1(sql) {
-    const { stdout } = await execFileAsync(
-        "npx",
-        [
-            "wrangler",
-            "d1",
-            "execute",
-            "DB",
-            "--remote",
-            "--env",
-            "production",
-            "--command",
-            sql,
-            "--json",
-        ],
+export async function loadUsers() {
+    const token = process.env.TINYBIRD_READ_TOKEN;
+    if (!token) throw new Error("TINYBIRD_READ_TOKEN is required");
+    const response = await fetch(
+        "https://api.europe-west2.gcp.tinybird.co/v0/sql",
         {
-            cwd: enterWorkdir,
-            env: process.env,
-            maxBuffer: 64 * 1024 * 1024,
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: new URLSearchParams({ q: snapshotSql }),
+            signal: AbortSignal.timeout(60000),
         },
     );
-    const result = JSON.parse(stdout);
-    const page = Array.isArray(result) ? result[0] : result;
-    if (!page?.success || !Array.isArray(page.results)) {
-        throw new Error(`D1 query failed: ${stdout}`);
-    }
-    return page;
-}
-
-async function loadUsers() {
-    const users = [];
-    let cursor = "";
-
-    while (true) {
-        const page = await executeD1(
-            `SELECT id, github_id, github_username
-             FROM user
-             WHERE github_id IS NOT NULL AND id > '${escapeSqlText(cursor)}'
-             ORDER BY id
-             LIMIT ${D1_PAGE_SIZE};`,
-        );
-        const rows = page.results.map((row) => ({
-            id: String(row.id),
-            githubId: Number(row.github_id),
-            githubUsername: String(row.github_username),
-        }));
-        users.push(...rows);
-        console.log(`Loaded ${users.length} users from D1`);
-
-        if (rows.length < D1_PAGE_SIZE) return users;
-        cursor = rows.at(-1).id;
-    }
+    if (!response.ok)
+        throw new Error(`Tinybird returned HTTP ${response.status}`);
+    const { data, rows, error } = await response.json();
+    if (error || !Array.isArray(data) || !data.length || data.length !== rows)
+        throw new Error("Missing, stale or incomplete Tinybird user snapshot");
+    console.log(
+        `Loaded ${data.length} GitHub accounts from Tinybird snapshot dated ${new Date(data[0].syncedAt * 1000).toISOString()}`,
+    );
+    return data;
 }
 
 function retryDelayMs(response, attempt) {
@@ -243,40 +224,62 @@ async function loadGithubUsers(users) {
     return { users: results.flat(), unresolved, lastRateLimit };
 }
 
-function updateSql(updates) {
-    const cases = updates
-        .map(
-            ({ githubId, githubUsername }) =>
-                `WHEN ${githubId} THEN '${escapeSqlText(githubUsername)}'`,
-        )
-        .join(" ");
-    const ids = updates.map(({ githubId }) => githubId).join(", ");
-    return `UPDATE user
-            SET github_username = CASE github_id ${cases} END
-            WHERE github_id IN (${ids});`;
+function sqlText(value) {
+    return value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`;
+}
+
+// Only rename the same linked account if login hasn't refreshed it since export.
+export function updateSql({ id, githubId, previousUsername, githubUsername }) {
+    if (!id || !Number.isSafeInteger(githubId) || githubId <= 0)
+        throw new Error("Invalid account identity");
+    return `UPDATE user SET github_username = ${sqlText(githubUsername)}
+            WHERE github_id = ${githubId} AND id = ${sqlText(id)}
+              AND github_username IS ${sqlText(previousUsername)};`;
 }
 
 async function applyUpdates(updates) {
-    for (const [index, batch] of chunk(
-        updates,
-        D1_WRITE_BATCH_SIZE,
-    ).entries()) {
-        await executeD1(updateSql(batch));
-        console.log(
-            `Updated D1 batch ${index + 1}/${Math.ceil(updates.length / D1_WRITE_BATCH_SIZE)} (${batch.length} users)`,
-        );
+    let changed = 0;
+    for (const batch of chunk(updates, D1_WRITE_BATCH_SIZE)) {
+        const { stdout } = await execFileAsync(
+            "npx",
+            [
+                "wrangler",
+                "d1",
+                "execute",
+                "DB",
+                "--remote",
+                "--env",
+                "production",
+                "--command",
+                batch.map(updateSql).join("\n"),
+                "--json",
+            ],
+            { cwd: enterWorkdir },
+        ).catch(() => {
+            throw new Error("D1 username update failed");
+        });
+        const results = JSON.parse(stdout);
+        if (
+            results.length !== batch.length ||
+            !results.every((row) => row.success)
+        )
+            throw new Error("Incomplete D1 username update");
+        for (const row of results) changed += row.meta.changes;
     }
+    console.log(
+        `Updated ${changed} usernames; skipped ${updates.length - changed} stale matches`,
+    );
 }
 
 async function main() {
     if (!githubToken) {
         throw new Error("GITHUB_TOKEN is required");
     }
+    if (!dryRun && !process.env.CLOUDFLARE_API_TOKEN) {
+        throw new Error("Missing D1 username sync token");
+    }
     console.log(`GitHub username sync (${dryRun ? "dry run" : "live"})`);
     const users = await loadUsers();
-    if (users.length === 0) {
-        throw new Error("D1 returned no GitHub users; refusing to continue");
-    }
 
     const github = await loadGithubUsers(users);
     const updates = selectUsernameChanges(users, github.users);

@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import {
     callAlibabaMedia,
@@ -7,12 +7,13 @@ import {
 } from "../utils/alibabaClient.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 export async function callAlibabaVideo(
     prompt: string,
     params: ImageParams,
     version: "2.6" | "3.0",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = params.duration ?? 5;
     const frames = params.image ?? [];
     const references = [
@@ -118,7 +119,7 @@ export async function callAlibabaVideo(
         errorLabel: "Failed to download Alibaba video",
     });
     return {
-        buffer: Buffer.from(await video.arrayBuffer()),
+        ...videoBody(video),
         mimeType: video.headers.get("content-type") || "video/mp4",
         durationSeconds: outputSeconds,
         trackingData: {

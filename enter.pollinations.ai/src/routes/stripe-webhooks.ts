@@ -126,10 +126,9 @@ async function recordCardFingerprintFromCharge({
             cardFingerprint: snapshot.cardFingerprint,
             createdAt: event.created ? event.created * 1000 : Date.now(),
         });
-    } catch (err) {
+    } catch {
         console.error(
-            `Failed to record Stripe card fingerprint for event ${event.id}:`,
-            err,
+            `Failed to record Stripe card fingerprint for event ${event.id}`,
         );
     }
 }
@@ -163,10 +162,9 @@ async function fetchChargeForPaymentIntent(
         const lc = pi.latest_charge;
         if (lc && typeof lc !== "string") return lc;
         return null;
-    } catch (err) {
+    } catch {
         console.error(
-            `Failed to retrieve PaymentIntent ${piId} for payment method details:`,
-            err,
+            `Failed to retrieve PaymentIntent ${piId} for payment method details`,
         );
         return null;
     }
@@ -315,14 +313,18 @@ async function sendStripeEventToTinybird(
         });
 
         if (!response.ok) {
-            const errorText = await response.text();
+            await response.body?.cancel().catch(() => undefined);
             console.error(
-                `Failed to send Stripe event to Tinybird: ${response.status} ${errorText}`,
+                `Failed to send Stripe event to Tinybird: ${response.status}`,
             );
         }
-    } catch (error) {
-        console.error("Error sending Stripe event to Tinybird:", error);
+    } catch {
+        logStripeIngestFailure();
     }
+}
+
+function logStripeIngestFailure() {
+    console.error("Failed to send Stripe event to Tinybird");
 }
 
 function checkoutSessionEventData(
@@ -383,9 +385,7 @@ function emitCheckoutSessionAnalytics(
                         amount: result.presentmentAmount ?? 0,
                     },
                 ),
-            ).catch((err) =>
-                console.error("TinyBird Stripe send failed:", err),
-            ),
+            ).catch(logStripeIngestFailure),
         );
     } else {
         console.error(failureLabel, result.message);
@@ -455,7 +455,7 @@ function emitPaymentIntentAnalytics(
                 livemode: event.livemode,
                 payload: event,
             });
-        })().catch((err) => console.error("TinyBird Stripe send failed:", err)),
+        })().catch(logStripeIngestFailure),
     );
 }
 
@@ -494,7 +494,6 @@ const handleCheckoutSessionCompleted = async (
     if (!pack) {
         console.error("Missing or invalid pack in checkout session:", {
             sessionId: session.id,
-            packKey,
         });
         return {
             success: false,
@@ -513,7 +512,7 @@ const handleCheckoutSessionCompleted = async (
         .limit(1);
 
     if (!user) {
-        console.error("User not found:", userId);
+        console.error("User not found for checkout session:", session.id);
         return { success: false, message: "User not found" };
     }
 
@@ -591,8 +590,9 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 signature,
                 webhookSecret,
             );
-        } catch (err) {
-            console.error("Webhook signature verification failed:", err);
+        } catch {
+            // Stripe signature errors include the unverified payload and header.
+            console.error("Webhook signature verification failed");
             return c.json({ error: "Invalid signature" }, 400);
         }
 
@@ -646,9 +646,7 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                             "",
                         livemode: event.livemode,
                         payload: event,
-                    }).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
+                    }).catch(logStripeIngestFailure),
                 );
                 break;
             }
@@ -725,9 +723,7 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                             session.payment_status || "unpaid",
                             (session.payment_method_types ?? []).join(","),
                         ),
-                    ).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
+                    ).catch(logStripeIngestFailure),
                 );
                 break;
             }
@@ -739,9 +735,7 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                     sendStripeEventToTinybird(
                         c.env,
                         checkoutSessionEventData(event, session, "expired"),
-                    ).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
+                    ).catch(logStripeIngestFailure),
                 );
                 break;
             }
@@ -857,9 +851,7 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                         customerEmail: "",
                         livemode: event.livemode,
                         payload: event,
-                    }).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
+                    }).catch(logStripeIngestFailure),
                 );
                 break;
             }

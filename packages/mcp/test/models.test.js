@@ -73,9 +73,9 @@ test("explicit model validation includes models hidden by reliability", async (t
         globalThis.fetch = originalFetch;
     });
     const model = { name: "community/example/hidden", aliases: ["hidden"] };
-    globalThis.fetch = async (input) =>
+    globalThis.fetch = async (_input, init = {}) =>
         Response.json(
-            new URL(String(input)).searchParams.get("reliability") === "all"
+            init.headers?.["Pollinations-Model-Reliability"] === "all"
                 ? [model]
                 : [],
         );

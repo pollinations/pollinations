@@ -37,13 +37,17 @@ async function generateSimple(
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
 }
 
-/** Character-level timing needs the JSON+base64 endpoint; writes the
- * alignment data to `alignmentPath` and returns the decoded audio. */
+/** Character-level timing needs the JSON+base64 endpoint; returns the decoded
+ * audio plus the alignment data so the caller can save the audio first and
+ * treat a sidecar write failure as non-fatal to the audio file. */
 async function generateWithTimestamps(
     text: string,
     opts: AudioOptions,
-    alignmentPath: string,
-): Promise<Buffer> {
+): Promise<{
+    buffer: Buffer;
+    alignment: unknown;
+    normalized_alignment: unknown;
+}> {
     const body: Record<string, unknown> = { input: text };
     if (opts.voice) body.voice = opts.voice;
     if (opts.model) body.model = opts.model;
@@ -60,18 +64,11 @@ async function generateWithTimestamps(
         alignment: unknown;
         normalized_alignment: unknown;
     };
-    writeFileSync(
-        alignmentPath,
-        JSON.stringify(
-            {
-                alignment: data.alignment,
-                normalized_alignment: data.normalized_alignment,
-            },
-            null,
-            2,
-        ),
-    );
-    return Buffer.from(data.audio_base64, "base64");
+    return {
+        buffer: Buffer.from(data.audio_base64, "base64"),
+        alignment: data.alignment,
+        normalized_alignment: data.normalized_alignment,
+    };
 }
 
 export function createAudioCommand() {
@@ -115,7 +112,11 @@ export function createAudioCommand() {
             }
 
             // Before the paid request, so a bad --output folder costs nothing.
+            // Some models answer WAV even for another requested format, so the
+            // possible WAV destination has to be usable too.
             prepareOutputPath(output);
+            if (!opts.output && opts.format !== "wav")
+                prepareOutputPath("speech.wav");
             if (opts.timestamps) prepareOutputPath(`${output}.json`);
             if (isHuman) printInfo("Generating audio...");
 
@@ -124,12 +125,22 @@ export function createAudioCommand() {
                     ? `${output}.json`
                     : undefined;
                 let buffer: Buffer;
+                let alignmentData:
+                    | {
+                          alignment: unknown;
+                          normalized_alignment: unknown;
+                      }
+                    | undefined;
                 if (alignmentPath) {
-                    buffer = await generateWithTimestamps(
+                    const generated = await generateWithTimestamps(
                         inputText,
                         opts,
-                        alignmentPath,
                     );
+                    buffer = generated.buffer;
+                    alignmentData = {
+                        alignment: generated.alignment,
+                        normalized_alignment: generated.normalized_alignment,
+                    };
                 } else {
                     const res = await generateSimple(inputText, opts);
                     const contentType = (res.headers.get("content-type") ?? "")
@@ -143,6 +154,19 @@ export function createAudioCommand() {
                 }
 
                 writeFileSync(output, buffer);
+                if (alignmentPath && alignmentData) {
+                    try {
+                        writeFileSync(
+                            alignmentPath,
+                            JSON.stringify(alignmentData, null, 2),
+                        );
+                    } catch (error) {
+                        fail(
+                            `Could not write timestamps to ${alignmentPath} (audio saved to ${output})`,
+                            error,
+                        );
+                    }
+                }
                 printMeta({
                     path: output,
                     size: buffer.length,

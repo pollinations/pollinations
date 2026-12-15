@@ -42,6 +42,7 @@ export const config = {
         import.meta.env.MODE as keyof typeof environmentConfig
     ],
     isolatedStaging,
+    websiteUrl: isolatedStaging ? "https://pollinations.dev" : PUBLIC_URLS.root,
 };
 
 export function genDocsUrl(path = ""): string {

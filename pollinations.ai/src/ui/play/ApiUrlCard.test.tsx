@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiUrlCard, apiExample } from "./ApiUrlCard";
 
 describe("API URL card", () => {
@@ -23,6 +23,18 @@ describe("API URL card", () => {
         expect(example).toContain("Content-Type: application/json");
         expect(example).toContain('"input":"Hello"');
         expect(example).not.toContain("-o output.mp3");
+    });
+
+    it("uses a bearer header for isolated staging GETs", () => {
+        vi.stubEnv("VITE_ISOLATED_STAGING", "1");
+        try {
+            const url = "https://gen.pollinations.dev/image/test?model=flux";
+            const example = apiExample(`${url}&key=YOUR_API_KEY`);
+            expect(example).toContain(`curl '${url}'`);
+            expect(example).toContain("Authorization: Bearer YOUR_API_KEY");
+        } finally {
+            vi.unstubAllEnvs();
+        }
     });
 
     it("copies a multipart transcription request", () => {

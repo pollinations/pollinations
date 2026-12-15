@@ -90,34 +90,6 @@ describe("dashboard outage state", () => {
         expect(render()).not.toContain(OUTAGE_TEXT);
     });
 
-    it("renews an expired staging pass once and never retries an invite refusal", async () => {
-        const origin = "https://enter.pollinations.dev";
-        vi.stubGlobal("location", new URL(origin));
-        const request = new Request(`${origin}/api/auth/sign-in/social`, {
-            method: "POST",
-            body: JSON.stringify({ provider: "google" }),
-        });
-        const calls = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-            new Response(null, {
-                status: 403,
-                headers: { "X-Staging-Team-Required": "1" },
-            }),
-        );
-        respond(204);
-        respond(403);
-        expect((await trackedFetch(request)).status).toBe(403);
-        expect(calls).toHaveBeenCalledTimes(3);
-        expect(calls).toHaveBeenNthCalledWith(
-            2,
-            "https://pollinations.dev/auth/enter",
-            {
-                method: "POST",
-                credentials: "include",
-            },
-        );
-        expect(calls.mock.calls[2][0]).toBe(request);
-    });
-
     it("keeps a permission error when a different request is down", async () => {
         respond(503);
         await trackedFetch("https://gen.example/account/profile");

@@ -30,6 +30,7 @@ type Sandbox = {
     memoryMB: number;
     state: "running" | "paused";
     metadata: Record<string, string>;
+    envVars?: Record<string, string>;
     secure?: boolean;
     autoPause?: boolean;
     autoResume?: unknown;
@@ -156,6 +157,7 @@ function stubE2b() {
             templateID?: string;
             timeout?: number;
             metadata?: Record<string, string>;
+            envVars?: Record<string, string>;
             secure?: boolean;
             autoPause?: boolean;
             autoResume?: unknown;
@@ -183,6 +185,7 @@ function stubE2b() {
                 memoryMB: 512,
                 state: "running",
                 metadata: body.metadata ?? {},
+                envVars: body.envVars,
                 secure: body.secure,
                 autoPause: body.autoPause,
                 autoResume: body.autoResume,
@@ -1350,7 +1353,7 @@ test("the pollinations templates come logged in with a key from enter's key API"
     expect(e2b.files).toMatchObject([
         {
             sandboxID,
-            path: "/home/user/.pollinations/credentials.staging.json",
+            path: "/home/user/.pollinations/credentials.isolated-staging.json",
             username: "user",
             accessToken: "envd",
         },
@@ -1471,7 +1474,7 @@ test("isolated staging cannot see a legacy sandbox even for the same owner", asy
     const e2b = stubE2b();
     const email = "sandbox-isolated@test.local";
     const owner = await createTestApiKey({
-        accountPermissions: ["machines"],
+        accountPermissions: ["machines", "keys"],
         user: { tierBalance: 10, email },
     });
     expect((await createSandbox(owner.key)).status).toBe(201);
@@ -1495,7 +1498,8 @@ test("isolated staging cannot see a legacy sandbox even for the same owner", asy
                 body:
                     method === "POST"
                         ? JSON.stringify({
-                              templateID: "base",
+                              templateID: "pollinations",
+                              envVars: { POLLINATIONS_ENV: "production" },
                               timeout: 600,
                               metadata: { pollinations_user: owner.userId },
                           })
@@ -1511,6 +1515,10 @@ test("isolated staging cannot see a legacy sandbox even for the same owner", asy
     expect((await request(`/sandboxes/${legacy}`, "DELETE")).status).toBe(404);
     expect((await request("/sandboxes", "POST")).status).toBe(201);
     const created = e2b.sandboxes[1].sandboxID;
+    expect(e2b.sandboxes[1].envVars?.POLLINATIONS_ENV).toBe("isolated-staging");
+    expect(e2b.files[0]?.path).toBe(
+        "/home/user/.pollinations/credentials.isolated-staging.json",
+    );
     expect(await (await request("/v2/sandboxes")).json()).toMatchObject([
         { sandboxID: created },
     ]);

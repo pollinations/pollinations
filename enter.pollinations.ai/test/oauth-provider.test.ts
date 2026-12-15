@@ -244,20 +244,25 @@ describe("Better Auth OAuth Provider", () => {
             body: JSON.stringify({ googleVerified: true }),
         });
         expect(update.ok).toBe(false);
-        for (const request of [
+        const redirect = await confirmDashboardAccount(
             await authorize(sessionToken),
-            await authorize(
-                sessionToken,
-                `${stagingOrigin}/auth/callback`,
-                "pk_internal_staging",
-            ),
-        ]) {
-            const redirect = await confirmDashboardAccount(request, Cookie);
-            expect(redirect.origin + redirect.pathname).toBe(
-                `${BASE}/app/sign-in`,
-            );
-            expect(redirect.searchParams.has("code")).toBe(false);
-        }
+            Cookie,
+        );
+        expect(redirect.origin + redirect.pathname).toBe(`${BASE}/app/sign-in`);
+        expect(redirect.searchParams.has("code")).toBe(false);
+    });
+
+    test("the retired staging client cannot authorize", async ({
+        googleSessionToken,
+    }) => {
+        const response = await authorize(
+            googleSessionToken,
+            `${stagingOrigin}/auth/callback`,
+            "pk_internal_staging",
+        );
+        const redirect = new URL(response.headers.get("Location") || "", BASE);
+        expect(redirect.origin).toBe(new URL(BASE).origin);
+        expect(redirect.searchParams.get("error")).toBe("invalid_client");
     });
 
     test.for(["unverified", "different email"])(

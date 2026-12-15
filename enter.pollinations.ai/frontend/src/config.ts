@@ -20,13 +20,9 @@ const environmentConfig = {
         authPath: "/api/auth",
     },
     staging: {
-        baseUrl: isolatedStaging
-            ? STAGING_WORKERS.enter
-            : PUBLIC_URLS.enter.staging,
+        baseUrl: STAGING_WORKERS.enter,
         apiBaseUrl: configuredApiBaseUrl ?? "/api",
-        genBaseUrl: isolatedStaging
-            ? STAGING_WORKERS.gen
-            : PUBLIC_URLS.gen.staging,
+        genBaseUrl: STAGING_WORKERS.gen,
         authPath: "/api/auth",
     },
     production: {

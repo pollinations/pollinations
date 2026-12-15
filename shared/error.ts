@@ -608,7 +608,11 @@ export function errorCategory(error: Error): string {
         return "put: R2 error (10001)";
     if (/^put: .+\(10043\)$/.test(error.message))
         return "put: R2 error (10043)";
+    // The runtime's text when a called Worker, such as Media, is killed as hung.
+    if (/had hung and would never generate a response/.test(error.message))
+        return "worker_hung";
     if (
+        error.message === "Refusing to store empty generated media" ||
         error.message === "Failed to create checkout session" ||
         error.message === "Generation coordination is unavailable" ||
         error.message === "Generation cache is temporarily unavailable"

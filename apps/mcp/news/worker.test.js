@@ -359,6 +359,37 @@ test("feed_discover resolves declared links against the document base", async (t
     await c.close();
 });
 
+test("feed_discover reads declared links whose quoted attributes contain >", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base title="Site > Blog" href="/blog/"><link rel="alternate" type="application/rss+xml" title="News > World" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Quoted</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/post" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Quoted",
+        },
+    ]);
+    await c.close();
+});
+
 test("feed_discover does not rescan a page of unclosed base markers", async (t) => {
     // A marker with no closing > must not make every later marker scan to the
     // end of the page, which is quadratic.

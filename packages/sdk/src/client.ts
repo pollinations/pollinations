@@ -289,8 +289,9 @@ function responsesError(
 }
 
 function parseResponsesEvent(data: string): ResponsesEvent {
+    let parsed: unknown;
     try {
-        return JSON.parse(data) as ResponsesEvent;
+        parsed = JSON.parse(data);
     } catch {
         throw new PollinationsError(
             "Invalid JSON in Responses stream",
@@ -298,6 +299,19 @@ function parseResponsesEvent(data: string): ResponsesEvent {
             502,
         );
     }
+    if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        !("type" in parsed) ||
+        typeof parsed.type !== "string"
+    ) {
+        throw new PollinationsError(
+            "Invalid Responses stream event",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    return parsed as ResponsesEvent;
 }
 
 /**
@@ -1350,21 +1364,11 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                const result =
-                    (await response.json()) as ResponsesResult | null;
+                const result = (await response.json()) as ResponsesResult;
                 if (
                     !result ||
-                    result.object !== "response" ||
-                    typeof result.id !== "string" ||
-                    typeof result.model !== "string" ||
-                    !Array.isArray(result.output) ||
-                    ![
-                        "completed",
-                        "incomplete",
-                        "failed",
-                        "in_progress",
-                        "queued",
-                    ].includes(result.status)
+                    typeof result !== "object" ||
+                    Array.isArray(result)
                 ) {
                     throw new PollinationsError(
                         "Invalid Responses response",
@@ -1441,6 +1445,7 @@ export class Pollinations {
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
+            reference_video: options.referenceVideo,
         });
     }
 

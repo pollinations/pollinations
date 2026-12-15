@@ -33,6 +33,7 @@ interface CloudflareBindings {
     FAL_KEY: string;
     QUIVER_API_KEY?: string;
     INFERENCEPORT_API_KEY?: string;
+    SANDFLOW_API_KEY?: string;
     STABILITY_API_KEY?: string;
     E2B_API_KEY?: string;
     // Azure sandboxes (src/routes/azure-sandboxes.ts): off without the secret.

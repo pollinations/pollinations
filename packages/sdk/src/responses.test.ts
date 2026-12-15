@@ -259,15 +259,25 @@ describe("responsesStream()", () => {
     });
 });
 
-it.each([
-    { value: null },
-    { value: 42 },
-    { value: [] },
-    { value: {} },
-    { value: { ...result, output: null } },
-])(
-    "rejects malformed non-stream Responses envelope $value",
-    async ({ value }) => {
+it.each([null, 42, [], {}, { type: 123 }])(
+    "rejects invalid Responses SSE envelope %j before yielding it",
+    async (value) => {
+        fetchMock.mockResolvedValue(
+            new Response(`data: ${JSON.stringify(value)}\n\n`),
+        );
+        const { events, error } = await collect();
+        expect(events).toEqual([]);
+        expect(error).toMatchObject({
+            name: "PollinationsError",
+            code: "MALFORMED_STREAM",
+            status: 502,
+        });
+    },
+);
+
+it.each([null, 42, "text", []])(
+    "rejects a non-object Responses body: %j",
+    async (value) => {
         fetchMock.mockResolvedValue(Response.json(value));
         await expect(
             client().responses({ input: "hello" }),
@@ -278,3 +288,11 @@ it.each([
         });
     },
 );
+
+it("preserves a future Responses status instead of rejecting it", async () => {
+    const future = { ...result, status: "future_status" };
+    fetchMock.mockResolvedValue(Response.json(future));
+    await expect(client().responses({ input: "hello" })).resolves.toEqual(
+        future,
+    );
+});

@@ -12,6 +12,7 @@ import {
     parseListingPayload,
 } from "../community-endpoints.ts";
 import * as schema from "../db/better-auth.ts";
+import { getMcpServerDefinition } from "./mcp.ts";
 import {
     type Category,
     getRegistryModelDefinition,
@@ -49,6 +50,17 @@ export function keyAllowsModel(
     return [...categories, id, ...aliases].some((value) =>
         models.includes(value),
     );
+}
+
+/**
+ * Whether a key's `permissions.models` allows this MCP server (`null` allows
+ * every model and MCP server).
+ */
+export function keyAllowsMcpServer(
+    models: readonly string[] | null | undefined,
+    serverId: string,
+): boolean {
+    return !models || models.includes(serverId);
 }
 
 type ModelMatch = Pick<ModelDefinition, "category" | "aliases">;
@@ -122,6 +134,7 @@ export function isModelCategory(value: string): value is Category {
 
 function registryPermission(value: string): string | undefined {
     if (isModelCategory(value)) return value;
+    if (getMcpServerDefinition(value)) return value;
     try {
         const modelName = resolveModelName(value);
         // Provider routes are internal; callers select the public model.
@@ -154,7 +167,8 @@ async function resolveModelPermissions(
         else {
             permissions.set(
                 permission,
-                isModelCategory(permission)
+                isModelCategory(permission) ||
+                    getMcpServerDefinition(permission)
                     ? null
                     : getRegistryModelDefinition(permission as ModelName),
             );
@@ -168,7 +182,7 @@ async function resolveModelPermissions(
     const unknown = communityIds.find((id) => !community.has(id));
     if (unknown !== undefined && strict) {
         throw new HTTPException(400, {
-            message: `Model permission '${unknown}' is not a model category (${MODEL_CATEGORIES.join(", ")}) or a model ID from /models.`,
+            message: `Model permission '${unknown}' is not a model category (${MODEL_CATEGORIES.join(", ")}), a model ID from /models, or an MCP server ID.`,
         });
     }
     for (const { id, ...model } of community.values()) {

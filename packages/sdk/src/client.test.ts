@@ -3305,3 +3305,18 @@ describe("device polling deadline", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
+
+it("forwards explicit 3D generation effort and preserves server defaults", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () =>
+        makeResponse(null, { contentType: "model/gltf-binary" }),
+    );
+    await client.model3d("a chair", { effort: "max" });
+    await client.model3d("a chair");
+    expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get("effort")).toBe(
+        "max",
+    );
+    expect(new URL(fetchMock.mock.calls[1][0]).searchParams.has("effort")).toBe(
+        false,
+    );
+});

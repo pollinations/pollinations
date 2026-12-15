@@ -372,7 +372,10 @@ function pricingInfoFromDefinition(
     for (const [key, value] of Object.entries(priceDefinition)) {
         if (typeof value !== "number") continue;
         // An explicit 0 for a rate that would otherwise bill at input is shown.
-        if (value > 0 || (hasInputRate && INPUT_RATE_DEFAULTS.has(key))) {
+        if (
+            value > 0 ||
+            (value === 0 && hasInputRate && INPUT_RATE_DEFAULTS.has(key))
+        ) {
             pricing[key] = toFixedPoint(value);
         }
     }

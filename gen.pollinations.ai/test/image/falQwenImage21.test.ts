@@ -55,7 +55,9 @@ function mockFal(
                     >,
                 });
                 return Response.json(
-                    body ?? { images: [{ url: OUTPUT_URL }], seed: 42 },
+                    body === undefined
+                        ? { images: [{ url: OUTPUT_URL }], seed: 42 }
+                        : body,
                     {
                         headers: billableUnits
                             ? { "x-fal-billable-units": billableUnits }
@@ -196,6 +198,17 @@ describe("qwenImage21Model", () => {
             status: 502,
             requestUrl: new URL(GENERATE_URL),
         });
+    });
+
+    it("rejects a null Fal response body as a typed 502", async () => {
+        mockFal([], { body: null });
+
+        await expect(callQwen21("null body", baseParams)).rejects.toMatchObject(
+            {
+                status: 502,
+                upstreamStatus: 502,
+            },
+        );
     });
 
     it("rejects a Fal response without billable units", async () => {

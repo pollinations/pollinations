@@ -1523,3 +1523,29 @@ test("earthquake_event accepts longer historical catalogue identifiers", async (
     }
     assert.equal(stub.mock.callCount(), 1);
 });
+
+test("RSS links fall back to a permalink GUID only", () => {
+    const { entries } = parseFeed(
+        `<rss version="2.0"><channel><title>Example</title>
+          <item><title>Default</title><guid>https://example.org/a</guid></item>
+          <item><title>Explicit</title><guid isPermaLink="true">https://example.org/b</guid></item>
+          <item><title>Opaque</title><guid isPermaLink="false">https://example.org/c</guid></item>
+          <item><title>Relative</title><guid>posts/d</guid></item>
+          <item><title>Other protocol</title><guid>urn:example:e</guid></item>
+          <item><title>Explicit link</title><link>https://example.org/f</link><guid>https://example.org/g</guid></item>
+        </channel></rss>`,
+        "https://example.org/feed",
+        6,
+    );
+    assert.deepEqual(
+        entries.map(({ link }) => link),
+        [
+            "https://example.org/a",
+            "https://example.org/b",
+            undefined,
+            undefined,
+            undefined,
+            "https://example.org/f",
+        ],
+    );
+});

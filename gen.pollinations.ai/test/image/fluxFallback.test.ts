@@ -13,7 +13,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GenerationJobHead } from "@/middleware/generation-deduplication.ts";
+import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import { isRetryableFallbackError } from "../../src/fallback.ts";
 import {
     __resetLatencyStateForTests,
@@ -511,7 +511,7 @@ describe("Dreamshaper API response delivery", () => {
             const stored = await runInDurableObject(
                 stub,
                 (_coordinator, state) =>
-                    state.storage.get<GenerationJobHead>("job"),
+                    state.storage.get<GenerationJob>("job"),
             );
             expect(stored).toBeDefined();
             if (!stored) throw new Error("Generation job was not persisted");

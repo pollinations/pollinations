@@ -12,6 +12,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const HAPPYWAN_MODELS = {
     standard: "alibaba/happywan",
@@ -246,17 +247,8 @@ async function downloadHappyWan(
     const response = await fetchUpstream(url, {
         errorLabel: "Failed to download HappyWan video",
     });
-    const length = Number(response.headers.get("content-length"));
-    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
-        await response.body?.cancel();
-        throw UpstreamError.fromProvider(502, {
-            message: "HappyWan returned a video without a valid content length",
-        });
-    }
     return {
-        stream: response.body,
-        length,
-        mimeType: "video/mp4",
+        ...videoBody(response),
         durationSeconds,
         trackingData,
     };

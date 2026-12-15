@@ -71,7 +71,7 @@ Skip: bug fixes, refactors, CI and deployment work, docs and tests, internal or 
 
 - `emoji`: one of 🚀 ✨ 🎨 🎵 🤖 🔗 📱 💡 🌟 🎯
 - `title`: a short name for the change, 2-6 words
-- `text`: 1-2 sentences on what users can do. Use `backticks` for model IDs and code. No PR numbers or authors. When a link helps, end with one link from the reference links as its own sentence, such as `[Browse models](url).`; never link words inside a sentence. For a new model, link that model on Enter's model page.
+- `text`: 1-2 sentences on what users can do, in light Markdown: `backticks` for model IDs and code, **bold** for the one key thing, and, when an item has several parts, a short bullet list (at most 3 bullets) after one sentence. Keep it short. No PR numbers or authors. When a link helps, end with one link from the reference links as its own sentence, such as `[Browse models](url).`; never link words inside a sentence. For a new model, link that model on Enter's model page.
 - `prs`: the PR numbers the item comes from
 - `kind`: `model` for a new or changed model; `api` for a new or changed endpoint, parameter, request or response field, API key permission, or input limit; `product` for everything else, such as the SDK, CLI and MCP tools, agents, Quests and dashboard features. Enter's Changelog already lists models and API changes, so its News page shows only `product` items; the README's Latest News shows them all.
 - Never make an item from a note with `app_name` and `app_url`: it adds a community app, which the app catalog and the README's Recent Apps table already list.

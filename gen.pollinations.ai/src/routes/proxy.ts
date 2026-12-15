@@ -106,10 +106,7 @@ import { RealtimeRequestQueryParamsSchema } from "@/schemas/realtime.ts";
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import {
-    apiKeyBudgetReservation,
-    generationAccess,
-} from "@/utils/generation-access.ts";
+import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
@@ -240,7 +237,6 @@ const imageVideoHandlers = factory.createHandlers(
     imageCache,
     every(mediaRequestPrice, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateImageVideo,
 );
 
@@ -251,7 +247,6 @@ const model3dHandlers = factory.createHandlers(
     model3dCache,
     every(model3dRequestCost, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateModel3d,
 );
 
@@ -266,7 +261,6 @@ const chatCompletionHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateChatCompletion,
 );
 
@@ -280,7 +274,6 @@ const decisionHandlers = factory.createHandlers(
     track("generate.text"),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateDecision,
 );
 
@@ -305,7 +298,6 @@ const responsesHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateCreateResponse,
 );
 
@@ -987,7 +979,7 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateEmbeddingsResponse),
+        generateEmbeddingsResponse,
     )
     .post(
         "/text",
@@ -1016,7 +1008,6 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateTextContent,
     )
     .get(
@@ -1058,7 +1049,6 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateSimpleText,
     )
     .get(
@@ -1274,7 +1264,7 @@ export const proxyRoutes = new Hono<Env>()
         every(prepareGenerationRequest, model3dCache),
         every(model3dRequestCost, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateModel3d),
+        generateModel3d,
     )
     .get(
         "/audio/:text",
@@ -1327,7 +1317,6 @@ export const proxyRoutes = new Hono<Env>()
         speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSimpleAudio,
     )
     .post(
@@ -1373,10 +1362,10 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.image"),
         track("generate.image"),
         every(prepareOpenAIImageGeneration, formatOpenAIImageResponse),
-        every(prepareGenerationRequest, imageCache),
+        imageCache,
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, handleImageGeneration),
+        handleImageGeneration,
     )
     .post(
         "/v1/images/edits",
@@ -1445,10 +1434,8 @@ export const proxyRoutes = new Hono<Env>()
             prepareOpenAIImageEdit,
             formatOpenAIImageResponse,
         ),
-        prepareGenerationRequest,
         imageCache,
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleImageGeneration,
     );

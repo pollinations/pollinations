@@ -27,6 +27,7 @@ async function generateImage(params, context) {
         model: params.model,
         n: params.n,
         size: params.size,
+        resolution: params.resolution,
         quality: params.quality,
         response_format: "url",
         user: params.user,
@@ -68,6 +69,7 @@ async function prepareVideoRequest(params, context) {
         model = "veo",
         duration,
         aspectRatio,
+        resolution,
         audio,
         image,
         seed,
@@ -88,6 +90,7 @@ async function prepareVideoRequest(params, context) {
             model,
             duration,
             aspectRatio,
+            resolution,
             audio,
             image,
             seed,
@@ -130,6 +133,13 @@ async function generateVideo(params, context) {
     ]);
 }
 
+const resolutionSchema = z
+    .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
+    .optional()
+    .describe(
+        "Output resolution, one of the model's resolutions in listModels. The first is the default; higher ones can cost more",
+    );
+
 const imageParamsSchema = {
     prompt: z.string().min(1).max(32000).describe("Image prompt"),
     model: z
@@ -146,6 +156,7 @@ const imageParamsSchema = {
         .string()
         .optional()
         .describe("Image size as WIDTHxHEIGHT, for example 1024x1024"),
+    resolution: resolutionSchema,
     quality: z
         .enum(["standard", "hd", "low", "medium", "high", "auto"])
         .optional()
@@ -193,6 +204,7 @@ const videoParamsSchema = {
         .string()
         .optional()
         .describe("Aspect ratio, for example 16:9 or 9:16"),
+    resolution: resolutionSchema,
     audio: z
         .boolean()
         .optional()

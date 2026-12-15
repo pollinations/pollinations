@@ -14,9 +14,11 @@ import agent, {
     applyEdits,
     buildPrompt,
     hunkRanges,
+    loadPull,
     MAX_READ_ROUNDS,
     parseRequest,
     parseReview,
+    pushFix,
     redact,
     review,
     unifiedDiff,
@@ -436,4 +438,114 @@ test("answers in the caller's API shape and asks for a link when none is given",
         (await responses.json()).output[0].content[0].type,
         "output_text",
     );
+});
+
+test("rejects dot-segment traversal in PR and fork repository URLs", async () => {
+    assert.equal(parseRequest("https://github.com/../users/pull/42"), null);
+    assert.equal(parseRequest("https://github.com/acme/../pull/42"), null);
+    assert.equal(parseRequest("https://github.com/./app/pull/42"), null);
+
+    const badFork = parseRequest(
+        `https://github.com/acme/app/pull/42 https://github.com/../../gists ${TOKEN}`,
+    );
+    assert.equal(badFork?.owner, "acme");
+    assert.equal(badFork?.repo, "app");
+    assert.equal(badFork?.fork, undefined);
+
+    const emptyGitFork = parseRequest(
+        `https://github.com/acme/app/pull/42 https://github.com/me/.git ${TOKEN}`,
+    );
+    assert.equal(emptyGitFork?.fork, undefined);
+
+    let fetched = 0;
+    const neverFetch = async () => {
+        fetched++;
+        return new Response("should not be called", { status: 500 });
+    };
+    await assert.rejects(
+        () => loadPull(neverFetch, { owner: "..", repo: "app", number: 1 }),
+        /invalid repository/,
+    );
+    await assert.rejects(
+        () =>
+            pushFix(
+                neverFetch,
+                {
+                    owner: "acme",
+                    repo: "app",
+                    number: 1,
+                    fork: { owner: "..", repo: "gists" },
+                    token: TOKEN,
+                },
+                "head123",
+                new Map([["a.js", "x"]]),
+                "msg",
+            ),
+        /invalid fork repository/,
+    );
+    assert.equal(fetched, 0);
+});
+
+test("attaches AbortSignal timeouts and cancels oversized raw/error streams early", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    let chunksPulled = 0;
+    let streamCancelled = false;
+
+    const oversizedStream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            chunksPulled++;
+            controller.enqueue(new Uint8Array(64 * 1024).fill(97)); // 'a'
+            if (chunksPulled >= 100) controller.close();
+        },
+        cancel() {
+            streamCancelled = true;
+        },
+    });
+
+    const fetchDouble = async (url: string, init: RequestInit = {}) => {
+        signals.push(init.signal);
+        if (url.endsWith("/pulls/42"))
+            return Response.json({
+                title: "Large file PR",
+                body: "",
+                base: { ref: "main" },
+                head: { sha: "head123", repo: { full_name: "dev/app" } },
+            });
+        if (url.endsWith("/pulls/42/files?per_page=100"))
+            return Response.json([
+                {
+                    filename: "huge.txt",
+                    status: "added",
+                    changes: 10000,
+                },
+                {
+                    filename: "declared-huge.txt",
+                    status: "added",
+                    changes: 5000,
+                },
+            ]);
+        if (url.endsWith("/huge.txt"))
+            return new Response(oversizedStream, { status: 200 });
+        if (url.endsWith("/declared-huge.txt"))
+            return new Response("small body", {
+                status: 200,
+                headers: { "content-length": String(10 * 1024 * 1024) },
+            });
+        return new Response("not found", { status: 404 });
+    };
+
+    const ctx = await loadPull(fetchDouble, {
+        owner: "acme",
+        repo: "app",
+        number: 42,
+    });
+    assert.equal(ctx.contents.size, 0);
+    assert.deepEqual(ctx.skipped.sort(), ["declared-huge.txt", "huge.txt"]);
+    assert.equal(streamCancelled, true);
+    assert.ok(
+        chunksPulled < 15,
+        `expected early stream cancel, pulled ${chunksPulled} chunks`,
+    );
+    assert.equal(signals.length, 4);
+    assert.ok(signals.every((s) => s instanceof AbortSignal));
 });

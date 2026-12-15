@@ -20,6 +20,10 @@ export const REVIEW_MODEL = "openai/gpt-6.1-sol";
 /** At most this many changed files are loaded; files over MAX_LOAD_CHARS are reviewed from their patch. */
 const MAX_FULL_FILES = 12;
 const MAX_LOAD_CHARS = 400_000;
+const MAX_LOAD_BYTES = MAX_LOAD_CHARS * 4;
+const MAX_GITHUB_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_GITHUB_ERROR_CHARS = 200;
+const GITHUB_TIMEOUT_MS = 15_000;
 /** Files above this size are shown as excerpts around each hunk, not in full. */
 const MAX_FILE_CHARS = 30_000;
 const CONTEXT_LINES = 40;
@@ -60,12 +64,33 @@ export type Review = {
 const TOKEN_RE =
     /\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/;
 
+/** A valid GitHub owner, repository, or ref segment (no empty, "." or ".." traversal). */
+function isSafeRepoSegment(segment: string): boolean {
+    return (
+        segment.length > 0 &&
+        segment.length <= 100 &&
+        /^[\w.-]+$/.test(segment) &&
+        segment !== "." &&
+        segment !== ".."
+    );
+}
+
+function isSafeRepoFullName(fullName: string): boolean {
+    const parts = fullName.split("/");
+    return (
+        parts.length === 2 &&
+        isSafeRepoSegment(parts[0]) &&
+        isSafeRepoSegment(parts[1])
+    );
+}
+
 /** Read the PR link, optional fork and optional token from the caller's text. */
 export function parseRequest(text: string): Request_ | null {
     const pr = text.match(
         /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/,
     );
-    if (!pr) return null;
+    if (!pr || !isSafeRepoSegment(pr[1]) || !isSafeRepoSegment(pr[2]))
+        return null;
     const request: Request_ = {
         owner: pr[1],
         repo: pr[2],
@@ -73,8 +98,11 @@ export function parseRequest(text: string): Request_ | null {
     };
     const rest = text.replace(pr[0], " ");
     const fork = rest.match(/https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)/);
-    if (fork)
-        request.fork = { owner: fork[1], repo: fork[2].replace(/\.git$/, "") };
+    if (fork) {
+        const forkRepo = fork[2].replace(/\.git$/, "");
+        if (isSafeRepoSegment(fork[1]) && isSafeRepoSegment(forkRepo))
+            request.fork = { owner: fork[1], repo: forkRepo };
+    }
     const token = text.match(TOKEN_RE)?.[0];
     if (token?.startsWith("github_pat_")) request.token = token;
     else if (token) request.classicToken = true;
@@ -104,6 +132,86 @@ function userText(body: Body): string {
     return textOf(body.input);
 }
 
+function timeoutSignal(signal?: AbortSignal | null): AbortSignal {
+    const timeout = AbortSignal.timeout(GITHUB_TIMEOUT_MS);
+    if (!signal) return timeout;
+    return typeof AbortSignal.any === "function"
+        ? AbortSignal.any([signal, timeout])
+        : signal;
+}
+
+/** Read at most maxBytes/maxChars from a response; returns null if exceeded (or NUL seen when rejectBinary). */
+async function readBoundedText(
+    response: Response,
+    maxBytes: number,
+    maxChars: number,
+    options: { rejectBinary?: boolean; truncate?: boolean } = {},
+): Promise<string | null> {
+    const contentLength = Number(response.headers.get("content-length"));
+    if (
+        !options.truncate &&
+        Number.isFinite(contentLength) &&
+        contentLength > maxBytes
+    ) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+    }
+    if (!response.body) {
+        const text = await response.text();
+        if (options.rejectBinary && text.includes("\u0000")) return null;
+        if (text.length > maxChars)
+            return options.truncate ? text.slice(0, maxChars) : null;
+        return text;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let bytes = 0;
+    let text = "";
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (options.rejectBinary && value.includes(0)) {
+                await reader.cancel().catch(() => {});
+                return null;
+            }
+            bytes += value.byteLength;
+            if (bytes > maxBytes) {
+                if (options.truncate) {
+                    const keep = value.subarray(
+                        0,
+                        Math.max(0, value.byteLength - (bytes - maxBytes)),
+                    );
+                    text += decoder.decode(keep, { stream: false });
+                    await reader.cancel().catch(() => {});
+                    return text.slice(0, maxChars);
+                }
+                await reader.cancel().catch(() => {});
+                return null;
+            }
+            const chunk = decoder.decode(value, { stream: true });
+            if (options.rejectBinary && chunk.includes("\u0000")) {
+                await reader.cancel().catch(() => {});
+                return null;
+            }
+            text += chunk;
+            if (text.length > maxChars) {
+                await reader.cancel().catch(() => {});
+                return options.truncate ? text.slice(0, maxChars) : null;
+            }
+        }
+        const tail = decoder.decode();
+        if (options.rejectBinary && tail.includes("\u0000")) return null;
+        text += tail;
+        if (text.length > maxChars)
+            return options.truncate ? text.slice(0, maxChars) : null;
+        return text;
+    } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+    }
+}
+
 async function github(
     fetchImpl: Fetch,
     path: string,
@@ -117,12 +225,29 @@ async function github(
     const response = await fetchImpl(`${GITHUB_API}${path}`, {
         ...init,
         headers,
+        signal: timeoutSignal(init.signal),
     });
     if (!response.ok) {
-        const detail = (await response.text()).slice(0, 200);
+        const detail =
+            (await readBoundedText(
+                response,
+                MAX_GITHUB_ERROR_CHARS * 4,
+                MAX_GITHUB_ERROR_CHARS,
+                { truncate: true },
+            )) ?? "";
         throw new Error(`GitHub ${response.status} on ${path}: ${detail}`);
     }
-    return response.json();
+    const rawJson = await readBoundedText(
+        response,
+        MAX_GITHUB_JSON_BYTES,
+        MAX_GITHUB_JSON_BYTES,
+    );
+    if (rawJson === null) {
+        throw new Error(
+            `GitHub response on ${path} exceeded ${MAX_GITHUB_JSON_BYTES} bytes`,
+        );
+    }
+    return JSON.parse(rawJson);
 }
 
 type PullFile = {
@@ -151,6 +276,8 @@ export async function loadPull(
     fetchImpl: Fetch,
     request: Request_,
 ): Promise<Context> {
+    if (!isSafeRepoSegment(request.owner) || !isSafeRepoSegment(request.repo))
+        throw new Error("invalid repository");
     const base = `/repos/${request.owner}/${request.repo}/pulls/${request.number}`;
     const pull = (await github(fetchImpl, base)) as Pull;
     const files = (await github(
@@ -191,16 +318,21 @@ async function loadText(
     sha: string,
     path: string,
 ): Promise<string | null> {
+    if (!isSafeRepoFullName(repo) || !isSafeRepoSegment(sha)) return null;
     const raw = await fetchImpl(
         `https://raw.githubusercontent.com/${repo}/${sha}/${path
             .split("/")
             .map(encodeURIComponent)
             .join("/")}`,
+        { signal: timeoutSignal() },
     );
-    const text = raw.ok ? await raw.text() : "";
-    return !raw.ok || text.length > MAX_LOAD_CHARS || text.includes("\u0000")
-        ? null
-        : text;
+    if (!raw.ok) {
+        await raw.body?.cancel().catch(() => {});
+        return null;
+    }
+    return readBoundedText(raw, MAX_LOAD_BYTES, MAX_LOAD_CHARS, {
+        rejectBinary: true,
+    });
 }
 
 function numbered(lines: string[], from: number, to: number): string {
@@ -450,6 +582,12 @@ export async function pushFix(
 ): Promise<{ branch: string; sha: string; url: string }> {
     const { fork, token } = request;
     if (!fork || !token) throw new Error("no fork or token");
+    if (
+        !isSafeRepoSegment(fork.owner) ||
+        !isSafeRepoSegment(fork.repo) ||
+        !isSafeRepoSegment(headSha)
+    )
+        throw new Error("invalid fork repository or commit");
     const repo = `/repos/${fork.owner}/${fork.repo}`;
     const head = (await github(
         fetchImpl,

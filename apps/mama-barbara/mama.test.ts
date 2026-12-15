@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, truncateSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { saveInboxFile } from "./barbara/telegram/inbox.ts";
+import { receivePhoto, saveInboxFile } from "./barbara/telegram/inbox.ts";
 import { permissionReply } from "./barbara/telegram/permission.ts";
 
 process.env.TELEGRAM_BOT_TOKEN = "test-token";
@@ -326,13 +326,33 @@ test("only an authorized private chat can inspect and answer a pending request o
     );
 });
 
-test("inbox refuses more files until the user frees space", (t) => {
+test("inbox refuses more files until the user frees space", async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "barbara-inbox-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const bytes = new Uint8Array([1]);
     const photo = saveInboxFile(dir, "first.jpg", bytes);
     truncateSync(photo, 256 * 1024 * 1024);
     assert.throws(() => saveInboxFile(dir, "next.jpg", bytes), /inbox is full/);
+    const replies: string[] = [];
+    const download = async () => saveInboxFile(dir, "next.jpg", bytes);
+    const reply = async (message: string) => replies.push(message);
+    assert.equal(await receivePhoto(download, reply), undefined);
+    assert.match(replies[0], /inbox is full.*free up space.*resend/);
     truncateSync(photo, 1);
-    saveInboxFile(dir, "next.jpg", bytes);
+    assert.equal(await receivePhoto(download, reply), join(dir, "next.jpg"));
+    assert.equal(replies.length, 1);
+});
+
+test("photo download errors do not reveal Telegram URLs", async () => {
+    const replies: string[] = [];
+    const path = await receivePhoto(
+        async () => {
+            throw new Error("failed to fetch private URL");
+        },
+        async (message) => replies.push(message),
+    );
+    assert.equal(path, undefined);
+    assert.equal(replies.length, 1);
+    assert.match(replies[0], /resend/);
+    assert.doesNotMatch(replies[0], /private URL/);
 });

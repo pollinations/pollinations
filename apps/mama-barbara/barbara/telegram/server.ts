@@ -27,7 +27,7 @@
  * Telegram's Bot API has no history or search. Reply-only tools.
  */
 
-import { saveInboxFile } from './inbox.ts'
+import { receivePhoto, saveInboxFile } from './inbox.ts'
 import { permissionReply } from './permission.ts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -820,11 +820,22 @@ bot.on('callback_query:data', async ctx => {
 })
 
 // A missed departure update must not keep granting access to the group.
-async function ownerInGroup(chatId: string): Promise<boolean> {
+let retryMembershipAt = 0
+async function ownerInGroup(chatId: string): Promise<boolean | undefined> {
+  // While throttled, neither deliver messages nor assume that the owner left.
+  if (Date.now() < retryMembershipAt) return
   for (const id of OWNER_IDS) {
-    const member = await bot.api.getChatMember(chatId, Number(id)).catch(() => null)
+    let member
+    try {
+      member = await bot.api.getChatMember(chatId, Number(id))
+    } catch (error) {
+      if (error instanceof GrammyError && error.parameters.retry_after) {
+        retryMembershipAt = Date.now() + error.parameters.retry_after * 1000
+        return
+      }
+      continue
+    }
     if (
-      member &&
       (['creator', 'administrator', 'member'].includes(member.status) ||
         (member.status === 'restricted' && member.is_member))
     ) {
@@ -840,7 +851,9 @@ bot.on('my_chat_member', async ctx => {
   const status = ctx.myChatMember.new_chat_member.status
   if (chat.type === 'private' || OWNER_IDS.size === 0) return
   if (status !== 'member' && status !== 'administrator') return
-  if (await ownerInGroup(String(chat.id))) {
+  const present = await ownerInGroup(String(chat.id))
+  if (present === undefined) return
+  if (present) {
     await ctx
       .reply(`Hi! Mention me (@${botUsername}) or reply to one of my messages, and I'll help.`)
       .catch(() => {})
@@ -853,7 +866,7 @@ bot.on('my_chat_member', async ctx => {
 bot.on('message:left_chat_member', async ctx => {
   const chatId = String(ctx.chat.id)
   if (!OWNER_IDS.has(String(ctx.message.left_chat_member.id))) return
-  if (await ownerInGroup(chatId)) return
+  if ((await ownerInGroup(chatId)) !== false) return
   await ctx.reply(`My owner left, so I'm leaving too.`).catch(() => {})
   await ctx.leaveChat().catch(() => {})
 })
@@ -870,19 +883,14 @@ bot.on('message:photo', async ctx => {
     // Largest size is last in the array.
     const photos = ctx.message.photo
     const best = photos[photos.length - 1]
-    try {
-      const file = await ctx.api.getFile(best.file_id)
-      if (!file.file_path) return undefined
-      const url = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
-      const res = await fetch(url)
-      if (!res.ok) return undefined
-      const buf = Buffer.from(await res.arrayBuffer())
-      const ext = file.file_path.split('.').pop() ?? 'jpg'
-      return saveInboxFile(INBOX_DIR, `${Date.now()}-${best.file_unique_id}.${ext}`, buf)
-    } catch {
-      process.stderr.write('telegram channel: photo download failed\n')
-      return undefined
-    }
+    const file = await ctx.api.getFile(best.file_id)
+    if (!file.file_path) return undefined
+    const url = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
+    const res = await fetch(url)
+    if (!res.ok) return undefined
+    const buf = Buffer.from(await res.arrayBuffer())
+    const ext = file.file_path.split('.').pop() ?? 'jpg'
+    return saveInboxFile(INBOX_DIR, `${Date.now()}-${best.file_unique_id}.${ext}`, buf)
   })
 })
 
@@ -1037,7 +1045,13 @@ async function handleInbound(
       .catch(() => {})
   }
 
-  const imagePath = downloadImage ? await downloadImage() : undefined
+  let imagePath: string | undefined
+  if (downloadImage) {
+    imagePath = await receivePhoto(downloadImage, async message => {
+      if (mentioned) await ctx.reply(message)
+    })
+    if (!imagePath) return
+  }
 
   // image_path goes in meta only — an in-content "[image attached — read: PATH]"
   // annotation is forgeable by any allowlisted sender typing that string.

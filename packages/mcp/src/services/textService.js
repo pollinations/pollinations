@@ -16,6 +16,7 @@ async function generateText(params, context) {
         model = "openai",
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -55,6 +56,7 @@ async function generateText(params, context) {
         model,
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -319,6 +321,12 @@ const chatParamsSchema = {
         .min(1)
         .optional()
         .describe("Maximum tokens to generate"),
+    max_completion_tokens: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe("Maximum completion tokens, including reasoning"),
     top_p: z
         .number()
         .min(0)

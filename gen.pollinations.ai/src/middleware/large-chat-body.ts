@@ -93,7 +93,8 @@ export async function readLargeChatBody(
         if (!media) return;
         if (media.dataUrl.length > MAX_MEDIA_DATA_URL) {
             throw new HTTPException(413, {
-                message: "An inline media item exceeds the 20 MiB limit",
+                message:
+                    "An inline media item exceeds the 20 MiB limit. Pass it as a URL: upload it with `polli upload <file>` or POST https://media.pollinations.ai/upload.",
             });
         }
         media.container[media.field] = "";
@@ -187,10 +188,16 @@ export async function readLargeChatBody(
 
 /** Large inline media become URLs before Hono or the provider constructs another JSON copy. */
 export const largeChatBody = createMiddleware<Env>(async (c, next) => {
-    // Bodies Hono would read whole must fit the copy budget; a body without
-    // Content-Length (NaN) is streamed too, since its size is unknown.
+    // Validation and caching copy bodies Hono reads whole, so larger ones stream.
+    // Bodies without Content-Length (internal /v1/messages and coordinator
+    // replays) keep the 32 MiB body limit.
     const contentLength = Number(c.req.header("content-length"));
-    if (contentLength <= MAX_REWRITTEN_BODY) return next();
+    if (
+        !Number.isFinite(contentLength) ||
+        contentLength <= MAX_REWRITTEN_BODY
+    ) {
+        return next();
+    }
     if (contentLength > MAX_LARGE_CHAT_BODY) {
         throw new HTTPException(413, {
             message: "Request body exceeds the 100 MiB limit",

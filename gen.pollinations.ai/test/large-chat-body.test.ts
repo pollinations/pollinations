@@ -371,13 +371,12 @@ describe("large chat route", () => {
         expect(await env.MEDIA.has(id)).toBe(true);
     });
 
-    it("streams a chat body without Content-Length through the offload", async () => {
-        const { key, userId } = await createTestApiKey({
+    it("refuses one inline image over 20 MiB with a way to send it", async () => {
+        const { key } = await createTestApiKey({
             user: { packBalance: 100 },
         });
-        const imageBytes = Buffer.from("chunked image");
-        const json = JSON.stringify({
-            model: "not-a-model",
+        const body = JSON.stringify({
+            model: "openai/gpt-5-nano",
             messages: [
                 {
                     role: "user",
@@ -385,18 +384,12 @@ describe("large chat route", () => {
                         {
                             type: "image_url",
                             image_url: {
-                                url: `data:image/png;base64,${imageBytes.toString("base64")}`,
+                                url: `data:image/png;base64,${"A".repeat(21 * 1024 * 1024)}`,
                             },
                         },
                     ],
                 },
             ],
-        });
-        const body = new ReadableStream<Uint8Array>({
-            start(controller) {
-                controller.enqueue(new TextEncoder().encode(json));
-                controller.close();
-            },
         });
         const response = await SELF.fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -408,10 +401,8 @@ describe("large chat route", () => {
                 body,
             }),
         );
-        expect(response.status).toBe(400);
-        expect(await response.text()).toContain("not-a-model");
-        const id = chatInputId(userId, "image/png", imageBytes);
-        expect(await env.MEDIA.has(id)).toBe(true);
+        expect(response.status).toBe(413);
+        expect(await response.text()).toContain("polli upload");
     });
 
     it("rejects 17 MiB of text with 413 before any provider call", async () => {

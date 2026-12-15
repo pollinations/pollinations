@@ -107,6 +107,8 @@ async function insertCatalogAgent(description?: string) {
 describe("getGenerationModelRegistry", () => {
     it("requires paid credit outside Azure and Fireworks except the approved exceptions", () => {
         const exceptions = new Set([
+            "sandflow/dust-v1-9b",
+            "sandflow/sand3d-instant-v1",
             "tongyi-mai/z-image-turbo",
             "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",

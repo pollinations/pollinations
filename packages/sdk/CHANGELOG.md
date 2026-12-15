@@ -2,13 +2,42 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.55] - 2026-12-14
+
+### Changed
+
+- The Responses chat transport reports every server-run tool call, not only `mcp__` ones, and emits `tool-input-start` as soon as a call begins. Calls to the caller's own `tools` are still ignored.
+- The Responses chat transport sends `file` parts with an image media type as `input_image` links, and other `file` parts as `input_file` links. Non-image files require public HTTPS URLs.
+
+## [5.1.0-alpha.54] - 2026-12-14
+
+### Changed
+
+- Video `aspect_ratios` now lists selectable shapes even when a model accepts other inputs. An empty list means the source determines the shape. Generation validation is unchanged.
+
+## [5.1.0-alpha.53] - 2026-12-14
+
+### Added
+
+- Optional `ModelInfo.frame_conflicts` indicates which references cannot be used
+  with keyframes. `all` excludes every reference type and `images` excludes only
+  `reference_images`.
+
+### Breaking change
+
+- On video models, `max_reference_images` now limits guidance images in
+  `reference_images`. It is omitted when no limit is declared. For frame
+  controls, check `start_frame` and `end_frame` in `video_capabilities` instead.
+  Each accepts one image.
+
 ## [5.1.0-alpha.52] - 2026-12-14
 
 ### Added
 
-- `responses()` and `responsesStream()` call the stateless Responses API from
-  Node and the browser, with typed input and output items, native streaming
-  events and cancellation through `signal` (#22482).
+- `ModelInfo` adds `max_reference_audios`, `audio_input_constraints` (per-clip
+  and combined length limits, and whether reference audio needs a reference
+  image or video) and `transcription_options` (whether a transcription model
+  uses `language` and `prompt`).
 
 ## [5.1.0-alpha.51] - 2026-12-12
 

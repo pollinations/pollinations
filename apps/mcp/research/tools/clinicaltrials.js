@@ -55,10 +55,15 @@ export const clinicalTrialsTools = [
                     "SUSPENDED",
                     "TERMINATED",
                     "WITHDRAWN",
+                    "AVAILABLE",
+                    "NO_LONGER_AVAILABLE",
+                    "TEMPORARILY_NOT_AVAILABLE",
+                    "APPROVED_FOR_MARKETING",
+                    "WITHHELD",
                     "UNKNOWN",
                 ])
                 .optional()
-                .describe("Restrict results to one recruitment status"),
+                .describe("Restrict results to one overall study status"),
             limit: z
                 .number()
                 .int()

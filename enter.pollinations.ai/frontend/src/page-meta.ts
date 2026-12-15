@@ -35,8 +35,13 @@ export const NOT_FOUND_META = {
     canonical: null,
 };
 
+// Longer search titles for public pages; navigation keeps PAGE_TITLES.
+const SEARCH_TITLES: Partial<Record<keyof FileRoutesByFullPath, string>> = {
+    "/models": "AI Models and Pricing: Image, Text, Video, Audio",
+};
+
 export function pageTitle(path: keyof FileRoutesByFullPath) {
-    return `${PAGE_TITLES[path]} | pollinations.ai`;
+    return `${SEARCH_TITLES[path] ?? PAGE_TITLES[path]} | pollinations.ai`;
 }
 
 const DESCRIPTIONS: Partial<Record<keyof FileRoutesByFullPath, string>> = {
@@ -44,6 +49,10 @@ const DESCRIPTIONS: Partial<Record<keyof FileRoutesByFullPath, string>> = {
         "Pollinations updates and answers to common questions about API access, models, pricing, and building apps.",
     "/models":
         "Browse Pollinations models, capabilities, and pricing for image, text, video, and audio generation.",
+    "/agents":
+        "Browse Pollinations agents, which you call like any text model, and hosted MCP servers for any Model Context Protocol client.",
+    "/sandboxes":
+        "Cloud Linux computers on E2B or Azure that you open with SSH or VS Code, billed to your Pollinations balance.",
     "/quests":
         "Explore Pollinations community quests and earn credits by contributing apps, tools, and improvements.",
 };

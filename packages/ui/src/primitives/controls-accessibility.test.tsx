@@ -10,7 +10,11 @@ import { ConfirmationDialog } from "../compositions/ConfirmationDialog.tsx";
 import { FieldStack } from "../compositions/FieldStack.tsx";
 import { MultiSelect } from "../compositions/MultiSelect.tsx";
 import { PeriodPicker } from "../compositions/PeriodPicker.tsx";
-import { AuthAccessItem, ErrorBanner } from "../modules/auth/AuthModal.tsx";
+import {
+    AuthAccessItem,
+    AuthModal,
+    ErrorBanner,
+} from "../modules/auth/AuthModal.tsx";
 import { GitHubSignInButton } from "../modules/auth/GitHubSignInButton.tsx";
 import { GoogleSignInButton } from "../modules/auth/GoogleSignInButton.tsx";
 import { PollinationsSignInButton } from "../modules/auth/PollinationsSignInButton.tsx";
@@ -356,6 +360,14 @@ describe("shared control accessibility", () => {
         expect(footerMarkup).toContain("Cancel");
         expect(footerMarkup).toContain('data-testid="dialog-footer"');
     });
+    it("keeps full-screen sign-in open on outside clicks and allows deliberate dismissal", () => {
+        const onClose = vi.fn();
+        const dialog = AuthModal({ children: "Sign in", onClose });
+        expect(dialog.props.closeOnInteractOutside).toBe(false);
+        dialog.props.onOpenChange(false);
+        expect(onClose).toHaveBeenCalledOnce();
+    });
+
     it("names provider sign-in actions and keeps them focusable while pending", () => {
         const ready = renderToStaticMarkup(<PollinationsSignInButton />);
         expect(ready).toContain("Sign in with Pollinations");

@@ -150,6 +150,16 @@ export const rollupRows = (routeStats) =>
         (row) => row.is_rollup && row.model !== "undefined",
     );
 
+// A request that failed in our own steps before any provider was called:
+// gen records it with provider "pollinations" and no model (stored as
+// "undefined"), so it is not a provider route.
+export function isGatewayRoute(route) {
+    return (
+        route.provider === "pollinations" &&
+        (!route.model_used || route.model_used === "undefined")
+    );
+}
+
 // Attaches the per-route rows to each model, whose own stats are already the
 // matching rollup row. Column names match across both grains, so
 // computeHealthStatus and the table formatters work unchanged on either.
@@ -176,7 +186,9 @@ export function attachRouteHealth(models, routeStats) {
             return (b.total_requests || 0) - (a.total_requests || 0);
         });
         const primaryRoute =
-            sorted.find((route) => !route.fallback_used) ?? null;
+            sorted.find(
+                (route) => !route.fallback_used && !isGatewayRoute(route),
+            ) ?? null;
         return { ...model, routes: sorted, primaryRoute };
     });
 }

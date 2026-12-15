@@ -1417,6 +1417,9 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            response_format: options.responseFormat,
+            instrumental: options.instrumental,
+            instructions: options.instructions,
         });
     }
 
@@ -1483,6 +1486,9 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            instrumental: options.instrumental,
+            instructions: options.instructions,
+            speed: options.speed,
             reference_audio: options.referenceAudio,
             reference_video: options.referenceVideo,
         };
@@ -1604,8 +1610,10 @@ export class Pollinations {
         const formData = new FormData();
         formData.append("audio", audio);
         if (options.model) formData.append("model", options.model);
-        if (options.voice && options.operation === "voice-changer") {
-            formData.append("voice", options.voice);
+        if (options.operation === "voice-changer") {
+            if (options.voice) formData.append("voice", options.voice);
+            if (options.responseFormat)
+                formData.append("response_format", options.responseFormat);
         }
 
         return fetchWithTimeout(
@@ -2438,7 +2446,15 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                return response.json() as Promise<CreatedKey>;
+                const data = (await response.json()) as CreatedKey;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid create key response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -2490,7 +2506,15 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                return response.json() as Promise<Site>;
+                const data = (await response.json()) as Site;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid deploy site response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

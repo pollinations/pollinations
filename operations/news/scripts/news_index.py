@@ -6,7 +6,8 @@ Reads the news branch checkout and keeps:
   morning record that first shows them), and the retirements PR descriptions schedule, from
   each daily's `changelog`
 - `api`: API changes from the post-deploy docs PRs, from each daily's `changelog`
-- `daily`: the items each daily summary picked for users
+- `daily`: the items each daily summary picked for users, plus the announcements in
+  operations/news/upcoming.json, each dated the day its change starts
 
     python news_index.py --news-dir <checkout>/operations/social/news [--publish]
 
@@ -25,6 +26,7 @@ from common import (DATA_REL_DIR, NEWS_BRANCH, NEWS_REL_DIR, OWNER, REPO, commit
                     get_repo_root)
 
 INDEX_PATH = f"{DATA_REL_DIR}/index.json"
+UPCOMING = Path(__file__).resolve().parent.parent / "upcoming.json"
 RECENT_DAYS = 30
 MIN_DAILY = 10
 # Changes the model cards show; everything else stays in the record.
@@ -154,17 +156,14 @@ def api_entries(notes: List[Dict], since: str) -> List[Dict]:
     )
 
 
-def daily_entries(summaries: List[Dict], since: str) -> List[Dict]:
-    items = [
-        {"date": summary["date"], **item}
-        for summary in sorted(summaries, key=lambda s: s["date"], reverse=True)
-        for item in summary.get("daily") or []
-    ]
+def daily_entries(summaries: List[Dict], since: str, upcoming: List[Dict] = ()) -> List[Dict]:
+    items = sorted([{"date": summary["date"], **item} for summary in summaries for item in summary.get("daily") or []]
+                   + list(upcoming), key=lambda item: item["date"], reverse=True)
     recent = [item for item in items if item["date"] >= since]
     return items[:MIN_DAILY] if len(recent) < MIN_DAILY else recent
 
 
-def build_index(news_dir: Path, today: str) -> Dict:
+def build_index(news_dir: Path, today: str, upcoming: List[Dict] = ()) -> Dict:
     since = (datetime.fromisoformat(today) - timedelta(days=RECENT_DAYS)).strftime("%Y-%m-%d")
     summaries = read_json(news_dir.glob("data/summaries/daily/*.json"))
     # The PRs whose API changes or announced retirements each daily recorded.
@@ -178,7 +177,7 @@ def build_index(news_dir: Path, today: str) -> Dict:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "models": model_entries(snapshots, notes, since, today),
         "api": api_entries(notes, since),
-        "daily": daily_entries(summaries, since),
+        "daily": daily_entries(summaries, since, upcoming),
     }
 
 
@@ -193,7 +192,7 @@ def main():
         sys.exit(f"{args.news_dir} has no data/: not a checkout of the converted news branch")
     index_file = args.news_dir / "data" / "index.json"
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    index = build_index(args.news_dir, today)
+    index = build_index(args.news_dir, today, json.loads(UPCOMING.read_text(encoding="utf-8")))
     print(f"Index: {len(index['models'])} model announcements, {len(index['daily'])} daily items")
 
     previous = json.loads(index_file.read_text()) if index_file.exists() else {}

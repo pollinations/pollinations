@@ -198,7 +198,7 @@ Open **Community** in [Settings](/account) and select **Connect GitHub** or **Co
 
 Both balances expire after 12 consecutive months of inactivity. Signing in, making an API request or topping up restarts the clock. See the [Terms](https://pollinations.ai/terms).
 
-## Payments & refunds {#payments-and-refunds}
+## Payments & Refunds {#payments-and-refunds}
 
 ### How do I top up? {#how-do-i-top-up-and-is-there-a-subscription}
 <!-- search: buy credit, buy credits, subscription, cancel subscription, pack, add money, recharge -->
@@ -238,7 +238,7 @@ Top-ups are usually final. For a duplicate, unauthorized or missing payment, ema
 
 See the [refund policy](https://pollinations.ai/refunds) and [Terms](https://pollinations.ai/terms) for exceptions and your rights.
 
-## Keys & connected apps {#keys-and-connected-apps}
+## Keys & Connected Apps {#keys-and-connected-apps}
 
 ### How do I sign in safely? {#how-do-i-sign-in-and-how-do-i-keep-my-account-safe}
 <!-- search: login, log in, sign in, password, 2fa, two factor, minimum age, how old -->
@@ -284,12 +284,12 @@ Open [Keys](/keys) and find the secret key for the app. Choose **Delete secret k
 
 Open [Settings](/account#connectors), find the service under **Connected apps** and select **Disconnect**. To stop an app spending your credit, [revoke its key](#revoke-access).
 
-## Build, publish & earn {#build-publish-and-earn}
+## Build, Publish & Earn {#build-publish-and-earn}
 
 ### How much does a sandbox cost? {#sandboxes}
 <!-- search: sandbox, sandbox price, sandbox pricing, pause, ssh, vs code, linux, webhook -->
 
-A [sandbox](/sandboxes) is a Linux computer in the cloud. You prepay for runtime at the [rate for your template](https://gen.pollinations.ai/alpha/e2b/pricing).
+A sandbox is a Linux computer in the cloud. You prepay for runtime. Compare hourly rates by template in [Sandboxes](/sandboxes).
 
 [Pause your sandbox](https://gen.pollinations.ai/docs/tag/sandboxes) to stop new charges and keep your files. Unused prepaid time isn’t refunded.
 
@@ -348,7 +348,7 @@ Find an open issue or Quest on [GitHub](https://github.com/pollinations/pollinat
 
 Follow [News](/news) for updates and the changelog.
 
-## Privacy & safety {#privacy-and-safety}
+## Privacy & Safety {#privacy-and-safety}
 
 ### Who can see my files? {#who-can-see-what-i-upload-or-generate #who-can-see-my-uploaded-files}
 <!-- search: uploaded files, media privacy, public link, private files, who can see my files -->
@@ -390,12 +390,10 @@ Check the [provider list](https://pollinations.ai/subprocessors) and the operato
 
 Pollinations requires your explicit consent to train models on your prompts or results. [Service providers](https://pollinations.ai/subprocessors) and community model operators may have different rules. Review them before sharing sensitive data.
 
-### Do I own the images I generate? {#who-owns-what-i-generate #can-i-use-it-in-a-commercial-product}
+### Can I use the images I generate? {#who-owns-what-i-generate #can-i-use-it-in-a-commercial-product}
 <!-- search: copyright, license, licence, ownership, own images, sell, commercial use, rights, use my results commercially -->
 
-You keep the rights you have to material you submit. The [Terms](https://pollinations.ai/terms) don’t guarantee ownership of generated results.
-
-Before selling or publishing an image or other output, check the model’s license and your rights to the source material.
+Before publishing or selling a generated image, check the model’s license and your rights to the source material. Under our [Terms](https://pollinations.ai/terms), you keep your rights to what you submit.
 
 ### How do I delete my account? {#how-do-i-delete-my-account-and-my-data}
 <!-- search: delete account, close account, erase account -->

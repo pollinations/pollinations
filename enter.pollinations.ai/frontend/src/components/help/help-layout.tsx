@@ -2,9 +2,13 @@ import {
     CardIcon,
     ChevronIcon,
     CodeIcon,
+    DiscordIcon,
     Heading,
-    InlineLink,
+    IconTile,
     KeyIcon,
+    LinkCard,
+    MailIcon,
+    PulseIcon,
     RocketIcon,
     ShieldCheckIcon,
     SparklesIcon,
@@ -18,16 +22,43 @@ import type { HelpQuestion, helpSections } from "./help-topics.ts";
 
 const topics: Record<
     string,
-    { icon: ComponentType<{ className?: string }>; label: string }
+    {
+        icon: ComponentType<{ className?: string }>;
+        color: string;
+        label?: string;
+    }
 > = {
-    "start-here": { icon: RocketIcon, label: "Start here" },
-    "something-went-wrong": { icon: WarningIcon, label: "Troubleshooting" },
-    "what-can-i-make": { icon: SparklesIcon, label: "Create" },
-    "credits-and-quests": { icon: WalletIcon, label: "Credits & Quests" },
-    "payments-and-refunds": { icon: CardIcon, label: "Payments" },
-    "keys-and-connected-apps": { icon: KeyIcon, label: "Keys & apps" },
-    "build-publish-and-earn": { icon: CodeIcon, label: "Build & earn" },
-    "privacy-and-safety": { icon: ShieldCheckIcon, label: "Privacy & safety" },
+    "start-here": { icon: RocketIcon, color: "text-intent-success-text" },
+    "something-went-wrong": {
+        icon: WarningIcon,
+        color: "text-intent-warning-text",
+        label: "Troubleshooting",
+    },
+    "what-can-i-make": {
+        icon: SparklesIcon,
+        color: "text-intent-alpha-text",
+        label: "Create",
+    },
+    "credits-and-quests": { icon: WalletIcon, color: "text-intent-free-text" },
+    "payments-and-refunds": {
+        icon: CardIcon,
+        color: "text-intent-info-text",
+        label: "Payments",
+    },
+    "keys-and-connected-apps": {
+        icon: KeyIcon,
+        color: "text-intent-warning-text",
+        label: "Keys & Apps",
+    },
+    "build-publish-and-earn": {
+        icon: CodeIcon,
+        color: "text-intent-alpha-text",
+        label: "Build & Earn",
+    },
+    "privacy-and-safety": {
+        icon: ShieldCheckIcon,
+        color: "text-intent-info-text",
+    },
 };
 
 export function HelpRow({
@@ -150,7 +181,7 @@ export function HelpLayout({
             </Surface>
             {results ??
                 sections.map(({ id, title, questions }) => {
-                    const Icon = topics[id]?.icon;
+                    const { icon: Icon, color } = topics[id] ?? {};
                     return (
                         <Surface
                             as="section"
@@ -167,7 +198,7 @@ export function HelpLayout({
                                 {Icon && (
                                     <Icon
                                         aria-hidden="true"
-                                        className="size-5 shrink-0 text-theme-text-muted"
+                                        className={`size-6 shrink-0 ${color}`}
                                     />
                                 )}
                                 {title}
@@ -180,27 +211,55 @@ export function HelpLayout({
     );
 }
 
+const contacts = [
+    {
+        label: "Discord",
+        description: "Ask the community",
+        href: "https://discord.gg/k9F7SyTgqn",
+        icon: DiscordIcon,
+        color: "var(--polli-color-alpha-text)",
+    },
+    {
+        label: "Email support",
+        description: "Ask us privately",
+        href: "mailto:hello@pollinations.ai",
+        icon: MailIcon,
+        color: "var(--polli-color-info-text)",
+    },
+    {
+        label: "Model monitor",
+        description: "Check for outages",
+        href: "https://model-monitor.pollinations.ai",
+        icon: PulseIcon,
+        color: "var(--polli-color-success-text)",
+    },
+];
+
 export function HelpContacts() {
     return (
-        <Surface variant="panel" as="section" className="flex flex-col gap-2">
+        <Surface variant="panel" as="section" className="flex flex-col gap-4">
             <Heading as="h2" size="section">
                 Still stuck?
             </Heading>
-            <p>
-                Ask on{" "}
-                <InlineLink href="https://discord.gg/k9F7SyTgqn">
-                    Discord
-                </InlineLink>
-                ,{" "}
-                <InlineLink href="mailto:hello@pollinations.ai">
-                    email support
-                </InlineLink>{" "}
-                or check the{" "}
-                <InlineLink href="https://model-monitor.pollinations.ai">
-                    model monitor
-                </InlineLink>
-                .
-            </p>
+            <div className="grid gap-2 md:grid-cols-3">
+                {contacts.map(({ label, description, href, icon, color }) => (
+                    <LinkCard
+                        key={href}
+                        href={href}
+                        className="polli:flex-row polli:items-center polli:p-3"
+                    >
+                        <IconTile icon={icon} color={color} />
+                        <span className="flex flex-col">
+                            <span className="font-semibold text-theme-text-strong">
+                                {label}
+                            </span>
+                            <span className="text-sm text-theme-text-base">
+                                {description}
+                            </span>
+                        </span>
+                    </LinkCard>
+                ))}
+            </div>
         </Surface>
     );
 }

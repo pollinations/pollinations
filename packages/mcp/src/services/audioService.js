@@ -252,7 +252,13 @@ export const audioTools = [
                 .max(1)
                 .optional()
                 .describe("Prompt influence for sound effects"),
-            seed: z.number().int().min(-1).max(4294967295).optional().describe("Random seed"),
+            seed: z
+                .number()
+                .int()
+                .min(-1)
+                .max(4294967295)
+                .optional()
+                .describe("Random seed"),
             safe: z
                 .union([z.string(), z.boolean()])
                 .optional()

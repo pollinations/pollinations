@@ -2139,8 +2139,10 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
 });
 
 test("arXiv distinguishes a malformed response from an empty search", async (t) => {
-    mock.method(globalThis, "fetch", async () =>
-        new Response("<html>upstream maintenance</html>"),
+    mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("<html>upstream maintenance</html>"),
     );
     const c = await client(t);
     const result = await call(c, "arxiv_search", { query: "test" });

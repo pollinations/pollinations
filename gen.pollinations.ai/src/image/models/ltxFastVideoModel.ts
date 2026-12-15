@@ -1,7 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import { runFalJobResponse } from "../../model3d/models/falClient.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
@@ -11,6 +11,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const PRIMARY = "lightricks/ltx-2.5-fast";
 const FAL = "lightricks/ltx-2.5-fast:fal";
@@ -18,7 +19,7 @@ const FAL = "lightricks/ltx-2.5-fast:fal";
 export async function callLtxFastVideo(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const [start, end] = params.image;
     const duration = params.duration ?? 6;
     const resolution = params.resolution ?? "720p";
@@ -115,8 +116,7 @@ export async function callLtxFastVideo(
         errorLabel: "Failed to download LTX Fast video",
     });
     return {
-        buffer: Buffer.from(await video.arrayBuffer()),
-        mimeType: "video/mp4",
+        ...videoBody(video),
         durationSeconds: seconds,
         trackingData: {
             actualModel: params.model,

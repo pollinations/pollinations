@@ -69,8 +69,8 @@ async function fetchPublicAudio(source, maxMb) {
 }
 
 /**
- * Send one audio file to a gen endpoint that stores the result and answers with
- * its public URL. The bytes never travel through the server, so a missing
+ * Send one audio file to a gen endpoint that stores the result and returns its
+ * public URL. The bytes never travel through the server, so a missing
  * enclosure link is an error rather than a base64 fallback.
  */
 async function transformSpeech(params, context, { endpoint, name }) {
@@ -213,11 +213,13 @@ export const audioTools = [
                 .describe("Audio model. Use listModels with type=audio"),
             duration: z
                 .number()
+                .min(0.5)
+                .max(380)
                 .optional()
                 .describe("Duration in seconds where supported"),
             seconds: z
                 .number()
-                .min(1)
+                .min(0.5)
                 .max(380)
                 .optional()
                 .describe("Duration for stable-audio models"),
@@ -250,7 +252,13 @@ export const audioTools = [
                 .max(1)
                 .optional()
                 .describe("Prompt influence for sound effects"),
-            seed: z.number().int().optional().describe("Random seed"),
+            seed: z
+                .number()
+                .int()
+                .min(-1)
+                .max(4294967295)
+                .optional()
+                .describe("Random seed"),
             safe: z
                 .union([z.string(), z.boolean()])
                 .optional()
@@ -360,7 +368,7 @@ export const audioTools = [
     ],
     [
         "separateStems",
-        "Split a song or other mixed audio file into separate MP3 stems (vocals and instrumental, or vocals, drums, bass, guitar, piano, and other) and return a ZIP of them as a resource link. Billed per input second; use listModels with type=audio for pricing.",
+        "Split a song or other mixed audio file into separate MP3 stems (vocals and instrumental, or vocals, drums, bass, guitar, piano, and other) and return a ZIP of them as a resource link.",
         {
             source: z
                 .url()

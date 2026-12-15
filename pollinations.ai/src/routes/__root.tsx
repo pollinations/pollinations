@@ -11,7 +11,6 @@ import { StagingBar } from "../../../shared/staging-bar";
 import { routeHead } from "../routeMeta";
 import { Analytics } from "../ui/site/Analytics";
 import { pageCardClassName } from "../ui/site/PageCard";
-import { focusPageStart } from "../ui/site/pageFocus";
 import { SiteFooter } from "../ui/site/SiteFooter";
 import { SiteHeader } from "../ui/site/SiteHeader";
 
@@ -83,7 +82,10 @@ function RootLayout() {
         // A client-side navigation keeps focus on the header link that was
         // activated: a screen reader is never told that the page changed, and
         // reaching the new content means tabbing through the whole header.
-        focusPageStart(mainRef.current);
+        const page = mainRef.current;
+        (page?.querySelector<HTMLElement>("h1[tabindex]") ?? page)?.focus({
+            preventScroll: true,
+        });
 
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
             return;

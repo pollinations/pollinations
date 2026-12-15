@@ -3335,5 +3335,7 @@ it("forwards documented model catalog filters and abort signals", async () => {
     });
     configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
     await getModels(undefined, { free: true });
-    expect(new URL(fetchMock.mock.calls[1][0]).searchParams.get("free")).toBe("true");
+    expect(new URL(fetchMock.mock.calls[1][0]).searchParams.get("free")).toBe(
+        "true",
+    );
 });

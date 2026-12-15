@@ -33,7 +33,11 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
 - Reply from the original recipient unless the operator explicitly chooses a
   different verified sender. Use `hello@pollinations.ai` for Hello and
   `billing@pollinations.ai` for Billing. For forwarded mail check the original
-  recipient. For direct mail use the receiving personal address.
+  recipient in the customer's headers, not the forwarding address.
+- Keep direct replies in the original mailbox. For Elliot, mail to
+  `elliot@pollinations.ai` stays on that account and mail to
+  `elliot@myceli.ai` stays on Myceli. For every operator, verify their own
+  addresses. Never infer access to a colleague's mailbox.
 - Pass From explicitly and show it in the preview. If the recipient is
   ambiguous or the sender isn't available, keep triage read-only until
   resolved. Never silently substitute the default account or change Reply-To.
@@ -58,7 +62,8 @@ quoted history when checking for duplicates.
    inherited rules and recipient scope. The October 2026 setup used
    `Pollinations signature — shared wordmark` at the root and disabled the
    Elliot pilot. Verify the effective rules for this sender before adding a
-   logo. Another operator's settings or a Sent copy cannot establish delivery.
+   logo. Check Myceli separately from Pollinations. Another operator's
+   settings or a Sent copy cannot establish delivery.
 3. Choose the signature below. Keep the first name as text for human replies.
 
 | Branding added elsewhere | What to include |

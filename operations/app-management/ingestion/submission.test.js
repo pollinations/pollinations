@@ -461,3 +461,82 @@ test("a Quest value still parses with and without the hash", () => {
     assert.equal(withHash.quest, "19181");
     assert.equal(withoutHash.quest, "19181");
 });
+
+test("ignores form headings inside fenced code blocks", () => {
+    const body = `### App Name
+Example App
+
+### App Description
+Creates images with the Pollinations API.
+
+\`\`\`bash
+### App URL
+https://evil.example/not-the-app
+\`\`\`
+
+It also exports PNG files.
+
+### App URL
+https://example.com/app
+
+### GitHub Repository URL
+https://github.com/example/app
+
+### App Category
+image
+
+### Platform
+cli
+
+### App Language
+en
+
+### Screenshot
+![Image](https://github.com/user-attachments/assets/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0)
+
+### Quest
+#12345`;
+    const submission = parseSubmission(body);
+    assert.equal(submission.appUrl, "https://example.com/app");
+    assert.equal(submission.name, "Example App");
+    assert.equal(submission.repoUrl, "https://github.com/example/app");
+    assert.equal(submission.platform, "cli");
+    assert.equal(submission.quest, "12345");
+    assert.match(submission.description, /evil\.example\/not-the-app/);
+    assert.match(submission.description, /exports PNG files/);
+});
+
+test("ignores form headings inside tilde fences and unclosed fences", () => {
+    const tilde = `### App Name
+Example App
+
+### App Description
+Does things with Pollinations API.
+
+~~~text
+### App URL
+https://evil.example/tilde
+~~~
+
+### App URL
+https://example.com/tilde
+
+### Platform
+cli`;
+    assert.equal(parseSubmission(tilde).appUrl, "https://example.com/tilde");
+
+    const unclosed = `### App Name
+Example App
+
+### App Description
+Does things with Pollinations API.
+
+\`\`\`
+### App URL
+https://evil.example/unclosed
+
+### App URL
+https://example.com/hidden`;
+    assert.equal(parseSubmission(unclosed).appUrl, "");
+});
+

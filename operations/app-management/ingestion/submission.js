@@ -49,15 +49,42 @@ function clean(value, maxLength = 200) {
         .slice(0, maxLength);
 }
 
+// Fenced code blocks may contain `### ` lines that look like form headings
+// (for example a CLI usage sample with `### App URL` inside it). Only `### `
+// lines outside a fence delimit the form sections.
 function section(body, label) {
-    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = String(body || "").match(
-        new RegExp(
-            `(?:^|\\n)### ${escaped}[ \\t]*\\r?\\n([\\s\\S]*?)(?=\\n### |$)`,
-            "i",
-        ),
-    );
-    return match ? match[1].trim() : "";
+    const wanted = label.trim().toLowerCase();
+    const lines = String(body || "").split(/\r?\n/);
+    let fence = null;
+    let start = -1;
+    let end = lines.length;
+    for (let i = 0; i < lines.length; i++) {
+        const current = lines[i];
+        if (fence) {
+            const closing = current.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+            if (
+                closing &&
+                closing[1][0] === fence.char &&
+                closing[1].length >= fence.length
+            )
+                fence = null;
+            continue;
+        }
+        const opening = current.match(/^ {0,3}(`{3,}|~{3,})/);
+        if (opening) {
+            fence = { char: opening[1][0], length: opening[1].length };
+            continue;
+        }
+        const heading = current.match(/^### (.*?)[ \t]*$/);
+        if (!heading) continue;
+        if (start >= 0) {
+            end = i;
+            break;
+        }
+        if (heading[1].toLowerCase() === wanted) start = i + 1;
+    }
+    if (start < 0) return "";
+    return lines.slice(start, end).join("\n").trim();
 }
 
 // A horizontal rule is layout, not a value: an empty field followed by one used to

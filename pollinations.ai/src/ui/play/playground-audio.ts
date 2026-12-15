@@ -57,9 +57,9 @@ export function supportsAudioLength(model: {
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];
 
-// Some browsers leave `type` empty (e.g. .mkv), so fall back to the extension.
+// Fall back to the extension when the browser has no specific MIME type.
 export const isVideo = (file: File) =>
-    file.type
+    file.type && file.type !== "application/octet-stream"
         ? file.type.startsWith("video/")
         : VIDEO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
 

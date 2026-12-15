@@ -344,6 +344,20 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("keeps /tmp files while another call is still running", async () => {
+        const client = await connect("user-tmp-concurrent");
+        const first = bash(client, "echo kept > /tmp/a; sleep 2; cat /tmp/a");
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const second = await bash(client, "ls /workspace");
+        expect(second.isError).toBe(false);
+        const result = await first;
+        expect(result.isError).toBe(false);
+        expect(result.text.trim()).toBe("kept");
+        const later = await bash(client, "ls /tmp");
+        expect(later.text.trim()).toBe("");
+        await client.close();
+    });
+
     it("reports stderr and non-zero exit codes as errors", async () => {
         const client = await connect("user-errors");
         const result = await bash(client, "cat /workspace/missing.txt");

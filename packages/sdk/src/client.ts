@@ -289,8 +289,9 @@ function responsesError(
 }
 
 function parseResponsesEvent(data: string): ResponsesEvent {
+    let parsed: unknown;
     try {
-        return JSON.parse(data) as ResponsesEvent;
+        parsed = JSON.parse(data);
     } catch {
         throw new PollinationsError(
             "Invalid JSON in Responses stream",
@@ -298,6 +299,19 @@ function parseResponsesEvent(data: string): ResponsesEvent {
             502,
         );
     }
+    if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        !("type" in parsed) ||
+        typeof parsed.type !== "string"
+    ) {
+        throw new PollinationsError(
+            "Invalid Responses stream event",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    return parsed as ResponsesEvent;
 }
 
 /**
@@ -1425,6 +1439,7 @@ export class Pollinations {
             negative_prompt: options.negativePrompt,
             loop: options.loop,
             prompt_influence: options.promptInfluence,
+            reference_video: options.referenceVideo,
         });
     }
 

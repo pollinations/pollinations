@@ -159,7 +159,16 @@ const imageParamsSchema = {
         .union([z.string(), z.boolean()])
         .optional()
         .describe("Pollinations safety options"),
-    seed: z.number().int().optional().describe("Random seed"),
+    // Match CreateImageRequestSchema / Gen query seed: INT32 inclusive, -1 allowed.
+    seed: z
+        .number()
+        .int()
+        .min(-1)
+        .max(2_147_483_647)
+        .optional()
+        .describe(
+            "Random seed (-1 to 2147483647). -1 maps to the stable compatibility seed.",
+        ),
     transparent: z
         .boolean()
         .optional()
@@ -201,7 +210,15 @@ const videoParamsSchema = {
         .union([z.string(), z.array(z.string())])
         .optional()
         .describe("Reference image URL or URLs for image-to-video generation"),
-    seed: z.number().int().optional().describe("Random seed"),
+    seed: z
+        .number()
+        .int()
+        .min(-1)
+        .max(2_147_483_647)
+        .optional()
+        .describe(
+            "Random seed (-1 to 2147483647). -1 maps to the stable compatibility seed.",
+        ),
     safe: z
         .union([z.string(), z.boolean()])
         .optional()

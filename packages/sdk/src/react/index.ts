@@ -7,10 +7,6 @@ export type {
     AuthStateValue,
 } from "./contexts.js";
 export {
-    useEmbeddings,
-    useEmbeddingsGeneration,
-} from "./use-embeddings.js";
-export {
     type AccountResourceValue,
     type GenerationValue,
     type RealtimeStatus,
@@ -43,3 +39,7 @@ export {
     type PolliProviderProps,
 } from "./PolliProvider.js";
 export type { StorageAdapter, StorageOption } from "./storage.js";
+export {
+    useEmbeddings,
+    useEmbeddingsGeneration,
+} from "./use-embeddings.js";

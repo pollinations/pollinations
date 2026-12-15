@@ -774,6 +774,8 @@ export interface UploadOptions extends RequestOptions {
     name?: string;
     /** Content type (auto-detected if omitted) */
     contentType?: string;
+    /** Account-scoped custom ID (multipart uploads; returned id includes an opaque account prefix) */
+    id?: string;
     /** Tags that publish the upload to public tag galleries */
     tags?: string[];
 }

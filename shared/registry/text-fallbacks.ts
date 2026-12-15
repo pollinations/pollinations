@@ -64,9 +64,13 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-5-nano": {
-        "openai/gpt-5-nano:openai": {
-            provider: "openai",
-            priceMultiplier: 1,
+        "openai/gpt-5-nano:openrouter:azure": {
+            provider: "openrouter",
+            cost: {
+                promptTextTokens: perMillion(0.05) * 1.055,
+                promptCachedTokens: perMillion(0.01) * 1.055,
+                completionTextTokens: perMillion(0.4) * 1.055,
+            },
         },
     },
     "qwen/qwen3-coder-30b-a3b-instruct": {

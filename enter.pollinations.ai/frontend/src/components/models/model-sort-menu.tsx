@@ -1,5 +1,9 @@
-import { AccountIcon, ClockIcon, TrendUpIcon } from "@pollinations/ui";
-import { SortMenu } from "../sort-menu.tsx";
+import {
+    AccountIcon,
+    ClockIcon,
+    SortMenu,
+    TrendUpIcon,
+} from "@pollinations/ui";
 import type { ModelSort } from "./model-search.ts";
 
 const MODEL_SORT_LABELS = {

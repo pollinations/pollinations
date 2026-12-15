@@ -10,6 +10,8 @@ import { ConfirmationDialog } from "../compositions/ConfirmationDialog.tsx";
 import { FieldStack } from "../compositions/FieldStack.tsx";
 import { MultiSelect } from "../compositions/MultiSelect.tsx";
 import { PeriodPicker } from "../compositions/PeriodPicker.tsx";
+import { SearchInput } from "../compositions/SearchInput.tsx";
+import { SortMenu } from "../compositions/SortMenu.tsx";
 import {
     AuthAccessItem,
     AuthModal,
@@ -109,6 +111,31 @@ describe("shared control accessibility", () => {
             expect(standalone).toContain('aria-invalid="true"');
         },
     );
+
+    it("names search independently of its hint and announces the current sort", () => {
+        const html = renderToStaticMarkup(
+            <>
+                <SearchInput
+                    label="Search vendors"
+                    placeholder="Vendor or account…"
+                    value="two words "
+                    onChange={vi.fn()}
+                />
+                <SortMenu
+                    label="Sort vendors"
+                    labels={{ name: "Name", added: "Date added" }}
+                    value="added"
+                    onChange={vi.fn()}
+                >
+                    <span>↓</span>
+                </SortMenu>
+            </>,
+        );
+        expect(html).toContain('aria-label="Search vendors"');
+        expect(html).toContain('placeholder="Vendor or account…"');
+        expect(html).toContain('value="two words "');
+        expect(html).toContain('aria-label="Sort vendors by Date added"');
+    });
 
     it("names dropdown dialogs from their own triggers", () => {
         const markup = renderToStaticMarkup(

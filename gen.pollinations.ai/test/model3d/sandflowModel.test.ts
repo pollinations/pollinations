@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import {
     sandflowBilling,
     sandflowInput,
+    sandflowRetryDelay,
 } from "../../src/model3d/models/sandflowModel.ts";
 import { Model3dParamsSchema } from "../../src/model3d/params.ts";
 import {
@@ -54,10 +55,11 @@ test("actual microdollar charges survive registry pricing", () => {
     expect(isFreeModel(getRegistryModelDefinition(paid))).toBe(false);
     for (const [model, amount] of [
         [instant, 0],
+        [paid, 0],
         [paid, 4720],
         [agent, 199040],
     ] as const) {
-        const providerBilling = sandflowBilling(amount, amount > 0);
+        const providerBilling = sandflowBilling(amount, model !== instant);
         expect(
             calculatePrice(model, { completionImageTokens: 1 }, undefined, {
                 providerBilling,
@@ -65,6 +67,19 @@ test("actual microdollar charges survive registry pricing", () => {
         ).toBe(amount / 1e6);
     }
     expect(() => sandflowBilling(1, false)).toThrow();
-    for (const n of [undefined, 0, -1, 0.2, "10"])
+    for (const n of [undefined, null, -1, 0.2, "10", Number.NaN])
         expect(() => sandflowBilling(n, true)).toThrow();
+});
+
+test("retries lost responses and transient errors, but never repeats rejected submissions", () => {
+    for (const status of [undefined, 500, 502, 503, 504]) {
+        expect(sandflowRetryDelay(status, 0, "read")).toBe(2000);
+        expect(sandflowRetryDelay(status, 6, "read")).toBe(30000);
+        expect(sandflowRetryDelay(status, 1, "submit")).toBe(4000);
+        expect(sandflowRetryDelay(status, 2, "submit")).toBeUndefined();
+    }
+    expect(sandflowRetryDelay(429, 0, "read")).toBeGreaterThan(0);
+    for (const status of [400, 403, 429])
+        expect(sandflowRetryDelay(status, 0, "submit")).toBeUndefined();
+    expect(sandflowRetryDelay(404, 0, "read")).toBeUndefined();
 });

@@ -10,6 +10,8 @@ https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?model=microsoft%2Ftr
 **Available models:** {{3D_MODELS}}
 
 The default model, `microsoft/trellis-2`, supports low, medium and high resolution.
+All 3D models except the two free Sandflow options require a paid balance.
+A Quest-only account receives HTTP 402 on Trellis 2.
 Check `/3d/models` for current pricing and input requirements.
 
 ### Sandflow

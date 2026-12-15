@@ -50,7 +50,7 @@ export function sandflowBilling(micros: unknown, paid: boolean) {
         typeof micros !== "number" ||
         !Number.isSafeInteger(micros) ||
         micros < 0 ||
-        micros > 0 !== paid
+        (!paid && micros > 0)
     )
         throw invalid();
     return { units: micros / 1e6, unitCost: 1 };
@@ -67,6 +67,22 @@ type Upload = {
     upload: { url: string; method: string; headers: Record<string, string> };
 };
 
+export function sandflowRetryDelay(
+    status: number | undefined,
+    attempt: number,
+    operation: "read" | "submit" | "upload",
+) {
+    if (operation === "upload" || (operation === "submit" && attempt >= 2))
+        return;
+    if (
+        status !== undefined &&
+        status < 500 &&
+        !(operation === "read" && status === 429)
+    )
+        return;
+    return Math.min(30000, 2000 * 2 ** attempt);
+}
+
 export async function callSandflow(
     c: Context<Env>,
     prompt: string,
@@ -82,40 +98,71 @@ export async function callSandflow(
     const limits = createSandflowLimits(c.env, user, (seconds) =>
         c.header("Retry-After", String(seconds)),
     );
-    async function request(url: string, init: RequestInit = {}) {
-        if (!url?.startsWith("https://")) throw invalid();
-        const response = await fetch(url, {
-            ...init,
-            redirect: "manual",
-        }).catch(() => {
-            throw invalid();
-        });
-        if (response.status === 429) await limits.backoff(response);
-        if (!response.ok)
-            throw UpstreamError.fromProvider(
-                response.status === 429 ? 429 : 502,
-                { message: "Sandflow request failed." },
-            );
-        return response;
-    }
-    async function api<T>(path: string, method: string, data?: unknown) {
-        const response = await request(base + path, {
-            method,
-            headers: {
-                Accept: "application/json",
-                "User-Agent": "Pollinations/1.0 (+https://pollinations.ai)",
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
-                ...(method === "POST"
-                    ? { "Idempotency-Key": crypto.randomUUID() }
-                    : {}),
-            },
-            body: JSON.stringify(data),
-        });
-        return response.json<T>();
-    }
-    await limits.start(params.image.length ? "upload" : "start");
     let pending = false;
+    async function request<T>(
+        url: string,
+        init: RequestInit,
+        read: (response: Response) => Promise<T>,
+    ) {
+        if (!url?.startsWith("https://")) throw invalid();
+        const operation =
+            !init.method || init.method === "GET"
+                ? "read"
+                : url === `${base}/generations`
+                  ? "submit"
+                  : "upload";
+        for (let attempt = 0; ; attempt++) {
+            const remaining = limits.deadline - Date.now();
+            if (remaining <= 0)
+                throw new UpstreamError(504, {
+                    message: "Sandflow job reservation expired.",
+                });
+            const response = await fetch(url, {
+                ...init,
+                redirect: "manual",
+                signal: AbortSignal.timeout(Math.min(60000, remaining)),
+            }).catch(() => undefined);
+            // A later rejection cannot rule out a job whose first response was lost.
+            if (operation === "submit" && (!response || response.ok))
+                pending = true;
+            if (response?.ok) {
+                try {
+                    return await read(response);
+                } catch {
+                    // A broken stream can interrupt a successful response.
+                }
+            } else if (response?.status === 429) await limits.backoff(response);
+            const status = response?.ok ? undefined : response?.status;
+            const delay = sandflowRetryDelay(status, attempt, operation);
+            if (delay === undefined || Date.now() + delay >= limits.deadline)
+                throw UpstreamError.fromProvider(status === 429 ? 429 : 502, {
+                    message: "Sandflow request failed.",
+                });
+            await sleep(delay);
+            await limits.request();
+        }
+    }
+    function api<T>(path: string, method: string, data?: unknown) {
+        // Build once so a lost response never causes a second billable generation.
+        return request(
+            base + path,
+            {
+                method,
+                headers: {
+                    Accept: "application/json",
+                    "User-Agent": "Pollinations/1.0 (+https://pollinations.ai)",
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                    ...(method === "POST"
+                        ? { "Idempotency-Key": crypto.randomUUID() }
+                        : {}),
+                },
+                body: JSON.stringify(data),
+            },
+            (response) => response.json<T>(),
+        );
+    }
+    await limits.start(params.image.length ? "upload" : "start", paid);
     try {
         const images: string[] = [];
         for (const url of params.image) {
@@ -135,11 +182,15 @@ export async function callSandflow(
             });
             if (!id || upload?.method !== "PUT") throw invalid();
             await limits.request();
-            await request(upload.url, {
-                method: "PUT",
-                headers: upload.headers,
-                body: bytes.slice().buffer,
-            });
+            await request(
+                upload.url,
+                {
+                    method: "PUT",
+                    headers: upload.headers,
+                    body: bytes.slice().buffer,
+                },
+                async () => {},
+            );
             await limits.request();
             const file = await api<{ status: string }>(
                 `/files/${encodeURIComponent(id)}/complete`,
@@ -149,7 +200,6 @@ export async function callSandflow(
             images.push(id);
         }
         if (images.length) await limits.request("submit");
-        pending = true;
         let job = await api<Job>("/generations", "POST", {
             ...body,
             ...(images.length ? { images } : {}),
@@ -159,13 +209,7 @@ export async function callSandflow(
         while (job.status === "queued" || job.status === "running") {
             await sleep(agent ? 20000 : 8000);
             await limits.request();
-            try {
-                job = await api<Job>(path, "GET");
-            } catch (error) {
-                if (error instanceof UpstreamError && error.status === 429)
-                    continue;
-                throw error;
-            }
+            job = await api<Job>(path, "GET");
         }
         pending = false;
         if (job.status !== "succeeded")
@@ -180,7 +224,7 @@ export async function callSandflow(
         if (!mesh) throw invalid();
         await limits.request();
         const buffer = Buffer.from(
-            await (await request(mesh.url)).arrayBuffer(),
+            await request(mesh.url, {}, (response) => response.arrayBuffer()),
         );
         assertGlb(buffer);
         return {

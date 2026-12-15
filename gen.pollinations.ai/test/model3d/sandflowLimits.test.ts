@@ -40,7 +40,12 @@ it("reserves starts atomically and persists the shared provider cooldown across 
 it("reserves uploads through submission, and releasing twice never refunds starts", () => {
     const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
     const user = "one";
-    const start = { kind: "start", user, ticket: "first" } as const;
+    const start = {
+        kind: "start",
+        paid: false,
+        user,
+        ticket: "first",
+    } as const;
     expect(
         applySandflowLimit(quota, { ...start, kind: "upload" }, 0, true),
     ).toBe(0);
@@ -86,6 +91,7 @@ it("bounds production starts and active jobs across accounts and counts polls ag
     const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
     const start = (i: number) => ({
         kind: "start" as const,
+        paid: true,
         ticket: String(i),
         user: String(i),
     });
@@ -103,4 +109,24 @@ it("bounds production starts and active jobs across accounts and counts polls ag
         expect(applySandflowLimit(quota, poll, 120_000, true)).toBe(0);
     expect(applySandflowLimit(quota, poll, 179_999, true)).toBe(1);
     expect(applySandflowLimit(quota, poll, 180_000, true)).toBe(0);
+});
+
+it("reserves four production starts for paid jobs and never renews a stalled job by polling", () => {
+    const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
+    const start = (i: number, paid: boolean) =>
+        applySandflowLimit(
+            quota,
+            { kind: "start", ticket: String(i), user: String(i), paid },
+            0,
+            true,
+        );
+    for (let i = 0; i < 8; i++) expect(start(i, false)).toBe(0);
+    expect(start(8, false)).toBe(60000);
+    for (let i = 8; i < 12; i++) expect(start(i, true)).toBe(0);
+    expect(start(12, true)).toBe(60000);
+    const poll = { kind: "request", ticket: "8" } as const;
+    expect(applySandflowLimit(quota, poll, SANDFLOW_LEASE_MS - 1, true)).toBe(
+        0,
+    );
+    expect(applySandflowLimit(quota, poll, SANDFLOW_LEASE_MS, true)).toBeNull();
 });

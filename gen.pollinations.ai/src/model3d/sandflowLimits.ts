@@ -3,17 +3,18 @@ import type { CommunityModelRateLimiter } from "../durable-objects/CommunityMode
 import { sleep } from "../image/util.ts";
 
 const MINUTE = 60_000;
-// Renew on every poll. An interrupted worker might have submitted a job.
+// A fixed lease bounds polling even when the provider never recovers.
 export const SANDFLOW_LEASE_MS = 30 * MINUTE;
 
 // Separate namespaces: production + staging + one local runner together
 // reserve 16 starts, 40 active jobs and 100 requests per rolling minute.
-const production = { starts: 12, active: 32, calls: 76 };
-const nonProduction = { starts: 2, active: 4, calls: 12 };
+const production = { starts: 12, freeStarts: 8, active: 32, calls: 76 };
+const nonProduction = { starts: 2, freeStarts: 2, active: 4, calls: 12 };
 
 export type SandflowQuota = {
     jobs: {
         user: string;
+        paid: boolean;
         ticket: string;
         startUntil: number;
         activeUntil: number;
@@ -23,7 +24,7 @@ export type SandflowQuota = {
 };
 
 export type SandflowAction =
-    | { kind: "start" | "upload"; ticket: string; user: string }
+    | { kind: "start" | "upload"; ticket: string; user: string; paid: boolean }
     | { kind: "request" | "submit" | "finish"; ticket: string }
     | { kind: "backoff"; until: number };
 
@@ -62,12 +63,15 @@ export function applySandflowLimit(
     if ("user" in action) {
         const starts = state.jobs.filter((j) => j.startUntil > now);
         const account = starts.filter((j) => j.user === action.user);
+        const free = starts.filter((j) => !j.paid);
         const blocked =
             account.length >= 2
                 ? account
                 : starts.length >= limits.starts
                   ? starts
-                  : [];
+                  : !action.paid && free.length >= limits.freeStarts
+                    ? free
+                    : [];
         if (blocked.length)
             return Math.min(MINUTE, ...blocked.map((j) => j.startUntil - now));
         const active = state.jobs.filter((j) => j.activeUntil > now);
@@ -80,6 +84,7 @@ export function applySandflowLimit(
         state.jobs.push({
             ticket: action.ticket,
             user: action.user,
+            paid: action.paid,
             startUntil:
                 now + (action.kind === "upload" ? SANDFLOW_LEASE_MS : MINUTE),
             activeUntil: now + SANDFLOW_LEASE_MS,
@@ -87,7 +92,6 @@ export function applySandflowLimit(
     } else {
         if (!job || job.activeUntil <= now) return null;
         if (action.kind === "submit") job.startUntil = now + MINUTE;
-        job.activeUntil = now + SANDFLOW_LEASE_MS;
     }
     state.calls.push(now);
     return 0;
@@ -106,9 +110,11 @@ export function createSandflowLimits(
         namespace.idFromName("provider:sandflow"),
     ) as DurableObjectStub<CommunityModelRateLimiter>;
     const ticket = crypto.randomUUID();
+    const deadline = Date.now() + SANDFLOW_LEASE_MS;
     return {
-        async start(kind: "upload" | "start" = "start") {
-            const wait = await stub.sandflow({ kind, ticket, user });
+        deadline,
+        async start(kind: "upload" | "start" = "start", paid = false) {
+            const wait = await stub.sandflow({ kind, ticket, user, paid });
             if (!wait) return;
             onRetryAfter?.(Math.ceil(wait / 1000));
             throw new UpstreamError(429, {
@@ -121,7 +127,7 @@ export function createSandflowLimits(
             // Jobs already submitted can be billed even if polling stops.
             for (;;) {
                 const wait = await stub.sandflow({ kind, ticket });
-                if (wait === null)
+                if (wait === null || Date.now() + wait >= deadline)
                     throw new UpstreamError(503, {
                         message: "Sandflow job reservation expired.",
                     });

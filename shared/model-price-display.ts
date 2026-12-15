@@ -13,7 +13,12 @@ export function hasFreePricing(
     model: Partial<
         Pick<
             ModelInfo,
-            "agent" | "pricing" | "pricing_variants" | "pricing_adjustments"
+            | "category"
+            | "flat_rate"
+            | "agent"
+            | "pricing"
+            | "pricing_variants"
+            | "pricing_adjustments"
         >
     >,
 ): boolean {
@@ -21,6 +26,8 @@ export function hasFreePricing(
         Object.values(rates).some((value) => Number(value) > 0);
     return (
         !model.agent &&
+        // Metered 3D models report their charge after generation.
+        !(model.category === "3d" && model.flat_rate === false) &&
         model.pricing !== undefined &&
         !hasRate(model.pricing) &&
         !model.pricing_variants?.some(({ pricing }) => hasRate(pricing)) &&

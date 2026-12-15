@@ -1606,21 +1606,20 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "deepseek/deepseek-v4.1-flash-1214": {
-        supportedParameters: CHAT_PARAMETERS.openRouterDeepseekV41Flash1214,
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
         aliases: [],
-        provider: "openrouter",
+        provider: "fireworks",
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-12-14").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 1,
+        perUserRpm: 60,
+        // Fireworks standard serverless rates (2026-12-15).
         cost: {
-            // OpenRouter Cloudflare list rates (2026-12-14), the rate shown
-            // on the model page. Includes the 5.5% credit-purchase fee.
-            // Pinned off the DeepSeek endpoint, whose weekday peak is higher.
-            promptTextTokens: perMillion(0.075) * 1.055,
-            promptCachedTokens: perMillion(0.003) * 1.055,
-            completionTextTokens: perMillion(0.3) * 1.055,
+            promptTextTokens: perMillion(0.15),
+            promptCachedTokens: perMillion(0.003),
+            completionTextTokens: perMillion(0.6),
         },
         title: "DeepSeek V4.1 Flash 1214",
         description:

@@ -1459,18 +1459,30 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("pins DeepSeek V4.1 Flash 1214 to Cloudflare on OpenRouter without fallback", () => {
-        const result = resolveModelConfig(messages, {
+    it("routes DeepSeek V4.1 Flash 1214 to Fireworks with a Cloudflare-pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
             model: "deepseek/deepseek-v4.1-flash-1214",
+        });
+        const fallback = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4.1-flash-1214:openrouter",
         });
 
-        expect(result.options.model).toBe("deepseek/deepseek-v4.1-flash-1214");
-        expect(result.options.modelConfig).toMatchObject({
+        expect(primary.options.model).toBe(
+            "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+        );
+        expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+        });
+        expect(primary.options.provider).toBeUndefined();
+        expect(fallback.options.model).toBe(
+            "deepseek/deepseek-v4.1-flash-1214",
+        );
+        expect(fallback.options.modelConfig).toMatchObject({
             provider: "openrouter",
-            model: "deepseek/deepseek-v4.1-flash-1214",
             directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
         });
-        expect(result.options.provider).toEqual({
+        expect(fallback.options.provider).toEqual({
             only: ["cloudflare"],
             allow_fallbacks: false,
         });

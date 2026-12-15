@@ -17,6 +17,16 @@ const STATUS_URL =
 const RESULT_URL = "https://queue.fal.run/fal-ai/kling-video/requests/test";
 const VIDEO_URL = "https://fal.media/kling-test.mp4";
 const VIDEO_BYTES = new Uint8Array([0, 0, 0, 20, 102, 116, 121, 112]);
+const PRICING_API = "https://api.fal.ai/v1/models/pricing";
+// fal's published unit price per endpoint id, as the pricing API serves it.
+// These are the fal-direct legs' live prices the settlement must read.
+type Pricing = Record<string, number>;
+const DEFAULT_PRICING: Pricing = {
+    "fal-ai/kling-video/v3/standard/text-to-video": 0.14,
+    "fal-ai/kling-video/v3/standard/image-to-video": 0.14,
+    "fal-ai/kling-video/v4/flash/text-to-video": 0.094,
+    "fal-ai/kling-video/v4/flash/image-to-video": 0.094,
+};
 
 const baseParams: ImageParams = {
     model: "kwaivgi/kling-v3.0-std",
@@ -43,6 +53,7 @@ function mockKlingFetch(
     status: "COMPLETED" | "FAILED" = "COMPLETED",
     billableUnits: string | null = "1.8",
     statusFailures = 0,
+    pricing: Pricing = DEFAULT_PRICING,
 ) {
     return vi
         .spyOn(globalThis, "fetch")
@@ -57,6 +68,22 @@ function mockKlingFetch(
                       >)
                     : undefined,
             });
+            if (href.startsWith(PRICING_API)) {
+                const endpointId =
+                    new URL(href).searchParams.get("endpoint_id") ?? "";
+                const unitPrice = pricing[endpointId];
+                if (unitPrice === undefined)
+                    return new Response("unknown endpoint", { status: 404 });
+                return Response.json({
+                    prices: [
+                        {
+                            endpoint_id: endpointId,
+                            unit_price: unitPrice,
+                            currency: "USD",
+                        },
+                    ],
+                });
+            }
             if (
                 href === TEXT_ENDPOINT ||
                 href === IMAGE_ENDPOINT ||
@@ -121,7 +148,8 @@ describe("callKlingVideoAPI", () => {
             duration: 3,
         });
 
-        expect(requests[0]).toMatchObject({
+        const submission = requests.find((r) => r.url === TEXT_ENDPOINT);
+        expect(submission).toMatchObject({
             url: TEXT_ENDPOINT,
             body: {
                 prompt: "a slow dolly shot",
@@ -154,11 +182,15 @@ describe("callKlingVideoAPI", () => {
             "kwaivgi/kling-v4.0-flash",
         );
 
-        expect(requests[0].url).toBe(FLASH_TEXT_ENDPOINT);
-        expect(requests[0].body).toEqual({
-            prompt: "a drone flyover of misty mountains",
-            duration: 5,
-            aspect_ratio: "21:9",
+        expect(
+            requests.find((r) => r.url === FLASH_TEXT_ENDPOINT),
+        ).toMatchObject({
+            url: FLASH_TEXT_ENDPOINT,
+            body: {
+                prompt: "a drone flyover of misty mountains",
+                duration: 5,
+                aspect_ratio: "21:9",
+            },
         });
         expect(result.durationSeconds).toBe(5);
         expect(result.trackingData).toEqual({
@@ -186,11 +218,15 @@ describe("callKlingVideoAPI", () => {
             "kwaivgi/kling-v4.0-flash",
         );
 
-        expect(requests[0].url).toBe(FLASH_IMAGE_ENDPOINT);
-        expect(requests[0].body).toEqual({
-            prompt: "bring this portrait to life",
-            start_image_url: "https://example.com/first.png",
-            duration: 4,
+        expect(
+            requests.find((r) => r.url === FLASH_IMAGE_ENDPOINT),
+        ).toMatchObject({
+            url: FLASH_IMAGE_ENDPOINT,
+            body: {
+                prompt: "bring this portrait to life",
+                start_image_url: "https://example.com/first.png",
+                duration: 4,
+            },
         });
         expect(result.durationSeconds).toBe(4);
         expect(result.trackingData).toEqual({
@@ -289,7 +325,8 @@ describe("callKlingVideoAPI", () => {
             dimensionsExplicit: false,
             aspectRatio: "16:9",
         });
-        expect(requests[0].body?.aspect_ratio).toBe("16:9");
+        const submission = requests.find((r) => r.url === TEXT_ENDPOINT);
+        expect(submission?.body?.aspect_ratio).toBe("16:9");
     });
 
     it("rejects unsupported explicit text aspect ratios before submission", async () => {
@@ -313,7 +350,9 @@ describe("callKlingVideoAPI", () => {
             duration: 3,
         });
 
-        expect(requests[0].body).toMatchObject({
+        expect(
+            requests.find((r) => r.url === TEXT_ENDPOINT)?.body,
+        ).toMatchObject({
             duration: "3",
             generate_audio: true,
         });
@@ -335,14 +374,16 @@ describe("callKlingVideoAPI", () => {
             ],
         });
 
-        expect(requests[0]).toMatchObject({
+        expect(requests.find((r) => r.url === IMAGE_ENDPOINT)).toMatchObject({
             url: IMAGE_ENDPOINT,
             body: {
                 start_image_url: "https://example.com/start.png",
                 end_image_url: "https://example.com/end.png",
             },
         });
-        expect(requests[0].body?.aspect_ratio).toBeUndefined();
+        expect(
+            requests.find((r) => r.url === IMAGE_ENDPOINT)?.body?.aspect_ratio,
+        ).toBeUndefined();
     });
 
     it("routes image-to-video with only a start frame", async () => {
@@ -354,11 +395,12 @@ describe("callKlingVideoAPI", () => {
             image: ["https://example.com/start.png"],
         });
 
-        expect(requests[0].url).toBe(IMAGE_ENDPOINT);
-        expect(requests[0].body).toMatchObject({
+        const submission = requests.find((r) => r.url === IMAGE_ENDPOINT);
+        expect(submission?.url).toBe(IMAGE_ENDPOINT);
+        expect(submission?.body).toMatchObject({
             start_image_url: "https://example.com/start.png",
         });
-        expect(requests[0].body?.end_image_url).toBeUndefined();
+        expect(submission?.body?.end_image_url).toBeUndefined();
     });
 
     it("uses billable units even when they differ from the requested duration", async () => {
@@ -397,5 +439,61 @@ describe("callKlingVideoAPI", () => {
         await expect(
             callKlingVideoAPI("will fail", baseParams),
         ).rejects.toMatchObject({ status: 502 });
+    });
+
+    it("bills fal's live unit price instead of the pinned constant when fal reprices", async () => {
+        const requests: ProviderRequest[] = [];
+        mockKlingFetch(requests, "COMPLETED", "2", 0, {
+            ...DEFAULT_PRICING,
+            // fal raises the standard text-to-video unit price from $0.14.
+            "fal-ai/kling-video/v3/standard/text-to-video": 0.3,
+        });
+
+        const result = await callKlingVideoAPI("scene", baseParams);
+
+        // 2 units at fal's live $0.30 = $0.60; the caller's rate is
+        // $0.084/s, so the billed seconds are 0.6 / 0.084 = 7.142857143.
+        expect(result.trackingData?.usage?.completionVideoSeconds).toBeCloseTo(
+            7.142857143,
+            8,
+        );
+    });
+
+    it("reads the unit price before the paid submission", async () => {
+        const requests: ProviderRequest[] = [];
+        mockKlingFetch(requests);
+
+        await callKlingVideoAPI("scene", baseParams);
+
+        const pricingIndex = requests.findIndex((r) =>
+            r.url.startsWith(PRICING_API),
+        );
+        const submissionIndex = requests.findIndex(
+            (r) => r.url === TEXT_ENDPOINT,
+        );
+        expect(pricingIndex).toBeGreaterThanOrEqual(0);
+        expect(submissionIndex).toBeGreaterThan(pricingIndex);
+    });
+
+    it("fails closed when fal pricing cannot be read, before any paid submission", async () => {
+        const requests: ProviderRequest[] = [];
+        mockKlingFetch(requests, "COMPLETED", "1.8", 0, {});
+
+        await expect(
+            callKlingVideoAPI("scene", baseParams),
+        ).rejects.toMatchObject({
+            status: 502,
+        });
+
+        // A pricing failure must cost nothing: no queue submission, no
+        // status poll, no result read, no video download.
+        expect(
+            requests.filter((r) => r.url.startsWith(PRICING_API)),
+        ).toHaveLength(1);
+        expect(
+            requests.filter(
+                (r) => r.url !== undefined && !r.url.startsWith(PRICING_API),
+            ),
+        ).toHaveLength(0);
     });
 });

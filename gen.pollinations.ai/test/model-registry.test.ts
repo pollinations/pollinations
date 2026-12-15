@@ -707,4 +707,10 @@ it("bills split-out cached, cache-write and image tokens at the text input rate 
     expect(rated.promptCachedTokens).toBe(0);
     expect(rated.promptCacheWriteTokens).toBeCloseTo(400 * 3e-6, 15);
     expect(rated.promptImageTokens).toBeCloseTo(300 * 5e-6, 15);
+    expect(
+        priceToEventParams({
+            promptTextTokens: textRate,
+            promptCachedTokens: 0,
+        }).tokenPricePromptCached,
+    ).toBe(0);
 });

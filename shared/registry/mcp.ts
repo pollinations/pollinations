@@ -53,6 +53,8 @@ type McpServerDefinitionBase = {
     /** Forward the caller key only when this server calls Gen on their behalf. */
     forwardAuthorization?: true;
     binding: McpBindingName;
+    /** Abort the gateway call to this server after this many milliseconds. */
+    requestTimeoutMs?: number;
     pricing: McpPricingDefinition;
     userScoped?: boolean;
     /** Agents run code their author wrote, so their run tokens are refused. */
@@ -121,6 +123,10 @@ export type McpServerDefinition = McpServerDefinitionBase &
           }
     );
 
+export const FFMPEG_MCP_MAX_RUN_MS = 110_000;
+// The FFmpeg Worker reports its own deadline as a billed 504; leave it time to
+// destroy the container and return the usage receipt before Gen gives up.
+export const FFMPEG_MCP_REQUEST_TIMEOUT_MS = FFMPEG_MCP_MAX_RUN_MS + 10_000;
 export const FFMPEG_MCP_PRICE_PER_SECOND =
     0.25 * 0.00002 + 1 * 0.0000025 + 4 * 0.00000007;
 
@@ -238,6 +244,7 @@ export const MCP_SERVERS = [
         catalogDescription:
             "Trim, convert, resize, and remix audio or video. Inspect duration, dimensions, codecs, and streams.",
         binding: "FFMPEG_MCP",
+        requestTimeoutMs: FFMPEG_MCP_REQUEST_TIMEOUT_MS,
         priceMultiplier: 1,
         costFromReceipt: true,
         billing: "usage_receipt",

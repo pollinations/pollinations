@@ -46,6 +46,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
+import { fetchMcpBinding } from "../utils/mcp-timeout.ts";
 import {
     releaseFunds,
     settleAfterDisconnect,
@@ -84,7 +85,7 @@ function requestForMcp(
         headers.delete(header);
     }
     const url = new URL(request.url);
-    url.protocol = "https:";
+    url.protocol = "https";
     url.host = "mcp.internal";
     url.pathname = "/";
     url.searchParams.delete("key");
@@ -381,8 +382,11 @@ export const mcpRoutes = new Hono<Env>()
                 c.var.auth.apiKey,
                 c.var.auth.agentRun?.agentModelId,
             );
-            const response = await binding.fetch(
+            const response = await fetchMcpBinding(
+                binding,
                 requestForMcp(c.req.raw, server, user, mcpUser),
+                server.requestTimeoutMs,
+                server.name,
             );
             if (server.billing === "usage_receipt") {
                 // A receipt Gen can't bill is the server's bug: fail the call

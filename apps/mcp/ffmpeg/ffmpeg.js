@@ -1,6 +1,9 @@
-import { FFMPEG_MCP_PRICE_PER_SECOND } from "../../../shared/registry/mcp.ts";
+import {
+    FFMPEG_MCP_MAX_RUN_MS,
+    FFMPEG_MCP_PRICE_PER_SECOND,
+} from "../../../shared/registry/mcp.ts";
 
-export const FFMPEG_MAX_RUN_MS = 110_000;
+export const FFMPEG_MAX_RUN_MS = FFMPEG_MCP_MAX_RUN_MS;
 export const FFMPEG_MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 
 export const FFMPEG_COST_PER_SECOND = FFMPEG_MCP_PRICE_PER_SECOND;

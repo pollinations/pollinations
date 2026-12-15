@@ -1104,10 +1104,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                 "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
             serviceTier: "default",
         }),
-    "claude-opus-4.7-openrouter-vertex": createPinnedOpenRouterConfig(
-        "anthropic/claude-opus-4.7",
-        "google-vertex/global",
-    ),
     "llama-scout-deepinfra-priority": () =>
         createDeepInfraModelConfig({
             model: "meta-llama/Llama-4-Scout-17B-16E-Instruct",
@@ -1130,10 +1126,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
-    "claude-fast-openrouter-vertex": createPinnedOpenRouterConfig(
-        "anthropic/claude-haiku-4.5",
-        "google-vertex/global",
-    ),
     "claude-opus-5.5-fast-vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "anthropic/claude-opus-5.5-fast",
@@ -1394,12 +1386,22 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "global.anthropic.claude-sonnet-5",
             defaultOptions: { max_tokens: 64000 },
         }),
-    "claude-opus-4-6": () =>
+    "anthropic/claude-opus-4.6": () =>
+        createAnthropicConfig({
+            model: "claude-opus-4-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-4.6:aws": () =>
         createBedrockNativeConfig({
             model: "global.anthropic.claude-opus-4-6-v1",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "claude-opus-4-7": () =>
+    "anthropic/claude-opus-4.7": () =>
+        createAnthropicConfig({
+            model: "claude-opus-4-7",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-4.7:aws": () =>
         createBedrockNativeConfig({
             model: "global.anthropic.claude-opus-4-7",
             defaultOptions: { max_tokens: 128000 },
@@ -1439,7 +1441,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "global.anthropic.claude-fable-5-1",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "claude-haiku-4-5": () =>
+    "anthropic/claude-haiku-4.5": () =>
+        createAnthropicConfig({
+            model: "claude-haiku-4-5-20251001",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "anthropic/claude-haiku-4.5:aws": () =>
         createBedrockNativeConfig({
             model: "global.anthropic.claude-haiku-4-5-20251001-v1:0",
             defaultOptions: { max_tokens: 64000 },

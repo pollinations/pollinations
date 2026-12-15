@@ -81,6 +81,13 @@ export const keyLimits = (opts: {
         if (!Number.isInteger(expiresIn) || expiresIn < 1) {
             fail("--expires-in must be a whole number of seconds above 0");
         }
+        if (
+            !Number.isFinite(
+                new Date(Date.now() + expiresIn * 1000).getTime(),
+            )
+        ) {
+            fail("--expires-in is outside the supported date range");
+        }
         limits.expiresIn = expiresIn;
     }
     if (opts.models !== undefined) limits.allowedModels = opts.models || [];

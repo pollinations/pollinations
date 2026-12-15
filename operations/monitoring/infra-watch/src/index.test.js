@@ -13,7 +13,7 @@ import {
 import { DAILY_LIMIT } from "./investigate.js";
 import {
     PURCHASED_SQL,
-    releaseDomainSql,
+    releasePage,
     restrictDomain,
     restrictionCandidatesSql,
     restrictionSql,
@@ -878,12 +878,23 @@ it("restricts domain accounts once, preserves approvals and purchases, and leave
     // A maintainer's release clears existing accounts explicitly. KV only
     // controls detection, so later scans cannot undo an account-level decision.
     await env.SETUP_HOLDS.put("release:cohort.test", "released");
-    await env.DB.prepare(releaseDomainSql("cohort.test")).run();
+    expect(
+        await releasePage(env.DB, "cohort.test", {
+            since: SINCE,
+            rowid: 0,
+            until: SINCE + 120,
+        }),
+    ).toBeNull();
     expect(
         await env.DB.prepare(
             "SELECT count(*) AS n FROM user WHERE quest_pollen_restricted = 1",
         ).first("n"),
     ).toBe(0);
+    expect(
+        await env.DB.prepare(
+            "SELECT count(*) AS n FROM user WHERE quest_pollen_restricted IS NULL AND id IN ('before-start','unrelated')",
+        ).first("n"),
+    ).toBe(2);
     expect(() =>
         restrictionCandidatesSql("cohort.test'; DROP TABLE user", SINCE),
     ).toThrow("Invalid signup domain");
@@ -1046,6 +1057,58 @@ it("posts signup cards during D1 failures and retries persisted work after the b
     expect(await stored(stub, "quest-sweeps")).toEqual({});
 });
 
+it("alerts on three consecutive release failures and resumes across a restart and tied timestamps", async () => {
+    const stub = watch();
+    world.rows = OK;
+    const since = SINCE + 86400;
+    world.signups = [{ domain: "batch.test", accounts: 31, since }];
+    await stub.check();
+    await env.DB.prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 501)
+         INSERT INTO user (id, name, email, created_at, updated_at, quest_pollen_restricted)
+         SELECT 'id'||i, 'name', i||'@batch.test', ${since}, 1, 1 FROM n`,
+    ).run();
+    const remaining = () =>
+        env.DB.prepare(
+            "SELECT count(*) AS n FROM user WHERE quest_pollen_restricted = 1 AND email LIKE '%@batch.test'",
+        ).first("n");
+    world.signups = [];
+    await env.SETUP_HOLDS.put("release:batch.test", "released");
+    await stub.check();
+    const later = Date.now() + 3 * MINUTE;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    await env.DB.prepare(
+        "CREATE TRIGGER pause_release BEFORE UPDATE ON user WHEN OLD.email LIKE '%@batch.test' BEGIN SELECT RAISE(ABORT, 'private-account-detail'); END",
+    ).run();
+    try {
+        await checks(stub, 2);
+        expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+        await evictDurableObject(stub);
+        await stub.check();
+        expect(await remaining()).toBe(501);
+        const alert = edits("m1").at(-1).text;
+        expect(alert).toContain("RELEASE NEEDS REVIEW");
+        expect(alert).toContain("D1 constraint failed");
+        expect(alert).toContain("Retrying automatically");
+        expect(alert).not.toContain("private-account-detail");
+    } finally {
+        await env.DB.prepare("DROP TRIGGER pause_release").run();
+    }
+    await stub.check();
+    expect(await remaining()).toBe(1);
+    expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+    const { info } = (await stored(stub, "state")).open["signup:batch.test"];
+    expect(info.release.failures).toBeUndefined();
+    expect(info.release.reason).toBeUndefined();
+    await evictDurableObject(stub);
+    await stub.check();
+    expect(await remaining()).toBe(0);
+    await env.DB.prepare(
+        "DELETE FROM user WHERE email LIKE '%@batch.test'",
+    ).run();
+    expect(edits("m1").at(-1).text).toContain("DOMAIN HOLD RELEASED");
+});
+
 it("cancels released-domain sweeps without overwriting account decisions", async () => {
     const stub = watch();
     world.rows = OK;
@@ -1053,28 +1116,33 @@ it("cancels released-domain sweeps without overwriting account decisions", async
         { domain: "released.test", accounts: 31, since: 1_793_404_800 },
     ];
     await env.DB.prepare(
-        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1, 1)",
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404800, 1)",
     ).run();
     await stub.check();
+    await env.SETUP_HOLDS.put("release:released.test", "unapproved");
+    await stub.check();
+    expect(edits("m1").at(-1).text).toContain("Check release marker");
     await env.SETUP_HOLDS.put("release:released.test", "released");
-    await env.DB.prepare(releaseDomainSql("released.test")).run();
+    world.signups[0].since += 3600;
+    await stub.check();
+    expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+    const restricted = () =>
+        env.DB.prepare(
+            "SELECT quest_pollen_restricted FROM user WHERE id = 'released'",
+        ).first("quest_pollen_restricted");
+    expect(await restricted()).toBe(1);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * MINUTE);
+    await stub.check();
+    expect(await restricted()).toBe(0);
+    expect(edits("m1").at(-1).text).toContain("released by a maintainer");
+
     // A subsequent maintainer restriction is independent of the domain release.
     await env.DB.prepare(
         "UPDATE user SET quest_pollen_restricted = 1 WHERE id = 'released'",
     ).run();
-    await runInDurableObject(stub, async (_, state) => {
-        const pending = await state.storage.get("quest-sweeps");
-        pending["released.test"].dueAt = 0;
-        await state.storage.put("quest-sweeps", pending);
-    });
     await stub.check();
     expect(await stored(stub, "quest-sweeps")).toEqual({});
-    expect(
-        await env.DB.prepare(
-            "SELECT quest_pollen_restricted FROM user WHERE id = 'released'",
-        ).first("quest_pollen_restricted"),
-    ).toBe(1);
-    expect(edits("m1").at(-1).text).toContain("released by a maintainer");
+    expect(await restricted()).toBe(1);
     expect(
         (await stored(stub, "state")).open["signup:released.test"],
     ).toBeUndefined();
@@ -1084,6 +1152,26 @@ it("cancels released-domain sweeps without overwriting account decisions", async
     ];
     await stub.check();
     expect(await stored(stub, "quest-sweeps")).toEqual({});
+});
+
+it("requires review when an old incident has lost its original start", async () => {
+    const stub = watch();
+    world.rows = OK;
+    world.signups = [{ ...BURST[0], domain: "legacy.test" }];
+    await stub.check();
+    await runInDurableObject(stub, async (_, state) => {
+        const saved = await state.storage.get("state");
+        delete saved.open["signup:legacy.test"].start;
+        await state.storage.put("state", saved);
+    });
+    await env.SETUP_HOLDS.put("release:legacy.test", "released");
+    await stub.check();
+    expect(edits("m1").at(-1).text).toContain(
+        "Check release marker and hold start",
+    );
+    expect(
+        (await stored(stub, "state")).open["signup:legacy.test"].info.release,
+    ).toBeUndefined();
 });
 
 it("keeps a sign-up card open while sign-ups can't be read", async () => {
@@ -1107,6 +1195,8 @@ it("keeps a sign-up card open while sign-ups can't be read", async () => {
     expect(card.at(-1).text).toContain("31 in last reported burst");
     expect(card.at(-1).text).toContain("Domain hold active");
     await env.SETUP_HOLDS.put("release:held-after-burst.test", "released");
+    await stub.check();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * MINUTE);
     await stub.check();
     await settle(stub);
     expect(edits("m1").at(-1).text).toContain("DOMAIN HOLD RELEASED");

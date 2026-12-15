@@ -177,3 +177,25 @@ test("requires an API key before calling the API", async (t) => {
     }
     assert.equal(calls.length, 0);
 });
+
+test("getUsage preserves the stable history pagination cursor", async (t) => {
+    const { z } = await import("zod");
+    const schema = z.object(tools.getUsage.shape);
+    const calls = mockFetch(t, () => Response.json({ usage: [], count: 0 }));
+    const cursor = {
+        before: "2026-12-01 12:34:56",
+        before_event_id: "evt-123",
+    };
+    await tools.getUsage.handler(schema.parse(cursor), CONTEXT);
+    await tools.getUsage.handler(
+        schema.parse({ ...cursor, daily: true }),
+        CONTEXT,
+    );
+    assert.equal(calls[0].url.searchParams.get("before"), cursor.before);
+    assert.equal(
+        calls[0].url.searchParams.get("before_event_id"),
+        cursor.before_event_id,
+    );
+    assert.equal(calls[1].url.searchParams.has("before"), false);
+    assert.equal(calls[1].url.searchParams.has("before_event_id"), false);
+});

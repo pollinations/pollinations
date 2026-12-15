@@ -61,6 +61,7 @@ export async function generate3dResponse(
                 const result = await createAndReturnModel3d(
                     originalPrompt,
                     params,
+                    c,
                 );
                 assertNonEmptyMedia(result);
                 return new Response(bufferToUint8Array(result.buffer), {

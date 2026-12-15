@@ -6048,6 +6048,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0,
     },
   },
+  "sandflow/dust-v1-9b": {
+    "cost": {
+      "completionImageTokens": 0,
+    },
+    "price": {
+      "completionImageTokens": 0,
+    },
+  },
+  "sandflow/sand3d-instant-v1": {
+    "cost": {
+      "completionImageTokens": 0,
+    },
+    "price": {
+      "completionImageTokens": 0,
+    },
+  },
+  "sandflow/sand3d-instant-v1:paid": {
+    "cost": {},
+    "price": {},
+  },
+  "sandflow/sand3d-object-v1": {
+    "cost": {},
+    "price": {},
+  },
   "sesame/csm-1b": {
     "cost": {
       "completionAudioTokens": 0.000007,

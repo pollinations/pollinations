@@ -1351,7 +1351,7 @@ export interface ModelInfo {
     required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
-    /** The only `aspectRatio` values the model accepts. Omission means unspecified. */
+    /** Selectable `aspectRatio` values. An empty list means source-controlled. Omission means unspecified. Other inputs may be mapped to these shapes. */
     aspect_ratios?: string[];
     /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
     sizes?: string[];
@@ -1360,8 +1360,22 @@ export interface ModelInfo {
     default_duration?: number;
     allowed_durations?: number[];
     duration_step?: number;
+    /** For video, limits reference_images only. Read start_frame and end_frame in video_capabilities for keyframes. */
     max_reference_images?: number;
+    /** With keyframes, "all" excludes all references and "images" excludes only reference_images. */
+    frame_conflicts?: "all" | "images";
     max_reference_videos?: number;
+    max_reference_audios?: number;
+    /** Verified provider limits on input audio. Omission means unspecified. */
+    audio_input_constraints?: {
+        min_seconds?: number;
+        max_seconds?: number;
+        max_total_seconds?: number;
+        /** Reference audio must come with a reference image or video. */
+        requires_reference_visual?: boolean;
+    };
+    /** Omission means unspecified. An empty array means neither is accepted. */
+    transcription_options?: ("language" | "prompt")[];
     capabilities?: ModelCapability[];
     tools?: boolean;
     vision?: boolean;

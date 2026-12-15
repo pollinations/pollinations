@@ -43,11 +43,13 @@ SQL >
         -- totals, under one route that doesn't name it. Qualified for the
         -- same reason as `events.fallback_used` below.
         if(events.private_route, 'private', events.model_used) as model_used,
-        -- Read through an aggregate rather than as a plain key: provider is a
-        -- grouping key only at the route grain, so selecting it directly would
-        -- leave every rollup row blank — and consumers read it to tell a
-        -- community model from an official one.
-        topK(1)(model_provider_used)[1] as provider,
+        -- Preserve the rollup provider used for community classification;
+        -- only mask provider identity on private execution routes.
+        if(
+            GROUPING(model_used) = 1,
+            topK(1)(model_provider_used)[1],
+            topK(1)(if(events.private_route, 'private', events.model_provider_used))[1]
+        ) as provider,
         -- 1 on the model total, 0 on a single route. From GROUPING rather than
         -- an empty-string test, so it stays correct whatever model_used holds.
         GROUPING(model_used) as is_rollup,

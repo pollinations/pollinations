@@ -146,8 +146,22 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     ).toMatchObject({ aliases: [] });
 });
 
+// The Legacy Text API is switched off: even its owner's key is refused.
+test("the switched-off Classic text model refuses its owner", async () => {
+    const { ownerUserId } = getRegistryModelDefinition(
+        "openai/gpt-6-luna:classic",
+    );
+    await expect(
+        resolveModelDefinition(
+            "openai/gpt-6-luna:classic",
+            "generate.text",
+            env,
+            ownerUserId,
+        ),
+    ).rejects.toThrow("Invalid model or alias");
+});
+
 test.for([
-    ["openai/gpt-6-luna:classic", "openai/gpt-6-luna:classic", "text"],
     // The Classic image API asks for DreamShaper by this alias
     ["lykon/dreamshaper-8-lcm", "sana", "image"],
 ] as const)(

@@ -1,5 +1,7 @@
 ## Quick Start
 
+Call image, text and audio models with the OpenAI SDK or a plain URL, using an API key from enter.pollinations.ai.
+
 ### Text (Python, OpenAI SDK)
 
 ```python

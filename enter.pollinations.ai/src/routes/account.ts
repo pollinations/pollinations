@@ -16,7 +16,11 @@ import {
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { isPrepaidKey, parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import {
+    isPrepaidKey,
+    parseMetadata,
+    signInApp,
+} from "@shared/auth/api-key-metadata.ts";
 import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
@@ -2177,6 +2181,7 @@ export const accountRoutes = new Hono<Env>()
                     (c.var.auth.apiKey?.metadata?.originAppKeyId as
                         | string
                         | undefined),
+                signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.
                 if (callerKey && budgetTaken) {

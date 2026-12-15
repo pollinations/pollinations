@@ -49,39 +49,35 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
 - Preserve read state. Verify sender, recipients, thread and both bodies after
   saving a draft and after sending.
 
-## Footer delivery
+## Signatures
 
-Workspace owns the shared logo. The skill writes the first name above quoted
-history. Never insert a second logo, brand link or team sign-off into the
-outgoing body. Ignore signatures inside earlier quoted messages.
-
-- Gmail API sends use the submitted body. In the web composer, inspect the
-  draft after selecting From. New mail and replies may have different defaults.
-  Reuse one sign-off and avoid duplicating a prefilled signature.
-- Check **Gmail → Compliance → Append footer** for the sender's organizational
-  unit, inherited rules and recipient scope. Check Myceli separately from
-  Pollinations. On 15 December 2026 both workspaces had the root rule
-  `Pollinations signature — shared wordmark` enabled for outbound and
-  internal mail. The Pollinations pilot was disabled. Verify current coverage
-  from settings or a delivered copy. Another operator's settings or a Sent
-  copy alone cannot establish delivery.
-- In the review page, show the confirmed footer separately, in its actual
-  position. Google can append it after quoted history. If coverage is unknown
-  or missing, keep the first name and flag the gap in the preview.
-
-### Workspace rollout
-
-The [bee artwork](../assets/signature.png) is for Workspace setup and preview
-only. It uses the Polli bee and Pollinations lettering without the domain
-suffix. [Pinned PNG](https://raw.githubusercontent.com/pollinations/pollinations/2fde6b6c6a9059910f6baee94ed71079c88724ba/.claude/skills/pollinations-support-triage/assets/signature.png)
-for a 138 × 32 display, linked to https://pollinations.ai with alt text
-`Pollinations` where supported.
-
-With separate admin approval, update the existing branding rule in place.
-Check for competing rules and preserve unrelated compliance text. Test
-authorized deliveries from each sender using new mail and replies. Check
-the recipient's HTML and plain text for duplicate names, logos and links.
-See [Google's footer documentation](https://knowledge.workspace.google.com/admin/gmail/advanced/add-a-standard-footer-to-outgoing-emails).
+- **Reply or forward:** Use [email.html](../assets/email.html). End both
+  formats with the operator's first name alone. Keep it above quoted history.
+  Leave previous messages intact. Do not repeat their logos.
+- **New conversation:** Replace the reply sign-off with
+  [new-message.html](../assets/new-message.html). Use the operator's name.
+  Include the linked bee and wordmark once, without the old outline. Apply
+  `mix-blend-mode:difference` only to the white lettering. Keep the plain
+  alternative readable with the same closing, name and Pollinations URL.
+- **Sending HTML:** Resolve the two local image paths before sending. With
+  connected Gmail, use inline PNGs in a `multipart/related` HTML part with
+  matching `cid:` references. Use the local PNGs in the preview. For Gmail
+  API senders without inline attachments, use verified public HTTPS URLs
+  for those same assets. Never send local paths or unresolved placeholders.
+- **Gmail web:** Check the selected From address and reuse any correct
+  prefilled signature. For setup, open [Gmail signatures](../assets/gmail-signatures.html)
+  locally in a browser and copy both versions. Gmail strips the blend mode
+  from saved signatures, so this version draws the letters in the current
+  text color. In Settings → General → Signature, assign the B1
+  signature to new emails and the first name to replies/forwards for each
+  sender. Enable insertion before quoted text. API sends supply their own
+  signature in the message body.
+- **Delivery check:** Google Workspace's Append footer applies to replies too.
+  Keep shared branding rules off in both organizations. Preserve unrelated
+  compliance rules. If branding is still appended, flag it before sending.
+  Check authorized deliveries in a different inbox, since a self-send or Sent
+  copy can omit the Workspace footer. Verify one logo on new mail and none
+  in the new portion of replies. Test lettering on light and dark backgrounds.
 
 ## Production evidence
 

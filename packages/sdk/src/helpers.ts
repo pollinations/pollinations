@@ -52,6 +52,7 @@ import type {
     Message,
     ModelInfo,
     ModelKind,
+    ModelListOptions,
     ResponsesEvent,
     ResponsesOptions,
     ResponsesResult,
@@ -391,8 +392,11 @@ export async function generateAudio(
 /**
  * Get available models, or only one kind of them
  */
-export async function getModels(kind?: ModelKind): Promise<ModelInfo[]> {
-    return getClient().models(kind);
+export async function getModels(
+    kind?: ModelKind,
+    options?: ModelListOptions,
+): Promise<ModelInfo[]> {
+    return getClient().models(kind, options);
 }
 
 // ============================================================================

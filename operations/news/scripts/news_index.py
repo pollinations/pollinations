@@ -42,6 +42,11 @@ IGNORED = {"health", "pending_change", "name", "title", "description", "publishe
            "brand_url", "brand_icon_url", "added_date", "community", "agent"}
 
 
+def card_features(model):
+    """Enter shows general and video capabilities together in its Features row."""
+    return sorted(set(model.get("capabilities") or []) | set(model.get("video_capabilities") or []))
+
+
 def model_changes(before, after, prefix):
     old = {m["name"]: m for m in before if not m.get("community")}
     new = {m["name"]: m for m in after if not m.get("community")}
@@ -63,6 +68,10 @@ def model_changes(before, after, prefix):
                 a, b = bool(a), bool(b)
             if a != b and (current is None or not unspecified_limit(field, b)):
                 changes[field] = {"before": a, "after": b}
+        if previous and current and "video_capabilities" in changes:
+            old_features, new_features = card_features(previous), card_features(current)
+            if old_features != new_features:
+                changes["capabilities"] = {"before": old_features, "after": new_features}
         if renamed.get(name):
             # The old ID keeps working as an alias, but the model behind it changed.
             changes["model_id"] = {"before": renamed[name], "after": name}

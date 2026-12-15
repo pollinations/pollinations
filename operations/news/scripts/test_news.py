@@ -196,6 +196,25 @@ class NotesAndIndexTest(unittest.TestCase):
         self.assertEqual(event["changes"]["max_reference_images"], {"before": 2, "after": 0})
         self.assertEqual(model_posts.updates(limited, zero), ["🔵 Reference images: 2 → 0"])
 
+    def test_video_feature_loss_reaches_enter_even_without_a_previous_limit(self):
+        clip = {"name": "clip", "video_capabilities": ["start_frame", "reference_images"]}
+        frames_only = {**clip, "video_capabilities": ["start_frame"]}
+        for before in (clip, {**clip, "max_reference_images": 9}):
+            snapshots = [("2026-12-16", {"video": [before]}), ("2026-12-17", {"video": [frames_only]})]
+            entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-17")
+            self.assertEqual(entry["changes"], {"capabilities": {
+                "before": ["reference_images", "start_frame"], "after": ["start_frame"]}})
+
+    def test_video_feature_order_is_quiet_and_other_features_survive(self):
+        clip = {"name": "clip", "capabilities": ["tools"], "video_capabilities": ["start_frame", "reference_images"]}
+        reordered = {**clip, "video_capabilities": ["reference_images", "start_frame"]}
+        updated = {**clip, "capabilities": ["reasoning"], "video_capabilities": ["start_frame"]}
+        snapshots = [("2026-12-16", {"video": [clip]}), ("2026-12-17", {"video": [reordered]}),
+                     ("2026-12-18", {"video": [updated]})]
+        entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-18")
+        self.assertEqual(entry["changes"]["capabilities"], {
+            "before": ["reference_images", "start_frame", "tools"], "after": ["reasoning", "start_frame"]})
+
     def test_index_follows_models_into_a_category_split_off_a_recorded_one(self):
         decider = {"name": "decider", "title": "Decider", "category": "text", "pricing": {"a": "1"}}
         renamed = {"name": "decider-v1", "title": "Decider V1", "category": "text"}

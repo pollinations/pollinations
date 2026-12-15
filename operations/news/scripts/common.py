@@ -1019,6 +1019,7 @@ def catalog_for_news(previous, current, previous_date, current_date):
     """Compare video limits only within the same definition of max_reference_images."""
     # The first snapshot after #22732 counts guidance images instead of frame slots.
     # Skip just that comparison when a daily or weekly interval spans the change.
+    # Remove this migration after 2027-01-14, once the 30-day index window has moved past it.
     if not previous or not current or not current.get("video"):
         return current
     if not (previous_date < "2026-12-15" <= current_date):

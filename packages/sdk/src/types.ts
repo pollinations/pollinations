@@ -1092,6 +1092,10 @@ export interface AccountProfile {
     name?: string | null;
     /** Only returned when the API key has the `profile` permission */
     email?: string | null;
+    /** Whether the account may manage community endpoints */
+    communityEndpointsAllowed: boolean;
+    /** Whether Discord account connections are available */
+    discordAvailable: boolean;
 }
 
 /** Account balance */

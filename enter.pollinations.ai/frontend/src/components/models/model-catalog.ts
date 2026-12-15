@@ -321,7 +321,9 @@ export function getModelPricesFromCatalog(
         if (!stats) return price;
         return {
             ...price,
-            ...(stats.avgCost > 0 ? { realAvgCost: stats.avgCost } : {}),
+            ...(!price.free && stats.avgCost > 0
+                ? { realAvgCost: stats.avgCost }
+                : {}),
             users7d: stats.userCount,
         };
     });

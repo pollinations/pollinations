@@ -512,3 +512,98 @@ test("generateAudio with async=true returns the job id instead of waiting", asyn
     assert.equal(res.content[0].type, "text");
     assert.match(res.content[0].text, /"status": "pending"/);
 });
+
+test("preserves the redirect diagnostic when source body cancellation fails", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    let cancellations = 0;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input) => {
+        calls.push(String(input));
+        return new Response(
+            new ReadableStream({
+                cancel() {
+                    cancellations += 1;
+                    throw new Error("Source body cancellation failed");
+                },
+            }),
+            {
+                status: 302,
+                headers: { Location: "https://cdn.example.com/final.mp3" },
+            },
+        );
+    };
+
+    await assert.rejects(
+        transcribeAudio({ source: SOURCE }, CONTEXT),
+        /Source audio URL redirects/,
+    );
+    assert.deepEqual(calls, [SOURCE]);
+    assert.equal(cancellations, 1);
+});
+
+test("generateAudio forwards the video reference for sound effects", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const urls = [];
+    globalThis.fetch = async (input) => {
+        urls.push(new URL(String(input)));
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
+    };
+    const [, , shape, generateAudio] = audioTools.find(
+        ([name]) => name === "generateAudio",
+    );
+    const schema = z.object(shape);
+    const reference = "https://example.com/clip.mp4?version=2";
+    const params = {
+        text: "Sound effects",
+        model: "sonilo/sonilo-1.1-sfx",
+        async: true,
+    };
+    await generateAudio(
+        schema.parse({ ...params, reference_video: reference }),
+        CONTEXT,
+    );
+    assert.equal(urls[0].searchParams.get("reference_video"), reference);
+    await generateAudio(schema.parse(params), CONTEXT);
+    assert.equal(urls[1].searchParams.has("reference_video"), false);
+});
+
+test("transcribeAudio preserves explicit sampling temperature", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const [, , shape, transcribe] = audioTools.find(
+        ([name]) => name === "transcribeAudio",
+    );
+    const schema = z.object(shape);
+    const temperatures = [];
+    globalThis.fetch = async (input, init) => {
+        if (String(input) === SOURCE) {
+            return new Response(new Uint8Array([1, 2, 3]));
+        }
+        temperatures.push(init.body.get("temperature"));
+        return Response.json({ text: "Hello" });
+    };
+    for (const temperature of [0, 0.5, 1, undefined]) {
+        await transcribe(
+            schema.parse({ source: SOURCE, temperature }),
+            CONTEXT,
+        );
+    }
+    assert.deepEqual(temperatures, ["0", "0.5", "1", null]);
+    for (const temperature of [-0.1, 1.1]) {
+        assert.equal(
+            schema.safeParse({ source: SOURCE, temperature }).success,
+            false,
+        );
+    }
+});

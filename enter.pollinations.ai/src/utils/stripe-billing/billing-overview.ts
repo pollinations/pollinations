@@ -123,10 +123,9 @@ async function getLastAutoTopUpIssue(
                     occurredAt: new Date(occurredAtMs).toISOString(),
                 };
             }
-        } catch (error) {
+        } catch {
             console.warn("[auto-top-up] pending invoice lookup failed", {
                 invoiceId: row.stripe_invoice_id,
-                error: error instanceof Error ? error.message : String(error),
             });
         }
         return null;

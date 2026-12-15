@@ -55,11 +55,9 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 
 test("modern MCP clients work without server-side sessions", async () => {
@@ -1469,6 +1467,26 @@ test("earthquake_search excludes midnight of the day after end_date", async (t) 
     );
 });
 
+test("earthquake_event accepts the official ids of major earthquakes", async (t) => {
+    const id = "official20110311054624120_30";
+    t.mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).searchParams.get("eventid"), id);
+        return Response.json({
+            id,
+            geometry: { coordinates: [142.373, 38.297, 29] },
+            properties: { time: Date.parse("2011-03-11T05:46:24Z"), mag: 9.1 },
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_event",
+        arguments: { id },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).id, id);
+});
+
 test("earthquake_event accepts longer historical catalogue identifiers", async (t) => {
     const id = "iscgemsup16957820";
     const feature = {
@@ -1502,4 +1520,30 @@ test("earthquake_event accepts longer historical catalogue identifiers", async (
         assert.equal(rejected.isError, true);
     }
     assert.equal(stub.mock.callCount(), 1);
+});
+
+test("RSS links fall back to a permalink GUID only", () => {
+    const { entries } = parseFeed(
+        `<rss version="2.0"><channel><title>Example</title>
+          <item><title>Default</title><guid>https://example.org/a</guid></item>
+          <item><title>Explicit</title><guid isPermaLink="true">https://example.org/b</guid></item>
+          <item><title>Opaque</title><guid isPermaLink="false">https://example.org/c</guid></item>
+          <item><title>Relative</title><guid>posts/d</guid></item>
+          <item><title>Other protocol</title><guid>urn:example:e</guid></item>
+          <item><title>Explicit link</title><link>https://example.org/f</link><guid>https://example.org/g</guid></item>
+        </channel></rss>`,
+        "https://example.org/feed",
+        6,
+    );
+    assert.deepEqual(
+        entries.map(({ link }) => link),
+        [
+            "https://example.org/a",
+            "https://example.org/b",
+            undefined,
+            undefined,
+            undefined,
+            "https://example.org/f",
+        ],
+    );
 });

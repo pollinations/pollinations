@@ -23,6 +23,15 @@ describe("data: URL payload parsing", () => {
         ]);
     });
 
+    it("rejects a non-base64 payload with malformed percent-encoding as a 400", async () => {
+        await expect(
+            inputToGeminiParts({
+                type: "image_url",
+                image_url: { url: "data:image/svg+xml,%E0%A4%A" },
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+    });
+
     it("still decodes a base64 payload", async () => {
         const payload = Buffer.from("hello", "utf8").toString("base64");
         const parts = await inputToGeminiParts({

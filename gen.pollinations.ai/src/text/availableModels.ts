@@ -763,21 +763,6 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
-        name: "deepseek/deepseek-v4-flash",
-        config: portkeyConfig["DeepSeek-V4-Flash-0731"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash",
-        config: portkeyConfig["DeepSeek-V4.1-Flash"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash:fireworks",
-        config: portkeyConfig["accounts/fireworks/models/deepseek-v4p1-flash"],
-        transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,
@@ -788,11 +773,6 @@ const models: ModelDefinition[] = [
             "accounts/fireworks/models/deepseek-v4p1-flash-1017"
         ],
         transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
-        name: "deepseek/deepseek-v4-flash:deepinfra",
-        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Flash-0731"],
-        transform: fireworksThinking,
     },
     {
         name: "deepseek/deepseek-v4-flash-vision-exp",
@@ -893,13 +873,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "anthropic/claude-haiku-4.5",
-        config: portkeyConfig["claude-haiku-4-5"],
+        config: portkeyConfig["anthropic/claude-haiku-4.5"],
         transform: pipe(claudeManualThinking, preferTemperature),
     },
     {
-        name: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
-        config: portkeyConfig["claude-fast-openrouter-vertex"],
-        transform: claudeManualThinking,
+        name: "anthropic/claude-haiku-4.5:aws",
+        config: portkeyConfig["anthropic/claude-haiku-4.5:aws"],
+        transform: pipe(claudeManualThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-haiku-5.5",
@@ -955,18 +935,22 @@ const models: ModelDefinition[] = [
     },
     {
         name: "anthropic/claude-opus-4.6",
-        config: portkeyConfig["claude-opus-4-6"],
+        config: portkeyConfig["anthropic/claude-opus-4.6"],
+        transform: pipe(claudeAdaptiveThinking, preferTemperature),
+    },
+    {
+        name: "anthropic/claude-opus-4.6:aws",
+        config: portkeyConfig["anthropic/claude-opus-4.6:aws"],
         transform: pipe(claudeAdaptiveThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-opus-4.7",
-        config: portkeyConfig["claude-opus-4-7"],
-        // Opus 4.7/4.8 require adaptive thinking + output_config.effort.
+        config: portkeyConfig["anthropic/claude-opus-4.7"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-4.7:openrouter:vertex-global",
-        config: portkeyConfig["claude-opus-4.7-openrouter-vertex"],
+        name: "anthropic/claude-opus-4.7:aws",
+        config: portkeyConfig["anthropic/claude-opus-4.7:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1287,6 +1271,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "cloudflare/clef-2",
+        config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1452,11 +1441,6 @@ const models: ModelDefinition[] = [
         name: "subquadratic/subq-savant-1.4",
         config: portkeyConfig["subquadratic/subq-savant-1.4"],
         transform: mandatoryReasoning,
-    },
-    {
-        name: "subquadratic/subq-snap-1.2",
-        config: portkeyConfig["subquadratic/subq-snap-1.2"],
-        useSystemOneApi: true,
     },
     {
         name: "amazon/ergo-1.0",
@@ -1716,6 +1700,12 @@ const models: ModelDefinition[] = [
         name: "minimax/minimax-m3.1-flash",
         config: portkeyConfig["accounts/fireworks/models/minimax-m3p1-flash"],
         transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m3.1-flash:vercel:inference-net",
+        config: portkeyConfig[
+            "minimax/minimax-m3.1-flash:vercel:inference-net"
+        ],
     },
     {
         name: "meta/muse-glimmer-30b",

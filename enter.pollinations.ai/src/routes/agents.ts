@@ -14,11 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import {
-    actionRateLimit,
-    limit,
-    recordRateLimitRefusal,
-} from "@shared/rate-limit.ts";
+import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -250,15 +246,13 @@ function codeAgentListingFields(repository: {
     };
 }
 
-async function syncCodeAgent(c: Context<Env>, id: string) {
+async function syncCodeAgent(c: Context<Env & AuthEnv>, id: string) {
+    const user = c.var.auth.requireUser();
+    requireAccountPermission(c, "keys");
     const db = drizzle(c.env.DB, { schema });
-    const row = await db.query.communityEndpoint.findFirst({
-        where: and(
-            eq(schema.communityEndpoint.id, id),
-            eq(schema.communityEndpoint.type, "code_agent"),
-        ),
-    });
-    if (!row) throw new HTTPException(404, { message: "Agent not found" });
+    const row = await requireOwnedAgent(db, id, user.id);
+    if (row.type !== "code_agent")
+        throw new HTTPException(404, { message: "Agent not found" });
     const config = parseListingPayload("code_agent", row.payload);
     if (!config) {
         throw new Error(`Agent ${id} has invalid configuration`);
@@ -289,6 +283,8 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
             message: "Agent sync is limited to once every 30 seconds",
         });
     }
+    // Limit claimed syncs across accounts to protect the shared GitHub quota.
+    await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
 
     const repository = await resolveCodeAgentRepository(
         c.env,
@@ -712,35 +708,28 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             }
             return c.json({ id });
         },
-    );
-
-export const publicAgentSyncRoutes = new Hono<Env>().post(
-    "/:id/sync",
-    actionRateLimit("agent-sync"),
-    // Agent IDs are public and each agent may sync every 30 seconds, so many
-    // agents could keep redeploying, each sync spending the shared GitHub
-    // installation's quota. One total for all of them, before D1.
-    async (c, next) => {
-        await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
-        await next();
-    },
-    describeRoute({
-        tags: ["🤖 Community Agents"],
-        summary: "Sync Code Agent",
-        description:
-            "Deploy the latest `agent.ts` revision and refresh the bundled runtime, even when the source commit is unchanged. The repository binding cannot be changed through this unauthenticated trigger, which is limited to once every 30 seconds.",
-        responses: {
-            200: {
-                description: "Agent synchronized",
-                content: {
-                    "application/json": {
-                        schema: resolver(CodeAgentSyncResponseSchema),
+    )
+    .post(
+        "/:id/sync",
+        describeRoute({
+            tags: ["🤖 Community Agents"],
+            summary: "Sync Code Agent",
+            description:
+                "Deploy the latest `agent.ts` revision of an owned code agent and refresh the bundled runtime, even when the source commit is unchanged. API keys need `account:keys`. Limited to once every 30 seconds per agent.",
+            responses: {
+                200: {
+                    description: "Agent synchronized",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CodeAgentSyncResponseSchema),
+                        },
                     },
                 },
+                401: { description: "Unauthorized" },
+                403: { description: "Permission denied" },
+                404: { description: "Code agent not found" },
+                429: { description: "Sync rate limited" },
             },
-            404: { description: "Code agent not found" },
-            429: { description: "Sync rate limited" },
-        },
-    }),
-    async (c) => c.json(await syncCodeAgent(c, c.req.param("id"))),
-);
+        }),
+        async (c) => c.json(await syncCodeAgent(c, c.req.param("id"))),
+    );

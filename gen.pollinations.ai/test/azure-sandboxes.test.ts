@@ -540,6 +540,14 @@ test("signed Discord slash commands acknowledge while stopped and buy one Azure 
     expect(azure.leases()).toHaveLength(2);
     expect(azure.discordPayloads).toHaveLength(2);
     expect(azure.discordPayloads).toEqual(expect.arrayContaining(commands));
+
+    // Discord can retry after the first delivery has already finished.
+    expect(await (await call(urls[0], commands[0])).json()).toEqual({
+        type: 5,
+    });
+    await runDurableObjectAlarm(wake);
+    expect(azure.discordPayloads).toHaveLength(2);
+    expect(azure.leases()).toHaveLength(2);
 });
 
 test("an Azure template runs on Azure behind E2B's API, paid at 25% of Azure's rates", async () => {

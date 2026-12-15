@@ -95,6 +95,31 @@ test("nuget_package reports both the newest and the newest stable version", asyn
     assert.equal(urls.length, 1);
 });
 
+test("nuget_package keeps text and array tags", async (t) => {
+    let tags;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            totalHits: 1,
+            data: [{ id: "Example.Package", version: "1.0.0", tags }],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const [input, expected] of [
+        ["  json   serialization .NET  ", ["json", "serialization", ".NET"]],
+        [
+            ["json", "serialization"],
+            ["json", "serialization"],
+        ],
+        [undefined, []],
+    ]) {
+        tags = input;
+        const result = await call(client, "nuget_package", {
+            id: "Example.Package",
+        });
+        assert.deepEqual(result.tags, expected);
+    }
+});
+
 test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {
     const versions = [
         { version: "1.0.0" },

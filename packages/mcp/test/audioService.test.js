@@ -512,3 +512,23 @@ test("generateAudio with async=true returns the job id instead of waiting", asyn
     assert.equal(res.content[0].type, "text");
     assert.match(res.content[0].text, /"status": "pending"/);
 });
+
+test("generateAudio matches Gen's duration and seed bounds", () => {
+    const shape = audioTools.find(([name]) => name === "generateAudio")[2];
+    const schema = z.object(shape);
+    for (const field of ["duration", "seconds"]) {
+        for (const value of [0.5, 1, 2.5, 380]) {
+            assert.equal(schema.safeParse({ text: "hello", [field]: value }).success, true);
+        }
+        for (const value of [-1, 0, 0.49, 380.01]) {
+            assert.equal(schema.safeParse({ text: "hello", [field]: value }).success, false);
+        }
+    }
+    for (const seed of [-1, 0, 4294967295]) {
+        assert.equal(schema.safeParse({ text: "hello", seed }).success, true);
+    }
+    for (const seed of [-2, 0.5, 4294967296]) {
+        assert.equal(schema.safeParse({ text: "hello", seed }).success, false);
+    }
+    assert.equal(schema.safeParse({ text: "hello" }).success, true);
+});

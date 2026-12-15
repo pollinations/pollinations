@@ -6,6 +6,7 @@ import { describeRoute, resolver, validator } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { requestedModelIds } from "../middleware/model.ts";
+import { edgeRateLimit } from "../middleware/rate-limit-edge.ts";
 import { getGenerationModelRegistry } from "../model-registry.ts";
 import {
     type CreateMessageRequest,
@@ -131,6 +132,9 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 },
             },
         }),
+        // Mounted before proxyRoutes, so refuse floods before the parse as
+        // /v1/chat/completions does.
+        edgeRateLimit,
         textBodyLimit,
         validator("json", CreateMessageRequestSchema, (result) => {
             if (!result.success) {

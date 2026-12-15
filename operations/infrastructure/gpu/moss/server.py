@@ -49,6 +49,9 @@ def _truthy_env(value: str | None) -> bool:
     return value.strip().lower() in {"1", "true", "yes"}
 
 
+COMPILE_TRANSFORMER = _truthy_env(os.getenv("COMPILE_TRANSFORMER", "true"))
+
+
 def align_dimensions(width: int, height: int, max_pixels: int = MAX_PIXELS) -> tuple[int, int]:
     """Align dimensions to 16 px multiples while respecting min side and pixel cap."""
     gen_w = max(256, round(width / 16) * 16)
@@ -139,7 +142,12 @@ generation_queue = GenerationQueue(QUEUE_LIMIT)
 async def lifespan(_app: FastAPI):
     global pipe, heartbeat_task, generate_fn, cuda_oom_error
 
-    logger.info("Starting MOSS-Image worker (text_encoder=%s, queue=%d)", TEXT_ENCODER_QUANT, QUEUE_LIMIT)
+    logger.info(
+        "Starting MOSS-Image worker (text_encoder=%s, queue=%d, compile=%s)",
+        TEXT_ENCODER_QUANT,
+        QUEUE_LIMIT,
+        COMPILE_TRANSFORMER,
+    )
     if not BACKEND_TOKEN:
         logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
         raise RuntimeError("PLN_GPU_TOKEN must be configured")
@@ -151,7 +159,12 @@ async def lifespan(_app: FastAPI):
     generate_fn = generate_moss_image
 
     started = time.perf_counter()
-    pipe = load_moss_pipeline(MODEL_CACHE, te_quant=TEXT_ENCODER_QUANT, device="cuda")
+    pipe = load_moss_pipeline(
+        MODEL_CACHE,
+        te_quant=TEXT_ENCODER_QUANT,
+        device="cuda",
+        compile_transformer=COMPILE_TRANSFORMER,
+    )
     # Run one tiny inference so CUDA/Triton kernels compile before serving /health.
     _ = generate_moss_image(
         pipe,
@@ -261,6 +274,7 @@ async def health():
         "status": "healthy",
         "model": MODEL_ID,
         "text_encoder_quant": TEXT_ENCODER_QUANT,
+        "compile_transformer": COMPILE_TRANSFORMER,
     }
 
 

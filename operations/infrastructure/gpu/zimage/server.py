@@ -9,7 +9,6 @@ import requests
 import numpy as np
 from PIL import Image
 from diffusers import ZImagePipeline
-from spandrel import ImageModelDescriptor, ModelLoader
 import time
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
@@ -17,10 +16,12 @@ from pydantic import BaseModel, Field, field_validator, ValidationInfo
 import threading
 import warnings
 from contextlib import asynccontextmanager
-import math
 from utility import StableDiffusionSafetyChecker, replace_numpy_with_python, replace_sets_with_lists, numpy_to_pil
 from transformers import AutoFeatureExtractor
+from dimensions import MAX_FINAL_PIXELS, calculate_generation_dimensions
 from generation_queue import GenerationQueue
+from schedule import DEFAULT_STEPS, make_shifted_tangent_sigmas
+from scheduler import AB2FlowMatchScheduler
 
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TQDM_DISABLE"] = "1"
@@ -85,16 +86,10 @@ async def periodic_heartbeat():
 
 MODEL_ID = "Tongyi-MAI/Z-Image-Turbo"
 MODEL_CACHE = os.getenv("MODEL_CACHE", "model_cache")
-SPAN_MODEL_PATH = os.getenv(
-    "SPAN_MODEL_PATH",
-    os.path.join(MODEL_CACHE, "span", "2xNomosUni_span_multijpg.safetensors"),
-)
 SAFETY_NSFW_MODEL = "CompVis/stable-diffusion-safety-checker"
-UPSCALE_FACTOR = 2
-MAX_GEN_PIXELS = 768 * 768  # Generate natively up to this size
-MAX_FINAL_PIXELS = 768 * 768 * 4  # Max output size with 2x upscaling
-ENABLE_SPAN_UPSCALER = True
-QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "3"))
+# Diffusers appends terminal 0.0 automatically, so pass the first num_steps sigmas.
+CONFIG_D_SIGMAS = make_shifted_tangent_sigmas(DEFAULT_STEPS)[:-1]
+QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "5"))
 
 generate_lock = threading.Lock()
 generation_queue = GenerationQueue(QUEUE_LIMIT)
@@ -126,87 +121,18 @@ def calc_time(start, end, msg):
     print(f"{msg} time: {elapsed:.2f} seconds")
 
 
-def calculate_generation_dimensions(requested_width: int, requested_height: int) -> tuple[int, int, int, int, bool]:
-    """Calculate generation dimensions with SPAN 2x upscaling support.
-    
-    Returns: (gen_w, gen_h, final_w, final_h, should_upscale)
-    """
-    # Cap final size to MAX_FINAL_PIXELS, preserving aspect ratio
-    final_w, final_h = requested_width, requested_height
-    total_pixels = final_w * final_h
-    
-    if total_pixels > MAX_FINAL_PIXELS:
-        scale = math.sqrt(MAX_FINAL_PIXELS / total_pixels)
-        final_w = round(final_w * scale)
-        final_h = round(final_h * scale)
-    
-    # Determine if upscaling needed
-    final_pixels = final_w * final_h
-    should_upscale = final_pixels > MAX_GEN_PIXELS
-    
-    # Calculate generation dimensions
-    if should_upscale:
-        gen_w = final_w // UPSCALE_FACTOR
-        gen_h = final_h // UPSCALE_FACTOR
-    else:
-        gen_w, gen_h = final_w, final_h
-    
-    # Align to 16px multiples (model requirement)
-    gen_w = round(gen_w / 16) * 16
-    gen_h = round(gen_h / 16) * 16
-    
-    # Enforce minimum generation size
-    gen_w = max(gen_w, 256)
-    gen_h = max(gen_h, 256)
-    
-    # Calculate actual final dimensions
-    if should_upscale:
-        final_w = gen_w * UPSCALE_FACTOR
-        final_h = gen_h * UPSCALE_FACTOR
-    else:
-        final_w, final_h = gen_w, gen_h
-    
-    return gen_w, gen_h, final_w, final_h, should_upscale
-
-
 # Global model instances (initialized in lifespan)
 pipe = None
-upscaler = None  # SPAN 2x upscaler
 heartbeat_task = None
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 SAFETY_EXTRACTOR = None
 SAFETY_MODEL = None
 
 
-def upscale_with_span(image_np: np.ndarray) -> np.ndarray:
-    """Upscale image using SPAN 2x model."""
-    if upscaler is None:
-        raise RuntimeError("Upscaler not loaded")
-    
-    # Convert to tensor: HWC uint8 -> CHW float [0,1] -> NCHW
-    img_float = image_np.astype(np.float32) / 255.0
-    tensor = torch.from_numpy(img_float).permute(2, 0, 1).unsqueeze(0).cuda()
-    
-    with torch.no_grad():
-        if _truthy_env(os.getenv("SPAN_DISABLE_CUDNN")):
-            # The SPAN convolution path segfaults with cuDNN on the tested Vast
-            # RTX 5090 stack. Keep the workaround scoped to SPAN so diffusion
-            # and VAE inference still use accelerated cuDNN kernels.
-            with torch.backends.cudnn.flags(enabled=False):
-                output = upscaler(tensor)
-        else:
-            output = upscaler(tensor)
-    
-    # Convert back: NCHW -> CHW -> HWC uint8
-    result = output.squeeze(0).permute(1, 2, 0).cpu().numpy()
-    result = np.clip(result * 255, 0, 255).astype(np.uint8)
-    return result
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle startup and shutdown of the application."""
-    global pipe, upscaler, heartbeat_task, SAFETY_EXTRACTOR, SAFETY_MODEL
+    global pipe, heartbeat_task, SAFETY_EXTRACTOR, SAFETY_MODEL
     
     logger.info("Starting up...")
     if not BACKEND_TOKEN:
@@ -222,16 +148,8 @@ async def lifespan(app: FastAPI):
             cache_dir=MODEL_CACHE,
             low_cpu_mem_usage=False,  # Faster loading
         ).to("cuda")
-        
-        # Load SPAN 2x upscaler using Spandrel (if enabled)
-        if ENABLE_SPAN_UPSCALER:
-            logger.info(f"Loading SPAN upscaler from {SPAN_MODEL_PATH}")
-            upscaler = ModelLoader().load_from_file(SPAN_MODEL_PATH)
-            assert isinstance(upscaler, ImageModelDescriptor), f"Expected ImageModelDescriptor, got {type(upscaler)}"
-            upscaler.cuda().eval()
-            logger.info(f"SPAN upscaler loaded: scale={upscaler.scale}x")
-        else:
-            logger.info("SPAN upscaler disabled")
+        # CONFIG_D_SIGMAS already includes shift=3.0; keep scheduler shift=1.0 to avoid double-shifting.
+        pipe.scheduler = AB2FlowMatchScheduler(shift=1.0)
         
         # Initialize NSFW safety checker
         if not is_safety_checker_enabled():
@@ -356,7 +274,7 @@ def generate(
     logger.info(f"Requested: {request.width}x{request.height} -> Generation: {gen_w}x{gen_h} -> Final: {final_w}x{final_h} (upscale: {should_upscale})")
     
     try:
-        # Lock entire pipeline: generation + upscaling (to prevent concurrent GPU ops)
+        # Lock entire pipeline: generation + safety check
         with generate_lock:
             with torch.inference_mode():
                 output = pipe(
@@ -364,26 +282,23 @@ def generate(
                     generator=generator,
                     width=gen_w,
                     height=gen_h,
-                    num_inference_steps=9,  # Always use 9 steps for best quality
+                    num_inference_steps=DEFAULT_STEPS,
+                    sigmas=list(CONFIG_D_SIGMAS),
                     guidance_scale=0.0,
                 )
             image = output.images[0]
-            image_np = np.array(image)
-            
-            # Check for NSFW content
-            has_nsfw, concepts = check_nsfw(image_np, safety_checker_adj=0.0)
-            if has_nsfw:
-                logger.warning(f"NSFW detected - bad_concepts: {concepts.get('bad_concepts', [])}, concept_scores: {concepts.get('concept_scores', {})}")
-                raise HTTPException(status_code=400, detail="NSFW content detected")
-            
-            # Upscale with SPAN if needed and enabled
-            if should_upscale and ENABLE_SPAN_UPSCALER:
-                logger.info(f"Upscaling {gen_w}x{gen_h} -> {gen_w*UPSCALE_FACTOR}x{gen_h*UPSCALE_FACTOR} with SPAN")
-                result = upscale_with_span(image_np)
-            else:
-                result = image_np
-            
-            upscaled_image = Image.fromarray(result)
+
+            if is_safety_checker_enabled():
+                has_nsfw, concepts = check_nsfw(np.array(image), safety_checker_adj=0.0)
+                if has_nsfw:
+                    logger.warning(f"NSFW detected - bad_concepts: {concepts.get('bad_concepts', [])}, concept_scores: {concepts.get('concept_scores', {})}")
+                    raise HTTPException(status_code=400, detail="NSFW content detected")
+
+        if should_upscale:
+            logger.info(f"Upscaling {gen_w}x{gen_h} -> {final_w}x{final_h} with Lanczos")
+            upscaled_image = image.resize((final_w, final_h), Image.Resampling.LANCZOS)
+        else:
+            upscaled_image = image
         
         # Encode image (outside lock for faster response)
         img_byte_arr = io.BytesIO()

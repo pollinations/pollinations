@@ -1,5 +1,6 @@
 import { Scalar } from "@scalar/hono-api-reference";
 import { getPublicOrigin, getPublicUrl } from "@shared/public-origin.ts";
+import { isIsolatedStaging, STAGING_WORKERS } from "@shared/public-urls.ts";
 import { ELEVENLABS_VOICES } from "@shared/registry/audio.ts";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings.ts";
 import { getImageModelIds, getVideoModelIds } from "@shared/registry/image.ts";
@@ -478,13 +479,26 @@ type DocsPage = {
 let docsPages: Map<string, DocsPage> | undefined;
 let docsHomePage: DocsPage | undefined;
 
+// Search titles for service sections whose tag name alone says little.
+const SECTION_TITLES: Record<string, string> = {
+    "MCP Servers": "Hosted MCP Servers",
+    Sandboxes: "Cloud Linux Sandboxes for Coding Agents",
+    "Publish an Agent": "Publish an AI Agent as an API",
+    Sites: "Free Static Site Hosting",
+    "Pollinations Pay": "Let Users Pay for AI in Your App",
+    "Coding Harnesses": "Connect Claude Code, Codex and OpenCode",
+};
+
 // First sentence-sized paragraph of a guide, as plain text, for search snippets.
 const summarize = (markdown: string): string => {
     const paragraph =
         markdown
             .split(/\n\s*\n/)
             .map((block) => block.trim())
-            .find((block) => /^[A-Za-z*`[]/.test(block)) ?? "";
+            .find(
+                (block) =>
+                    /^[A-Za-z*`[]/.test(block) && !block.startsWith("```"),
+            ) ?? "";
     const text = paragraph
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
         .replace(/[`*_]/g, "")
@@ -509,7 +523,7 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
                     {
                         path: `${SEO_PATH}/tag/${slug}`,
                         tag: name,
-                        title: `${name} – Pollinations API Docs`,
+                        title: `${SECTION_TITLES[name] ?? name} – Pollinations API Docs`,
                         description: summarize(description) || SEO_DESCRIPTION,
                         markdown: `# ${name}\n\n${description}`,
                         renderedSelector: `[id="api/tag/${slug}"]`,
@@ -1134,12 +1148,18 @@ async function fetchMediaSchema(
 ): Promise<OpenApiSchema | undefined> {
     // Local dev merges the local media worker (port 8790, its wrangler [dev]
     // port) so schema changes are visible before a media prod deploy.
-    const mediaOrigin =
-        c.env.ENVIRONMENT === "development"
-            ? "http://localhost:8790"
-            : "https://media.pollinations.ai";
-    const response = await fetch(`${mediaOrigin}/openapi.json`);
-    if (!response.ok) return undefined;
+    const isolated = isIsolatedStaging(c.env);
+    const mediaOrigin = isolated
+        ? STAGING_WORKERS.media
+        : c.env.ENVIRONMENT === "development"
+          ? "http://localhost:8790"
+          : "https://media.pollinations.ai";
+    const url = `${mediaOrigin}/openapi.json`;
+    // The isolated Media host only serves private image redirects.
+    const response = isolated
+        ? await c.env.MEDIA_SCHEMA?.fetch(url)
+        : await fetch(url);
+    if (!response?.ok) return undefined;
     const schema = (await response.json()) as OpenApiSchema;
 
     for (const [path, operations] of Object.entries(asRecord(schema.paths))) {

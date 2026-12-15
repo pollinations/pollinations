@@ -19,13 +19,11 @@ import { audioCache } from "../middleware/media-cache.ts";
 import { resolveModel } from "../middleware/model.ts";
 import { edgeRateLimit } from "../middleware/rate-limit-edge.ts";
 import { track } from "../middleware/track.ts";
-import {
-    apiKeyBudgetReservation,
-    generationAccess,
-} from "../utils/generation-access.ts";
+import { generationAccess } from "../utils/generation-access.ts";
+import { mediaBodyLimit } from "./generation-handlers.ts";
 
 export const stemSeparationRoutes = new Hono<Env>()
-    .use("/alpha/audio/stem-separation", edgeRateLimit)
+    .use("/alpha/audio/stem-separation", edgeRateLimit, mediaBodyLimit)
     .use("/alpha/audio/stem-separation", auth(), balance)
     .post(
         "/alpha/audio/stem-separation",
@@ -93,6 +91,5 @@ export const stemSeparationRoutes = new Hono<Env>()
         audioCache,
         every(stemRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleStemSeparation,
     );

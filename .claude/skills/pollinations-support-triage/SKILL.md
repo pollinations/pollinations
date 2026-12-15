@@ -7,7 +7,7 @@ description: Review and answer private Pollinations support email. Use for inbox
 
 Local, operator-led workflow. Follow the checkout's `AGENTS.md` and read
 [local-access.md](references/local-access.md) for mailbox coverage, sender
-identity, Workspace footer ownership and production access. Reuse existing
+identity and production access. Reuse existing
 credentials; never put secrets or customer content in the repository.
 
 For the scheduled 24-hour inbox briefing, use the [Support email runbook](../../../operations/scheduled-tasks/support-email.md).
@@ -59,26 +59,12 @@ if documentation is missing, record that gap locally and disclose it in the repl
 
 ## Compose the email
 
-Use [email.html](assets/email.html) as a copyable style example, not a fixed
-message. Write ordinary HTML and a matching plain-text alternative directly;
-there is no JSON input format or renderer. Replace example content and remove
-unused elements. Escape text and attributes from untrusted sources; never copy
-inbound HTML/scripts, tracking pixels, remote styles or executable links.
-
-Approved design C: white background, 15px system font, 1.6 line height, 18px
-paragraph spacing, yellow table headers, bold first-column labels and yellow
-callout edges. Keep it flat and conversational: no decorative banners, shadows,
-large cards or newsletter headline. Use tables, lists and callouts only when
-helpful; preserve code exactly and allow horizontal scrolling rather than
-splitting command flags. Keep tables narrow enough for mobile.
-
-Read current colors from `packages/ui/src/theme-palette.json`; the example's
-inline styles illustrate them. Brand assets belong to `packages/ui/src/brand/`
-and `packages/ui/README.md`; voice guidance is in the Voice & Identity section
-of `operations/news/prompts/brand/about.md`. Do not create another brand kit.
-Sign with the actual operator's name. For Workspace-covered senders, omit the
-wordmark from submitted HTML and plain text: Google adds it. Follow the access
-reference for uncovered senders and unknown coverage.
+Follow [reply identity](references/local-access.md#reply-identity) for the sender
+and sign-off. Write simple HTML and matching plain text. Let the mail client
+choose colors. Keep tables narrow and preserve commands exactly. Escape
+untrusted text and attributes. Never copy inbound HTML, scripts, tracking
+pixels, remote styles or executable links. Follow the voice guidance in
+`operations/news/prompts/brand/about.md`.
 
 ## Local review page
 
@@ -99,8 +85,8 @@ The session page must show:
 - One selected case: From/To/subject, full relevant inbound text, summarized
   prior replies, impact, confirmed facts, uncertainty and proposed response.
   Remove only duplicate quotes, tracking and boilerplate from the source text.
-- The exact saved outgoing HTML, embedded from the case file. Include a clearly
-  labelled preview of the footer Google will append, outside the submitted body.
+- The exact saved HTML from the case file, including the sign-off. Check for
+  duplicate signatures outside quoted history.
 - A **Recipient / English** switch for non-English cases. Translate all
   substantive inbound text and reply content, including headings, table cells,
   list items, callouts, link labels and closing. Preserve commands and URLs
@@ -113,19 +99,22 @@ python3 -m http.server <free-port> --bind 127.0.0.1 --directory /absolute/sessio
 ```
 
 Open `/preview.html` in the local agent browser. Verify desktop/mobile layout,
-links, complete translation, identical commands/URLs and footer ownership.
+links, complete translation, identical commands/URLs and signature choice.
 Refresh the same case after edits; never overwrite the queue page with an email.
 If previewing is blocked, resolve it before sending. Review-page buttons must
 never send mail. Send the exact reviewed files, not a regenerated copy.
 
 ## Draft and send
 
-Draft only when requested. With the verified gog client/account, use
+Draft only when requested. In connected Gmail, select the verified mailbox,
+set `from_address` explicitly and supply both MIME alternatives. For `gog`, use
 `gmail drafts create` or `gmail drafts update <draft-id>` with explicit `--from`,
-`--to`, `--subject`, `--reply-to-message-id`, `--body-file` and `--body-html`.
+`--to`, `--subject`, `--body-file` and `--body-html`. Set the parent message ID
+only for replies (`reply_message_id` in Gmail, `--reply-to-message-id` in gog).
 Use the envelope shown in the preview; pass HTML through an argument array,
 not shell interpolation. Verify both MIME alternatives and threading after
-saving. After approval, send by draft ID and verify again.
+saving. After approval, send an existing draft by ID or send the exact reviewed
+reply directly. Verify the Sent copy in the original thread.
 
 No refunds, rewards, wallet writes, account changes or mailbox mutations from
 triage alone; hand financial actions to an approved workflow or the operator.

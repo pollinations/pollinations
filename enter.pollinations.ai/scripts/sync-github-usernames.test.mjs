@@ -7,7 +7,10 @@ import {
     enterWorkdir,
     legacyGithubNodeId,
     selectUsernameChanges,
+    snapshotSql,
+    snapshotUsers,
     updateSql,
+    usernameUpdateError,
 } from "./sync-github-usernames.mjs";
 
 test("encodes a numeric GitHub account ID as its legacy global node ID", () => {
@@ -88,4 +91,44 @@ test("a snapshot can update only a still-matching account and username", () => {
         ["new-name", "first-login"],
     );
     db.close();
+});
+
+test("only a fresh, complete snapshot with no quarantined rows can start a sync", () => {
+    const db = new DatabaseSync(":memory:");
+    db.function("toUnixTimestamp", (value) => value);
+    db.function("now", () => 100000);
+    db.exec(`CREATE TABLE d1_user(id TEXT, github_id INTEGER, github_username TEXT, synced_at INTEGER);
+        CREATE TABLE d1_user_quarantine(id TEXT);
+        INSERT INTO d1_user VALUES ('old', 1, 'old', 70000);`);
+    const read = () => db.prepare(snapshotSql).all();
+    assert.throws(() => snapshotUsers({ data: read() }), /stale/);
+    db.exec(`INSERT INTO d1_user VALUES ('first', 2, 'one', 99999), ('second', 3, 'two', 99999),
+        ('unlinked', NULL, NULL, 99999), ('earlier', 4, 'four', 99998);`);
+    const data = read();
+    assert.deepEqual(
+        snapshotUsers({ data })
+            .map((row) => row.id)
+            .sort(),
+        ["first", "second"],
+    );
+    assert.throws(
+        () => snapshotUsers({ data: data.slice(0, 1), rows: 1 }),
+        /Incomplete/,
+    );
+    db.exec("INSERT INTO d1_user_quarantine VALUES ('missing')");
+    assert.throws(() => snapshotUsers({ data: read() }), /quarantined/);
+    db.close();
+});
+
+test("Wrangler failures identify the cause without exposing raw output", () => {
+    for (const [stderr, expected] of [
+        ["D1_ERROR: database is overloaded", /overloaded/],
+        ["Authentication error [code: 10000]", /permissions/],
+        ["SQLITE_ERROR: no such column", /schema/],
+        ["unknown", /^D1 username update failed$/],
+    ]) {
+        const error = usernameUpdateError({ stderr, stdout: "private-value" });
+        assert.match(error.message, expected);
+        assert.doesNotMatch(error.message, /private-value/);
+    }
 });

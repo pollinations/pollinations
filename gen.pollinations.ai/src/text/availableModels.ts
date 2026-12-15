@@ -783,6 +783,18 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "deepseek/deepseek-v4.1-flash-1214",
+        config: portkeyConfig[
+            "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+        ],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "deepseek/deepseek-v4.1-flash-1214:openrouter",
+        config: portkeyConfig["deepseek/deepseek-v4.1-flash-1214:openrouter"],
+        transform: fireworksThinking,
+    },
+    {
         name: "deepseek/deepseek-v4-flash-vision-exp",
         config: portkeyConfig["deepseek-ai/DeepSeek-V4-Flash-Vision-Exp"],
         transform: fireworksThinking,

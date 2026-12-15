@@ -1260,6 +1260,13 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // Pinned to Cloudflare: the DeepSeek endpoint on OpenRouter doubles on
+    // weekday peaks.
+    "deepseek/deepseek-v4.1-flash-1214:openrouter":
+        createPinnedOpenRouterConfig(
+            "deepseek/deepseek-v4.1-flash-1214",
+            "cloudflare",
+        ),
 
     // -- Inception Labs -----------------------------------------------------
     "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
@@ -1269,6 +1276,12 @@ export const portkeyConfig: PortkeyConfigMap = {
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>
         createFireworksModelConfig({
             model: "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+        }),
+
+    // -- Fireworks AI (DeepSeek V4.1 Flash 1214) -----------------------------
+    "accounts/fireworks/models/deepseek-v4p1-flash-1214": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
         }),
 
     // -- Fireworks AI (Muse Spark Open) --------------------------------------

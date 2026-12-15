@@ -1553,6 +1553,32 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "deepseek/deepseek-v4.1-flash-1214": {
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        aliases: [],
+        provider: "fireworks",
+        publisher: "DeepSeek",
+        category: "text",
+        addedDate: new Date("2026-12-14").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        // Fireworks standard serverless rates (2026-12-15).
+        cost: {
+            promptTextTokens: perMillion(0.15),
+            promptCachedTokens: perMillion(0.003),
+            completionTextTokens: perMillion(0.6),
+        },
+        title: "DeepSeek V4.1 Flash 1214",
+        description:
+            "Call tools in parallel while working through multi-step coding and computer-use tasks.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "deepseek/deepseek-v4-flash-vision-exp": {
         supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
         aliases: [],

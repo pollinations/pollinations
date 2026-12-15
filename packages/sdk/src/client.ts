@@ -466,6 +466,8 @@ export class Pollinations {
             width: options.width,
             height: options.height,
             resolution: options.resolution,
+            aspectRatio: options.aspectRatio,
+            background: options.background,
             seed: options.seed,
             safe: options.safe,
             quality: options.quality,

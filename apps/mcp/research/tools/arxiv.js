@@ -17,6 +17,14 @@ const text = (xml, tag) => {
     return match ? decodeEntities(match[1]).replace(/\s+/g, " ").trim() : null;
 };
 
+// Read an XML attribute by name, so its position and quote style do not matter.
+function attribute(tag, name) {
+    const match = tag.match(
+        new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`),
+    );
+    return match ? decodeEntities(match[2]) : null;
+}
+
 function parse(xml) {
     const papers = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(
         ([, entry]) => {
@@ -36,13 +44,13 @@ function parse(xml) {
                 ),
                 published: text(entry, "published"),
                 updated: text(entry, "updated"),
-                primary_category:
-                    entry.match(
-                        /<arxiv:primary_category term="([^"]+)"/,
-                    )?.[1] ?? null,
-                categories: [
-                    ...entry.matchAll(/<category term="([^"]+)"/g),
-                ].map(([, term]) => term),
+                primary_category: attribute(
+                    entry.match(/<arxiv:primary_category\b[^>]*>/)?.[0] ?? "",
+                    "term",
+                ),
+                categories: [...entry.matchAll(/<category\b[^>]*>/g)]
+                    .map(([tag]) => attribute(tag, "term"))
+                    .filter(Boolean),
                 abstract: text(entry, "summary"),
                 comment: text(entry, "arxiv:comment"),
                 journal_ref: text(entry, "arxiv:journal_ref"),

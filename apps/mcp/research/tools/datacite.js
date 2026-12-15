@@ -61,12 +61,27 @@ function formatPublisher(publisher) {
     return null;
 }
 
+function pickTitle(titles) {
+    if (!Array.isArray(titles)) return null;
+    const cleaned = titles
+        .map((entry) => ({
+            text: cleanText(entry?.title),
+            type:
+                typeof entry?.titleType === "string"
+                    ? entry.titleType.toLowerCase()
+                    : "",
+        }))
+        .filter((entry) => entry.text);
+    const main = cleaned.find((entry) => entry.type !== "subtitle");
+    return (main ?? cleaned[0])?.text ?? null;
+}
+
 function formatSummary(item) {
     const attrs = item?.attributes ?? {};
     const doi = attrs.doi ?? item?.id ?? null;
     return {
         doi,
-        title: cleanText(attrs.titles?.[0]?.title) || null,
+        title: pickTitle(attrs.titles),
         creators: formatCreators(attrs.creators),
         publisher: formatPublisher(attrs.publisher),
         year: attrs.publicationYear ?? null,

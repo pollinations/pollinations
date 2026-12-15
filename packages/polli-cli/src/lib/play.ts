@@ -51,25 +51,36 @@ const isInstalled = (cmd: string): boolean => {
     return spawnSync(probe, [cmd], { stdio: "ignore" }).status === 0;
 };
 
-const findPlayer = (): Player | null => {
+const findPlayers = (): Player[] => {
     const candidates = PLAYERS[platform()] ?? [];
-    return candidates.find((p) => isInstalled(p.cmd)) ?? null;
+    return candidates.filter((p) => isInstalled(p.cmd));
 };
 
-/**
- * Play an audio file using the best available platform player.
- * Returns true on success, false if no player is found or playback fails.
- */
-export const playAudio = async (filePath: string): Promise<boolean> => {
-    const player = findPlayer();
-    if (!player) return false;
+type PlaybackResult = "ok" | "failed" | "interrupted";
 
-    return new Promise((resolve) => {
+const runPlayer = (player: Player, filePath: string): Promise<PlaybackResult> =>
+    new Promise((resolve) => {
         const child = spawn(player.cmd, player.args(filePath), {
             stdio: "ignore",
             ...(player.env ? { env: player.env(filePath) } : {}),
         });
-        child.on("error", () => resolve(false));
-        child.on("exit", (code) => resolve(code === 0));
+        child.once("error", () => resolve("failed"));
+        child.once("exit", (code, signal) => {
+            if (signal) return resolve("interrupted");
+            resolve(code === 0 ? "ok" : "failed");
+        });
     });
+
+/**
+ * Play an audio file using the first installed platform player that works.
+ * Returns true on success, false if no player works or playback is interrupted.
+ */
+export const playAudio = async (filePath: string): Promise<boolean> => {
+    for (const player of findPlayers()) {
+        const result = await runPlayer(player, filePath);
+        if (result === "ok") return true;
+        // An interrupt or cancellation ends playback; do not start another player.
+        if (result === "interrupted") return false;
+    }
+    return false;
 };

@@ -33,12 +33,27 @@ describe("3D playground input", () => {
         expect(model3dPrompt(text, "  a chair  ", 0)).toBe("a chair");
     });
 
-    it("never invents a prompt for a model that reads text", () => {
-        expect(model3dInput(both, 1).usesPrompt).toBe(true);
+    it("never invents a prompt for a model that requires text", () => {
+        expect(model3dInput(both, 1)).toMatchObject({
+            usesPrompt: true,
+            promptOptional: false,
+        });
         expect(model3dPrompt(both, "", 0)).toBe("");
         expect(model3dPrompt(both, "", 1)).toBe("");
         expect(model3dPrompt(both, "a chair", 2)).toBe("a chair");
     });
+
+    it.each(["hyper3d/rodin-2.5", "sandflow/sand3d-object-v1"])(
+        "runs %s from an image alone with a blank prompt",
+        (id) => {
+            const model = { id, inputModalities: ["text", "image"] };
+            expect(model3dInput(model, 1).promptOptional).toBe(true);
+            expect(model3dPrompt(model, "  ", 1)).toBe(" ");
+            expect(model3dPrompt(model, " a chair ", 1)).toBe("a chair");
+            expect(model3dInput(model, 0).promptOptional).toBe(false);
+            expect(model3dPrompt(model, "", 0)).toBe("");
+        },
+    );
 
     it("drops the prompt where an attached image replaces it", () => {
         expect(model3dInput(imageFirst, 0).usesPrompt).toBe(true);

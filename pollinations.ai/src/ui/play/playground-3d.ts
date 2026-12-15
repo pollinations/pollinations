@@ -13,25 +13,31 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export function model3dInput(model: Model3dInput, imageCount: number) {
     const text = model.inputModalities.includes("text");
     const image = model.inputModalities.includes("image");
-    const imageReplacesPrompt =
-        image && imageCount > 0 && !!mediaInputs(model.id)?.imageReplacesPrompt;
+    const withImage =
+        image && imageCount > 0
+            ? mediaInputs(model.id)?.promptWithImage
+            : undefined;
     return {
         requiresImage: image && !text,
-        imageReplacesPrompt,
-        usesPrompt: text && !imageReplacesPrompt,
+        imageReplacesPrompt: withImage === "unused",
+        usesPrompt: text && withImage !== "unused",
+        promptOptional: text && withImage === "optional",
     };
 }
 
 /**
- * /3d needs a path prompt. A placeholder stands in only where the model
- * ignores text, so typed words are never invented for a model that reads them.
+ * /3d needs a path prompt. Typed words are never invented for a model that
+ * reads them: a placeholder stands in only where the model ignores text, and
+ * a blank one where the image alone is enough, which the API reads as none.
  */
 export function model3dPrompt(
     model: Model3dInput,
     prompt: string,
     imageCount: number,
 ): string {
-    if (model3dInput(model, imageCount).usesPrompt) return prompt.trim();
+    const input = model3dInput(model, imageCount);
+    if (input.usesPrompt)
+        return prompt.trim() || (input.promptOptional ? " " : "");
     return imageCount ? "generate" : "";
 }
 

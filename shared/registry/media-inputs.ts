@@ -8,8 +8,8 @@ type MediaInputs = {
     duration?: "input" | "prompt" | "auto-with-video";
     maxReferenceSeconds?: number;
     requiresImage?: boolean;
-    /** An attached image is the whole input; the model drops the text. */
-    imageReplacesPrompt?: boolean;
+    /** The prompt once an image is attached. Unset means still required. */
+    promptWithImage?: "optional" | "unused";
 };
 
 export const MEDIA_INPUTS = {
@@ -22,8 +22,10 @@ export const MEDIA_INPUTS = {
     "google/lyria-3.5": { duration: "prompt" },
     "sonilo/sonilo-1.1-sfx": { duration: "input" },
     "prunaai/p-image-edit": { requiresImage: true },
-    "sandflow/dust-v1-9b": { imageReplacesPrompt: true },
-    "sandflow/sand3d-instant-v1": { imageReplacesPrompt: true },
+    "sandflow/dust-v1-9b": { promptWithImage: "unused" },
+    "sandflow/sand3d-instant-v1": { promptWithImage: "unused" },
+    "sandflow/sand3d-object-v1": { promptWithImage: "optional" },
+    "hyper3d/rodin-2.5": { promptWithImage: "optional" },
 } as const satisfies Partial<
     Record<AudioModelName | ImageModelName | Model3dName, MediaInputs>
 >;

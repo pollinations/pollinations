@@ -2892,11 +2892,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     run();
                                                 }
                                             }}
-                                            placeholder={promptPlaceholder(
-                                                task,
-                                                editsImage,
-                                                format,
-                                            )}
+                                            placeholder={
+                                                input3d?.promptOptional
+                                                    ? "Optional: describe details to guide the model…"
+                                                    : promptPlaceholder(
+                                                          task,
+                                                          editsImage,
+                                                          format,
+                                                      )
+                                            }
                                             className={cn(
                                                 !isDecide && "lg:min-h-56",
                                                 isAudioTranscription || isDecide

@@ -95,6 +95,18 @@ describe("callRodinFalAPI", () => {
         expect(body.image_urls).toEqual(["https://example.com/ref.jpg"]);
     });
 
+    it("sends no prompt for an image with a blank prompt", async () => {
+        const fetchSpy = mockFalQueue();
+
+        await callWithFakeTimers(
+            " ",
+            params({ image: ["https://example.com/ref.jpg"] }),
+        );
+
+        const [, submitInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+        expect(JSON.parse(submitInit.body as string).prompt).toBeUndefined();
+    });
+
     it("routes text-only input to the dedicated text-to-3D endpoint", async () => {
         const fetchSpy = mockFalQueue();
 

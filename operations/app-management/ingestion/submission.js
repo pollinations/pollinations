@@ -49,15 +49,50 @@ function clean(value, maxLength = 200) {
         .slice(0, maxLength);
 }
 
+// CommonMark code fences use three or more backticks or tildes, up to three
+// leading spaces, and close with the same character at equal or greater length.
+function fenceOpener(line) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) return null;
+    const marker = match[1];
+    if (marker[0] === "`" && match[2].includes("`")) return null;
+    return { char: marker[0], length: marker.length };
+}
+
+function fenceCloses(line, fence) {
+    const match = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
+    return (
+        !!match && match[1][0] === fence.char && match[1].length >= fence.length
+    );
+}
+
 function section(body, label) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = String(body || "").match(
-        new RegExp(
-            `(?:^|\\n)### ${escaped}[ \\t]*\\r?\\n([\\s\\S]*?)(?=\\n### |$)`,
-            "i",
-        ),
-    );
-    return match ? match[1].trim() : "";
+    const heading = new RegExp(`^### ${escaped}[ \\t]*$`, "i");
+    const lines = String(body || "").split(/\r?\n/);
+    let fence = null;
+    let found = false;
+    const collected = [];
+    for (const line of lines) {
+        if (fence) {
+            if (fenceCloses(line, fence)) fence = null;
+            if (found) collected.push(line);
+            continue;
+        }
+        const opener = fenceOpener(line);
+        if (opener) {
+            fence = opener;
+            if (found) collected.push(line);
+            continue;
+        }
+        if (found) {
+            if (line.startsWith("### ")) break;
+            collected.push(line);
+        } else if (heading.test(line)) {
+            found = true;
+        }
+    }
+    return found ? collected.join("\n").trim() : "";
 }
 
 // A horizontal rule is layout, not a value: an empty field followed by one used to

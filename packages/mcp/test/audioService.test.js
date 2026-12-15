@@ -543,3 +543,26 @@ test("preserves the redirect diagnostic when source body cancellation fails", as
     assert.deepEqual(calls, [SOURCE]);
     assert.equal(cancellations, 1);
 });
+
+test("failed source audio releases the body without masking the HTTP error", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let cancelled = 0;
+    globalThis.fetch = async () =>
+        new Response(
+            new ReadableStream({
+                cancel() {
+                    cancelled++;
+                    throw new Error("cancel failed");
+                },
+            }),
+            { status: 404 },
+        );
+    await assert.rejects(
+        transcribeAudio({ source: SOURCE }, CONTEXT),
+        /Source returned HTTP 404/,
+    );
+    assert.equal(cancelled, 1);
+});

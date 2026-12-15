@@ -130,7 +130,7 @@ function toUnified(before, after, context) {
     }
 
     return {
-        diff: out.join("\n"),
+        diff: out.length === 0 ? "" : `${out.join("\n")}\n`,
         added: ops.filter((op) => op.type === "insert").length,
         removed: ops.filter((op) => op.type === "delete").length,
     };

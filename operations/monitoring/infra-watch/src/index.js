@@ -436,11 +436,12 @@ export class Watch extends DurableObject {
         for (const [key, info] of Object.entries(unposted)) found[key] ??= info;
         if (publicModels && signups != null)
             await trackDomainHolds(
-                this.env.SETUP_HOLDS,
+                this.env,
                 open,
                 found,
                 unposted,
                 sweeps,
+                now,
             );
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))

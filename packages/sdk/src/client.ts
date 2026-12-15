@@ -1104,7 +1104,8 @@ export class Pollinations {
         return this.stripUndefined({
             messages,
             model: options.model,
-            metadata: options.routing && {
+            metadata: (options.metadata || options.routing) && {
+                ...options.metadata,
                 ...(text !== undefined && { model: text }),
                 ...routing,
             },

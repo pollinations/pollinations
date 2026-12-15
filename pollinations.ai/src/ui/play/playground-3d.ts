@@ -1,4 +1,7 @@
-import type { Model3dGenerateOptions, Model3dResponse } from "@pollinations/sdk";
+import type {
+    Model3dGenerateOptions,
+    Model3dResponse,
+} from "@pollinations/sdk";
 
 type Model3dInput = {
     inputModalities: readonly string[];
@@ -29,7 +32,9 @@ export function model3dPrompt(
 export function model3dResolution(
     resolution?: string,
 ): Model3dGenerateOptions["resolution"] {
-    return resolution === "low" || resolution === "medium" || resolution === "high"
+    return resolution === "low" ||
+        resolution === "medium" ||
+        resolution === "high"
         ? resolution
         : undefined;
 }
@@ -39,7 +44,8 @@ export function model3dResult({
     contentType,
 }: Pick<Model3dResponse, "buffer" | "contentType">) {
     const mime = contentType.split(";")[0].trim().toLowerCase();
-    if (!buffer.byteLength) throw new Error("The model returned an empty 3D file.");
+    if (!buffer.byteLength)
+        throw new Error("The model returned an empty 3D file.");
     if (mime !== "model/gltf-binary" && mime !== "model/ply")
         throw new Error("The model returned an unsupported 3D file format.");
     const extension = mime === "model/ply" ? "ply" : "glb";

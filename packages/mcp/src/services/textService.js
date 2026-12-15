@@ -12,6 +12,7 @@ async function generateText(params, context) {
 
     const {
         messages,
+        metadata,
         model = "openai",
         temperature,
         max_tokens,
@@ -50,6 +51,7 @@ async function generateText(params, context) {
 
     const requestBody = {
         messages,
+        metadata,
         model,
         temperature,
         max_tokens,
@@ -299,6 +301,10 @@ const chatParamsSchema = {
         .describe(
             "Canonical text model or agent name returned by listModels with type=text",
         ),
+    metadata: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe("Caller metadata for endpoint agents, using documented keys"),
     temperature: z
         .number()
         .min(0)

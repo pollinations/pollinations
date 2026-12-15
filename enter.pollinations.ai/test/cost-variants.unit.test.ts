@@ -30,6 +30,8 @@ function bill(
     });
 }
 
+const perM = (dollarsPerMillion: number) => dollarsPerMillion / 1_000_000;
+
 function fallbackBill(
     model: ModelName,
     servedBy: ModelName,
@@ -616,6 +618,108 @@ describe("resolution cost variants", () => {
                         10,
                     );
                 }
+            }
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    it("Gemini 3.7 and 3.8 Flash quote both intro and list rates at the 2027-01-01 cutoff", () => {
+        const cutoff = Date.parse("2027-01-01T00:00:00Z");
+        const now = vi.spyOn(Date, "now");
+        try {
+            for (const model of [
+                "google/gemini-3.7-flash",
+                "google/gemini-3.8-flash",
+            ] as const) {
+                const definition = getRegistryModelDefinition(model);
+                const route = getRegistryModelDefinition(
+                    `${model}:openrouter:vertex-global` as ModelName,
+                );
+                for (const [time, multiplier] of [
+                    [cutoff - 1, 1],
+                    [cutoff, 2],
+                    [cutoff + 1, 2],
+                ] as const) {
+                    now.mockReturnValue(time);
+                    const info = modelInfoFromDefinition(model, definition);
+                    expect(Number(info.pricing.promptTextTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(Number(info.pricing.promptCachedTokens)).toBeCloseTo(
+                        perM(0.075 * multiplier),
+                        12,
+                    );
+                    expect(
+                        Number(info.pricing.promptCacheWriteTokens),
+                    ).toBeCloseTo(perM(0.75 * multiplier), 12);
+                    expect(Number(info.pricing.promptAudioTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(Number(info.pricing.promptImageTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(Number(info.pricing.promptVideoTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(
+                        Number(info.pricing.completionTextTokens),
+                    ).toBeCloseTo(perM(3.75 * multiplier), 12);
+                    // The OpenRouter vertex-global route leg mirrors the
+                    // schedule with the 5.5% credit fee.
+                    const routeInfo = modelInfoFromDefinition(
+                        `${model}:openrouter:vertex-global` as ModelName,
+                        route,
+                    );
+                    expect(
+                        Number(routeInfo.pricing.promptTextTokens),
+                    ).toBeCloseTo(perM(0.75 * multiplier) * 1.055, 12);
+                    expect(
+                        Number(routeInfo.pricing.promptCachedTokens),
+                    ).toBeCloseTo(perM(0.075 * multiplier) * 1.055, 12);
+                    expect(
+                        Number(routeInfo.pricing.completionTextTokens),
+                    ).toBeCloseTo(perM(3.75 * multiplier) * 1.055, 12);
+                }
+                // The sheet settles directly for the Vertex-served primary.
+                now.mockReturnValue(cutoff + 1);
+                const billed = bill(model, { promptTextTokens: 1_000_000 });
+                expect(billed.cost.totalCost).toBeCloseTo(1.5, 6);
+            }
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    it("Solar Mini 4.5 quotes both launch and list rates at the 2026-12-16 cutoff", () => {
+        const model = "upstage/solar-mini-4-5" as const;
+        const definition = getRegistryModelDefinition(model);
+        const cutoff = Date.parse("2026-12-16T00:00:00Z");
+        const now = vi.spyOn(Date, "now");
+        try {
+            for (const [time, prompt, completion] of [
+                [cutoff - 1, 0.01, 0.04],
+                [cutoff, 0.1, 0.4],
+                [cutoff + 1, 0.1, 0.4],
+            ] as const) {
+                now.mockReturnValue(time);
+                const info = modelInfoFromDefinition(model, definition);
+                expect(Number(info.pricing.promptTextTokens)).toBeCloseTo(
+                    perM(prompt) * 1.055,
+                    12,
+                );
+                expect(Number(info.pricing.promptCachedTokens)).toBeCloseTo(
+                    perM(prompt / 10) * 1.055,
+                    12,
+                );
+                expect(Number(info.pricing.completionTextTokens)).toBeCloseTo(
+                    perM(completion) * 1.055,
+                    12,
+                );
             }
         } finally {
             now.mockRestore();

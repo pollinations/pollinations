@@ -38,6 +38,61 @@ export const AUDIO_VOICES = [
 export const DEFAULT_TEXT_MODEL = "openai/gpt-5.4-nano" as const;
 export type TextModelName = keyof typeof TEXT_SERVICES;
 
+// Google's Gemini 3.7/3.8 Flash introductory pricing runs through
+// 2026-12-31; list rates double on 2027-01-01. Read the rates at request
+// time so warm workers also quote the cutover (flux-3-image convention).
+const GEMINI_FLASH_INTRO_END = Date.parse("2027-01-01T00:00:00Z");
+// OpenRouter's Solar Mini 4.5 launch rates (90% off list) run through
+// December 15 (UTC); list is 10x the launch rates from 2026-12-16.
+const SOLAR_MINI_LAUNCH_END = Date.parse("2026-12-16T00:00:00Z");
+
+function geminiFlashIntroCost() {
+    // Intro rates are half the list rates; Google doubles them on the cutover.
+    const introRate = (intro: number) => () =>
+        perMillion(intro * (Date.now() < GEMINI_FLASH_INTRO_END ? 1 : 2));
+    return {
+        get promptTextTokens() {
+            return introRate(0.75)();
+        },
+        get promptCachedTokens() {
+            return introRate(0.075)();
+        },
+        get promptCacheWriteTokens() {
+            return introRate(0.75)();
+        },
+        get promptAudioTokens() {
+            return introRate(0.75)();
+        },
+        get promptImageTokens() {
+            return introRate(0.75)();
+        },
+        get promptVideoTokens() {
+            return introRate(0.75)();
+        },
+        get completionTextTokens() {
+            return introRate(3.75)();
+        },
+    };
+}
+
+function solarMiniLaunchCost() {
+    const launchRate = (listRate: number) => () =>
+        perMillion(
+            Date.now() < SOLAR_MINI_LAUNCH_END ? listRate / 10 : listRate,
+        ) * 1.055;
+    return {
+        get promptTextTokens() {
+            return launchRate(0.1)();
+        },
+        get promptCachedTokens() {
+            return launchRate(0.01)();
+        },
+        get completionTextTokens() {
+            return launchRate(0.4)();
+        },
+    };
+}
+
 const TEXT_BASE_SERVICES = {
     "openai/gpt-5.4-nano": {
         supportedParameters: CHAT_PARAMETERS.azureGpt,
@@ -1259,16 +1314,9 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         // Google's promotional pricing runs through 2026-12-31; list rates
-        // double on 2027-01-01 and need another update then.
-        cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
-        },
+        // double on 2027-01-01. Read rates at request time so warm workers
+        // also quote the cutover.
+        cost: geminiFlashIntroCost(),
         billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
         title: "Gemini 3.7 Flash",
         description:
@@ -1291,16 +1339,10 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-02").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's introductory pricing ends 2026-12-31.
-        cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
-        },
+        // Google's introductory pricing ends 2026-12-31 and list rates
+        // double on 2027-01-01 (the same schedule as Gemini 3.7 Flash).
+        // Read rates at request time so warm workers also quote the cutover.
+        cost: geminiFlashIntroCost(),
         billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
         title: "Gemini 3.8 Flash",
         description:
@@ -3457,13 +3499,11 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-04").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter launch rates through December 15 (UTC), including the
-        // 5.5% credit fee. Settlement uses the actual provider receipt.
-        cost: {
-            promptTextTokens: perMillion(0.01) * 1.055,
-            promptCachedTokens: perMillion(0.001) * 1.055,
-            completionTextTokens: perMillion(0.04) * 1.055,
-        },
+        // OpenRouter launch rates (90% off list) through December 15 (UTC),
+        // including the 5.5% credit fee; list rates from 2026-12-16.
+        // Read rates at request time so warm workers also quote the cutover.
+        // Settlement uses the actual provider receipt.
+        cost: solarMiniLaunchCost(),
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Solar Mini 4.5",
         description:

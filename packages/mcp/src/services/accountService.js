@@ -55,7 +55,13 @@ const getUsage = (
 ) =>
     callAccount(daily ? "/account/usage/daily" : "/account/usage", context, {
         params: daily
-            ? { days, granularity, period, timezone, api_key_ids: key?.join(",") }
+            ? {
+                  days,
+                  granularity,
+                  period,
+                  timezone,
+                  api_key_ids: key?.join(","),
+              }
             : {
                   days,
                   limit,

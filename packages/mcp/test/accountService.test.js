@@ -177,3 +177,23 @@ test("requires an API key before calling the API", async (t) => {
     }
     assert.equal(calls.length, 0);
 });
+
+test("site tools enforce the account API's site name syntax", () => {
+    for (const tool of [tools.deploySite, tools.deleteSite]) {
+        for (const name of ["abc", "my-site", "a".repeat(32), "a12"]) {
+            assert.equal(tool.shape.name.safeParse(name).success, true);
+        }
+        for (const name of [
+            "",
+            "ab",
+            "a".repeat(33),
+            "My-site",
+            "1site",
+            "site-",
+            "my--site",
+            "my_site",
+        ]) {
+            assert.equal(tool.shape.name.safeParse(name).success, false);
+        }
+    }
+});

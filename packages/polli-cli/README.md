@@ -72,6 +72,7 @@ polli gen image "enhance this" --image https://media.pollinations.ai/abc --model
 polli gen audio "Hello world" --voice nova --output speech.mp3
 polli gen audio "read it to me" --play                # plays back after saving (blocks until done)
 polli gen audio "Hello world" --timestamps            # also saves speech.mp3.json with character timings
+polli gen audio "Hello world" --model openai/tts-1 --speed 1.25   # faster speech (0.25-4, OpenAI TTS only)
 polli gen video "a waterfall in slow motion" --duration 4 --output clip.mp4
 polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost estimate only, nothing generated
 polli gen 3d "a red fox" --output fox.glb
@@ -255,7 +256,7 @@ polli sandbox pause <id>
 polli sandbox kill <id>
 ```
 
-The `pollinations` templates, on E2B or Azure, come logged in with the coding harnesses installed; the first interactive `ssh` connects them. See [Sandboxes](https://gen.pollinations.ai/docs#tag/sandboxes) for cost, limits, and using E2B's own CLI and SDKs.
+The `pollinations` templates, on E2B or Azure, come logged in with the coding harnesses installed; the first interactive `ssh` connects them. See [Sandboxes](https://gen.pollinations.ai/docs#tag=sandboxes) for cost, limits, and using E2B's own CLI and SDKs.
 
 ## Links
 

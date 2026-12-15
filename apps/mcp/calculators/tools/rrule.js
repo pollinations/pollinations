@@ -585,7 +585,6 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
             }
             // dtstart itself keeps its exact instant, which in a DST fold may be the later
             // of two equal wall-clock times.
-            if (skippedDays.has(candidateDate.toString())) continue;
             const zdt = candidateDate.equals(startDate)
                 ? startZdt
                 : candidateDate
@@ -593,6 +592,9 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                       .toZonedDateTime(timezone, {
                           disambiguation: "compatible",
                       });
+            // A whole removed local date resolves to another day's instant, so it is not
+            // an occurrence (even when an ordinary DST gap only moves the time).
+            if (!zdt.toPlainDate().equals(candidateDate)) continue;
             const inst = zdt.toInstant();
 
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;

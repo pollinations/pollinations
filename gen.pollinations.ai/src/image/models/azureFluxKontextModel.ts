@@ -2,6 +2,7 @@ import {
     collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
+    upstreamRequestId,
 } from "@shared/error.ts";
 import debug from "debug";
 import type {
@@ -256,7 +257,7 @@ export async function callAzureFluxKontext(
 
     await ensureAzureFluxKontextOk(response);
 
-    const data = (await response.json()) as AzureFluxResponse;
+    const data = ((await response.json()) ?? {}) as AzureFluxResponse;
 
     if (!data.data?.[0]?.b64_json) {
         const requestUrl = new URL(AZURE_FLUX_KONTEXT_ENDPOINT);
@@ -295,6 +296,7 @@ export async function callAzureFluxKontext(
                 completionImageTokens: 1,
                 totalTokenCount: 1,
             },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }
@@ -356,7 +358,7 @@ export async function callAzureFlux11Pro(
     });
     await ensureAzureImageOk(response, endpoint);
 
-    const data = (await response.json()) as AzureFluxResponse;
+    const data = ((await response.json()) ?? {}) as AzureFluxResponse;
     const firstImage = data.data?.[0];
     const encodedImage = firstImage?.b64_json;
     if (!encodedImage) {
@@ -388,6 +390,7 @@ export async function callAzureFlux11Pro(
         trackingData: {
             actualModel: model,
             usage: { completionImageTokens: 1, totalTokenCount: 1 },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }
@@ -479,7 +482,7 @@ export async function callAzureFlux2(
     });
     await ensureAzureImageOk(response, endpoint);
 
-    const data = (await response.json()) as AzureFluxResponse;
+    const data = ((await response.json()) ?? {}) as AzureFluxResponse;
     const encodedImage = data.data?.[0]?.b64_json;
     if (!encodedImage) {
         const requestUrl = new URL(endpoint);
@@ -532,6 +535,7 @@ export async function callAzureFlux2(
                 ...(promptImageTokens > 0 ? { promptImageTokens } : {}),
                 completionImageTokens: Math.max(1, completionImageTokens),
             },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }

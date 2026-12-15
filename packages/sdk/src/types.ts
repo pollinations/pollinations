@@ -530,12 +530,18 @@ export interface AudioGenerateOptions extends RequestOptions {
     duration?: number;
     /** Seed for reproducibility */
     seed?: number;
+    /** Output format; defaults and supported formats depend on the model */
+    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Music without vocals (ElevenLabs Music v2 and v2.5) */
+    instrumental?: boolean;
+    /** Emotion or style for models that follow one, such as Gemini TTS */
+    instructions?: string;
 }
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
-    /** Output format; defaults and supported formats depend on the model */
-    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Speech speed, 0.25 to 4 (`openai/tts-1` and `openai/tts-1-hd`) */
+    speed?: number;
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
     /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
@@ -575,6 +581,8 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+    /** Output format for voice-changer. Default: "mp3" */
+    responseFormat?: "mp3" | "opus" | "aac" | "wav" | "pcm";
 }
 
 /** Multipart options for the stem separation endpoint. */
@@ -976,6 +984,8 @@ export interface AccountQuestsResponse {
 
 /** Usage record */
 export interface UsageRecord {
+    /** API key id for this request, if returned by the server. */
+    api_key_id?: string | null;
     timestamp: string;
     /** Next page: pass as `before_event_id`, with `timestamp` as `before` */
     cursor_event_id: string;
@@ -1043,6 +1053,10 @@ export interface DailyUsageOptions {
 
 /** Daily usage summary */
 export interface DailyUsageRecord {
+    /** API key id for this usage bucket, if returned by the server. */
+    api_key_id?: string;
+    /** Display name of the API key, or null for an unnamed key. */
+    api_key?: string | null;
     date: string;
     model: string;
     meter_source: string;
@@ -1345,7 +1359,7 @@ export interface ModelInfo {
     required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
-    /** The only `aspectRatio` values the model accepts. Omission means unspecified. */
+    /** Selectable `aspectRatio` values. An empty list means source-controlled. Omission means unspecified. Other inputs may be mapped to these shapes. */
     aspect_ratios?: string[];
     /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
     sizes?: string[];
@@ -1354,8 +1368,22 @@ export interface ModelInfo {
     default_duration?: number;
     allowed_durations?: number[];
     duration_step?: number;
+    /** For video, limits reference_images only. Read start_frame and end_frame in video_capabilities for keyframes. */
     max_reference_images?: number;
+    /** With keyframes, "all" excludes all references and "images" excludes only reference_images. */
+    frame_conflicts?: "all" | "images";
     max_reference_videos?: number;
+    max_reference_audios?: number;
+    /** Verified provider limits on input audio. Omission means unspecified. */
+    audio_input_constraints?: {
+        min_seconds?: number;
+        max_seconds?: number;
+        max_total_seconds?: number;
+        /** Reference audio must come with a reference image or video. */
+        requires_reference_visual?: boolean;
+    };
+    /** Omission means unspecified. An empty array means neither is accepted. */
+    transcription_options?: ("language" | "prompt")[];
     capabilities?: ModelCapability[];
     tools?: boolean;
     vision?: boolean;

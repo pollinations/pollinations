@@ -383,10 +383,17 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
     expect(await stored(stub, "daily")).toEqual({ day: today });
 });
 
+// Keep simulated incidents within one UTC day so the daily digest is a separate test.
+async function incidentClock() {
+    const start = Date.UTC(2026, 11, 15, 10);
+    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    await healthyGpuPools();
+    return { start, time };
+}
+
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    const { start, time } = await incidentClock();
     world.rows = BAD;
     world.modelSample = [sample(25, 1), routeSample(40)];
     await stub.check();
@@ -476,8 +483,7 @@ it("appends five-minute model measurements to the original Discord card through 
 
 it("skips an opening alarm when its first complete window already recovered", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    const { start, time } = await incidentClock();
     world.rows = BAD;
     world.modelSample = [sample(0, 0, 3), routeSample(0)];
     await stub.check();
@@ -489,8 +495,7 @@ it("skips an opening alarm when its first complete window already recovered", as
 
 it("closes an existing card at its last clean window when only idle entries followed", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    const { start, time } = await incidentClock();
     world.rows = BAD;
     await stub.check();
     await runInDurableObject(stub, async (_, state) => {
@@ -531,8 +536,7 @@ it("closes an existing card at its last clean window when only idle entries foll
 
 it("retries an unavailable measurement at the same bounds after a restart", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    const { start, time } = await incidentClock();
     world.rows = BAD;
     world.modelSample = null;
     await stub.check();
@@ -638,13 +642,14 @@ it("keeps a card closed when a late line lands while another closes", async () =
 });
 
 it("opens a new card when a close was edited but never saved", async () => {
+    const { time } = await incidentClock();
     const stub = watch();
     world.rows = BAD;
     await stub.check();
     await settle(stub);
     world.rows = OK;
     const start = (await stored(stub, "state")).open[KEY].openedAt;
-    const time = vi.spyOn(Date, "now").mockReturnValue(start + 5 * MINUTE);
+    time.mockReturnValue(start + 5 * MINUTE);
     world.modelSample = [sample(0, 0, 2), routeSample(0)];
     // The closing check turns the card green, then fails to save its state.
     await runInDurableObject(stub, (_, state) => {
@@ -737,13 +742,14 @@ it("opens a card only with a readable receipt", async () => {
 
 // Discord refuses the recovery edit until the next check retries it.
 async function closeWithFailedEdit(stub) {
+    const { time } = await incidentClock();
     world.rows = BAD;
     await stub.check();
     await settle(stub);
     world.rows = OK;
     world.fails = (w) => w.text.includes("Recovered");
     const incident = (await stored(stub, "state")).open[KEY];
-    vi.spyOn(Date, "now").mockReturnValue(incident.openedAt + 5 * MINUTE);
+    time.mockReturnValue(incident.openedAt + 5 * MINUTE);
     world.modelSample = [sample(0, 0, 2), routeSample(0)];
     await stub.check();
     await settle(stub);
@@ -2621,8 +2627,7 @@ it("Infra Watch groups the same D1 minute, closes on health and keeps unrelated 
 
 it("compact model recovery keeps the sequence of observed failure rates in the same post", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const time = vi.spyOn(Date, "now");
+    const { start, time } = await incidentClock();
     world.rows = BAD;
     for (const [i, n] of [60, 20, 30, 0].entries()) {
         time.mockReturnValue(start + i * 5 * MINUTE);
@@ -2641,8 +2646,7 @@ it("compact model recovery keeps the sequence of observed failure rates in the s
 
 it("Infra Watch preserves the first model measurement when the recent history fills up", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const time = vi.spyOn(Date, "now");
+    const { start, time } = await incidentClock();
     world.rows = BAD;
     for (let i = 0; i < 15; i++) {
         time.mockReturnValue(start + i * 5 * MINUTE);
@@ -2750,8 +2754,7 @@ it("promotes a quiet burst in place and retries only the D1 mention after Discor
 
 it("keeps each failed route's diagnostic with its own window after recovery", async () => {
     const stub = watch();
-    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const { start, time: clock } = await incidentClock();
     world.rows = BAD;
     world.modelSample = [
         sample(2, 1),

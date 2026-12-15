@@ -258,18 +258,8 @@ describe("Inkling 2 Mini OpenRouter route", () => {
 });
 
 const OPENROUTER_ROUTES = [
-    [
-        "anthropic/claude-opus-4.7:openrouter:vertex-global",
-        "anthropic/claude-opus-4.7",
-        "google-vertex/global",
-    ],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],
-    [
-        "anthropic/claude-haiku-4.5:openrouter:vertex-global",
-        "anthropic/claude-haiku-4.5",
-        "google-vertex/global",
-    ],
     [
         "anthropic/claude-fable-5:openrouter:vertex-global",
         "anthropic/claude-fable-5",
@@ -446,6 +436,14 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
+        [
+            "anthropic/claude-haiku-4.5",
+            "claude-haiku-4-5-20251001",
+            "-v1:0",
+            64000,
+        ],
+        ["anthropic/claude-opus-4.6", "claude-opus-4-6", "-v1"],
+        ["anthropic/claude-opus-4.7", "claude-opus-4-7"],
         ["anthropic/claude-haiku-5.5", "claude-haiku-5-5"],
         ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"],
         ["anthropic/claude-opus-5.5", "claude-opus-5-5"],
@@ -453,7 +451,7 @@ describe("static provider fallbacks", () => {
         ["anthropic/claude-fable-5.2", "claude-fable-5-2"],
     ] as const)(
         "tries direct Anthropic before AWS for %s",
-        (model, upstream) => {
+        (model, upstream, suffix: string = "", maxTokens: number = 128000) => {
             const fallbackName = `${model}:aws`;
             const primary: ModelDefinition = TEXT_SERVICES[model];
             const fallback: ModelDefinition =
@@ -488,12 +486,12 @@ describe("static provider fallbacks", () => {
             expect(findModelByName(model)?.config()).toMatchObject({
                 provider: "anthropic",
                 model: upstream,
-                defaultOptions: { max_tokens: 128000 },
+                defaultOptions: { max_tokens: maxTokens },
             });
             expect(findModelByName(fallbackName)?.config()).toMatchObject({
                 provider: "bedrock",
-                model: `global.anthropic.${upstream}`,
-                defaultOptions: { max_tokens: 128000 },
+                model: `global.anthropic.${upstream}${suffix}`,
+                defaultOptions: { max_tokens: maxTokens },
             });
             expect(getVisibleTextModels()).not.toContain(fallbackName);
         },
@@ -1275,7 +1273,7 @@ describe("static provider fallbacks", () => {
         ).toMatchObject({
             model: "gpt-6-luna",
             directEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/decisions",
             directAuthHeader: "api-key",
             decisionsProtocol: "openai",
         });

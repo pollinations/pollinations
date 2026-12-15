@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "decrypt-vars": "sops decrypt secrets/env.json --output-type dotenv > .env",
-    "start-bot": "ts-node src-functional/cli.ts",
+    "start-bot": "tsx src-functional/cli.ts",
     "build": "tsc"
   },
   "dependencies": {

@@ -51,6 +51,10 @@ export function completionToChatStream(
         responseStream: new Blob([body, "data: [DONE]\n\n"]).stream(),
     };
     return completion.upstreamRequestUrl
-        ? withUpstreamRequestUrl(streamed, completion.upstreamRequestUrl)
+        ? withUpstreamRequestUrl(
+              streamed,
+              completion.upstreamRequestUrl,
+              completion.upstreamRequestId,
+          )
         : streamed;
 }

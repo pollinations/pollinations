@@ -4,9 +4,7 @@ import { getJson } from "../fetch.js";
 const GITHUB_SEARCH_URL = "https://api.github.com/search/repositories";
 
 export async function getTrendingRepos({ language, days, limit, sort }) {
-    const since = new Date(Date.now() - days * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
     // GitHub needs multiword qualifier values quoted, e.g. "Jupyter Notebook".
     const q = language
         ? `created:>${since} language:"${language}"`

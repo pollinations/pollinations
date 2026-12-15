@@ -230,7 +230,7 @@ const WORKSPACES = [
         operations: audioTaskIds,
     },
     {
-        label: "Decide",
+        label: "Decision",
         icon: GitBranchIcon,
         category: "decision",
         operations: ["decide"],
@@ -3377,7 +3377,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             fields={apiFields}
                             pendingMessage={
                                 isDecide && !decisionRequest
-                                    ? "Complete the Decide form to see a copyable API request."
+                                    ? "Complete the Decision form to see a copyable API request."
                                     : undefined
                             }
                         />

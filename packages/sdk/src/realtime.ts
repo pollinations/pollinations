@@ -84,7 +84,7 @@ export function realtimeUrl(options: RealtimeOptions): string {
     // prefix (a reverse proxy) keeps that prefix.
     const rawBase = options.baseUrl ?? DEFAULT_BASE_URL;
     let end = rawBase.length;
-    while (end > 0 && rawBase.charCodeAt(end - 1) === 47) end--;
+    while (end > 0 && rawBase[end - 1] === "/") end--;
     const base = rawBase.slice(0, end);
     const url = new URL(`${base}/v1/realtime`);
     url.protocol = url.protocol === "http:" ? "ws:" : "wss:";

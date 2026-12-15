@@ -438,6 +438,26 @@ test("answers in the caller's API shape and asks for a link when none is given",
     );
 });
 
+test("binary files and pure renames with zero changed lines allow a clean verdict", async () => {
+    const github = githubDouble([]);
+    const { report } = await review(
+        "https://github.com/acme/app/pull/42",
+        modelDouble([], { verdict: "ok", findings: [], edits: [] }),
+        async (url) => {
+            if (url.endsWith("/files?per_page=100"))
+                return Response.json([
+                    { filename: "image.png", status: "added", changes: 0 },
+                    { filename: "src/add.js", status: "renamed", changes: 0 },
+                ]);
+            if (url.endsWith("/image.png"))
+                return new Response(new Uint8Array([0, 1]));
+            return github(url);
+        },
+    );
+    assert.match(report, /nothing wrong found/);
+    assert.doesNotMatch(report, /incomplete review/);
+});
+
 test("an incomplete review never reports a clean PR", async () => {
     const github = githubDouble([]);
     for (const gap of ["page", "patch", "prompt"]) {

@@ -550,7 +550,7 @@ export async function review(
     const incomplete =
         (context.pull.changed_files ?? context.files.length) !==
             context.files.length ||
-        context.files.some((f) => !f.patch) ||
+        context.files.some((f) => !f.patch && f.changes > 0) ||
         prompt.length < fullPrompt.length;
     const usage: Usage = { input_tokens: 0, output_tokens: 0 };
     const readLog: string[] = [];

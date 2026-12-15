@@ -543,3 +543,35 @@ test("preserves the redirect diagnostic when source body cancellation fails", as
     assert.deepEqual(calls, [SOURCE]);
     assert.equal(cancellations, 1);
 });
+
+test("generateAudio forwards the video reference for sound effects", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const urls = [];
+    globalThis.fetch = async (input) => {
+        urls.push(new URL(String(input)));
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
+    };
+    const [, , shape, generateAudio] = audioTools.find(
+        ([name]) => name === "generateAudio",
+    );
+    const schema = z.object(shape);
+    const reference = "https://example.com/clip.mp4?version=2";
+    const params = {
+        text: "Sound effects",
+        model: "sonilo/sonilo-1.1-sfx",
+        async: true,
+    };
+    await generateAudio(
+        schema.parse({ ...params, reference_video: reference }),
+        CONTEXT,
+    );
+    assert.equal(urls[0].searchParams.get("reference_video"), reference);
+    await generateAudio(schema.parse(params), CONTEXT);
+    assert.equal(urls[1].searchParams.has("reference_video"), false);
+});

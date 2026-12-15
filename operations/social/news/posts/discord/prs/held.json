@@ -34,46 +34,41 @@
     "22676": {
       "merge_sha": "704c9cd73b474cbd90531ef49fadec17cf099fbd",
       "merged_at": "2026-12-15T02:09:39Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "22792": {
       "merge_sha": "772261f107400edd2bec7323125740b594e50994",
       "merged_at": "2026-12-15T00:09:49Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "22813": {
       "merge_sha": "243b7db828d229147fb94e389ff5b779e8f15162",
       "merged_at": "2026-12-15T01:36:01Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "22814": {
       "merge_sha": "2f9e5310dfbd1cf43a22be5124a572af71155c3e",
       "merged_at": "2026-12-15T01:47:08Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter"
-      ]
+      "required": []
     },
     "22815": {
       "merge_sha": "bcd8ba4e234f326bbab03481593572416e9e7694",
       "merged_at": "2026-12-15T02:35:49Z",
+      "required": []
+    },
+    "22817": {
+      "merge_sha": "4d5120eef5b0a238c967a88d94ac68b652d3604a",
+      "merged_at": "2026-12-15T02:47:22Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-portkey-cloudflare.yml:deploy",
+        "deploy-website-cloudflare.yml:deploy"
       ]
     }
   },
-  "production": "f348e2baa2c9f5c8757bc1ed7a9d3837ca9aebed",
+  "production": "6a042d68f6eb816bd4d935a447871707a30c24c1",
   "master": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57"
 }

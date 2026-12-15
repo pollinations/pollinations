@@ -76,6 +76,18 @@ describe("realtimeUrl", () => {
         expect(url.pathname).toBe("/api/v1/realtime");
     });
 
+    it("removes multiple trailing slashes without dropping the path prefix", () => {
+        const url = new URL(
+            realtimeUrl({
+                apiKey: "sk_test",
+                baseUrl: "https://proxy.example.com/api///",
+            }),
+        );
+        expect(url.protocol).toBe("wss:");
+        expect(url.host).toBe("proxy.example.com");
+        expect(url.pathname).toBe("/api/v1/realtime");
+    });
+
     it("refuses keys the gateway cannot authenticate in a query string", () => {
         expect(() => realtimeUrl({ apiKey: "pk_app" })).toThrow(/sk_/);
         expect(() => realtimeUrl({ apiKey: "sess_token" })).toThrow(/sk_/);
@@ -169,14 +181,19 @@ describe("connectRealtime", () => {
 
     it("rejects and closes when the initial session is not serializable", async () => {
         vi.stubGlobal("WebSocket", FakeSocket);
+        const connected = connectRealtime({
+            apiKey: "sk_test",
+            session: { type: "realtime" },
+        });
         const config: Record<string, unknown> = {};
         config.self = config;
-        const connected = connectRealtime({
+        const connected2 = connectRealtime({
             apiKey: "sk_test",
             session: config,
         });
         socket().open();
-        await expect(connected).rejects.toThrow(/circular/i);
+        await expect(connected2).rejects.toThrow(/circular/i);
+        await expect(connected).rejects.toThrow();
         expect(socket().readyState).toBe(3);
     });
 

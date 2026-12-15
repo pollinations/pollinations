@@ -1260,6 +1260,8 @@ export const accountRoutes = new Hono<Env>()
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
     .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
+    // `.on()` would type the client's sync response as `unknown`.
+    .use("/agents/:id/sync", actionRateLimit("agent-sync"))
     .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(

@@ -49,6 +49,46 @@ describe("gen audio output", () => {
         }
     });
 
+    it("keeps the saved audio when the timestamps sidecar cannot be written after the request", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            const stderr: string[] = [];
+            vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+                stderr.push(String(value));
+                return true;
+            });
+            let requests = 0;
+            vi.stubGlobal("fetch", async () => {
+                requests++;
+                // The sidecar path was writable during preflight; it becomes
+                // a directory while the request is in flight.
+                mkdirSync("speech.mp3.json");
+                return Response.json({
+                    audio_base64: Buffer.from([1, 2, 3]).toString("base64"),
+                    alignment: { characters: ["h", "i"] },
+                    normalized_alignment: { characters: ["h", "i"] },
+                });
+            });
+
+            await expect(
+                createAudioCommand().parseAsync(["hi", "--timestamps"], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+
+            expect(requests).toBe(1);
+            expect([...readFileSync("speech.mp3")]).toEqual([1, 2, 3]);
+            expect(stderr.join("")).toContain("speech.mp3");
+            expect(stderr.join("")).toContain("speech.mp3.json");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("names Gemini TTS default WAV output with a wav extension", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
         try {

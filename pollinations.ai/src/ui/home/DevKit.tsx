@@ -230,6 +230,13 @@ const BUILD_FEATURES: Feature[] = [
     },
 ];
 
+/** Names for grouped categories whose label differs from the card title. */
+const CATEGORY_LABELS: Partial<Record<ModelCategory, string>> = {
+    decision: "Decision",
+    realtime: "Realtime",
+    "3d": "3D",
+};
+
 /** Most-used kind first; counts and names come from the live catalog. */
 const MODEL_KINDS: {
     label: string;
@@ -389,6 +396,11 @@ function Models() {
             ),
             color: modalityTextColor(categories[0]),
             background: modalityBgVar(categories[0]),
+            categoryLinks: categories.slice(1).map((category) => ({
+                label: CATEGORY_LABELS[category] ?? category,
+                href: `https://enter.pollinations.ai/models?category=${category}`,
+                color: modalityTextColor(category),
+            })),
         })),
         {
             label: "Community",
@@ -399,6 +411,7 @@ function Models() {
             // The wallet's Paid card colors: the brand gold, softened.
             color: "var(--polli-color-paid-deep)",
             background: "var(--polli-color-paid-pale)",
+            categoryLinks: [],
         },
     ];
 
@@ -417,8 +430,9 @@ function Models() {
                         names,
                         color,
                         background,
+                        categoryLinks,
                     }) => (
-                        <li key={label}>
+                        <li key={label} className="flex flex-col gap-2">
                             <LinkCard
                                 href={href}
                                 surfaceClassName="gap-0 p-3.5 sm:p-5"
@@ -456,6 +470,29 @@ function Models() {
                                     ) : null}
                                 </Text>
                             </LinkCard>
+                            {categoryLinks.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+                                    <span className="text-xs text-theme-text-muted">
+                                        Also
+                                    </span>
+                                    {categoryLinks.map((link) => (
+                                        <a
+                                            key={link.href}
+                                            href={link.href}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            style={{ color: link.color }}
+                                            className="inline-flex items-center gap-1 text-xs font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border"
+                                        >
+                                            {link.label}
+                                            <ExternalLinkIcon
+                                                aria-hidden="true"
+                                                className="size-3 shrink-0"
+                                            />
+                                        </a>
+                                    ))}
+                                </div>
+                            )}
                         </li>
                     ),
                 )}

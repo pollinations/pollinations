@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test worker.test.js source.test.js",
+    "test": "node --test worker.test.js source.test.js datacite-title.test.js",
     "check": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy"
   },

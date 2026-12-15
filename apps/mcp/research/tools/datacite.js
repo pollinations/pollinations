@@ -62,12 +62,32 @@ function formatPublisher(publisher) {
     return null;
 }
 
+function formatTitle(titles) {
+    if (!Array.isArray(titles)) return null;
+    const entries = titles
+        .map((entry) => ({
+            text: cleanText(typeof entry === "string" ? entry : entry?.title),
+            type: cleanText(
+                typeof entry === "object" ? entry?.titleType : "",
+            ).toLowerCase(),
+        }))
+        .filter((entry) => entry.text);
+    if (entries.length === 0) return null;
+    const main = entries.find(
+        (entry) =>
+            !entry.type ||
+            entry.type === "main title" ||
+            entry.type === "maintitle",
+    );
+    return (main ?? entries[0]).text;
+}
+
 function formatSummary(item) {
     const attrs = item?.attributes ?? {};
     const doi = attrs.doi ?? item?.id ?? null;
     return {
         doi,
-        title: cleanText(attrs.titles?.[0]?.title) || null,
+        title: formatTitle(attrs.titles),
         creators: formatCreators(attrs.creators),
         publisher: formatPublisher(attrs.publisher),
         year: attrs.publicationYear ?? null,

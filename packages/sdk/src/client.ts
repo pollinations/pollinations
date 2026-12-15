@@ -1957,7 +1957,7 @@ export class Pollinations {
      * const result = await pollinations.upload(imageBuffer, {
      *   contentType: 'image/jpeg',
      *   tags: ['cats'],
-     *   });
+     * });
      * console.log(result.url); // https://media.pollinations.ai/abc123...
      *
      * // Upload from Blob (browser)

@@ -171,6 +171,8 @@ jobs:
         run: >-
           node --test
           .github/scripts/*.test.mjs
+          apps/agents/pr-review-fixer/agent.test.ts
+          apps/agents/triage-router/agent.test.ts
           enter.pollinations.ai/scripts/*.test.mjs
           enter.pollinations.ai/observability/scripts/*.test.mjs
           operations/app-management/*.test.js

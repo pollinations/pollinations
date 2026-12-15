@@ -752,7 +752,7 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
     const file =
         c.env.ENVIRONMENT === "production"
             ? "credentials.json"
-            : "credentials.staging.json";
+            : "credentials.isolated-staging.json";
     const form = new FormData();
     form.append(
         "file",
@@ -857,13 +857,11 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({
                         ...body,
-                        // The installed template CLI reads credentials.staging.json.
-                        // Pin its service URLs to the Worker that issued that login.
                         ...(template &&
                             isIsolatedStaging(c.env) && {
                                 envVars: {
                                     ...body.envVars,
-                                    POLLINATIONS_ENV: "staging",
+                                    POLLINATIONS_ENV: "isolated-staging",
                                     POLLINATIONS_ENTER_URL:
                                         STAGING_WORKERS.enter,
                                     POLLINATIONS_BASE_URL: STAGING_WORKERS.gen,

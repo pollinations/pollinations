@@ -3123,6 +3123,15 @@ describe("device polling deadline", () => {
             interval: 5,
         });
 
+    it("rejects a null device code response as an invalid response", async () => {
+        fetchMock.mockResolvedValueOnce(makeResponse(null));
+
+        await expect(Pollinations.authorizeDevice()).rejects.toMatchObject({
+            code: "DEVICE_FLOW_INVALID_RESPONSE",
+            status: 502,
+        });
+    });
+
     it("does not poll when the code expires during the first interval", async () => {
         vi.useFakeTimers();
         fetchMock.mockResolvedValueOnce(deviceCode(2));

@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { type D1Env, rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import { mediaExtension } from "@shared/db/media-catalog.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
@@ -523,16 +524,17 @@ export async function removeFromLibrary(
             ),
     ]);
     if (!received.some((row) => row.id === id)) {
-        // Uploads are deleted instead; their IDs have no receipts.
-        if (!extended.length) return null;
-        // Only Extend rows are left: if none is newer than the last removal,
-        // the file is already hidden, so a retry adds no record.
         const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
             id,
         ]);
-        const latest = Math.max(...extended.map((row) => row.time));
-        if (latest <= (removal?.removed_at ?? 0))
-            return { removed: true, id } as const;
+        const removedAt = removal?.removed_at ?? 0;
+        const latest = Math.max(0, ...extended.map((row) => row.time));
+        // No visible receipt remains and no Extend row is newer than the
+        // last removal: the file is already hidden, so a retry adds no
+        // record. Uploads are deleted instead; their IDs have no receipts
+        // and no removal, so they still answer not found.
+        if (latest <= removedAt)
+            return removedAt > 0 ? ({ removed: true, id } as const) : null;
     }
     // Extend rows stay: another app's row can keep the file in the
     // dashboard. Listing hides rows from deliveries before the removal.
@@ -540,13 +542,18 @@ export async function removeFromLibrary(
     return { removed: true, id } as const;
 }
 
-export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
+// Gen calls these over RPC; each call is recorded like a request.
+export class MediaLibrary extends WorkerEntrypoint<LibraryEnv & D1Env> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
-        return listLibrary(this.env, userId, appId, options);
+        return this.recorded("listLibrary", () =>
+            listLibrary(this.env, userId, appId, options),
+        );
     }
 
     deleteUpload(userId: string, id: string, storedAt: string) {
-        return deleteUpload(this.env, userId, null, id, storedAt);
+        return this.recorded("deleteUpload", () =>
+            deleteUpload(this.env, userId, null, id, storedAt),
+        );
     }
 
     extendLibrary(
@@ -555,10 +562,24 @@ export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
         id: string,
         storedAt: string,
     ) {
-        return extendLibrary(this.env, userId, appId, id, storedAt);
+        return this.recorded("extendLibrary", () =>
+            extendLibrary(this.env, userId, appId, id, storedAt),
+        );
     }
 
     removeFromLibrary(userId: string, id: string) {
-        return removeFromLibrary(this.env, userId, null, id);
+        return this.recorded("removeFromLibrary", () =>
+            removeFromLibrary(this.env, userId, null, id),
+        );
+    }
+
+    private recorded<T>(method: string, run: () => T): T {
+        return withD1Calls(
+            "media",
+            this.env,
+            this.ctx,
+            rpcCaller(`MediaLibrary.${method}`),
+            run,
+        );
     }
 }

@@ -52,9 +52,9 @@ afterEach(() => {
 
 describe("long-context cost variants", () => {
     it.each([
-        [198_999, undefined, 0.399698, 0.399698],
-        [199_000, "long_context", 0.3997, 0.7994],
-        [199_001, "long_context", 0.399702, 0.799404],
+        [198_999, undefined, 0.399698, 0.2997735],
+        [199_000, "long_context", 0.7994, 0.59955],
+        [199_001, "long_context", 0.799404, 0.599553],
     ] as const)(
         "Grok reprices all billed tokens at %s uncached prompt tokens",
         (prompt, variant, cost, price) => {
@@ -74,14 +74,14 @@ describe("long-context cost variants", () => {
                 "x-ai/grok-4.7:xai",
                 usage,
             );
-            expect(fallback.cost.totalCost).toBeCloseTo(price, 10);
+            expect(fallback.cost.totalCost).toBeCloseTo(cost, 10);
             expect(fallback.price).toEqual(billing.price);
             expect(fallback.servedPrice).toBeCloseTo(price, 8);
             expect(fallback.priceDefinition).toEqual(billing.priceDefinition);
         },
     );
 
-    it("publishes Grok's unchanged long-context customer rates", () => {
+    it("publishes the same long-context customer rates for Grok's routes", () => {
         const info = modelInfoFromDefinition(
             "x-ai/grok-4.7",
             getRegistryModelDefinition("x-ai/grok-4.7"),
@@ -462,10 +462,10 @@ describe("long-context cost variants", () => {
                 promptTextTokens: 256_000,
             }).priceDefinition,
         ).toMatchObject({
-            promptTextTokens: (0.96 / 1e6) * 1.055,
-            promptCachedTokens: (0.192 / 1e6) * 1.055,
-            promptCacheWriteTokens: (1.2 / 1e6) * 1.055,
-            completionTextTokens: (3.84 / 1e6) * 1.055,
+            promptTextTokens: (0.6608 / 1e6) * 1.055,
+            promptCachedTokens: (0.1328 / 1e6) * 1.055,
+            promptCacheWriteTokens: (0.8256 / 1e6) * 1.055,
+            completionTextTokens: (2.6408 / 1e6) * 1.055,
         });
     });
 
@@ -915,6 +915,39 @@ describe("selection safety and composition", () => {
                 priceMultiplierVariants: { long: 2 },
             }),
         ).toBe("costs more than this model");
+    });
+
+    it("counts a vision fallback's unrated image tokens at its text rate", () => {
+        const primary = {
+            modality: "text" as const,
+            imagePricing: "request" as const,
+            paidOnly: false,
+            // promptImagePrice defaults to an explicit 0.
+            prices: communityEndpointPrices({
+                promptTextPrice: 1e-6,
+                completionTextPrice: 2e-6,
+            }),
+        };
+        const target = fakeModel({
+            inputModalities: ["text", "image"],
+            outputModalities: ["text"],
+            paidOnly: false,
+        });
+        // A text-only primary never forwards image tokens to the target.
+        expect(staticFallbackRejection(primary, target)).toBeNull();
+        const visionPrimary = {
+            ...primary,
+            inputModalities: ["text", "image"] as const,
+        };
+        expect(staticFallbackRejection(visionPrimary, target)).toBe(
+            "costs more than this model",
+        );
+        expect(
+            staticFallbackRejection(visionPrimary, {
+                ...target,
+                cost: { ...target.cost, promptImageTokens: 0 },
+            }),
+        ).toBeNull();
     });
 
     it("applies the serving multiplier to provider cost while preserving the fallback quote", () => {

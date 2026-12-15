@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,33 @@ afterEach(() => {
 });
 
 describe("gen audio output", () => {
+    it("rejects a directory at the timestamps sidecar before fetching", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            mkdirSync("speech.mp3.json");
+            setKeyOverride("sk_test");
+            const fetchMock = vi.fn(async () =>
+                Response.json({
+                    audio_base64: "AQID",
+                    alignment: null,
+                    normalized_alignment: null,
+                }),
+            );
+            vi.stubGlobal("fetch", fetchMock);
+            vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+            await expect(
+                createAudioCommand().parseAsync(["hi", "--timestamps"], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+            expect(fetchMock).not.toHaveBeenCalled();
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("names Gemini TTS default WAV output with a wav extension", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
         try {

@@ -1,10 +1,11 @@
 import { Pollinations } from "@pollinations/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAudioModelsInfo } from "../../../../shared/registry/model-info";
-import { playgroundAudioMetadata } from "../../data/playground-model-overrides";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
+    audioFilesForModelSwitch,
+    audioGroupForModel,
     audioInputError,
     audioTaskForModel,
     generatePlaygroundAudio,
@@ -26,6 +27,38 @@ const model = (endpoint: string, inputs = ["audio"]) => ({
 });
 const video = new File(["video bytes"], "clip.mp4", { type: "video/mp4" });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("uploads when switching audio models", () => {
+    const untypedVideo = new File(["video bytes"], "clip.MKV");
+
+    it("keeps compatible audio files and drops video for an audio-only transcriber", () => {
+        expect(
+            audioFilesForModelSwitch(
+                [file, video, untypedVideo],
+                "transcription",
+                ["audio"],
+            ),
+        ).toEqual([file]);
+    });
+
+    it("keeps a supported video when the browser does not report a MIME type", () => {
+        expect(
+            audioFilesForModelSwitch([file, untypedVideo], "transcription", [
+                "audio",
+                "video",
+            ]),
+        ).toEqual([file, untypedVideo]);
+    });
+
+    it("clears prior audio files for other workspace tasks", () => {
+        expect(
+            audioFilesForModelSwitch([file, video], "music-and-sound-effects", [
+                "audio",
+                "video",
+            ]),
+        ).toEqual([]);
+    });
+});
 
 describe("catalog-driven audio requests", () => {
     it("supports the default speech route and registry overrides for audio uploads", () => {
@@ -215,29 +248,61 @@ describe("catalog-driven audio requests", () => {
         }
     });
 
-    it("uses preview metadata only for fields the catalog omits", () => {
+    it.each(["elevenlabs/music-v2", "elevenlabs/music-v2.5"])(
+        "checks reference length independently of output length for %s",
+        (id) => {
+            const model = getAudioModelsInfo().find(
+                (entry) => entry.name === id,
+            );
+            const rules = model?.audio_input_constraints;
+            const error = (seconds: number) =>
+                audioConstraintError(
+                    rules,
+                    [file],
+                    new Map([[file, seconds]]),
+                    false,
+                );
+            expect(error(9)).toContain("at least 10 seconds");
+            expect(error(10)).toBeNull();
+            expect(error(600)).toBeNull();
+            expect(error(601)).toContain("at most 600 seconds");
+        },
+    );
+
+    it("allows a 400-second Voice Changer clip when the catalog has no limit", () => {
+        const model = getAudioModelsInfo().find(
+            (entry) => entry.name === "elevenlabs/eleven-multilingual-sts-v2",
+        );
+        expect(model).toBeDefined();
         expect(
-            playgroundAudioMetadata("bytedance/seedance-2.0", {
-                max_reference_audios: 2,
+            audioConstraintError(
+                model?.audio_input_constraints,
+                [file],
+                new Map([[file, 400]]),
+                false,
+            ),
+        ).toBeNull();
+    });
+
+    it("keeps music and sound effects in separate groups on the shared speech route", () => {
+        const effects = {
+            id: "sonilo/sonilo-1.1-sfx",
+            supportedEndpoints: ["/v1/audio/speech"],
+        };
+        expect(audioTaskForModel(effects)).toBe("music-and-sound-effects");
+        expect(audioGroupForModel(effects)).toBe("Tools");
+        expect(audioGroupForModel({ ...effects, id: "google/lyria-3.5" })).toBe(
+            "Music",
+        );
+        expect(
+            audioGroupForModel({
+                ...effects,
+                supportedEndpoints: ["/v1/audio/transcriptions"],
             }),
-        ).toMatchObject({
-            maxReferenceAudios: 2,
-            audioInputConstraints: { min_seconds: 1.8 },
-        });
-        expect(
-            playgroundAudioMetadata("bytedance/seedance-2.0", {
-                audio_input_constraints: { max_seconds: 8 },
-            }).audioInputConstraints,
-        ).toEqual({ max_seconds: 8 });
-        expect(
-            playgroundAudioMetadata("openai/gpt-transcribe", {
-                transcription_options: [],
-            }).transcriptionOptions,
-        ).toEqual([]);
-        expect(
-            playgroundAudioMetadata("microsoft/mai-transcribe-2", {})
-                .transcriptionOptions,
-        ).toEqual([]);
+        ).toBe("Transcribe");
+        expect(audioGroupForModel({ ...effects, id: "unknown" })).toBe(
+            "Speech",
+        );
     });
 
     it("hides transcription controls when the catalog lists no optional inputs", () => {

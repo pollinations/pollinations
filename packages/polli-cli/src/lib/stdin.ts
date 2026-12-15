@@ -29,6 +29,9 @@ export async function readStdin(waitMs?: number): Promise<string> {
                 clearTimeout(timer);
                 resolve(Buffer.concat(chunks).toString("utf-8"));
             })
-            .once("error", reject);
+            .once("error", (error) => {
+                clearTimeout(timer);
+                reject(error);
+            });
     });
 }

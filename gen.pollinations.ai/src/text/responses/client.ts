@@ -1,4 +1,8 @@
-import { collectUpstreamHeaders, remapUpstreamStatus } from "@shared/error.ts";
+import {
+    collectUpstreamHeaders,
+    remapUpstreamStatus,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
 import {
@@ -164,7 +168,9 @@ async function finalStreamResponse(
             }
         },
     });
-    parser.feed(await response.text());
+    // Match the streaming adapter: accept a final event closed by EOF.
+    parser.feed(`${await response.text()}\n\n`);
+    parser.reset({ consume: true });
     if (final !== undefined) return final;
     const error = new Error(
         failure
@@ -182,7 +188,7 @@ export async function callDirectResponses(
     request: CreateResponseRequest,
     target: DirectResponsesTarget,
     fetcher: typeof fetch = fetch,
-): Promise<{ response: Response; requestUrl: URL }> {
+): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
     if (target.streamUpstream && !request.stream) {
         const result = await callDirectResponses(
             { ...request, stream: true },
@@ -281,5 +287,9 @@ export async function callDirectResponses(
         error.requestUrl = requestUrl;
         throw error;
     }
-    return { response, requestUrl };
+    return {
+        response,
+        requestUrl,
+        requestId: upstreamRequestId(response.headers),
+    };
 }

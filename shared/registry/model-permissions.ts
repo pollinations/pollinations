@@ -1,9 +1,11 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
+import { isUserBanned } from "../auth/ban.ts";
 import {
     COMMUNITY_MODALITY_SPEC,
     communityModelId,
+    effectiveCommunityEndpointVisibility,
     legacyCommunityModelId,
     normalizeCommunityEndpointModality,
     parseCommunityModelId,
@@ -55,15 +57,28 @@ type ModelMatch = Pick<ModelDefinition, "category" | "aliases">;
  * Normalizes requested key model permissions. Category names stay as they are
  * and model IDs or aliases become canonical model IDs.
  */
-export async function toModelPermissions(
+async function modelPermissions(
     dbBinding: D1Database,
     values: readonly string[],
+    strict: boolean,
+    ownerUserId?: string,
 ): Promise<string[]> {
-    const permissions = await resolveModelPermissions(dbBinding, values);
+    const permissions = await resolveModelPermissions(dbBinding, values, {
+        strict,
+        ownerUserId,
+    });
     return [
         ...MODEL_CATEGORIES.filter((category) => permissions.has(category)),
         ...[...permissions.keys()].filter((value) => !isModelCategory(value)),
     ];
+}
+
+export async function toModelPermissions(
+    dbBinding: D1Database,
+    values: readonly string[],
+    ownerUserId?: string,
+): Promise<string[]> {
+    return modelPermissions(dbBinding, values, true, ownerUserId);
 }
 
 /**
@@ -74,11 +89,31 @@ export async function keyAllowsModelPermissions(
     dbBinding: D1Database,
     models: readonly string[],
     values: readonly string[],
+    {
+        strict = true,
+        ownerUserId,
+    }: { strict?: boolean; ownerUserId?: string } = {},
 ): Promise<boolean> {
-    const permissions = await resolveModelPermissions(dbBinding, values);
+    const permissions = await resolveModelPermissions(dbBinding, values, {
+        strict,
+        ownerUserId,
+    });
     return [...permissions].every(([value, model]) =>
         model ? keyAllowsModel(models, value, model) : models.includes(value),
     );
+}
+
+/**
+ * The canonical permissions a key would keep after dropping model IDs that no
+ * longer resolve. Used when inheriting an existing key's models: a removed
+ * model is not callable, so it must not make a child key impossible to create.
+ */
+export async function filterKnownModelPermissions(
+    dbBinding: D1Database,
+    values: readonly string[],
+    ownerUserId?: string,
+): Promise<string[]> {
+    return modelPermissions(dbBinding, values, false, ownerUserId);
 }
 
 export function isModelCategory(value: string): value is Category {
@@ -106,6 +141,10 @@ function registryPermission(value: string): string | undefined {
 async function resolveModelPermissions(
     dbBinding: D1Database,
     values: readonly string[],
+    {
+        strict = true,
+        ownerUserId,
+    }: { strict?: boolean; ownerUserId?: string } = {},
 ): Promise<Map<string, ModelMatch | null>> {
     const permissions = new Map<string, ModelMatch | null>();
     const communityIds: string[] = [];
@@ -121,9 +160,13 @@ async function resolveModelPermissions(
             );
         }
     }
-    const community = await communityModels(dbBinding, communityIds);
+    const community = await communityModels(
+        dbBinding,
+        communityIds,
+        ownerUserId,
+    );
     const unknown = communityIds.find((id) => !community.has(id));
-    if (unknown !== undefined) {
+    if (unknown !== undefined && strict) {
         throw new HTTPException(400, {
             message: `Model permission '${unknown}' is not a model category (${MODEL_CATEGORIES.join(", ")}) or a model ID from /models.`,
         });
@@ -138,6 +181,7 @@ async function resolveModelPermissions(
 async function communityModels(
     dbBinding: D1Database,
     ids: readonly string[],
+    ownerUserId?: string,
 ): Promise<Map<string, ModelMatch & { id: string }>> {
     const parsed = ids.flatMap((id) => {
         const model = parseCommunityModelId(id);
@@ -147,9 +191,15 @@ async function communityModels(
     const rows = await drizzle(dbBinding)
         .select({
             owner: schema.user.githubUsername,
+            ownerUserId: schema.communityEndpoint.ownerUserId,
             name: schema.communityEndpoint.name,
             type: schema.communityEndpoint.type,
             payload: schema.communityEndpoint.payload,
+            visibility: schema.communityEndpoint.visibility,
+            pendingVisibility: schema.communityEndpoint.pendingVisibility,
+            pendingAt: schema.communityEndpoint.pendingAt,
+            banned: schema.user.banned,
+            banExpires: schema.user.banExpires,
         })
         .from(schema.communityEndpoint)
         .innerJoin(
@@ -177,6 +227,19 @@ async function communityModels(
                 row.owner === ownerGithubUsername && row.name === modelName,
         );
         if (!row) continue;
+        // Private models of other users (and any model of a banned owner)
+        // must look identical to a missing model: no existence or modality
+        // oracle through key creation, editing or delegated grants.
+        if (
+            isUserBanned(row) ||
+            (row.ownerUserId !== ownerUserId &&
+                effectiveCommunityEndpointVisibility(
+                    row.visibility,
+                    row.pendingVisibility,
+                    row.pendingAt,
+                ) === "private")
+        )
+            continue;
         // As in gen's catalog: agents are text models and a proxy's modality
         // sets its category.
         const modality =

@@ -20,7 +20,7 @@ test("failures back off across restarts, cap below seven days, and fallback succ
     let now = Date.parse("2026-09-21T00:00:00Z");
     let previous;
     assert.equal(nextProbeAt(previous), 0);
-    for (const hours of [8, 16, 32, 64, 128, 144, 144, 144]) {
+    for (const hours of [24, 48, 96, 144, 144]) {
         previous = JSON.parse(
             JSON.stringify(
                 recordProbe(previous, {
@@ -41,7 +41,7 @@ test("failures back off across restarts, cap below seven days, and fallback succ
         operation: "edit",
     });
     assert.equal(previous.failures, 0);
-    assert.equal(nextProbeAt(previous), now + 4 * HOUR);
+    assert.equal(nextProbeAt(previous), now + 12 * HOUR);
     assert.equal(previous.operation, "edit");
     for (const status of [402, "ERR", "INVALID"]) {
         previous = recordProbe(previous, {
@@ -51,11 +51,11 @@ test("failures back off across restarts, cap below seven days, and fallback succ
             operation: "edit",
         });
         assert.equal(previous.failures, 0);
-        assert.equal(nextProbeAt(previous), now + 4 * HOUR);
+        assert.equal(nextProbeAt(previous), now + 12 * HOUR);
     }
     // A broken stream is a failure, like a 5xx.
     previous = recordProbe(previous, { timestamp: now, status: "PROTOCOL" });
-    assert.equal(nextProbeAt(previous), now + 8 * HOUR);
+    assert.equal(nextProbeAt(previous), now + 24 * HOUR);
 });
 
 const text = (name, health, extra) => ({
@@ -79,12 +79,18 @@ test("probes community text and image proxies at 80% health or less, without rea
     const catalog = [
         text("community/o/weak", 80),
         text("community/o/healthy", 81),
+        // Hidden earlier and not yet back above 85%.
+        {
+            ...text("community/o/recovering"),
+            health: { success_rate: 83, listed: false },
+        },
         text("community/o/quiet", 100),
         text("community/o/refused", 100),
         text("community/o/failing", 0),
         // No sample: busy with real traffic, so not due.
         { ...text("community/o/unsampled"), health: { success_rate: null } },
         text("community/o/backoff", 10),
+        text("community/o/recent", 10),
         // Healthy in the catalog, failing in the last 4 hours.
         text("community/o/slipping", 92),
         text("community/o/edge", 95),
@@ -104,6 +110,7 @@ test("probes community text and image proxies at 80% health or less, without rea
     const rows = [
         traffic("community/o/weak", 10),
         traffic("community/o/healthy", 10),
+        traffic("community/o/recovering", 10),
         // Only 4xx: callers refused, not real traffic for the model.
         traffic("community/o/refused", 0, 0, 30),
         traffic("community/o/failing", 0, 12),
@@ -119,13 +126,16 @@ test("probes community text and image proxies at 80% health or less, without rea
         { ...traffic("community/o/quiet", 10), is_rollup: 0 },
     ];
     const schedule = {
-        "community/o/backoff": { lastAt: now - 7 * HOUR, failures: 1 },
-        "community/o/weak": { lastAt: now - 4 * HOUR, failures: 0 },
+        "community/o/backoff": { lastAt: now - 23 * HOUR, failures: 1 },
+        "community/o/weak": { lastAt: now - 12 * HOUR, failures: 0 },
+        // Probed 4 hours ago: not due again until 12 hours have passed.
+        "community/o/recent": { lastAt: now - 4 * HOUR, failures: 0 },
     };
     assert.deepEqual(
         dueProbes(catalog, rows, schedule, now).map((m) => m.name),
         [
             "community/o/weak",
+            "community/o/recovering",
             "community/o/quiet",
             "community/o/refused",
             "community/o/failing",
@@ -384,7 +394,7 @@ test("an image error is its status, without the upstream body", () => {
             500,
             { message: "Image edit failed", details: { upstreamStatus: 500 } },
         ],
-        [402, { message: "Insufficient pollen", code: "PAYMENT_REQUIRED" }],
+        [402, { message: "Insufficient credit", code: "PAYMENT_REQUIRED" }],
         [403, { message: "Not allowed", code: "FORBIDDEN" }],
         [400, { message: "Invalid image", code: "invalid_image_url" }],
     ]) {

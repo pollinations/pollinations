@@ -2657,8 +2657,8 @@ test.for([
     },
     {
         direction: "adapted to native",
-        primary: "anthropic/claude-haiku-4.5",
-        fallback: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
+        primary: "anthropic/claude-fable-5",
+        fallback: "anthropic/claude-fable-5:openrouter:vertex-global",
         failing: "portkeyDirect",
     },
 ] as const)(

@@ -3305,3 +3305,18 @@ describe("device polling deadline", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
+
+it("forwards the calendar timezone for account reports", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () => makeResponse({}));
+    const timezone = "America/Sao_Paulo";
+    await client.accountUsage({ timezone });
+    await client.accountUsageDaily({ timezone });
+    await client.accountKeyUsage({ timezone });
+    await client.accountEarnings({ timezone });
+    for (const [url] of fetchMock.mock.calls) {
+        expect(new URL(url).searchParams.get("timezone")).toBe(timezone);
+    }
+    await client.accountUsage();
+    expect(new URL(fetchMock.mock.calls[4][0]).searchParams.has("timezone")).toBe(false);
+});

@@ -822,6 +822,8 @@ export class Pollinations {
     ): string {
         return this.buildMediaUrl("video", prompt, {
             model: options.model,
+            width: options.width,
+            height: options.height,
             duration: options.duration,
             aspectRatio: options.aspectRatio,
             resolution: options.resolution,

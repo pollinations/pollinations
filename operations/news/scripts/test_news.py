@@ -177,6 +177,25 @@ class NotesAndIndexTest(unittest.TestCase):
         self.assertEqual(entries[0]["changes"], {"pricing": {"before": {"a": "1"}, "after": {"a": "2"}}})
         self.assertNotIn("pr", entries[0])  # a record change has no PR
 
+    def test_unspecified_reference_limit_is_not_a_lost_capability(self):
+        model = {"name": "clip", "video_capabilities": ["start_frame", "reference_images"]}
+        limited = {**model, "max_reference_images": 2}
+        for unknown in (model, {**model, "max_reference_images": None}):
+            self.assertEqual(model_changes([limited], [unknown], "day"), [])
+            self.assertEqual(model_posts.updates(limited, unknown), [])
+            event, = model_changes([unknown], [limited], "day")
+            self.assertEqual(event["changes"]["max_reference_images"]["after"], 2)
+        changed = {**model, "paid_only": True}
+        event, = model_changes([limited], [changed], "day")
+        self.assertEqual(set(event["changes"]), {"paid_only"})
+        self.assertEqual(model_posts.updates(limited, changed), ["🔵 Now 💳 Paid"])
+        removed = {**model, "video_capabilities": ["start_frame"]}
+        self.assertIn("Video features removed", " ".join(model_posts.updates(limited, removed)))
+        zero = {**model, "max_reference_images": 0}
+        event, = model_changes([limited], [zero], "day")
+        self.assertEqual(event["changes"]["max_reference_images"], {"before": 2, "after": 0})
+        self.assertEqual(model_posts.updates(limited, zero), ["🔵 Reference images: 2 → 0"])
+
     def test_index_follows_models_into_a_category_split_off_a_recorded_one(self):
         decider = {"name": "decider", "title": "Decider", "category": "text", "pricing": {"a": "1"}}
         renamed = {"name": "decider-v1", "title": "Decider V1", "category": "text"}
@@ -999,6 +1018,18 @@ class PostsTest(unittest.TestCase):
         with patch("posts.fetch_all_snapshots", return_value=current):
             saved = self.new("catalog", today)[2]
         self.assertEqual(list(saved), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
+
+    def test_frame_counts_are_not_guidance_limits(self):
+        def snapshot(limit):
+            return {**EMPTY_CATALOG, "video": [{"name": "clip", "max_reference_images": limit}]}
+
+        snapshots = [("2026-12-14", snapshot(2)), ("2026-12-15", snapshot(9)), ("2026-12-16", snapshot(12))]
+        entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-16")
+        self.assertEqual(entry["changes"]["max_reference_images"], {"before": 9, "after": 12})
+        self.assertEqual(snapshots[1][1], snapshot(9))
+        for date, catalog in snapshots[:2]:
+            self.put(f"data/models/{date}.json", catalog)
+        self.assertEqual(self.new("models", "2026-12-21")[2], {})
 
     def test_model_post_compares_the_recorded_catalog_a_week_apart(self):
         last_week = {**EMPTY_CATALOG, "text": [{"name": "kept", "paid_only": False}]}

@@ -43,6 +43,7 @@ from common import (
     build_monthly_summary_artifact,
     build_weekly_summary_artifact,
     call_pollinations_api,
+    catalog_for_news,
     daily_summary_input,
     diff_models,
     fetch_all_snapshots,
@@ -278,10 +279,9 @@ def job_input(job: str, date: str, news: Path) -> tuple[str | None, dict]:
         previous_date = snapshot_date(news, week_before.strftime("%Y-%m-%d"))
         current_date = snapshot_date(news, date)
         print(f"  Snapshots: {previous_date or '(none)'} to {current_date or '(none)'}")
-        diff = weekly_diff(
-            covered(job, read_snapshot(news, previous_date)),
-            covered(job, read_snapshot(news, current_date)),
-        )
+        previous = read_snapshot(news, previous_date)
+        current = catalog_for_news(previous, read_snapshot(news, current_date), previous_date, current_date)
+        diff = weekly_diff(covered(job, previous), covered(job, current))
         return ("catalog changes" if any(entries for categories in diff.values() for entries in categories.values()) else None), {
             "diff": diff, "previous_date": previous_date,
         }

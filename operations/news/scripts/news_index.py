@@ -22,8 +22,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List
 
-from common import (DATA_REL_DIR, NEWS_BRANCH, NEWS_REL_DIR, OWNER, REPO, commit_files_to_branch, get_env,
-                    get_repo_root)
+from common import (DATA_REL_DIR, NEWS_BRANCH, NEWS_REL_DIR, OWNER, REPO, catalog_for_news,
+                    commit_files_to_branch, get_env, get_repo_root, unspecified_limit)
 
 INDEX_PATH = f"{DATA_REL_DIR}/index.json"
 UPCOMING = Path(__file__).resolve().parent.parent / "upcoming.json"
@@ -61,7 +61,7 @@ def model_changes(before, after, prefix):
             a, b = (previous or {}).get(field), (current or {}).get(field)
             if field == "paid_only" and previous and current:
                 a, b = bool(a), bool(b)
-            if a != b:
+            if a != b and (current is None or not unspecified_limit(field, b)):
                 changes[field] = {"before": a, "after": b}
         if renamed.get(name):
             # The old ID keeps working as an alias, but the model behind it changed.
@@ -94,7 +94,8 @@ def record_changes(snapshots: List[tuple]) -> List[tuple]:
     """(day, event) for each change between consecutive recorded catalogs, dated the day before
     the morning record that first shows it: the day it went live."""
     changes = []
-    for (_, previous), (recorded, current) in zip(snapshots, snapshots[1:]):
+    for (prior_date, previous), (recorded, current) in zip(snapshots, snapshots[1:]):
+        current = catalog_for_news(previous, current, prior_date, recorded)
         day = (datetime.strptime(recorded, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
         before, after = tracked(previous, current), tracked(current, previous)
         changes.extend((day, event) for event in model_changes(before, after, day))

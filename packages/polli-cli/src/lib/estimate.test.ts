@@ -187,6 +187,14 @@ describe("--estimate", () => {
 
     const models: MediaModel[] = [
         {
+            name: "alibaba/happyhorse-1.1",
+            default_duration: 5,
+            min_duration: 3,
+            max_duration: 15,
+            min_billed_seconds: 5,
+            pricing: { currency: "pollen", completionVideoSeconds: "0.104234" },
+        },
+        {
             name: "tongyi-mai/z-image-turbo",
             aliases: ["zimage"],
             flat_rate: true,
@@ -248,6 +256,29 @@ describe("--estimate", () => {
         expect(result.model).toBe("tongyi-mai/z-image-turbo");
         expect(result.pollen).toBe(0.004);
     });
+
+    it.each([
+        [3, 5],
+        [5, 5],
+        [6, 6],
+    ])(
+        "quotes %s requested video seconds as %s billed",
+        async (requested, billed) => {
+            const { urls, result } = await run(createVideoCommand(), [
+                "a waterfall",
+                "--model",
+                "alibaba/happyhorse-1.1",
+                "--duration",
+                String(requested),
+                "--estimate",
+            ]);
+            expect(urls.map((u) => new URL(u).pathname)).toEqual([
+                "/image/models",
+            ]);
+            expect(result.lines[0].quantity).toBe(billed);
+            expect(result.pollen).toBeCloseTo(0.104234 * billed);
+        },
+    );
 
     it("uses the API default video model and the requested duration", async () => {
         const { urls, result } = await run(createVideoCommand(), [

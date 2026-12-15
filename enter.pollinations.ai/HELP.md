@@ -2,8 +2,8 @@
 
 ## Start here {#start-here}
 
-### Where should I start? {#what-is-pollinations #play #where-should-i-start}
-<!-- search: play, first image, get started, beginner, what is pollinations, getting started -->
+### Where should I start? {#where-should-i-start #play}
+<!-- search: play, first image, get started, beginner, getting started -->
 
 1. Open [Play](https://pollinations.ai/play) and select **Connect**. Your first API key adds **$0.25** to your Quest balance automatically.
 2. Pick an image model with the sprout icon.
@@ -37,6 +37,13 @@ Create a [secret key](/keys) and keep it on your server. Follow the [API quick s
 
 Already using the OpenAI or Anthropic SDK? See the [text examples](https://gen.pollinations.ai/docs/tag/text).
 
+### What is Pollinations? {#what-is-pollinations #is-it-open-source #who-is-behind-pollinations}
+<!-- search: about, company, operator, open source, who runs pollinations, who is behind pollinations -->
+
+Pollinations lets you try AI models in [Play](https://pollinations.ai/play) or use them in your own app. You also get sandboxes, site hosting, file storage, user sign-in and payments.
+
+[Myceli.AI OÜ](https://pollinations.ai/terms) runs the service. The code is [open source](https://github.com/pollinations/pollinations).
+
 ## Something went wrong {#something-went-wrong}
 
 ### Why was my request refused? {#why-was-my-request-refused-when-i-still-have-credit}
@@ -46,6 +53,8 @@ One eligible balance must cover the entire estimate. Check [Credits](/pollen), t
 
 A Quest-only key can’t use Paid credit. A paid-only model can’t use Quest credit.
 
+If your Quest balance is locked, make your first purchase or [ask support to review your account](mailto:hello@pollinations.ai).
+
 ### Why is my request slow or failing? {#why-did-my-request-fail-or-run-slowly #how-do-i-run-a-long-generation-without-keeping-the-connection-open}
 <!-- search: errors, timeout, 401, 403, 500, 502, 503, jobs, async, stuck, failed -->
 
@@ -54,18 +63,19 @@ Check the [model monitor](https://model-monitor.pollinations.ai) for delays. If 
 For longer generations, [background jobs](https://gen.pollinations.ai/docs/tag/jobs) let you check progress later.
 
 ### Why did I hit a rate limit? {#are-there-rate-limits-and-where-do-i-see-them #what-limits-apply-to-free-models}
-<!-- search: rate limit, free model limits, 429, too many requests, rpm, quota -->
+<!-- search: rate limit, free model limits, 429, too many requests, rpm, quota, concurrent requests -->
 
-Free models, except agents, share **20 requests per minute** and **2,000 per rolling 24 hours** across all your keys. Each daily slot opens 24 hours after you use it.
+- **Free models** (except agents) share 20 requests per minute and 2,000 per rolling 24 hours across all your keys.
+- **Billable requests** are limited to five at a time until you make a top-up of $2 or more.
 
-Individual models can have lower limits. If you get a 429 error, wait for the time in `Retry-After` before trying again.
+Some models have lower limits. For a 429 error, wait as long as `Retry-After` suggests before trying again.
 
 ### Why did I get the same result twice? {#why-did-i-get-the-same-result-twice #am-i-charged-again-when-i-repeat-a-request}
 <!-- search: cache, cached, caching, duplicate, retry, charged twice for a request, same image, seed -->
 
-An identical request can return a saved result at no extra generation cost. Change the prompt or seed for a fresh result.
+Repeating a request can return a saved result, even for a completed stream. You don’t pay again for a saved generation.
 
-Retrying a streaming request or one with no saved result can start a new generation and cost more.
+If there’s no saved result, a retry can start a new generation and cost more. Change the prompt or seed when you want a different result.
 
 ### Why is my balance negative? {#why-did-my-balance-go-below-zero}
 <!-- search: debt, overdraft, negative credit, over budget -->
@@ -128,15 +138,15 @@ In [Models](/models), filter by what you want to make, then compare price and sp
 - **Card** — requires Paid credit.
 - **Free** — the model charges nothing for generation.
 
-### Which tools can I use to build my app? {#is-it-an-app-builder-or-a-coding-tool #is-pollinations-a-coding-tool-or-app-builder #sandboxes #sites #sdk-cli-and-mcp-server #coding-harnesses}
-<!-- search: developer tools, command line, cli, mcp, coding harnesses, sandbox, sites, hosting, domain, app builder, webhook -->
+### Which tools can I use to build my app? {#is-it-an-app-builder-or-a-coding-tool #is-pollinations-a-coding-tool-or-app-builder #sites #sdk-cli-and-mcp-server #coding-harnesses}
+<!-- search: developer tools, command line, cli, mcp, coding harnesses, sites, hosting, domain, app builder -->
 
 Build locally or run your project on Pollinations.
 
 - Run commands with the [CLI](https://gen.pollinations.ai/docs/tag/cli) or connect a [coding assistant](https://gen.pollinations.ai/docs/tag/coding-harnesses).
 - Give an assistant access to [MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).
 - Publish a static site for free with [Sites](https://gen.pollinations.ai/docs/tag/sites).
-- Run code on a Linux [Sandbox](/sandboxes) or [host a webhook](https://gen.pollinations.ai/docs/tag/sandboxes). Pause it to stop runtime charges.
+- Run code in a [sandbox](#sandboxes).
 
 ## Credits & Quests {#credits-and-quests}
 
@@ -150,9 +160,9 @@ For most models, Quest credit pays first if it covers the estimate. Otherwise, P
 ### How much does a request cost? {#how-much-does-a-generation-cost #what-is-pollen}
 <!-- search: prices, pricing, price, rates, cost, fees, safety fee, image cost, video cost -->
 
-Each model has its own rate, usually per token, image or second. Connected apps may add a developer fee.
+Check [Models](/models) for rates per token, image or second. Connected apps may add a developer fee.
 
-[Prompt safety checks](https://gen.pollinations.ai/docs/tag/safety) are scheduled to cost $0.10–$0.15 per million characters per check group from December 18, including checks that block a request.
+If you or the model provider enable prompt safety checks, see [safety check pricing](https://gen.pollinations.ai/docs/tag/safety).
 
 ### Where can I see what I spent? {#where-can-i-see-what-i-spent}
 <!-- search: charges, spending, usage, billing history, unexpected charge, transactions -->
@@ -191,9 +201,11 @@ Both balances expire after 12 consecutive months of inactivity. Signing in, maki
 ## Payments & refunds {#payments-and-refunds}
 
 ### How do I top up? {#how-do-i-top-up-and-is-there-a-subscription}
-<!-- search: buy credit, buy credits, subscription, pack, add money, recharge -->
+<!-- search: buy credit, buy credits, subscription, cancel subscription, pack, add money, recharge -->
 
-Choose a one-time top-up in [Credits](/pollen). Review the fees and tax before you pay. There’s no subscription.
+Top-ups are one-time purchases. There’s no subscription to cancel. Choose an amount in [Credits](/pollen) and review the fees and tax before paying.
+
+To stop automatic purchases, [turn off auto top-up](#how-does-auto-top-up-work).
 
 ### Which payment methods can I use? {#which-payment-methods-can-i-use #what-payment-options-are-available #how-are-my-payment-details-handled}
 <!-- search: card details, stripe, billing, crypto, payment options, change card -->
@@ -203,9 +215,11 @@ Stripe Checkout shows the payment methods available to you, including crypto whe
 To manage saved payment methods, open [Billing](/pollen#billing) and select **Edit on Stripe**.
 
 ### How does auto top-up work? {#how-does-auto-top-up-work}
-<!-- search: automatic top up, auto recharge, auto refill -->
+<!-- search: automatic top up, auto recharge, auto refill, cancel auto top-up, stop automatic payments -->
 
-In [Credits](/pollen), choose an amount and a supported saved payment method. Auto top-up buys that amount when your Paid balance reaches $5 or less. Turn it off in Credits whenever you like.
+Choose an amount and enable **Auto top-up** in [Credits](/pollen). When a charge leaves your Paid balance at $5 or less, Stripe charges your default saved card for that amount.
+
+Turn off **Auto top-up** in Credits to stop automatic purchases.
 
 ### How do I stop low-balance emails? {#low-balance-emails}
 <!-- search: unsubscribe, notifications, low balance alerts -->
@@ -227,7 +241,7 @@ See the [refund policy](https://pollinations.ai/refunds) and [Terms](https://pol
 ## Keys & connected apps {#keys-and-connected-apps}
 
 ### How do I sign in safely? {#how-do-i-sign-in-and-how-do-i-keep-my-account-safe}
-<!-- search: login, log in, sign in, password, 2fa, two factor, age -->
+<!-- search: login, log in, sign in, password, 2fa, two factor, minimum age, how old -->
 
 Sign in with GitHub or Google. Enable two-factor authentication on that account to protect your sign-in. You must be at least 16 to use Pollinations.
 
@@ -272,6 +286,13 @@ Open [Settings](/account#connectors), find the service under **Connected apps** 
 
 ## Build, publish & earn {#build-publish-and-earn}
 
+### How much does a sandbox cost? {#sandboxes}
+<!-- search: sandbox, sandbox price, sandbox pricing, pause, ssh, vs code, linux, webhook -->
+
+A [sandbox](/sandboxes) is a Linux computer in the cloud. You prepay for runtime at the [rate for your template](https://gen.pollinations.ai/alpha/e2b/pricing).
+
+[Pause your sandbox](https://gen.pollinations.ai/docs/tag/sandboxes) to stop new charges and keep your files. Unused prepaid time isn’t refunded.
+
 ### How do I let users pay for their requests? {#pollinations-pay #what-is-pollinations-pay #which-sign-in-flow-do-i-use-web-or-device}
 <!-- search: pollinations pay, byop, connect, oauth, device flow, app payments, client id -->
 
@@ -282,9 +303,9 @@ An [App Key](/keys?tab=app) is optional. It shows your app’s name, tracks usag
 ### How do I list my app? {#how-do-i-get-my-app-listed}
 <!-- search: submit app, publish app, app gallery, app submission -->
 
-Submit your app through the [review form](https://github.com/pollinations/pollinations/issues/new?template=app-submission.yml). Include a 16:9 screenshot and the **Made with Pollinations** badge.
+Use the [app submission form](https://github.com/pollinations/pollinations/issues/new?template=app-submission.yml) and include a screenshot. We recommend 16:9.
 
-A maintainer reviews submissions before they appear in [community apps](https://pollinations.ai/apps).
+Add the **Made with Pollinations** badge to your README. If you don’t have a repository, show the badge or a visible link to [pollinations.ai](https://pollinations.ai) on the app page.
 
 ### How do I publish an agent? {#agents #can-i-build-my-own-agent #how-do-i-publish-an-agent-or-a-model-and-what-is-publisher-access}
 <!-- search: create agent, prompt agent, code agent, build a bot -->
@@ -318,14 +339,14 @@ Your own usage earns nothing. When your own endpoint serves your request, Pollin
 
 Earnings are credit you can spend on Pollinations. They can’t be transferred or cashed out.
 
-Each request credits the same balance type the user paid from. Track it in [Activity](/activity?tab=earnings).
+Earnings go to the same balance type the user paid from. Track them in [Activity](/activity?tab=earnings).
 
-### How do I contribute to Pollinations? {#how-can-i-contribute-or-follow-what-changes #is-it-open-source #who-is-behind-pollinations}
-<!-- search: open source, mit, repository, news, changelog, community, who is behind pollinations -->
+### How do I contribute to Pollinations? {#how-can-i-contribute-or-follow-what-changes}
+<!-- search: repository, news, changelog, community, pull request -->
 
-Find an open issue or Quest on [GitHub](https://github.com/pollinations/pollinations) and follow the [contributor guide](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md). The code is open source.
+Find an open issue or Quest on [GitHub](https://github.com/pollinations/pollinations) and follow the [contributor guide](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md).
 
-Follow [News](/news) for updates or see the [Terms](https://pollinations.ai/terms) for information about the operator, Myceli.AI OÜ.
+Follow [News](/news) for updates and the changelog.
 
 ## Privacy & safety {#privacy-and-safety}
 
@@ -369,17 +390,19 @@ Check the [provider list](https://pollinations.ai/subprocessors) and the operato
 
 Pollinations requires your explicit consent to train models on your prompts or results. [Service providers](https://pollinations.ai/subprocessors) and community model operators may have different rules. Review them before sharing sensitive data.
 
-### Can I use my results commercially? {#who-owns-what-i-generate #can-i-use-it-in-a-commercial-product}
-<!-- search: copyright, license, licence, ownership, sell, commercial use, rights -->
+### Do I own the images I generate? {#who-owns-what-i-generate #can-i-use-it-in-a-commercial-product}
+<!-- search: copyright, license, licence, ownership, own images, sell, commercial use, rights, use my results commercially -->
 
-It depends on the model’s license and your rights to the source material. Check both before publishing or selling a result. The [Terms](https://pollinations.ai/terms) also apply.
+You keep the rights you have to material you submit. The [Terms](https://pollinations.ai/terms) don’t guarantee ownership of generated results.
+
+Before selling or publishing an image or other output, check the model’s license and your rights to the source material.
 
 ### How do I delete my account? {#how-do-i-delete-my-account-and-my-data}
 <!-- search: delete account, close account, erase account -->
 
 In [Settings](/account), choose **Delete account** and type **DELETE** to confirm. Access ends immediately and you lose your remaining credit.
 
-Pollinations deletes or de-identifies account data within 30 days, with exceptions for billing, usage and reward records. See the [Privacy Policy](https://pollinations.ai/privacy).
+Pollinations deletes or de-identifies account data in active systems within 30 days. Exceptions include billing, usage, reward protection, fraud prevention and legal records. See the [Privacy Policy](https://pollinations.ai/privacy).
 
 ### How do I report a security issue? {#how-do-i-report-a-security-problem}
 <!-- search: security, vulnerability, bug bounty, report exploit -->

@@ -56,10 +56,7 @@ async function connectSandbox(sandboxId, apiOpts) {
     const info = await Sandbox.getInfo(sandboxId, apiOpts);
     if (info.state !== "running") return Sandbox.connect(sandboxId, apiOpts);
     const remainingMs = info.endAt.getTime() - Date.now();
-    const timeoutMs = Math.max(
-        0,
-        Math.floor(remainingMs / 1000) * 1000 - 1000,
-    );
+    const timeoutMs = Math.max(0, Math.floor(remainingMs / 1000) * 1000 - 1000);
     return Sandbox.connect(sandboxId, { ...apiOpts, timeoutMs });
 }
 

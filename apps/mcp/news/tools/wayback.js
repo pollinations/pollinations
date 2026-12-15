@@ -22,8 +22,10 @@ export const wayback = [
                 filter: "statuscode:200",
                 collapse: "digest",
                 limit: String(-limit),
-                fastLatest: "true",
             });
+            // fastLatest reads only the latest index block; a `to` bound that
+            // ends before that block would miss older eligible captures.
+            if (!to) params.set("fastLatest", "true");
             if (from) params.set("from", from);
             if (to) params.set("to", to);
             const rows = await getJson(

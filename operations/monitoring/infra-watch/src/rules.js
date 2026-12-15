@@ -962,6 +962,15 @@ function specialCardStatus({ kind, info, closedAt }) {
         };
     }
     if (kind !== "SIGNUP_BURST") return null;
+    if (info.hold === "review" && info.release?.reason)
+        return {
+            status: "RELEASE NEEDS REVIEW",
+            color: COLOR.SIGNUP_BURST,
+            rows: [
+                ["ERROR", info.release.reason],
+                ["QUEST", "Retrying automatically"],
+            ],
+        };
     if (info.hold === "releasing" || info.hold === "review")
         return {
             status: "DOMAIN RELEASE PENDING",

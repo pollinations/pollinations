@@ -1057,7 +1057,7 @@ it("posts signup cards during D1 failures and retries persisted work after the b
     expect(await stored(stub, "quest-sweeps")).toEqual({});
 });
 
-it("resumes a long release after a failed update and a restart, even across tied timestamps", async () => {
+it("alerts on three consecutive release failures and resumes across a restart and tied timestamps", async () => {
     const stub = watch();
     world.rows = OK;
     const since = SINCE + 86400;
@@ -1078,17 +1078,28 @@ it("resumes a long release after a failed update and a restart, even across tied
     const later = Date.now() + 3 * MINUTE;
     vi.spyOn(Date, "now").mockReturnValue(later);
     await env.DB.prepare(
-        "CREATE TRIGGER pause_release BEFORE UPDATE ON user WHEN OLD.email LIKE '%@batch.test' BEGIN SELECT RAISE(ABORT, 'busy'); END",
+        "CREATE TRIGGER pause_release BEFORE UPDATE ON user WHEN OLD.email LIKE '%@batch.test' BEGIN SELECT RAISE(ABORT, 'private-account-detail'); END",
     ).run();
     try {
+        await checks(stub, 2);
+        expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+        await evictDurableObject(stub);
         await stub.check();
         expect(await remaining()).toBe(501);
-        expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+        const alert = edits("m1").at(-1).text;
+        expect(alert).toContain("RELEASE NEEDS REVIEW");
+        expect(alert).toContain("D1 constraint failed");
+        expect(alert).toContain("Retrying automatically");
+        expect(alert).not.toContain("private-account-detail");
     } finally {
         await env.DB.prepare("DROP TRIGGER pause_release").run();
     }
     await stub.check();
     expect(await remaining()).toBe(1);
+    expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+    const { info } = (await stored(stub, "state")).open["signup:batch.test"];
+    expect(info.release.failures).toBeUndefined();
+    expect(info.release.reason).toBeUndefined();
     await evictDurableObject(stub);
     await stub.check();
     expect(await remaining()).toBe(0);

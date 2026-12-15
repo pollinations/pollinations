@@ -185,6 +185,8 @@ export async function trackDomainHolds(
                     : info.hold,
                 sweepPending: sweeps[info.domain]?.followup === true,
             };
+            // Only a confirmed release below can resume the previous cursor.
+            if (releases) delete found[key].release;
         }
     }
 
@@ -221,11 +223,24 @@ export async function trackDomainHolds(
             try {
                 cursor = await releasePage(db, info.domain, cursor);
             } catch (error) {
-                console.error(`quest release ${info.domain}: ${error.message}`);
+                // Provider messages can contain SQL or account data.
+                const reason = /overloaded/i.test(error?.message)
+                    ? "D1 overloaded"
+                    : /SQLITE_CONSTRAINT/.test(error?.message)
+                      ? "D1 constraint failed"
+                      : "D1 release failed";
+                cursor = {
+                    ...cursor,
+                    failures: (cursor.failures ?? 0) + 1,
+                    reason,
+                };
+                console.error(`quest release ${info.domain}: ${reason}`);
             }
         }
         if (cursor) {
-            found[key] = { ...info, hold: "releasing", release: cursor };
+            // A successful page returns a fresh cursor without failure state.
+            const hold = cursor.failures >= 3 ? "review" : "releasing";
+            found[key] = { ...info, hold, release: cursor };
         } else {
             if (incident) open[key] = { ...incident, info };
             delete unposted[key];

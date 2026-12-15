@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { aspectTools } from "./tools/aspect.js";
 import { baseTools } from "./tools/bases.js";
 import { calendarTools } from "./tools/calendar.js";
 import { checkDigitTools } from "./tools/checkdigit.js";
@@ -45,6 +46,7 @@ const handler = createMcpHandler(
             ...qrTools,
             ...currencyTools,
             ...hashTools,
+            ...aspectTools,
             ...baseTools,
             ...checkDigitTools,
             ...integerTools,

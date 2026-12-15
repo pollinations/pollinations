@@ -70,11 +70,11 @@ import {
 } from "react";
 import {
     calculatePerPollen,
-    hasFreePricing,
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
+import { hasFreePricing } from "../../../../shared/registry/public-pricing";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";

@@ -2,6 +2,47 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.57] - 2026-12-15
+
+### Fixed
+
+- `transcribe()` rejects a JSON response body that is not an object with the
+  typed invalid-response error instead of returning it (#22588 by
+  @kreggscode).
+
+## [5.1.0-alpha.56] - 2026-12-15
+
+### Added
+
+- `responses()` and `responsesStream()` call the Responses API
+  (`/v1/responses`), with typed stream events. Both throw when the response
+  fails, including an HTTP 200 response with `status: "failed"` (#22485 by
+  @patbing).
+- `audio()` and `generateAudio()` send `instrumental`, `instructions` and
+  `responseFormat`; `audioSpeech()` sends `instrumental`, `instructions` and
+  `speed` (#22606 by @patbing).
+- `audioTransform()` sends `responseFormat` for `voice-changer` (#22718 by
+  @patbing).
+- Usage records expose the optional API key fields: the key ID on detailed
+  rows, and the key ID and display name on daily rows (#22695 by @Suraj7450).
+
+### Changed
+
+- The `stream` option on `text()` and `chat()` is marked deprecated, since it
+  is ignored; the README points to `textStream()` and `chatStream()` (#22731
+  by @Suraj7450).
+
+### Fixed
+
+- `createKey()` and `deploySite()` reject a non-object response body with a
+  `PollinationsError` (`INVALID_RESPONSE`) instead of returning it (#22729,
+  #22784 by @kreggscode).
+- `authorizeDevice()` rejects a `null` device-code response with
+  `DEVICE_FLOW_INVALID_RESPONSE` instead of throwing a `TypeError` (#22821 by
+  @kreggscode).
+- The Responses chat transport keeps separate text parts of the same response
+  item apart, instead of merging them under one ID (#22749 by @Suraj7450).
+
 ## [5.1.0-alpha.55] - 2026-12-14
 
 ### Changed

@@ -1713,6 +1713,23 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     assert.equal(requests.length, 3);
 });
 
+test("DataCite search accepts every DataCite resource type", async (t) => {
+    const types = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        types.push(new URL(input).searchParams.get("resource-type-id"));
+        return Response.json({ meta: { total: 0 }, data: [] });
+    });
+    const c = await client(t);
+    for (const resource_type of ["journal-article", "dissertation", "image"]) {
+        const res = await call(c, "datacite_search", {
+            query: "x",
+            resource_type,
+        });
+        assert.notEqual(res.isError, true, JSON.stringify(res));
+    }
+    assert.deepEqual(types, ["journal-article", "dissertation", "image"]);
+});
+
 test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {
         assert.equal(new URL(input).hostname, "api.datacite.org");
@@ -2136,4 +2153,47 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.match(result.content, /Example text/);
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
+});
+
+test("World Bank returns an empty result for a date range with no rows", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.searchParams.get("date"), "2099:2099");
+        return Response.json([
+            {
+                page: 0,
+                pages: 0,
+                per_page: 0,
+                total: 0,
+                sourceid: null,
+                lastupdated: null,
+            },
+            null,
+        ]);
+    });
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["US"],
+        start_year: 2099,
+        end_year: 2099,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result), {
+        indicator: { code: "SP.POP.TOTL", name: null, unit: null },
+        countries: [],
+        requested_countries: ["US"],
+        years: { start: 2099, end: 2099 },
+    });
+});
+
+test("World Bank still rejects missing rows when the response reports data", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json([{ page: 1, pages: 1, total: 1 }, null]),
+    );
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["US"],
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /World Bank rejected the request/);
 });

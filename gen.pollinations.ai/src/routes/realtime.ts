@@ -916,6 +916,7 @@ async function settleRealtimeSession(
             byopClientKeyId: tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
+                true,
             ),
             questPollenOnly: tracking.questPollenOnly,
             walletHoldId: tracking.walletHold?.id,
@@ -1722,7 +1723,7 @@ async function reserveSessionFunds(
 ): Promise<void> {
     const hold = await reserveFunds(
         c,
-        requiresPaidBalance(tracking.modelDefinition.paidOnly),
+        requiresPaidBalance(tracking.modelDefinition.paidOnly, true),
         { atLeast: 0 },
     );
     tracking.walletHold = hold && { ...hold, renewedAt: Date.now() };
@@ -1745,8 +1746,9 @@ async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
     if (isPrepaidKey(c.var.auth.apiKey))
         throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
-    // generation route (paidOnly handled by the resolved model definition).
-    await requireGenerationAccess(c.var, c.env);
+    // generation route (paidOnly handled by the resolved model definition,
+    // backed by the running session hold in reserveSessionFunds/fundSession).
+    await requireGenerationAccess(c.var, c.env, false, true);
     return c.var.auth.requireUser().id;
 }
 

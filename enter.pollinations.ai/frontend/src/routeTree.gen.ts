@@ -31,6 +31,7 @@ import { Route as DashboardMyAppsRouteImport } from './routes/_dashboard.my-apps
 import { Route as DashboardModelsRouteImport } from './routes/_dashboard.models'
 import { Route as DashboardMediaRouteImport } from './routes/_dashboard.media'
 import { Route as DashboardKeysRouteImport } from './routes/_dashboard.keys'
+import { Route as DashboardHelpRouteImport } from './routes/_dashboard.help'
 import { Route as DashboardAgentsRouteImport } from './routes/_dashboard.agents'
 import { Route as DashboardActivityRouteImport } from './routes/_dashboard.activity'
 import { Route as DashboardAccountRouteImport } from './routes/_dashboard.account'
@@ -144,6 +145,11 @@ const DashboardKeysRoute = DashboardKeysRouteImport.update({
   path: '/keys',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardHelpRoute = DashboardHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardAgentsRoute = DashboardAgentsRouteImport.update({
   id: '/agents',
   path: '/agents',
@@ -174,6 +180,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof DashboardAccountRoute
   '/activity': typeof DashboardActivityRoute
   '/agents': typeof DashboardAgentsRoute
+  '/help': typeof DashboardHelpRoute
   '/keys': typeof DashboardKeysRoute
   '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
@@ -200,6 +207,7 @@ export interface FileRoutesByTo {
   '/account': typeof DashboardAccountRoute
   '/activity': typeof DashboardActivityRoute
   '/agents': typeof DashboardAgentsRoute
+  '/help': typeof DashboardHelpRoute
   '/keys': typeof DashboardKeysRoute
   '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
@@ -228,6 +236,7 @@ export interface FileRoutesById {
   '/_dashboard/account': typeof DashboardAccountRoute
   '/_dashboard/activity': typeof DashboardActivityRoute
   '/_dashboard/agents': typeof DashboardAgentsRoute
+  '/_dashboard/help': typeof DashboardHelpRoute
   '/_dashboard/keys': typeof DashboardKeysRoute
   '/_dashboard/media': typeof DashboardMediaRoute
   '/_dashboard/models': typeof DashboardModelsRoute
@@ -256,6 +265,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/activity'
     | '/agents'
+    | '/help'
     | '/keys'
     | '/media'
     | '/models'
@@ -282,6 +292,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/activity'
     | '/agents'
+    | '/help'
     | '/keys'
     | '/media'
     | '/models'
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | '/_dashboard/account'
     | '/_dashboard/activity'
     | '/_dashboard/agents'
+    | '/_dashboard/help'
     | '/_dashboard/keys'
     | '/_dashboard/media'
     | '/_dashboard/models'
@@ -493,6 +505,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardKeysRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/help': {
+      id: '/_dashboard/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof DashboardHelpRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/agents': {
       id: '/_dashboard/agents'
       path: '/agents'
@@ -521,6 +540,7 @@ interface DashboardRouteChildren {
   DashboardAccountRoute: typeof DashboardAccountRoute
   DashboardActivityRoute: typeof DashboardActivityRoute
   DashboardAgentsRoute: typeof DashboardAgentsRoute
+  DashboardHelpRoute: typeof DashboardHelpRoute
   DashboardKeysRoute: typeof DashboardKeysRoute
   DashboardMediaRoute: typeof DashboardMediaRoute
   DashboardModelsRoute: typeof DashboardModelsRoute
@@ -537,6 +557,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardAccountRoute: DashboardAccountRoute,
   DashboardActivityRoute: DashboardActivityRoute,
   DashboardAgentsRoute: DashboardAgentsRoute,
+  DashboardHelpRoute: DashboardHelpRoute,
   DashboardKeysRoute: DashboardKeysRoute,
   DashboardMediaRoute: DashboardMediaRoute,
   DashboardModelsRoute: DashboardModelsRoute,

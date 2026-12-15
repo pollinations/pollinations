@@ -43,7 +43,7 @@ This is a WEEKLY recap post. The image should feel like a recurring episode:
 
 Since this covers a full week, the image should carry more info:
 - Include 2-4 short labels or callouts (feature names, arc titles) in retro UI panels or pixel signboards
-- Keep the cozy 8-bit pixel art style — info woven into the pixel world, not on top of it
+- Place the headings on objects in the scene, such as a wooden signboard
 - Think retro RPG inventory screen, quest log, or achievement board
 - Keep text chunky and readable, never tiny or cramped
 - Specify the exact short headings as the only text; use visual icons inside panels, never invented body copy or tiny bullet lists.

@@ -29,7 +29,7 @@ def news_lines(index: dict) -> list[str]:
         title = f"{BADGE.format(*BADGES[item['kind']])} **{item['title']}**"
         link = LINK.search(item["text"])
         day = date.fromisoformat(item["date"])
-        text = CLOSING_LINK.sub("", item["text"])
+        text = CLOSING_LINK.sub("", item["text"]).strip().replace("\n", "\n  ")  # bullets nest under the item
         lines.append(f"- {f'[{title}]({link[1]})' if link else title} <sub>{day:%b} {day.day}</sub><br>{text}")
     return lines
 

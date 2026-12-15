@@ -56,8 +56,8 @@ export function assertLargeChatUploadAllowed(auth: UploadAuth): void {
             message: "This API key allows no models",
         });
     }
-    const balance = auth.apiKey?.pollenBalance;
-    if (typeof balance === "number" && balance <= 0) {
+    const budget = auth.apiKey?.pollenBalance;
+    if (typeof budget === "number" && budget <= 0) {
         throw new HTTPException(402, {
             message: "This API key has no budget left for large inline media",
         });

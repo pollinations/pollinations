@@ -233,7 +233,7 @@ describe("large chat route", () => {
         expect(await env.MEDIA.has(id)).toBe(true);
         const forwardedParts = (
             forwarded as {
-                messages: { file: Record<string, unknown>; file_data?: unknown }[];
+                messages: { content: { file: Record<string, unknown> }[] }[];
             }
         ).messages[0].content;
         expect(forwardedParts).toHaveLength(2);

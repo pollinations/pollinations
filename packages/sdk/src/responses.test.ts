@@ -258,3 +258,19 @@ describe("responsesStream()", () => {
         expect(body.locked).toBe(false);
     });
 });
+
+it.each([null, 42, [], {}, { type: 123 }])(
+    "rejects invalid Responses SSE envelope %j before yielding it",
+    async (value) => {
+        fetchMock.mockResolvedValue(
+            new Response(`data: ${JSON.stringify(value)}\n\n`),
+        );
+        const { events, error } = await collect();
+        expect(events).toEqual([]);
+        expect(error).toMatchObject({
+            name: "PollinationsError",
+            code: "MALFORMED_STREAM",
+            status: 502,
+        });
+    },
+);

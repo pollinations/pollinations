@@ -133,6 +133,7 @@ type PullFile = {
 };
 
 type Pull = {
+    changed_files?: number;
     title: string;
     body: string | null;
     base: { ref: string };
@@ -197,10 +198,25 @@ async function loadText(
             .map(encodeURIComponent)
             .join("/")}`,
     );
-    const text = raw.ok ? await raw.text() : "";
-    return !raw.ok || text.length > MAX_LOAD_CHARS || text.includes("\u0000")
-        ? null
-        : text;
+    if (!raw.ok || !raw.body) {
+        await raw.body?.cancel();
+        return null;
+    }
+    // This agent ships as one file. Stop reading as soon as the file cannot fit.
+    const reader = raw.body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return text;
+        if (
+            text.length + value.length > MAX_LOAD_CHARS ||
+            value.includes("\u0000")
+        ) {
+            await reader.cancel();
+            return null;
+        }
+        text += value;
+    }
 }
 
 function numbered(lines: string[], from: number, to: number): string {
@@ -324,7 +340,7 @@ export function buildPrompt(request: Request_, context: Context): string {
     }
     if (skipped.length)
         parts.push(`NOT SHOWN (patch only): ${skipped.join(", ")}`);
-    return parts.join("\n\n").slice(0, MAX_PROMPT_CHARS);
+    return parts.join("\n\n");
 }
 
 /** Pull the first JSON object out of the model's text. */
@@ -529,7 +545,13 @@ export async function review(
             usage: {},
         };
     const context = await loadPull(fetchImpl, request);
-    const prompt = buildPrompt(request, context);
+    const fullPrompt = buildPrompt(request, context);
+    const prompt = fullPrompt.slice(0, MAX_PROMPT_CHARS);
+    const incomplete =
+        (context.pull.changed_files ?? context.files.length) !==
+            context.files.length ||
+        context.files.some((f) => !f.patch) ||
+        prompt.length < fullPrompt.length;
     const usage: Usage = { input_tokens: 0, output_tokens: 0 };
     const readLog: string[] = [];
     const shown: string[] = [];
@@ -583,11 +605,17 @@ export async function review(
                     ? `no verdict: the model still asked for more code after ${MAX_READ_ROUNDS} reads`
                     : "no verdict: the model gave none"
                 : result.verdict === "ok"
-                  ? "nothing wrong found"
+                  ? incomplete
+                      ? "no verdict: incomplete review"
+                      : "nothing wrong found"
                   : "problems found"
         }`,
         result.summary,
     ];
+    if (incomplete)
+        lines.push(
+            "Only part of this PR was reviewed. Some files, patches or prompt content were unavailable.",
+        );
     if (readLog.length)
         lines.push("", `Read on request: ${readLog.join(", ")}`);
     if (result.findings.length) {
@@ -643,10 +671,7 @@ export async function review(
             `**Edits dropped** (did not match the file): ${rejected.join("; ")}`,
         );
     if (context.skipped.length)
-        lines.push(
-            "",
-            `Reviewed from the patch only: ${context.skipped.join(", ")}`,
-        );
+        lines.push("", `Full files unavailable: ${context.skipped.join(", ")}`);
     lines.push(
         "",
         `Model \`${model}\`, ${usage.input_tokens ?? "?"} in / ${usage.output_tokens ?? "?"} out tokens${cost === null ? "" : `, about $${cost.toFixed(4)}`}.`,

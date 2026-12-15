@@ -140,5 +140,8 @@ test("generate3D forwards explicit effort without changing its default", async (
     await generate3D(schema.parse({ prompt: "a chair", async: true }), context);
     assert.equal(urls[0].searchParams.get("effort"), "max");
     assert.equal(urls[1].searchParams.has("effort"), false);
-    assert.equal(schema.safeParse({ prompt: "chair", effort: "unknown" }).success, false);
+    assert.equal(
+        schema.safeParse({ prompt: "chair", effort: "unknown" }).success,
+        false,
+    );
 });

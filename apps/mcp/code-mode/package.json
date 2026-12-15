@@ -6,7 +6,6 @@
   "scripts": {
     "test": "node --test worker.test.js",
     "check": "wrangler deploy --env production --dry-run",
-    "deploy:staging": "wrangler deploy --env staging",
     "deploy": "wrangler deploy --env production"
   },
   "dependencies": {

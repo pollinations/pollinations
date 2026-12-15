@@ -568,7 +568,7 @@ describe("System One adapter", () => {
             vi.spyOn(globalThis, "fetch").mockImplementationOnce(
                 async (input, init) => {
                     expect(String(input)).toBe(
-                        "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+                        "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/decisions",
                     );
                     expect(new Headers(init?.headers).get("api-key")).toBe(
                         "test-key",

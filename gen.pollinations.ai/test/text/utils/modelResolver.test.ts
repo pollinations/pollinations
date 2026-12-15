@@ -335,10 +335,10 @@ describe("resolveModelConfig", () => {
             expect(result.options.model).toBe(model);
             expect(result.options.modelConfig).toMatchObject({
                 provider: "azure-openai",
-                "azure-resource-name": "myceli-prod-eastus",
+                "azure-resource-name": "myceli-prod-eastus-b",
                 "azure-deployment-id": model,
                 responsesEndpoint:
-                    "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
             });
             const fallback = resolveModelConfig(messages, {
                 model: `${canonical}:aws`,
@@ -359,10 +359,10 @@ describe("resolveModelConfig", () => {
         expect(primary.options.model).toBe("gpt-5.3-codex");
         expect(primary.options.modelConfig).toMatchObject({
             provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-eastus",
+            "azure-resource-name": "myceli-prod-eastus-b",
             "azure-deployment-id": "gpt-5.3-codex",
             responsesEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
         });
         expect(fallback?.useResponsesApi).toBe(true);
         expect(fallback?.config()).toMatchObject({
@@ -437,10 +437,10 @@ describe("resolveModelConfig", () => {
             expect(result.options.model).toBe(model);
             expect(result.options.modelConfig).toMatchObject({
                 provider: "azure-openai",
-                "azure-resource-name": "myceli-prod-eastus",
+                "azure-resource-name": "myceli-prod-eastus-b",
                 "azure-deployment-id": model,
                 responsesEndpoint:
-                    "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
             });
             expect(findModelByName(canonical)?.useResponsesApi).toBe(true);
             expect(findModelByName(`${canonical}:aws`)?.config()).toMatchObject(
@@ -707,7 +707,7 @@ describe("resolveModelConfig", () => {
         expect(resolved.options.model).toBe("gpt-6.1-terra");
         expect(resolved.options.modelConfig).toMatchObject({
             provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-eastus",
+            "azure-resource-name": "myceli-prod-eastus-b",
             "azure-deployment-id": "gpt-6.1-terra",
         });
     });

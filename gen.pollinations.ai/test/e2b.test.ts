@@ -30,6 +30,7 @@ type Sandbox = {
     memoryMB: number;
     state: "running" | "paused";
     metadata: Record<string, string>;
+    envVars?: Record<string, string>;
     secure?: boolean;
     autoPause?: boolean;
     autoResume?: unknown;
@@ -156,6 +157,7 @@ function stubE2b() {
             templateID?: string;
             timeout?: number;
             metadata?: Record<string, string>;
+            envVars?: Record<string, string>;
             secure?: boolean;
             autoPause?: boolean;
             autoResume?: unknown;
@@ -183,6 +185,7 @@ function stubE2b() {
                 memoryMB: 512,
                 state: "running",
                 metadata: body.metadata ?? {},
+                envVars: body.envVars,
                 secure: body.secure,
                 autoPause: body.autoPause,
                 autoResume: body.autoResume,
@@ -1350,7 +1353,7 @@ test("the pollinations templates come logged in with a key from enter's key API"
     expect(e2b.files).toMatchObject([
         {
             sandboxID,
-            path: "/home/user/.pollinations/credentials.staging.json",
+            path: "/home/user/.pollinations/credentials.isolated-staging.json",
             username: "user",
             accessToken: "envd",
         },
@@ -1465,6 +1468,62 @@ test("only hosts of the form <port>-<sandbox id> under the sandbox domain name a
     expect(
         sandboxPortHost(staging, "8080-ixyz123.staging.pollinations.app"),
     ).toBeNull();
+});
+
+test("isolated staging cannot see a legacy sandbox even for the same owner", async () => {
+    const e2b = stubE2b();
+    const email = "sandbox-isolated@test.local";
+    const owner = await createTestApiKey({
+        accountPermissions: ["machines", "keys"],
+        user: { tierBalance: 10, email },
+    });
+    expect((await createSandbox(owner.key)).status).toBe(201);
+    const legacy = e2b.sandboxes[0].sandboxID;
+    const isolated = {
+        ...env,
+        ENVIRONMENT: "staging" as const,
+        BETTER_AUTH_URL: "https://enter.pollinations.dev",
+        STAGING_ALLOWED_EMAILS: email,
+        SANDBOX_DOMAIN: "",
+    };
+    const request = async (path: string, method = "GET") => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.dev/alpha/e2b${path}`, {
+                method,
+                headers: {
+                    authorization: `Bearer ${owner.key}`,
+                    "content-type": "application/json",
+                },
+                body:
+                    method === "POST"
+                        ? JSON.stringify({
+                              templateID: "pollinations",
+                              envVars: { POLLINATIONS_ENV: "production" },
+                              timeout: 600,
+                              metadata: { pollinations_user: owner.userId },
+                          })
+                        : undefined,
+            }),
+            isolated,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response;
+    };
+    expect(await (await request("/v2/sandboxes")).json()).toEqual([]);
+    expect((await request(`/sandboxes/${legacy}`, "DELETE")).status).toBe(404);
+    expect((await request("/sandboxes", "POST")).status).toBe(201);
+    const created = e2b.sandboxes[1].sandboxID;
+    expect(e2b.sandboxes[1].envVars?.POLLINATIONS_ENV).toBe("isolated-staging");
+    expect(e2b.files[0]?.path).toBe(
+        "/home/user/.pollinations/credentials.isolated-staging.json",
+    );
+    expect(await (await request("/v2/sandboxes")).json()).toMatchObject([
+        { sandboxID: created },
+    ]);
+    expect((await request(`/sandboxes/${created}`, "DELETE")).status).toBe(204);
+    expect(e2b.sandboxes.map((box) => box.sandboxID)).toEqual([legacy]);
 });
 
 test("staging SDK IDs route single-level hosts while provider, keep and port IDs stay raw", async () => {

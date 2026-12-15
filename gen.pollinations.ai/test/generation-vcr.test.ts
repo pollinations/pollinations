@@ -394,6 +394,7 @@ function createGenerationMocks() {
                     return fakePortkeyResponse(request);
                 },
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
+                "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
                 // Qwen3.7 Plus falls back to Alibaba direct.
                 "dashscope-intl.aliyuncs.com": responsesHandler,
@@ -2656,8 +2657,8 @@ test.for([
     },
     {
         direction: "adapted to native",
-        primary: "anthropic/claude-haiku-4.5",
-        fallback: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
+        primary: "anthropic/claude-fable-5",
+        fallback: "anthropic/claude-fable-5:openrouter:vertex-global",
         failing: "portkeyDirect",
     },
 ] as const)(

@@ -34,6 +34,7 @@ interface CloudflareBindings {
     MESHY_API_KEY?: string;
     QUIVER_API_KEY?: string;
     INFERENCEPORT_API_KEY?: string;
+    SANDFLOW_API_KEY?: string;
     STABILITY_API_KEY?: string;
     E2B_API_KEY?: string;
     // Azure sandboxes (src/routes/azure-sandboxes.ts): off without the secret.
@@ -89,6 +90,7 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
     AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_API_KEY: string;
+    AZURE_MYCELI_PROD_EASTUS_B_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_WESTUS3_API_KEY: string;

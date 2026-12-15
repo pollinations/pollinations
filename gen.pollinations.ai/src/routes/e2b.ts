@@ -4,6 +4,7 @@ import {
     requireAccountPermission,
 } from "@shared/auth/account-permissions.ts";
 import {
+    assertStagingAccess,
     BannedAccountError,
     extractApiKey,
     loadActiveApiKeyAuthResult,
@@ -22,7 +23,11 @@ import { fixLink } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
-import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import {
+    isIsolatedStaging,
+    PUBLIC_URLS,
+    STAGING_WORKERS,
+} from "@shared/public-urls.ts";
 import {
     actionRateLimit,
     limit,
@@ -140,6 +145,7 @@ type SandboxDetail = {
 
 type NewSandbox = {
     templateID?: string;
+    envVars?: Record<string, string>;
     timeout?: number;
     metadata?: Record<string, string>;
     autoPause?: boolean;
@@ -250,15 +256,24 @@ async function getSandbox(
     return response.json<SandboxDetail>();
 }
 
+// The E2B team may be shared. Only provider metadata gets the prefix, never wallet IDs.
+function sandboxOwner(c: E2bContext) {
+    const id = c.var.auth.requireUser().id;
+    return isIsolatedStaging(c.env) ? `dev-${id}` : id;
+}
+
+function localOwner(env: CloudflareBindings, sandbox: SandboxDetail) {
+    const owner = sandbox.metadata?.[OWNER_KEY];
+    if (!isIsolatedStaging(env)) return owner;
+    return owner?.startsWith("dev-") ? owner.slice(4) : undefined;
+}
+
 // Every per-sandbox call reads the sandbox first: that proves ownership and
 // gives the lease and size a charge needs.
 async function ownedSandbox(c: E2bContext): Promise<SandboxDetail> {
     const id = c.req.param("id") ?? "";
     const sandbox = await getSandbox(c.env, id);
-    if (
-        !sandbox ||
-        sandbox.metadata?.[OWNER_KEY] !== c.var.auth.requireUser().id
-    ) {
+    if (!sandbox || sandbox.metadata?.[OWNER_KEY] !== sandboxOwner(c)) {
         throw new HTTPException(404, { message: `Sandbox ${id} not found` });
     }
     return sandbox;
@@ -304,7 +319,7 @@ async function showKeeps(env: CloudflareBindings, sandboxes: SandboxDetail[]) {
 // E2B and Azure together.
 async function sandboxInventory(c: E2bContext, known: string[]) {
     const path = `/v2/sandboxes?${new URLSearchParams({
-        metadata: `${OWNER_KEY}=${c.var.auth.requireUser().id}`,
+        metadata: `${OWNER_KEY}=${sandboxOwner(c)}`,
         state: "running",
         limit: String(MAX_RUNNING_PER_USER),
     })}`;
@@ -709,7 +724,7 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
     const callerKey = c.var.auth.apiKey;
     const budgeted = typeof callerKey?.pollenBalance === "number";
     const created = await c.env.ENTER.fetch(
-        `${PUBLIC_URLS.enter.production}/api/account/keys`,
+        `${isIsolatedStaging(c.env) ? STAGING_WORKERS.enter : PUBLIC_URLS.enter.production}/api/account/keys`,
         {
             method: "POST",
             headers: {
@@ -737,7 +752,7 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
     const file =
         c.env.ENVIRONMENT === "production"
             ? "credentials.json"
-            : "credentials.staging.json";
+            : "credentials.isolated-staging.json";
     const form = new FormData();
     form.append(
         "file",
@@ -829,7 +844,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 });
             }
             const { [AUTO_RESUME_KEY]: _, ...metadata } = body.metadata ?? {};
-            const owner = c.var.auth.requireUser().id;
+            const owner = sandboxOwner(c);
             const until = keepUntil(body.timeout);
             const idle = idleTimeoutOf(idleTimeout, until);
             // An empty wallet cannot pay for any lease.
@@ -842,6 +857,18 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({
                         ...body,
+                        ...(template &&
+                            isIsolatedStaging(c.env) && {
+                                envVars: {
+                                    ...body.envVars,
+                                    POLLINATIONS_ENV: "isolated-staging",
+                                    POLLINATIONS_ENTER_URL:
+                                        STAGING_WORKERS.enter,
+                                    POLLINATIONS_BASE_URL: STAGING_WORKERS.gen,
+                                    POLLINATIONS_MEDIA_URL:
+                                        STAGING_WORKERS.media,
+                                },
+                            }),
                         ...(azure && { idleTimeout: idle }),
                         // A lease that runs out pauses the sandbox, as polli and
                         // the dashboard ask; E2B's SDKs omit this unless told
@@ -911,7 +938,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             const metadata = new URLSearchParams(
                 url.searchParams.get("metadata") ?? "",
             );
-            metadata.set(OWNER_KEY, c.var.auth.requireUser().id);
+            metadata.set(OWNER_KEY, sandboxOwner(c));
             url.searchParams.set("metadata", metadata.toString());
             // Azure's sandboxes come with the first page.
             const [response, azure] = await Promise.all([
@@ -1227,6 +1254,12 @@ async function loadPayer(
             .where(eq(user.id, ownerId))
             .get();
         if (!owner || isUserBanned(owner)) return null;
+        try {
+            assertStagingAccess(env, owner);
+        } catch (error) {
+            if (error instanceof StagingAccessDeniedError) return null;
+            throw error;
+        }
         return { user: { id: owner.id, tier: owner.tier } };
     }
     const result = await loadActiveApiKeyAuthResult({
@@ -1827,7 +1860,7 @@ async function lastActive(env: CloudflareBindings, sandbox: SandboxDetail) {
             .from(apikey)
             .where(
                 and(
-                    eq(apikey.referenceId, sandbox.metadata?.[OWNER_KEY] ?? ""),
+                    eq(apikey.referenceId, localOwner(env, sandbox) ?? ""),
                     eq(apikey.name, `polli-sandbox-${sandbox.sandboxID}`),
                 ),
             )
@@ -1904,11 +1937,7 @@ export async function keepSandboxes(
             until.getTime(),
         );
         if (!idle && !paused && renewTo <= Date.parse(sandbox.endAt)) return;
-        const payer = await loadPayer(
-            env,
-            apiKeyId,
-            sandbox.metadata?.[OWNER_KEY],
-        );
+        const payer = await loadPayer(env, apiKeyId, localOwner(env, sandbox));
         if (!payer) return end(sandboxID, "its payer is gone");
         const api = payerApi(env, ctx, payer);
         const post = (action: string, body = {}) =>

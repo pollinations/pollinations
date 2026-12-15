@@ -9,9 +9,34 @@ https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?model=microsoft%2Ftr
 
 **Available models:** {{3D_MODELS}}
 
-> **Note:** every 3D model requires the paid balance; the Quest balance cannot
-> pay for one. `microsoft/trellis-2` (the default) supports `low`, `medium`, and
-> `high` resolution. A Quest-funded caller gets `402` on `/3d/{prompt}`.
+The default model, `microsoft/trellis-2`, supports low, medium and high resolution.
+All 3D models except the two free Sandflow options require a paid balance.
+A Quest-only account receives HTTP 402 on Trellis 2.
+Check `/3d/models` for current pricing and input requirements.
+
+### Sandflow
+
+Each account can start two generations per minute and run two at once across these models.
+Shared capacity may also return HTTP 429.
+
+- `sandflow/dust-v1-9b` and `sandflow/sand3d-instant-v1` are free. A single reference image replaces the prompt.
+- `sandflow/sand3d-instant-v1:paid` requires text and supports up to four reference images.
+- `sandflow/sand3d-object-v1` accepts text or up to four images. Generation can take several minutes.
+
+Both paid models charge the paid balance based on actual usage. Set `effort` to `low`, `high` or `max` in the GET query or POST body. Instant defaults to `low` and Object to `high`.
+
+```http
+GET /3d/desk%20lamp?model=sandflow%2Fdust-v1-9b
+Authorization: Bearer YOUR_KEY_HERE
+```
+
+```http
+POST /3d/desk%20lamp
+Authorization: Bearer YOUR_KEY_HERE
+Content-Type: application/json
+
+{"model":"sandflow/sand3d-object-v1","effort":"low"}
+```
 
 For an untextured GLB from a text prompt (up to 800 characters), select
 `meshy/latest`. Omit reference images.

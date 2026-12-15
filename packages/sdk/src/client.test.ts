@@ -3314,7 +3314,14 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         makeResponse(null, { contentType: "audio/mpeg" }),
     );
     fetchMock.mockResolvedValueOnce(
-        Response.json({ id: "a".repeat(64), status: "pending" }, { status: 202 }),
+        Response.json(
+            {
+                id: "a".repeat(64),
+                status: "pending",
+                status_url: "https://example.test/v1/jobs/" + "a".repeat(64),
+            },
+            { status: 202 },
+        ),
     );
     await client.audio("footsteps", options);
     await client.audioAsync("footsteps", options);

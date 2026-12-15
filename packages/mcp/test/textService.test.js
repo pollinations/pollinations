@@ -296,7 +296,10 @@ test("generateText forwards the documented completion token limit", async (t) =>
         ([name]) => name === "generateText",
     );
     const schema = z.object(shape);
-    const params = { model: "test-model", messages: [{ role: "user", content: "Hi" }] };
+    const params = {
+        model: "test-model",
+        messages: [{ role: "user", content: "Hi" }],
+    };
     const context = { http: { authInfo: { token: "sk_test" } } };
     for (const limit of [128, 0]) {
         await generateText(

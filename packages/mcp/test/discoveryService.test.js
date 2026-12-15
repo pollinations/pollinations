@@ -95,10 +95,10 @@ test("listModels forwards explicit catalog reliability and health filters", asyn
     const { z } = await import("zod");
     const shape = discoveryTools.find(([name]) => name === "listModels")[2];
     const schema = z.object(shape);
-    const { calls } = await call(t, schema.parse({
-        reliability: "all",
-        min_success_rate: 0,
-    }));
+    const { calls } = await call(
+        t,
+        schema.parse({ reliability: "all", min_success_rate: 0 }),
+    );
     assert.equal(calls[0].url.searchParams.get("reliability"), "all");
     assert.equal(calls[0].url.searchParams.get("min_success_rate"), "0");
     assert.equal(schema.safeParse({ min_success_rate: 101 }).success, false);

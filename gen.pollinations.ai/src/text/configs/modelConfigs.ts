@@ -1010,7 +1010,10 @@ export const portkeyConfig: PortkeyConfigMap = {
     "meta-models/Muse-Glimmer-30B": () =>
         createDeepInfraModelConfig({ model: "meta-models/Muse-Glimmer-30B" }),
     "qwen/qwen3.8-2.4t-a95b": () =>
-        createAlibabaModelConfig({ model: "qwen3.8-2.4t-a95b" }),
+        createAlibabaModelConfig({
+            model: "qwen3.8-2.4t-a95b",
+            supportsMaxCompletionTokens: true,
+        }),
     "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": () =>
         createOpenRouterModelConfig({
             model: "qwen/qwen3.8-2.4t-a95b-20260812",

@@ -11,6 +11,7 @@ on:
       - "packages/ui/**"
       - "packages/mcp/**"
       - "shared/rate-limit-metrics.ts"
+      - "shared/mcp-request.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-applications.yml"

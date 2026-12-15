@@ -96,7 +96,10 @@ test("generateVideo forwards separate reference media lists", async (t) => {
         return Response.json({ id: "job_1" }, { status: 202 });
     };
     const references = {
-        reference_images: ["https://example.com/one,a.png", "https://example.com/two.png"],
+        reference_images: [
+            "https://example.com/one,a.png",
+            "https://example.com/two.png",
+        ],
         reference_videos: ["https://example.com/motion.mp4"],
         reference_audios: ["https://example.com/sound.mp3"],
     };

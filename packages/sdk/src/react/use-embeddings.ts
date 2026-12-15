@@ -69,11 +69,7 @@ export function useEmbeddings() {
                     logout();
                 }
                 setData(null);
-                setError(
-                    err instanceof Error
-                        ? err
-                        : new Error(String(err)),
-                );
+                setError(err instanceof Error ? err : new Error(String(err)));
             } finally {
                 callerSignal?.removeEventListener("abort", abort);
                 if (controllerRef.current === controller) {

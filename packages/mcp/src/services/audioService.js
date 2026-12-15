@@ -217,7 +217,6 @@ export const audioTools = [
                 .describe("Duration in seconds where supported"),
             seconds: z
                 .number()
-                .min(1)
                 .max(380)
                 .optional()
                 .describe("Duration for stable-audio models"),

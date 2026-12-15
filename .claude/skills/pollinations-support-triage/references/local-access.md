@@ -51,37 +51,35 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
 
 ## Footer delivery
 
-Use one sign-off above the quoted conversation. Ignore signatures in
-quoted history when checking for duplicates.
+Workspace owns the shared logo. The skill writes the first name above quoted
+history. Never insert a second logo, brand link or team sign-off into the
+outgoing body. Ignore signatures inside earlier quoted messages.
 
-1. Check the sending method. Gmail API messages use the submitted body.
-   In Gmail's web composer, inspect the actual draft after choosing From.
-   Defaults for new mail and replies can differ by address. Count any existing
-   signature once and avoid repeating the name or logo.
-2. Check Workspace **Gmail → Compliance → Append footer** separately, including
-   inherited rules and recipient scope. The October 2026 setup used
-   `Pollinations signature — shared wordmark` at the root and disabled the
-   Elliot pilot. Verify the effective rules for this sender before adding a
-   logo. Check Myceli separately from Pollinations. Another operator's
-   settings or a Sent copy cannot establish delivery.
-3. Choose the signature below. Keep the first name as text for human replies.
+- Gmail API sends use the submitted body. In the web composer, inspect the
+  draft after selecting From. New mail and replies may have different defaults.
+  Reuse one sign-off and avoid duplicating a prefilled signature.
+- Check **Gmail → Compliance → Append footer** for the sender's organizational
+  unit, inherited rules and recipient scope. Check Myceli separately from
+  Pollinations. The October 2026 setup used `Pollinations signature — shared
+  wordmark` at the root and disabled the Elliot pilot. Verify current coverage
+  from settings or a delivered copy. Another operator's settings or a Sent
+  copy alone cannot establish delivery.
+- In the review page, show the confirmed footer separately, in its actual
+  position. Google can append it after quoted history. If coverage is unknown
+  or missing, keep the first name and flag the gap in the preview.
 
-| Branding added elsewhere | What to include |
-| --- | --- |
-| Workspace adds branding | Omit the inline logo and plain-text brand link. Preview the appended footer separately. |
-| Composer or draft already has branding | Keep a single name. Keep the local logo only if Workspace adds none. |
-| No automatic branding confirmed | Use the linked bee in [email.html](../assets/email.html) directly below the name. For plain text use `Pollinations — https://pollinations.ai`. |
-| Unknown | Use just the first name for human replies. Flag unverified coverage in the preview. |
+### Workspace rollout
 
-The [signature PNG](../assets/signature.png) renders the existing Polli bee and
-Pollinations lettering without the domain suffix at 3× for a 138 × 32 display.
-Keep the alt text for blocked images. The example links to the pinned asset.
-If the link fails, use the text sign-off.
+The [bee artwork](../assets/signature.png) is for Workspace setup and preview
+only. It uses the Polli bee and Pollinations lettering without the domain
+suffix. [Pinned PNG](https://raw.githubusercontent.com/pollinations/pollinations/2fde6b6c6a9059910f6baee94ed71079c88724ba/.claude/skills/pollinations-support-triage/assets/signature.png)
+for a 138 × 32 display, linked to https://pollinations.ai with alt text
+`Pollinations` where supported.
 
-Changing Workspace or Gmail settings is a separate rollout. Check all affected
-senders before disabling a shared rule. With explicit approval, verify delivery
-in an external inbox for each sending method, including a reply with quoted
-history. Check for duplicate branding and unrelated compliance text.
+With separate admin approval, update the existing branding rule in place.
+Check for competing rules and preserve unrelated compliance text. Test
+authorized deliveries from each sender using new mail and replies. Check
+the recipient's HTML and plain text for duplicate names, logos and links.
 See [Google's footer documentation](https://knowledge.workspace.google.com/admin/gmail/advanced/add-a-standard-footer-to-outgoing-emails).
 
 ## Production evidence

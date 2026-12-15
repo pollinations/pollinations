@@ -77,9 +77,8 @@ inline styles illustrate them. Brand assets belong to `packages/ui/src/brand/`
 and `packages/ui/README.md`; voice guidance is in the Voice & Identity section
 of `operations/news/prompts/brand/about.md`. Do not create another brand kit.
 Use the [reply identity](references/local-access.md#reply-identity) rules for
-the original receiving address and the operator's first name. Check
-[footer delivery](references/local-access.md#footer-delivery) before copying
-the optional bee signature. Keep the name above the quoted thread.
+the original receiving address and the operator's first name. Keep the name
+above the quoted thread. Leave the logo to [Workspace](references/local-access.md#footer-delivery).
 
 ## Local review page
 

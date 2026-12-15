@@ -266,7 +266,7 @@ export interface TextGenerateOptions extends RequestOptions {
     frequencyPenalty?: number;
     /** Presence penalty -2 to 2 */
     presencePenalty?: number;
-    /** Enable streaming response (default: false) */
+    /** @deprecated Ignored. Use `textStream()` or `generateTextStream()` for streaming. */
     stream?: boolean;
 }
 
@@ -345,7 +345,7 @@ export interface ChatOptions extends RequestOptions {
     stop?: string | string[];
     /** Seed for reproducible generation */
     seed?: number;
-    /** Enable streaming response (default: false) */
+    /** @deprecated Ignored. Use `chatStream()` for streaming. */
     stream?: boolean;
     /** Include usage stats in streaming response */
     streamOptions?: { include_usage?: boolean };

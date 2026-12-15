@@ -490,6 +490,10 @@ For the simpler GET-based endpoint, see `generateImage` above.
 
 ## Text Generation
 
+`generateText()` and `client.text()` wait for the whole response. Use
+`generateTextStream()` or `client.textStream()` to read text as it arrives.
+Setting `stream: true` on the buffered methods does not enable streaming.
+
 ```javascript
 import { generateText, generateTextStream } from '@pollinations/sdk';
 
@@ -529,6 +533,9 @@ console.log(result.actualModel); // actual model used
 | `raw` | boolean | `false` | Return full response |
 
 ## Chat
+
+`chat()` and `client.chat()` wait for the whole response. Use `chatStream()`
+or `client.chatStream()` to iterate over completion chunks.
 
 ```javascript
 import { chat, chatStream } from '@pollinations/sdk';

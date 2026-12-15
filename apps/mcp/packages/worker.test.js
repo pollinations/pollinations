@@ -649,6 +649,22 @@ test("advisories below the result cap remain complete; larger results return an 
     assert.doesNotMatch(result.content[0].text, /x{100}/);
 });
 
+test("PyPI licence comes from the classifiers when the fields hold no name", async (t) => {
+    const classifiers = ["License :: OSI Approved :: BSD License"];
+    const text = "Copyright (c) 2001 Example. ".repeat(50);
+    let info;
+    t.mock.method(globalThis, "fetch", async () => Response.json({ info }));
+    for (const [fields, expected] of [
+        [{ license: text, classifiers }, "BSD License"],
+        [{ license: null, classifiers }, "BSD License"],
+        [{ license: "MIT", classifiers }, "MIT"],
+        [{ license: text, classifiers: [] }, text],
+    ]) {
+        info = { name: "example", version: "1.0", ...fields };
+        const data = await lookup({ ecosystem: "pypi", name: "example" });
+        assert.equal(data.license, expected);
+    }
+});
 test("legacy npm names, platform constraints and Python epoch versions", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

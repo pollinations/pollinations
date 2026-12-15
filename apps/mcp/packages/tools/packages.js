@@ -2,6 +2,17 @@ import { prerelease, rcompare, valid } from "semver";
 import { z } from "zod";
 import { fetchJson, fetchText } from "../fetch.js";
 
+// Older PyPI packages name their licence only in a classifier, and some put the
+// whole licence text in `license`.
+function pypiLicense({ license_expression, license, classifiers }) {
+    const named = classifiers
+        ?.filter((c) => c.startsWith("License :: "))
+        .map((c) => c.split(" :: ").at(-1))
+        .join(", ");
+    const short = license?.length <= 100 && license;
+    return license_expression || short || named || license;
+}
+
 // Registry metadata selection from xiaotian1171 (#17699).
 export async function lookup({ ecosystem, name, version }) {
     const patterns = {
@@ -56,7 +67,7 @@ export async function lookup({ ecosystem, name, version }) {
             name: info.name,
             version: info.version,
             description: info.summary,
-            license: info.license_expression || info.license,
+            license: pypiLicense(info),
             projectUrls: info.project_urls,
             requiresPython: info.requires_python,
             dependencies: info.requires_dist,

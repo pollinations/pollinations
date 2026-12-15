@@ -143,3 +143,5 @@ curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
   (per-section: `?section=cli`, `?section=mcp`).
 - OpenAPI schema: `https://gen.pollinations.ai/openapi.json`.
 - Interactive docs: `https://gen.pollinations.ai/docs`.
+- Async media jobs (video, music, 3D): add `Prefer: respond-async`; the "Asynchronous Media Jobs"
+  section of the plain-text guide above has the job id, `Location` and polling steps.

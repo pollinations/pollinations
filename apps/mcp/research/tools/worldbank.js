@@ -45,7 +45,7 @@ export const worldBankTools = [
                 .min(1960)
                 .max(2100)
                 .optional()
-                .describe("First year to include. Defaults to ten years ago."),
+                .describe("First year to include. Defaults to ten years before end_year, no earlier than 1960."),
             end_year: z
                 .number()
                 .int()
@@ -72,7 +72,7 @@ export const worldBankTools = [
         }) => {
             const code = indicator.trim();
             const endYear = end_year ?? new Date().getUTCFullYear();
-            const startYear = start_year ?? endYear - 10;
+            const startYear = start_year ?? Math.max(1960, endYear - 10);
             if (startYear > endYear) {
                 throw new Error("start_year must not be after end_year.");
             }

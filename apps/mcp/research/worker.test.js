@@ -806,7 +806,7 @@ test("search uses fixed Wikipedia edition, bounded query and no credentials", as
         assert.equal(target.hostname, "de.wikipedia.org");
         assert.equal(target.searchParams.get("q"), "A & B");
         assert.equal(target.searchParams.get("limit"), "3");
-        assert.equal(request.redirect, "follow");
+        assert.equal(request.redirect, "manual");
         const headers = request.headers;
         assert.equal(headers.get("authorization"), null);
         assert.equal(headers.get("cookie"), null);

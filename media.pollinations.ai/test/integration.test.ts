@@ -2969,6 +2969,72 @@ describe("media.pollinations.ai", () => {
         expect(removed).toHaveLength(2);
     });
 
+    it("removing a never-extended generated file twice is an idempotent retry", async () => {
+        const id = "e".repeat(64);
+        const removed: {
+            user: string;
+            app: string;
+            id: string;
+            at: number;
+        }[] = [];
+        const receipts = [
+            {
+                id,
+                stored_at: "2026-01-01T00:00:00.000Z",
+                received_at: Math.floor(Date.now() / 1000) - 100,
+            },
+        ];
+        const removalAt = (user: string, app: string | null) =>
+            Math.max(
+                0,
+                ...removed
+                    .filter(
+                        (row) =>
+                            row.user === user &&
+                            row.id === id &&
+                            (row.app === "" || row.app === app),
+                    )
+                    .map((row) => row.at),
+            );
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                // Stands in for Tinybird: a removal hides earlier receipts.
+                list: async (user: string, app: string | null) =>
+                    user === "user_alice"
+                        ? receipts.filter(
+                              (row) => row.received_at > removalAt(user, app),
+                          )
+                        : [],
+                removals: async (user: string, app: string | null) => {
+                    const at = removalAt(user, app);
+                    return at ? [{ id, removed_at: at }] : [];
+                },
+                remove: async (user: string, app: string | null) => {
+                    removed.push({
+                        user,
+                        app: app ?? "",
+                        id,
+                        at: Math.floor(Date.now() / 1000),
+                    });
+                },
+            },
+        };
+
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        // No Extend row was ever saved, so the retry sees neither a receipt
+        // nor an extension; it must still succeed without a second record.
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(removed).toHaveLength(1);
+        expect(
+            await removeFromLibrary(library, "user_bob", null, id),
+        ).toBeNull();
+    });
+
     it("lists a cached file for both recipients and retains only the account that extends it", async () => {
         const id = "c".repeat(64);
         const initial = await env.MEDIA_BUCKET.put(id, TINY_PNG, {

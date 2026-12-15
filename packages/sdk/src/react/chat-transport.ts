@@ -69,6 +69,7 @@ interface TransportSettings {
 type ResponsesEvent = {
     type?: string;
     item_id?: string;
+    content_index?: number;
     delta?: string;
     message?: string;
     item?: ResponseItem;
@@ -104,45 +105,39 @@ function toResponsesInput(messages: ChatMessage[]): unknown[] {
     return messages.flatMap(({ role, parts, metadata }): unknown[] => {
         const output = (metadata as { output?: unknown[] } | undefined)?.output;
         if (role === "assistant" && output?.length) return output;
+        if (
+            role === "user" &&
+            parts.some((part) => part.type === "file" && part.url)
+        ) {
+            const content = parts.flatMap((part): unknown[] => {
+                if (part.type === "text" && part.text) {
+                    return [{ type: "input_text", text: part.text }];
+                }
+                if (part.type !== "file" || !part.url) return [];
+                const { mediaType, url, filename } = part;
+                if (mediaType?.startsWith("image/")) {
+                    return [{ type: "input_image", image_url: url }];
+                }
+                if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+                    throw new PollinationsError(
+                        "Upload non-image attachments first and provide a public HTTPS URL.",
+                        "INVALID_FILE_URL",
+                        400,
+                    );
+                }
+                return [
+                    {
+                        type: "input_file",
+                        file_url: url,
+                        ...(filename ? { filename } : {}),
+                    },
+                ];
+            });
+            return [{ role, content }];
+        }
         const content = parts
             .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
             .join("");
-        const files =
-            role === "user"
-                ? parts.filter((part) => part.type === "file" && part.url)
-                : [];
-        if (files.length) {
-            return [
-                {
-                    role,
-                    content: [
-                        ...(content
-                            ? [{ type: "input_text", text: content }]
-                            : []),
-                        ...files.map(({ mediaType, url, filename }) => {
-                            if (mediaType?.startsWith("image/"))
-                                return { type: "input_image", image_url: url };
-                            if (
-                                !url ||
-                                !URL.canParse(url) ||
-                                new URL(url).protocol !== "https:"
-                            ) {
-                                throw new PollinationsError(
-                                    "Upload non-image attachments first and provide a public HTTPS URL.",
-                                    "INVALID_FILE_URL",
-                                    400,
-                                );
-                            }
-                            return {
-                                type: "input_file",
-                                file_url: url,
-                                ...(filename ? { filename } : {}),
-                            };
-                        }),
-                    ],
-                },
-            ];
-        }
         return content ? [{ role, content }] : [];
     });
 }
@@ -237,7 +232,7 @@ function responseEventChunks(
         // A refusal explains why the model did not answer; show it as text.
         case "response.refusal.delta":
         case "response.output_text.delta": {
-            const id = event.item_id ?? "text";
+            const id = `${event.item_id ?? "text"}:${event.content_index ?? 0}`;
             const chunks: PollinationsChatChunk[] = openText.has(id)
                 ? []
                 : [{ type: "text-start", id }];

@@ -30,6 +30,7 @@ type Sandbox = {
     memoryMB: number;
     state: "running" | "paused";
     metadata: Record<string, string>;
+    envVars?: Record<string, string>;
     secure?: boolean;
     autoPause?: boolean;
     autoResume?: unknown;
@@ -156,6 +157,7 @@ function stubE2b() {
             templateID?: string;
             timeout?: number;
             metadata?: Record<string, string>;
+            envVars?: Record<string, string>;
             secure?: boolean;
             autoPause?: boolean;
             autoResume?: unknown;
@@ -183,6 +185,7 @@ function stubE2b() {
                 memoryMB: 512,
                 state: "running",
                 metadata: body.metadata ?? {},
+                envVars: body.envVars,
                 secure: body.secure,
                 autoPause: body.autoPause,
                 autoResume: body.autoResume,
@@ -857,6 +860,61 @@ test.each([
     },
 );
 
+test.each(["create", "resume", "extend"])(
+    "a rejected lease debit rolls back %s without billing the caller",
+    async (operation) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey(10, 1);
+        const endAt = inSeconds(60);
+        if (operation !== "create") {
+            e2b.sandboxes.push(
+                keptSandbox("existing", owner.userId, {
+                    state: operation === "resume" ? "paused" : "running",
+                    endAt,
+                }),
+            );
+        }
+        await env.DB.exec(
+            `CREATE TRIGGER reject_lease BEFORE UPDATE OF tier_balance, pack_balance ON user BEGIN SELECT RAISE(ABORT, 'debit failed'); END;`,
+        );
+        try {
+            const response =
+                operation === "create"
+                    ? await createSandbox(owner.key, { timeout: 3600 })
+                    : await post(owner.key, "/v2/sandboxes/existing/connect", {
+                          timeout: 300,
+                      });
+            expect(response.status).toBe(500);
+            expect(await response.text()).not.toContain("debit failed");
+            if (operation === "create") {
+                expect(e2b.sandboxes).toHaveLength(0);
+                expect(await keeps()).toHaveLength(0);
+            } else if (operation === "resume") {
+                expect(e2b.sandboxes[0].state).toBe("paused");
+            } else {
+                expect(e2b.sandboxes[0].state).toBe("running");
+                expect(
+                    Math.abs(
+                        Date.parse(e2b.sandboxes[0].endAt) - Date.parse(endAt),
+                    ),
+                ).toBeLessThan(1500);
+            }
+            expect(await keyBudget(owner.id)).toBe(1);
+            expect(await questPollen(owner.userId)).toBe(10);
+            expect(e2b.leases()).toHaveLength(0);
+            expect(
+                await env.DB.prepare(
+                    "SELECT id FROM wallet_hold WHERE user_id = ?",
+                )
+                    .bind(owner.userId)
+                    .first(),
+            ).toBeNull();
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_lease");
+        }
+    },
+);
+
 test("failed create releases the hold before DELETE and preserves the original error if DELETE fails", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey(10, 1);
@@ -1350,7 +1408,7 @@ test("the pollinations templates come logged in with a key from enter's key API"
     expect(e2b.files).toMatchObject([
         {
             sandboxID,
-            path: "/home/user/.pollinations/credentials.staging.json",
+            path: "/home/user/.pollinations/credentials.isolated-staging.json",
             username: "user",
             accessToken: "envd",
         },
@@ -1471,7 +1529,7 @@ test("isolated staging cannot see a legacy sandbox even for the same owner", asy
     const e2b = stubE2b();
     const email = "sandbox-isolated@test.local";
     const owner = await createTestApiKey({
-        accountPermissions: ["machines"],
+        accountPermissions: ["machines", "keys"],
         user: { tierBalance: 10, email },
     });
     expect((await createSandbox(owner.key)).status).toBe(201);
@@ -1495,7 +1553,8 @@ test("isolated staging cannot see a legacy sandbox even for the same owner", asy
                 body:
                     method === "POST"
                         ? JSON.stringify({
-                              templateID: "base",
+                              templateID: "pollinations",
+                              envVars: { POLLINATIONS_ENV: "production" },
                               timeout: 600,
                               metadata: { pollinations_user: owner.userId },
                           })
@@ -1511,6 +1570,10 @@ test("isolated staging cannot see a legacy sandbox even for the same owner", asy
     expect((await request(`/sandboxes/${legacy}`, "DELETE")).status).toBe(404);
     expect((await request("/sandboxes", "POST")).status).toBe(201);
     const created = e2b.sandboxes[1].sandboxID;
+    expect(e2b.sandboxes[1].envVars?.POLLINATIONS_ENV).toBe("isolated-staging");
+    expect(e2b.files[0]?.path).toBe(
+        "/home/user/.pollinations/credentials.isolated-staging.json",
+    );
     expect(await (await request("/v2/sandboxes")).json()).toMatchObject([
         { sandboxID: created },
     ]);

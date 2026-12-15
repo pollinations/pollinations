@@ -40,7 +40,9 @@ class MossServerTest(unittest.TestCase):
         self.assertEqual(res.status_code, 403)
 
     def test_health_returns_503_when_unloaded_and_200_when_loaded(self) -> None:
-        self.assertEqual(self.client.get("/health").status_code, 200)
+        res = self.client.get("/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["compile_transformer"], server.COMPILE_TRANSFORMER)
         server.pipe = None
         self.assertEqual(self.client.get("/health").status_code, 503)
 

@@ -49,8 +49,6 @@ Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `-
 
 For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
-`POLLINATIONS_ENV=staging` still selects legacy staging (staging.*.pollinations.ai).
-
 ```bash
 polli update    # npm install -g @pollinations/cli@latest, if installed globally
 ```
@@ -77,6 +75,8 @@ polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost est
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
+polli gen decide request.json                          # typed answers; also reads stdin
+polli gen decide request.json --json | jq -r .answers.team.choice
 polli gen audio-voice-change talk.mp3 --voice nova
 polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
 polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/

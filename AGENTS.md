@@ -14,6 +14,10 @@ New submissions must credit Pollinations with the badge (`packages/ui/src/brand/
 
 Catalog fields are defined in `operations/app-management/app.js`; categories and platforms in `operations/app-management/ingestion/submission.js`. After manual catalog edits, run `node operations/app-management/app.js validate`.
 
+## Community Publisher Access
+
+Requests use the Community Publisher Access issue template. Access means adding the requester's numeric GitHub ID to `shared/auth/github-id-list.ts`, with the requester as co-author. Paying customers (Tinybird `paid_customers`) get access without further checks. Others first run their model as a private community model and get access once it has a track record.
+
 ## Discord
 
 Guild ID `885844321461485618` (https://discord.gg/k9F7SyTgqn) — use for Discord MCP tools.

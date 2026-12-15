@@ -453,18 +453,21 @@ Defaults are applied by the API; the SDK sends only options you provide.
 
 ## Image Editing
 
+Choose a model that accepts reference images. FLUX.2 Klein 4B supports both single- and multiple-image edits.
+
 ```javascript
 import { editImage } from '@pollinations/sdk';
 
 const result = await editImage('Make the sky purple', {
   image: 'https://example.com/photo.jpg',
-  model: 'black-forest-labs/flux.1-schnell',
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 await result.saveToFile('edited.png');
 
 // Multiple source images
 const result2 = await editImage('Combine these two scenes', {
   image: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 ```
 
@@ -486,6 +489,10 @@ await img.saveToFile('robot.png');
 For the simpler GET-based endpoint, see `generateImage` above.
 
 ## Text Generation
+
+`generateText()` and `client.text()` wait for the whole response. Use
+`generateTextStream()` or `client.textStream()` to read text as it arrives.
+Setting `stream: true` on the buffered methods does not enable streaming.
 
 ```javascript
 import { generateText, generateTextStream } from '@pollinations/sdk';
@@ -527,6 +534,9 @@ console.log(result.actualModel); // actual model used
 
 ## Chat
 
+`chat()` and `client.chat()` wait for the whole response. Use `chatStream()`
+or `client.chatStream()` to iterate over completion chunks.
+
 ```javascript
 import { chat, chatStream } from '@pollinations/sdk';
 
@@ -542,6 +552,21 @@ for await (const chunk of chatStream([{ role: 'user', content: 'Write a poem' }]
   process.stdout.write(chunk.choices[0]?.delta?.content || '');
 }
 ```
+
+## Responses API
+
+`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event carries the final response with its `usage`; a failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
+
+```javascript
+import { responsesStream } from '@pollinations/sdk';
+
+for await (const event of responsesStream({ input: 'Write a haiku' })) {
+  if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+  if (event.type === 'response.completed') console.log(event.response.usage);
+}
+```
+
+The API keeps no state: for a function call, send the conversation back with the `output` items and one `function_call_output` per `call_id`. See the runnable [two-turn example](https://github.com/pollinations/pollinations/blob/main/packages/sdk/examples/responses.mjs).
 
 ## Video Generation
 
@@ -665,6 +690,9 @@ audioEl.play();
 | `voice` | string | `'alloy'` | Voice to use (see voices below) |
 | `model` | string | `'openai/tts-1'` | `'openai/tts-1'`, `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
 | `duration` | number | - | Duration in seconds (for music models) |
+| `instrumental` | boolean | `false` | Music without vocals (ElevenLabs Music v2 and v2.5) |
+| `instructions` | string | - | Emotion or style, for models that follow one |
+| `responseFormat` | string | - | Output format, such as `'wav'`; depends on the model |
 | `seed` | number | random | Reproducible results |
 
 ### Available Voices
@@ -926,6 +954,8 @@ import type {
 | `generateTextStream(prompt, options?)` | Stream text |
 | `chat(messages, options?)` | Chat completion |
 | `chatStream(messages, options?)` | Stream chat |
+| `responses(options)` | Responses API |
+| `responsesStream(options)` | Stream native Responses events |
 | `generateVideo(prompt, options?)` | Generate a video |
 | `videoUrl(prompt, options?)` | Get video URL |
 | `generateAudio(text, options?)` | Text-to-speech / music |

@@ -4,11 +4,13 @@ import { useId, useRef } from "react";
 import { freeModelAccess } from "../../../../shared/registry/free-model-limits";
 
 export function RunStatBadge({
+    agentName,
     cost,
     time,
     paidOnly,
     pricingHref,
 }: {
+    agentName?: string;
     cost?: string;
     time?: string;
     paidOnly: boolean;
@@ -17,12 +19,16 @@ export function RunStatBadge({
     const id = useId();
     const panel = useRef<HTMLDivElement>(null);
     const anchor = `--stat-${id}`;
+    const missingPrice =
+        agentName && !cost ? "Price history unavailable" : undefined;
     const walletKind = paidOnly ? "paid" : "tier";
     const costDetail = !cost
-        ? "No estimate available yet."
+        ? (missingPrice ?? "No estimate available yet.")
         : cost === "Free"
           ? freeModelAccess(paidOnly)
-          : "Median cost of a successful paid request over the last 7 days. Your settings can change the price.";
+          : agentName
+            ? "Median cost of successful paid runs over the last 7 days. The price depends on which models and tools the agent uses and how many times it calls them."
+            : "Median cost of a successful paid request over the last 7 days. Your settings can change the price.";
     const hidePanel = () => panel.current?.hidePopover();
 
     return (
@@ -46,10 +52,20 @@ export function RunStatBadge({
                 popoverTarget={id}
                 popoverTargetAction="show"
                 style={{ anchorName: anchor }}
-                aria-label={`Median cost ${cost ?? "unavailable"}, average time ${time ?? "unavailable"}`}
+                aria-label={`${agentName ? `Typical ${agentName} run, ` : ""}${missingPrice ?? `Median cost ${cost ?? "unavailable"}`}, average time ${time ?? "unavailable"}`}
                 className="inline-flex cursor-help items-baseline gap-1 rounded-sm tabular-nums"
             >
-                {cost || time ? (
+                {agentName && (
+                    <span className="text-theme-text-muted">
+                        Typical {agentName} run ·
+                    </span>
+                )}
+                {missingPrice ? (
+                    <span className="text-theme-text-muted">
+                        {missingPrice}
+                        {time && ` · ${time}`}
+                    </span>
+                ) : cost || time ? (
                     <>
                         <span
                             className={
@@ -71,9 +87,11 @@ export function RunStatBadge({
                             ·
                         </span>
                         {time ?? "—"}
-                        <span className="text-theme-text-muted">
-                            on average
-                        </span>
+                        {!agentName && (
+                            <span className="text-theme-text-muted">
+                                on average
+                            </span>
+                        )}
                     </>
                 ) : (
                     <>

@@ -240,40 +240,17 @@ never reaches the next user. `cancel()` keeps the last result.
 
 Call `run` from an event handler, not during render.
 
-Use the shared helper below for image, audio, and video previews. It releases
-each object URL when the result changes or the component unmounts.
-
 ```tsx
-// use-media-preview.ts
-import { useEffect, useState } from 'react';
-
-export function useMediaPreview(
-  data: { buffer: ArrayBuffer; contentType: string } | null,
-) {
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!data) {
-      setSrc(null);
-      return;
-    }
-
-    const url = URL.createObjectURL(new Blob([data.buffer], { type: data.contentType }));
-    setSrc(url);
-    return () => URL.revokeObjectURL(url);
-  }, [data]);
-
-  return src;
-}
-```
-
-```tsx
-import { useMediaPreview } from './use-media-preview';
+import { useMemo } from 'react';
 import { useImageGeneration } from '@pollinations/sdk/react';
 
 function ImageButton() {
   const { data, isLoading, error, run } = useImageGeneration();
-  const src = useMediaPreview(data);
+  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
+  const src = useMemo(
+    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
+    [data],
+  );
   return (
     <>
       <button disabled={isLoading} onClick={() => run('a red fox', { model: 'black-forest-labs/flux.1-schnell' })}>Generate</button>
@@ -299,12 +276,16 @@ function Haiku() {
 ```
 
 ```tsx
-import { useMediaPreview } from './use-media-preview';
+import { useMemo } from 'react';
 import { useAudioGeneration } from '@pollinations/sdk/react';
 
 function Speak() {
   const { data, run } = useAudioGeneration();
-  const src = useMediaPreview(data);
+  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
+  const src = useMemo(
+    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
+    [data],
+  );
   return (
     <>
       <button onClick={() => run('Hello from Pollinations', { voice: 'nova' })}>Speak</button>
@@ -315,12 +296,16 @@ function Speak() {
 ```
 
 ```tsx
-import { useMediaPreview } from './use-media-preview';
+import { useMemo } from 'react';
 import { useVideoGeneration } from '@pollinations/sdk/react';
 
 function Clip() {
   const { data, run } = useVideoGeneration();
-  const src = useMediaPreview(data);
+  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
+  const src = useMemo(
+    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
+    [data],
+  );
   return (
     <>
       <button onClick={() => run('a paper boat drifting on a pond', { duration: 4 })}>Render</button>

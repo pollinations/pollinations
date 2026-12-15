@@ -51,7 +51,6 @@ describe("processParameters", () => {
         "qwen/qwen3.7-flash",
         "qwen/qwen3.8-flash",
         "qwen/qwen3.8-max",
-        "qwen/qwen4-max",
         "qwen/qwen3.8-2.4t-a95b",
     ])("caps reasoning and answer together on Alibaba for %s", (model) => {
         // Alibaba's max_tokens leaves reasoning unbounded on most Qwen models.

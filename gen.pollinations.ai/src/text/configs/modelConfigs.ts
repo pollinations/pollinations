@@ -860,7 +860,6 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen4-max",
-            supportsMaxCompletionTokens: true,
             defaultOptions: { max_tokens: 64000 },
         }),
     "qwen4-max-vercel": () =>

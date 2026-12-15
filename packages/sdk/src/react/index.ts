@@ -7,6 +7,10 @@ export type {
     AuthStateValue,
 } from "./contexts.js";
 export {
+    useEmbeddings,
+    useEmbeddingsGeneration,
+} from "./use-embeddings.js";
+export {
     type AccountResourceValue,
     type GenerationValue,
     type RealtimeStatus,

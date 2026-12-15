@@ -126,6 +126,27 @@ test("account mutations and the public sync webhook reject bursts before D1", as
     expect(prepare).not.toHaveBeenCalled();
 });
 
+test("fallback candidates, which read every listing, have their own allowance", async ({
+    accountToken,
+}) => {
+    const owner = await env.DB.prepare("SELECT id FROM user").first<string>(
+        "id",
+    );
+    const limit = vi.fn(async () => ({ success: false }));
+    const response = await worker.fetch(
+        new Request(
+            "http://localhost:3000/api/account/my-models/example/fallback-candidates",
+            { headers: { Authorization: `Bearer ${accountToken}` } },
+        ),
+        { ...env, ACTION_RATE_LIMITER: { limit } },
+        createExecutionContext(),
+    );
+    expect(response.status).toBe(429);
+    expect(limit).toHaveBeenCalledWith({
+        key: `community-fallback-candidates:user:${owner}`,
+    });
+});
+
 test("a session token over its account allowance is refused before D1", async () => {
     const prepare = vi.fn(() => {
         throw new Error("Rejected requests must not reach D1");

@@ -1118,7 +1118,9 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-08").getTime(),
         // Azure model catalog; the retirement schedule says 2027-09-09.
         // Provider retires this route on 2027-09-08.
-        paidOnly: false,
+        // Azure Sweden Central hits its rate limit at peak; the overflow goes
+        // to OpenAI direct, which bills cash.
+        paidOnly: true,
         priceMultiplier: 0.75,
         cost: {
             // https://developers.openai.com/api/docs/models/gpt-image-2.5-flare
@@ -1143,7 +1145,9 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-08").getTime(),
         // Azure model catalog; the retirement schedule says 2027-09-09.
         // Provider retires this route on 2027-09-08.
-        paidOnly: false,
+        // Azure Sweden Central hits its rate limit at peak; the overflow goes
+        // to OpenAI direct, which bills cash.
+        paidOnly: true,
         priceMultiplier: 0.75,
         cost: {
             // https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst

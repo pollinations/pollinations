@@ -36,4 +36,22 @@ describe("create key response envelope", () => {
             created,
         );
     });
+
+    it("forwards the optional key description", async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValue(Response.json({ id: "key_example" }));
+        vi.stubGlobal("fetch", fetchMock);
+        const client = new Pollinations({ apiKey: "sk_test" });
+        await client.createKey({
+            name: "example",
+            description: "nightly bot key",
+        });
+
+        const init = fetchMock.mock.calls[0][1] as RequestInit;
+        expect(JSON.parse(init.body as string)).toMatchObject({
+            name: "example",
+            description: "nightly bot key",
+        });
+    });
 });

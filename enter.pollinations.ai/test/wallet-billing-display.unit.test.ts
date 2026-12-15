@@ -154,7 +154,9 @@ describe("automatic top-up on the tab label", () => {
         // Turned back on after fixing the card: the old decline is history.
         expect(
             autoTopUpStatus(
-                billing({ autoTopUp: { enabled: true, lastIssue: declinedIssue } }),
+                billing({
+                    autoTopUp: { enabled: true, lastIssue: declinedIssue },
+                }),
             ).tab.warning,
         ).toBe(false);
     });

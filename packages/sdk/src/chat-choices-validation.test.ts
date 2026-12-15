@@ -1,26 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Pollinations } from "./client.js";
 
-// Build a minimal Response-like object good enough for the client paths.
-function makeResponse(body: unknown): Response {
-    const resp: Record<string, unknown> = {
-        ok: true,
-        status: 200,
-        headers: {
-            get: () => null,
-        },
-        json: async () => body,
-        text: async () => JSON.stringify(body),
-        arrayBuffer: async () => new ArrayBuffer(8),
-    };
-    return resp as unknown as Response;
-}
-
 function newClient() {
-    return new Pollinations({
-        apiKey: "sk_test",
-        baseUrl: "https://example.test",
-    });
+    return new Pollinations({ apiKey: "sk_test" });
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -30,10 +12,7 @@ beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock);
 });
 
-afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("buffered chat completion choices validation", () => {
     it.each([
@@ -46,7 +25,7 @@ describe("buffered chat completion choices validation", () => {
     ])(
         "rejects malformed chat completion choices ($kind)",
         async ({ payload }) => {
-            fetchMock.mockResolvedValue(makeResponse(payload));
+            fetchMock.mockImplementation(() => Response.json(payload));
             const client = newClient();
             await expect(
                 client.chat([{ role: "user", content: "Write a report" }]),
@@ -71,12 +50,12 @@ describe("buffered chat completion choices validation", () => {
                 },
             ],
         };
-        fetchMock.mockResolvedValueOnce(makeResponse(completion));
+        fetchMock.mockResolvedValueOnce(Response.json(completion));
         await expect(
             newClient().chat([{ role: "user", content: "hello" }]),
         ).resolves.toEqual(completion);
 
-        fetchMock.mockResolvedValueOnce(makeResponse({ choices: [] }));
+        fetchMock.mockResolvedValueOnce(Response.json({ choices: [] }));
         await expect(
             newClient().chat([{ role: "user", content: "hello" }]),
         ).resolves.toEqual({ choices: [] });

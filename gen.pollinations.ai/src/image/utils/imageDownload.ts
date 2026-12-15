@@ -3,8 +3,13 @@ import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { fetchUserImage, MAX_IMAGE_SIZE, UserImageError } from "@/userImage.ts";
 
+// A view, not a copy: callers hand it straight to a Response or Blob.
 export function bufferToUint8Array(buffer: Buffer): Uint8Array<ArrayBuffer> {
-    return new Uint8Array(buffer);
+    return new Uint8Array(
+        buffer.buffer as ArrayBuffer,
+        buffer.byteOffset,
+        buffer.byteLength,
+    );
 }
 
 export function base64ToBuffer(base64: string): Buffer {

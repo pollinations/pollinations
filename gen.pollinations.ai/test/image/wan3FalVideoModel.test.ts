@@ -154,11 +154,13 @@ describe("Wan 3.0 Prime via Fal", () => {
         });
         const generation = callWan3FalAPI("a slow generation", baseParams);
         const assertion = expect(generation).resolves.toMatchObject({
-            buffer: Buffer.from(VIDEO_BYTES),
             trackingData: { usage: { completionVideoSeconds: 5 } },
         });
         await vi.advanceTimersByTimeAsync(362_000);
         await assertion;
+        expect(await new Response((await generation).stream).bytes()).toEqual(
+            VIDEO_BYTES,
+        );
         expect(
             requests.filter((request) => request.url === TEXT_ENDPOINT),
         ).toHaveLength(1);
@@ -207,8 +209,10 @@ describe("Wan 3.0 Prime via Fal", () => {
                     ...(image[0] ? { start_image_url: image[0] } : {}),
                 },
             });
+            expect(await new Response(result.stream).bytes()).toEqual(
+                VIDEO_BYTES,
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from(VIDEO_BYTES),
                 mimeType: "video/mp4",
                 durationSeconds: 5,
                 trackingData: {

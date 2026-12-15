@@ -1,4 +1,8 @@
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
 import debug from "debug";
@@ -870,6 +874,7 @@ const callGPTImageWithEndpoint = async (
         trackingData: {
             actualModel: safeParams.model,
             usage,
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 };

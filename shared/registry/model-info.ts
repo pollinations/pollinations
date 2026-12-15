@@ -171,7 +171,7 @@ export const ModelInfoSchema = z.object({
         .array(z.enum(ASPECT_RATIOS))
         .optional()
         .describe(
-            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. When a start frame determines the ratio, the model can ignore the selection.",
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. A start frame can override the selection. Some models also accept adaptive or map other ratios to a supported shape.",
         ),
     sizes: z
         .array(z.string())
@@ -218,8 +218,20 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    // 0: the model rejects reference images (image/params.ts).
-    max_reference_images: z.number().int().nonnegative().optional(),
+    max_reference_images: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+            "Maximum input images. For video this limits reference_images only. Use start_frame and end_frame in video_capabilities for keyframes. Omitted when unspecified.",
+        ),
+    frame_conflicts: z
+        .enum(["all", "images"])
+        .optional()
+        .describe(
+            "With a first or last frame, 'all' excludes all reference inputs and 'images' excludes only reference_images. Omitted when no conflict is declared.",
+        ),
     max_reference_videos: z.number().int().positive().optional(),
     max_reference_audios: z.number().int().positive().optional(),
     audio_input_constraints: z
@@ -403,9 +415,9 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
-        aspect_ratios: service.aspectRatios
-            ? [...service.aspectRatios]
-            : undefined,
+        aspect_ratios: (
+            service.aspectRatios ?? service.selectableAspectRatios
+        )?.slice(),
         sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,
@@ -424,6 +436,7 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
+        frame_conflicts: service.frameConflicts,
         max_reference_videos: service.maxReferenceVideos,
         max_reference_audios: service.maxReferenceAudios,
         audio_input_constraints: service.audioInputConstraints,

@@ -55,3 +55,29 @@ test("generateVideo rejects durations outside Gen's integer 1–120 range", () =
         );
     }
 });
+
+test("generateImage and generateVideo send the requested resolution", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith("/models"))
+            return Response.json([{ name: "veo" }]);
+        requests.push({ url, init });
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    for (const [name, resolution] of [
+        ["generateImage", "2k"],
+        ["generateVideo", "1080p"],
+    ]) {
+        const [, , schema, run] = imageTools.find(([tool]) => tool === name);
+        const args = { prompt: "a bee", resolution, async: true };
+        await run(z.object(schema).parse(args), context);
+    }
+    assert.equal(JSON.parse(requests[0].init.body).resolution, "2k");
+    assert.equal(requests[1].url.searchParams.get("resolution"), "1080p");
+});

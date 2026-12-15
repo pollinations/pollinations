@@ -108,8 +108,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     useScrollLock(isDrawerOpen);
 
     useEffect(() => {
-        // The root keeps the staging title across sign-in and dashboard loads.
-        if (config.isolatedStaging) return;
         const meta = pageMeta(location.pathname);
         if (!meta) return;
         document.title = meta.title;
@@ -288,7 +286,11 @@ const DashboardRail: FC<DashboardRailProps> = ({
     return (
         <aside
             data-theme="neutral"
-            className="flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68"
+            className={cn(
+                "flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68",
+                config.isolatedStaging &&
+                    "pb-[calc(2rem+env(safe-area-inset-bottom))]",
+            )}
             aria-label="Dashboard navigation"
         >
             {/* You first: your name (the way to Settings), or the sign-in
@@ -509,7 +511,7 @@ const DocGuides: FC = () => (
 const DashboardFooter: FC = () => (
     <div className="flex items-center gap-3 pl-1">
         <a
-            href="https://pollinations.ai"
+            href={config.websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex shrink-0 text-theme-text-strong"

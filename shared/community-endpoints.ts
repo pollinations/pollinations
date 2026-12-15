@@ -19,6 +19,7 @@ import {
     type ModelInputModality,
     type ModelOutputModality,
     type PriceDefinition,
+    withImageInputRate,
 } from "./registry/registry.ts";
 import {
     OPENAI_CHAT_USAGE_PATHS,
@@ -574,10 +575,15 @@ export function staticFallbackRejection(
         primary.modality,
         primary.imagePricing,
     );
+    // The target bills unrated image tokens at its text rate. It only sees
+    // them when the primary accepts images (and so, per the check above, the
+    // target too); gen rejects image input to a text-only model.
+    const targetRates = (rates: PriceDefinition) =>
+        inputs.includes("image") ? withImageInputRate(rates) : rates;
     const fixedPrices = target.billing?.priceFromUsage;
     if (
         typeof fixedPrices === "object" &&
-        !isFallbackPricingAllowed(quoted, fixedPrices)
+        !isFallbackPricingAllowed(quoted, targetRates(fixedPrices))
     )
         return "costs more than this model";
     // Neither below what Pollinations pays nor below the model's own price.
@@ -587,7 +593,10 @@ export function staticFallbackRejection(
         1,
     );
     return getCostSheetsForModel(target).every((cost) =>
-        isFallbackPricingAllowed(quoted, derivePrice(cost, multiplier)),
+        isFallbackPricingAllowed(
+            quoted,
+            targetRates(derivePrice(cost, multiplier)),
+        ),
     )
         ? null
         : "costs more than this model";
@@ -967,8 +976,7 @@ type CommunityEndpointRuntimeBase = {
     visibility: CommunityEndpointVisibility;
     requiredSafetyFeatures?: SafetyFeature[];
     paidOnly: boolean;
-    // Exact gateway-side cap per Pollinations user. Null delegates capacity
-    // limits to the upstream, whose 429 then remains a model failure.
+    // Publisher's per-user cap. The shared free-model limit applies separately.
     perUserRpm: number | null;
     // Model ids tried in order when this endpoint's upstream fails.
     // A target's own list is never followed: the owner declares the full order.

@@ -33,7 +33,7 @@ Collection steps:
    exact end timestamp for a partial month.
 3. Treat the July top-up as prepaid cash. Match future direct-account burn
    cumulatively against that balance rather than by invoice month.
-4. Reconcile only OP Pollen rows whose actual billing vendor is `mistral`.
+4. Reconcile only credit usage rows whose actual billing vendor is `mistral`.
 
 ## Verified — 2026-10-01
 

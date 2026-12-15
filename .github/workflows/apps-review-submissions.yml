@@ -2,7 +2,7 @@ name: Apps / Pre-review submissions
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, closed]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -19,6 +19,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A closed quest can't be published, so review its open entries again: the
+  # validation then asks their authors to clear the Quest field.
+  requeue:
+    if: github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'QUEST')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Review entries for the closed quest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEST: ${{ github.event.issue.number }}
+        run: |
+          gh issue list --repo "$GITHUB_REPOSITORY" --label APP-SUBMISSION --state open --limit 500 --json number,body |
+            node -e '
+              const { parseSubmission } = require("./operations/app-management/ingestion/submission.js");
+              for (const issue of JSON.parse(require("node:fs").readFileSync(0, "utf8")))
+                if (parseSubmission(issue.body).quest === process.env.QUEST) console.log(issue.number);
+            ' |
+            while read -r number; do
+              gh workflow run apps-review-submissions.yml --repo "$GITHUB_REPOSITORY" -f issue_number="$number"
+            done
+
   # Reads untrusted pages and repositories, so it holds no write token.
   review:
     if: |

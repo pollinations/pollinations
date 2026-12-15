@@ -53,53 +53,73 @@ describe("Account Key Management API", () => {
             expect(prepare).not.toHaveBeenCalled();
         });
 
-        test("session-only mode refuses delegated and invalid session credentials before D1", async () => {
+        test("an invalid session token is refused before D1", async () => {
             const prepare = vi.fn(() => {
                 throw new Error("Unexpected D1 access");
             });
-            for (const [path, token, status] of [
-                ["/keys", "sk_test_key", 403],
-                ["/keys/", "sk_test_key", 403],
-                ["/keys", "sess_invalid", 401],
-            ] as const) {
-                const response = await worker.fetch(
-                    new Request(`http://localhost:3000/api/account${path}`, {
-                        method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${token}`,
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({ name: "test" }),
-                    }),
-                    {
-                        ...env,
-                        KEY_CREATION_SESSION_ONLY: "on",
-                        DB: { prepare } as unknown as D1Database,
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/keys", {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sess_invalid",
+                        "Content-Type": "application/json",
                     },
-                    createExecutionContext(),
-                );
-                expect(response.status).toBe(status);
-                expect(prepare).not.toHaveBeenCalled();
-            }
+                    body: JSON.stringify({ name: "test" }),
+                }),
+                { ...env, DB: { prepare } as unknown as D1Database },
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(401);
+            expect(prepare).not.toHaveBeenCalled();
         });
 
-        test("session-only mode admits a signed account token and enforces its cooldown", async ({
+        test("a signed account token creates a key and its cooldown applies", async ({
             accountToken,
         }) => {
             for (const status of [200, 429]) {
-                const response = await worker.fetch(
-                    new Request("http://localhost:3000/api/account/keys", {
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
                         method: "POST",
                         headers: {
                             Authorization: `Bearer ${accountToken}`,
                             "Content-Type": "application/json",
                         },
                         body: JSON.stringify({ name: "dashboard" }),
-                    }),
-                    { ...env, KEY_CREATION_SESSION_ONLY: "on" },
-                    createExecutionContext(),
+                    },
                 );
                 expect(response.status).toBe(status);
+            }
+        });
+
+        test("an expired or disabled key with account:keys can't create keys", async ({
+            accountToken,
+        }) => {
+            const db = drizzle(env.DB);
+            for (const change of [
+                { expiresAt: new Date(Date.now() - 1000) },
+                { enabled: false },
+            ]) {
+                const parent = await createApiKeyViaApi(accountToken, {
+                    name: "inactive-parent",
+                    accountPermissions: ["keys"],
+                });
+                await db
+                    .update(schema.apikey)
+                    .set(change)
+                    .where(eq(schema.apikey.id, parent.id));
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${parent.key}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "from-inactive" }),
+                    },
+                );
+                expect(response.status).toBe(401);
             }
         });
 
@@ -143,10 +163,7 @@ describe("Account Key Management API", () => {
             await drizzle(env.DB)
                 .insert(schema.user)
                 .values({ id, name: "Other", email: "other@example.test" });
-            const otherToken = await signSessionToken({
-                secret: env.BETTER_AUTH_SECRET,
-                userId: id,
-            });
+            const otherToken = await signSessionToken(env, id);
             for (const token of [accountToken, otherToken]) {
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
@@ -335,7 +352,7 @@ describe("Account Key Management API", () => {
             expect(grandchild.permissions?.account ?? []).not.toContain("keys");
         });
 
-        test("should keep keys created by a Quest Pollen only key Quest Pollen only", async ({
+        test("should keep keys created by a quest-only key quest-only", async ({
             accountToken,
         }) => {
             const parentKey = await createApiKeyViaApi(accountToken, {
@@ -739,6 +756,15 @@ describe("Account Key Management API", () => {
             expect(Date.parse(inherited.expiresAt)).toBeLessThanOrEqual(
                 Date.parse(caller.expiresAt),
             );
+            // The stored expiry is the caller's, not one recounted later.
+            const [callerInfo, inheritedInfo] = await Promise.all(
+                [caller.key, inherited.key].map(async (key) =>
+                    (await call(key, "/key", "GET")).json<{
+                        expiresAt: string;
+                    }>(),
+                ),
+            );
+            expect(inheritedInfo.expiresAt).toBe(callerInfo.expiresAt);
             const narrower = await call(caller.key, "/keys", "POST", {
                 name: "one-text-model",
                 allowedModels: ["openai/gpt-5.4-nano"],
@@ -1057,7 +1083,7 @@ describe("Account Key Management API", () => {
             expect((await child.json()).permissions.models).toEqual(["text"]);
         });
 
-        test("a Quest Pollen only key can't revoke a key that spends paid Pollen", async ({
+        test("a quest-only key can't revoke a key that spends paid credit", async ({
             accountToken,
         }) => {
             const caller = await createApiKeyViaApi(accountToken, {
@@ -1370,6 +1396,138 @@ describe("Account Key Management API", () => {
                 allowedModels: [communityModelId("model-owner", "image-model")],
             });
             expect(image.status).toBe(403);
+        });
+
+        test("another user's private or banned community model looks missing in key model permissions", async ({
+            accountToken,
+        }) => {
+            const db = drizzle(env.DB);
+            await db.insert(schema.user).values([
+                {
+                    id: "other-owner",
+                    name: "Other",
+                    email: "other@example.test",
+                    githubUsername: "model-owner",
+                },
+                {
+                    id: "banned-owner",
+                    name: "Banned",
+                    email: "banned@example.test",
+                    githubUsername: "banned-owner",
+                    banned: true,
+                },
+            ]);
+            const base = {
+                title: "Community model",
+                baseUrl: "https://owner.example.com/v1",
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext: "encrypted-token",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+            };
+            await db.insert(schema.communityEndpoint).values([
+                {
+                    id: "other-secret",
+                    ownerUserId: "other-owner",
+                    name: "secret-model",
+                    upstreamModel: "secret-model",
+                    visibility: "private",
+                    ...base,
+                },
+                {
+                    id: "other-public",
+                    ownerUserId: "other-owner",
+                    name: "public-model",
+                    upstreamModel: "public-model",
+                    visibility: "public",
+                    ...base,
+                },
+                {
+                    id: "other-pending",
+                    ownerUserId: "other-owner",
+                    name: "pending-model",
+                    upstreamModel: "pending-model",
+                    visibility: "private",
+                    pendingVisibility: "public",
+                    pendingAt: new Date(Date.now() - 4 * 60 * 60 * 1000),
+                    ...base,
+                },
+                {
+                    id: "banned-public",
+                    ownerUserId: "banned-owner",
+                    name: "banned-model",
+                    upstreamModel: "banned-model",
+                    visibility: "public",
+                    ...base,
+                },
+            ]);
+
+            const secret = communityModelId("model-owner", "secret-model");
+            const create = (token: string, allowedModels: string[]) =>
+                call(token, "/keys", "POST", {
+                    name: "scoped",
+                    allowedModels,
+                });
+
+            // A private model of another user is indistinguishable from a
+            // model that does not exist: same rejection on create and edit,
+            // and a delegated key cannot grant it either.
+            for (const model of [
+                secret,
+                communityModelId("model-owner", "missing-model"),
+                communityModelId("banned-owner", "banned-model"),
+            ]) {
+                const created = await create(accountToken, [model]);
+                expect(created.status).toBe(400);
+                expect(await created.text()).toContain(
+                    "is not a model category",
+                );
+            }
+            const target = await createApiKeyViaApi(accountToken, {
+                name: "patch-target",
+            });
+            const patched = await call(
+                accountToken,
+                `/keys/${target.id}`,
+                "PATCH",
+                {
+                    allowedModels: [secret],
+                },
+            );
+            expect(patched.status).toBe(400);
+
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "delegated-text",
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+            });
+            const delegated = await create(caller.key, [secret]);
+            expect(delegated.status).toBe(400);
+
+            // Public models (including one whose pending visibility has
+            // taken effect) and the owner's own private model still work.
+            for (const model of [
+                communityModelId("model-owner", "public-model"),
+                communityModelId("model-owner", "pending-model"),
+            ]) {
+                const created = await create(accountToken, [model]);
+                expect(created.status).toBe(200);
+                expect((await created.json()).permissions.models).toEqual([
+                    model,
+                ]);
+            }
+            const ownerToken = await signSessionToken(env, "other-owner");
+            const own = await create(ownerToken, [secret]);
+            expect(own.status).toBe(200);
+            expect((await own.json()).permissions.models).toEqual([secret]);
         });
     });
 

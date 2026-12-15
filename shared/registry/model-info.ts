@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { freeModelRpm } from "./free-model-limits.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
+    ASPECT_RATIOS,
     type BillingAdjustmentRule,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
@@ -20,6 +22,7 @@ import {
     type ModelName,
     PRICE_UNITS,
     type PriceDefinition,
+    sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
 } from "./registry";
 
@@ -46,6 +49,10 @@ export const ModelHealthSchema = z
         requests: z.number().int().nonnegative().meta({
             description:
                 "Number of eligible final responses in the health sample (at most 50 for community proxies).",
+        }),
+        listed: z.boolean().meta({
+            description:
+                "Whether default model lists include this model. Public community models need more than 80% success; once hidden, they return above 85%. Always true for official and private models.",
         }),
     })
     .meta({
@@ -160,6 +167,18 @@ export const ModelInfoSchema = z.object({
         )
         .optional(),
     resolutions: z.array(z.string()).optional(),
+    aspect_ratios: z
+        .array(z.enum(ASPECT_RATIOS))
+        .optional()
+        .describe(
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. A start frame can override the selection. Some models also accept adaptive or map other ratios to a supported shape.",
+        ),
+    sizes: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "The only width×height values the model accepts, as `WxH`; others are rejected. The first entry is the default. Omitted when the model declares none.",
+        ),
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
@@ -199,8 +218,62 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    max_reference_images: z.number().int().positive().optional(),
+    max_reference_images: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+            "Maximum input images. For video this limits reference_images only. Use start_frame and end_frame in video_capabilities for keyframes. Omitted when unspecified.",
+        ),
+    frame_conflicts: z
+        .enum(["all", "images"])
+        .optional()
+        .describe(
+            "With a first or last frame, 'all' excludes all reference inputs and 'images' excludes only reference_images. Omitted when no conflict is declared.",
+        ),
     max_reference_videos: z.number().int().positive().optional(),
+    max_reference_audios: z.number().int().positive().optional(),
+    audio_input_constraints: z
+        .object({
+            min_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Minimum length of each input audio clip, in seconds.",
+                ),
+            max_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum length of each input audio clip, in seconds.",
+                ),
+            max_total_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum combined length of all input audio clips, in seconds.",
+                ),
+            requires_reference_visual: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Whether reference audio must come with a reference image or video.",
+                ),
+        })
+        .optional()
+        .describe(
+            "Verified provider limits on input audio. Omission means unspecified; providers may apply further checks.",
+        ),
+    transcription_options: z
+        .array(z.enum(["language", "prompt"]))
+        .optional()
+        .describe(
+            "Optional transcription inputs the model uses. Omission means unspecified. An empty array means it accepts neither language nor prompt.",
+        ),
     capabilities: z.array(ModelCapabilitySchema),
     supported_parameters: z
         .array(z.string())
@@ -318,7 +391,9 @@ export function modelInfoFromDefinition(
         community: options.community ?? false,
         agent: options.agent || undefined,
         verified: options.verified || undefined,
-        per_user_rpm: service.perUserRpm,
+        per_user_rpm: sharesFreeModelLimits(service, options.agent)
+            ? freeModelRpm(service.perUserRpm)
+            : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:
             service.costVariants && service.costVariantMetadata
@@ -340,6 +415,10 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
+        aspect_ratios: (
+            service.aspectRatios ?? service.selectableAspectRatios
+        )?.slice(),
+        sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,
         description: service.description,
@@ -357,7 +436,11 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
+        frame_conflicts: service.frameConflicts,
         max_reference_videos: service.maxReferenceVideos,
+        max_reference_audios: service.maxReferenceAudios,
+        audio_input_constraints: service.audioInputConstraints,
+        transcription_options: service.transcriptionOptions,
         capabilities: getCapabilities(service),
         supported_parameters: service.supportedParameters,
         tools: service.tools,

@@ -172,6 +172,7 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6-luna-decisions": {
+        "openai/gpt-6-luna-decisions:openai": { provider: "openai" },
         // Same OpenAI backend; covers direct-route failures, not OpenAI outages.
         "openai/gpt-6-luna-decisions:openrouter": {
             provider: "openrouter",
@@ -298,6 +299,21 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.3) * 1.055,
                 promptCachedTokens: perMillion(0.05) * 1.055,
                 completionTextTokens: perMillion(1) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
+    "inclusionai/lingsante-3.1-air-vl": {
+        // Covers a direct API outage. Both routes use DeepInfra; the 5.5%
+        // OpenRouter fee makes fallback traffic an accepted loss.
+        "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            cost: {
+                promptTextTokens: perMillion(0.12) * 1.055,
+                promptCachedTokens: perMillion(0.024) * 1.055,
+                promptImageTokens: perMillion(0.12) * 1.055,
+                completionTextTokens: perMillion(0.36) * 1.055,
             },
             billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
@@ -582,19 +598,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "deepseek/deepseek-v4-flash": {
-        "deepseek/deepseek-v4-flash:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                // DeepInfra standard-tier rates (2026-09-21).
-                promptTextTokens: perMillion(0.06),
-                promptCachedTokens: perMillion(0.015),
-                completionTextTokens: perMillion(0.18),
-            },
-        },
-    },
     "openai/gpt-5.6-terra": {
         "openai/gpt-5.6-terra:aws": {
             provider: "aws",
@@ -603,19 +606,6 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-5.6-terra:openai": {
             provider: "openai",
             priceMultiplier: 1,
-        },
-    },
-    "deepseek/deepseek-v4.1-flash": {
-        "deepseek/deepseek-v4.1-flash:fireworks": {
-            supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
-            provider: "fireworks",
-            addedDate: new Date("2026-10-12").getTime(),
-            cost: {
-                // Fireworks Standard rates (2026-10-12).
-                promptTextTokens: perMillion(0.3),
-                promptCachedTokens: perMillion(0.006),
-                completionTextTokens: perMillion(1.2),
-            },
         },
     },
     "deepseek/deepseek-v4.1-flash-1017": {
@@ -643,14 +633,16 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "qwen/qwen3.8-2.4t-a95b": {
-        // SiliconFlow FP8 rates include OpenRouter's 5.5% credit-purchase fee.
-        "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": {
-            provider: "openrouter",
+    "minimax/minimax-m3.1-flash": {
+        "minimax/minimax-m3.1-flash:vercel:inference-net": {
+            provider: "vercel",
+            fallbackOnStatuses: [429],
+            contextLength: 1_000_000,
+            maxCompletionTokens: 524_288,
             cost: {
-                promptTextTokens: perMillion(2) * 1.055,
-                promptCachedTokens: perMillion(0.25) * 1.055,
-                completionTextTokens: perMillion(6) * 1.055,
+                promptTextTokens: perMillion(0.1),
+                promptCachedTokens: perMillion(0.005),
+                completionTextTokens: perMillion(0.5),
             },
         },
     },
@@ -907,17 +899,16 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "anthropic/claude-opus-4.6": {
+        "anthropic/claude-opus-4.6:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-12-15").getTime(),
+        },
+    },
     "anthropic/claude-opus-4.7": {
-        "anthropic/claude-opus-4.7:openrouter:vertex-global": {
-            supportedParameters: CHAT_PARAMETERS.openRouterOpus,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(5) * 1.055,
-                promptCachedTokens: perMillion(0.5) * 1.055,
-                promptCacheWriteTokens: perMillion(6.25) * 1.055,
-                completionTextTokens: perMillion(25) * 1.055,
-            },
+        "anthropic/claude-opus-4.7:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-12-15").getTime(),
         },
     },
     "meta/llama-4-scout": {
@@ -999,16 +990,9 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-haiku-4.5": {
-        "anthropic/claude-haiku-4.5:openrouter:vertex-global": {
-            supportedParameters: CHAT_PARAMETERS.openRouterHaiku,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(1) * 1.055,
-                promptCachedTokens: perMillion(0.1) * 1.055,
-                promptCacheWriteTokens: perMillion(1.25) * 1.055,
-                completionTextTokens: perMillion(5) * 1.055,
-            },
+        "anthropic/claude-haiku-4.5:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-12-15").getTime(),
         },
     },
     "anthropic/claude-haiku-5.5": {
@@ -1460,19 +1444,6 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15) * 1.055,
                 completionTextTokens: perMillion(0.6) * 1.055,
-            },
-        },
-    },
-    "qwen/qwen3-vl-235b-a22b-thinking": {
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenVl,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.98) * 1.055,
-                promptImageTokens: perMillion(0.98) * 1.055,
-                completionTextTokens: perMillion(3.95) * 1.055,
-                completionReasoningTokens: perMillion(3.95) * 1.055,
             },
         },
     },

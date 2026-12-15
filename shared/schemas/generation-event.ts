@@ -10,11 +10,7 @@ export type EventType =
     | "generate.embedding"
     | "generate.realtime";
 
-export type TinybirdEventType =
-    | EventType
-    | "mcp.call"
-    | "sandbox.lease"
-    | "safety.scan";
+export type TinybirdEventType = EventType | "mcp.call" | "sandbox.lease";
 
 // Plain TypeScript type for Tinybird events (no D1 table - events sent directly to Tinybird)
 export type TinybirdEvent = {
@@ -26,6 +22,9 @@ export type TinybirdEvent = {
     // minted it. Groups one agent call's model steps and tool calls; the parent
     // row is free, so a run costs the sum over its children.
     parentRequestId?: string;
+    // The provider's own ID for the call (Azure: apim-request-id), so a request
+    // the provider names in a support or abuse notice maps to an account.
+    upstreamRequestId?: string;
     requestPath?: string;
     startTime: Date;
     endTime?: Date;
@@ -73,10 +72,6 @@ export type TinybirdEvent = {
     // Network
     ipSubnet?: string;
     ipHash?: string;
-
-    // Referrer
-    referrerUrl?: string;
-    referrerDomain?: string;
 
     // Model
     /** Caller input, which may be an alias. */
@@ -230,7 +225,9 @@ export function priceToEventParams(
         tokenPricePromptVideoSeconds:
             priceDefinition?.promptVideoSeconds || 0,
         tokenPricePromptImage:
-            priceDefinition?.promptImageTokens || 0,
+            priceDefinition?.promptImageTokens ??
+            priceDefinition?.promptTextTokens ??
+            0,
         tokenPricePromptVideo:
             priceDefinition?.promptVideoTokens || 0,
         tokenPriceCompletionText:

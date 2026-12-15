@@ -40,7 +40,11 @@ const gptOssEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const grok46Effort = remapReasoningEffort({ none: "low", max: "xhigh" });
+// Grok 4.6/4.7 reject `stop` on Azure and direct xAI (#22426).
+const grok46Transform = pipe(
+    remapReasoningEffort({ none: "low", max: "xhigh" }),
+    omitParameters("stop"),
+);
 const kimiK26Effort = remapReasoningEffort({ xhigh: "max" });
 const inceptionEffort = remapReasoningEffort({
     none: "instant",
@@ -118,6 +122,9 @@ const claudeSonnet46BedrockThinking = createClaudeThinkingTransform(
     { max: "max" },
 );
 
+// Every GPT route rejects `stop`: Azure and OpenAI Chat answer "Unsupported
+// parameter", and the Responses adapter has no equivalent. Dropping it keeps
+// fallbacks between the two consistent (#22426).
 const omitOpenAISampling = omitParameters(
     "temperature",
     "top_p",
@@ -126,6 +133,7 @@ const omitOpenAISampling = omitParameters(
     "presence_penalty",
     "repetition_penalty",
     "seed",
+    "stop",
 );
 const omitClaudeSampling = omitParameters("temperature", "top_p", "top_k");
 
@@ -519,6 +527,13 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-6.3-astra",
+        config: portkeyConfig["gpt-6.3-astra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-6.2-astra:openai",
         config: portkeyConfig["gpt-6.2-astra-openai"],
         transform: omitOpenAISampling,
@@ -626,13 +641,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
-        name: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        config: portkeyConfig[
-            "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8"
-        ],
-        transform: mandatoryReasoningWithoutCacheControl,
-    },
-    {
         name: "qwen/qwen3.8-27b",
         config: portkeyConfig["qwen/qwen3.8-27b"],
         transform: createReasoningEffortTransform("toggle"),
@@ -709,11 +717,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        config: portkeyConfig["qwen-vision-pro-openrouter-novita"],
-        transform: mandatoryReasoning,
-    },
-    {
         name: "stepfun/step-3.5-flash",
         config: portkeyConfig["stepfun/step-3.5-flash"],
         transform: mandatoryReasoning,
@@ -768,21 +771,6 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
-        name: "deepseek/deepseek-v4-flash",
-        config: portkeyConfig["DeepSeek-V4-Flash-0731"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash",
-        config: portkeyConfig["DeepSeek-V4.1-Flash"],
-        transform: azureDeepSeekEffort,
-    },
-    {
-        name: "deepseek/deepseek-v4.1-flash:fireworks",
-        config: portkeyConfig["accounts/fireworks/models/deepseek-v4p1-flash"],
-        transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,
@@ -793,11 +781,6 @@ const models: ModelDefinition[] = [
             "accounts/fireworks/models/deepseek-v4p1-flash-1017"
         ],
         transform: fireworksThinkingWithoutCacheControl,
-    },
-    {
-        name: "deepseek/deepseek-v4-flash:deepinfra",
-        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Flash-0731"],
-        transform: fireworksThinking,
     },
     {
         name: "deepseek/deepseek-v4-flash-vision-exp",
@@ -854,22 +837,22 @@ const models: ModelDefinition[] = [
     {
         name: "x-ai/grok-4.6",
         config: portkeyConfig["grok-4.6"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7",
         config: portkeyConfig["grok-4.7"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7:azure:datazone",
         config: portkeyConfig["grok-4.7-datazone"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7:xai",
         config: portkeyConfig["grok-4.7-xai"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.6:aws",
@@ -898,13 +881,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "anthropic/claude-haiku-4.5",
-        config: portkeyConfig["claude-haiku-4-5"],
+        config: portkeyConfig["anthropic/claude-haiku-4.5"],
         transform: pipe(claudeManualThinking, preferTemperature),
     },
     {
-        name: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
-        config: portkeyConfig["claude-fast-openrouter-vertex"],
-        transform: claudeManualThinking,
+        name: "anthropic/claude-haiku-4.5:aws",
+        config: portkeyConfig["anthropic/claude-haiku-4.5:aws"],
+        transform: pipe(claudeManualThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-haiku-5.5",
@@ -960,18 +943,22 @@ const models: ModelDefinition[] = [
     },
     {
         name: "anthropic/claude-opus-4.6",
-        config: portkeyConfig["claude-opus-4-6"],
+        config: portkeyConfig["anthropic/claude-opus-4.6"],
+        transform: pipe(claudeAdaptiveThinking, preferTemperature),
+    },
+    {
+        name: "anthropic/claude-opus-4.6:aws",
+        config: portkeyConfig["anthropic/claude-opus-4.6:aws"],
         transform: pipe(claudeAdaptiveThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-opus-4.7",
-        config: portkeyConfig["claude-opus-4-7"],
-        // Opus 4.7/4.8 require adaptive thinking + output_config.effort.
+        config: portkeyConfig["anthropic/claude-opus-4.7"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-4.7:openrouter:vertex-global",
-        config: portkeyConfig["claude-opus-4.7-openrouter-vertex"],
+        name: "anthropic/claude-opus-4.7:aws",
+        config: portkeyConfig["anthropic/claude-opus-4.7:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1292,6 +1279,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "cloudflare/clef-2",
+        config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1338,6 +1330,11 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna-decisions",
         config: portkeyConfig["gpt-6-luna-decisions"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "openai/gpt-6-luna-decisions:openai",
+        config: portkeyConfig["openai/gpt-6-luna-decisions:openai"],
         useSystemOneApi: true,
     },
     {
@@ -1452,11 +1449,6 @@ const models: ModelDefinition[] = [
         name: "subquadratic/subq-savant-1.4",
         config: portkeyConfig["subquadratic/subq-savant-1.4"],
         transform: mandatoryReasoning,
-    },
-    {
-        name: "subquadratic/subq-snap-1.2",
-        config: portkeyConfig["subquadratic/subq-snap-1.2"],
-        useSystemOneApi: true,
     },
     {
         name: "amazon/ergo-1.0",
@@ -1674,6 +1666,16 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inclusionai/ling-3.2-air"],
     },
     {
+        name: "inclusionai/lingsante-3.1-air-vl",
+        config: portkeyConfig["inclusionai/lingsante-3.1-air-vl"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4"
+        ],
+    },
+    {
         name: "inclusionai/ling-3.1-flash",
         config: portkeyConfig["inclusionai/ling-3.1-flash"],
         transform: separateNovitaReasoning,
@@ -1706,6 +1708,12 @@ const models: ModelDefinition[] = [
         name: "minimax/minimax-m3.1-flash",
         config: portkeyConfig["accounts/fireworks/models/minimax-m3p1-flash"],
         transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m3.1-flash:vercel:inference-net",
+        config: portkeyConfig[
+            "minimax/minimax-m3.1-flash:vercel:inference-net"
+        ],
     },
     {
         name: "meta/muse-glimmer-30b",

@@ -44,6 +44,9 @@ describe("quoteMediaRequest", () => {
         expect(quote("tongyi-mai/z-image-turbo")).toBe(
             billed("tongyi-mai/z-image-turbo", { completionImageTokens: 1 }),
         );
+        expect(quote("openmoss/moss-image")).toBe(
+            billed("openmoss/moss-image", { completionImageTokens: 1 }),
+        );
     });
 
     it("quotes video by its seconds, with sound only when asked for", () => {

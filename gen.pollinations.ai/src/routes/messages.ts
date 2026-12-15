@@ -6,6 +6,7 @@ import { describeRoute, resolver, validator } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { requestedModelIds } from "../middleware/model.ts";
+import { edgeRateLimit } from "../middleware/rate-limit-edge.ts";
 import { getGenerationModelRegistry } from "../model-registry.ts";
 import {
     type CreateMessageRequest,
@@ -100,7 +101,7 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 "Anthropic Messages API for Claude Code, the Anthropic SDKs, and other Messages clients. Point the client's base URL at `https://gen.pollinations.ai` and authenticate with `Authorization: Bearer`.",
                 "JSON request bodies may be up to 32 MiB, including inline images.",
                 "",
-                "Runs every model that lists `/v1/messages` in `supported_endpoints`. These are the same text models as Chat Completions, with the same balance checks, key permissions, rate limits, caching, and billing. Supports streaming, tools, images, PDF documents (base64), system prompts, stop sequences, `cache_control`, and thinking. Thinking maps to `reasoning_effort`; provider reasoning returns as `thinking` blocks.",
+                "Runs every model that lists `/v1/messages` in `supported_endpoints`. These are the same text models as Chat Completions, with the same balance checks, key permissions, rate limits, caching, and billing. Supports streaming, tools, images, PDF documents (base64), system prompts, stop sequences (ignored by models that reject them), `cache_control`, and thinking. Thinking maps to `reasoning_effort`; provider reasoning returns as `thinking` blocks.",
                 "",
                 "Errors use Anthropic's error shape. Authenticate with a bearer token or `x-api-key`; `count_tokens`, batches, files, and server tools are not supported.",
             ].join("\n"),
@@ -131,6 +132,9 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 },
             },
         }),
+        // Mounted before proxyRoutes, so refuse floods before the parse as
+        // /v1/chat/completions does.
+        edgeRateLimit,
         textBodyLimit,
         validator("json", CreateMessageRequestSchema, (result) => {
             if (!result.success) {

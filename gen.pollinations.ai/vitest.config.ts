@@ -110,6 +110,11 @@ export default defineConfig(async ({ mode }) => {
         format: "esm",
         // node:async_hooks, for media's D1 call recording.
         external: ["cloudflare:workers", "node:*"],
+        // busboy require()s "stream"; give the ESM bundle a require for it.
+        platform: "node",
+        banner: {
+            js: 'import { createRequire } from "node:module"; const require = createRequire("/");',
+        },
         tsconfig: path.join(
             __dirname,
             "../media.pollinations.ai/tsconfig.json",
@@ -381,25 +386,48 @@ export default defineConfig(async ({ mode }) => {
                                 jsonrpc: string;
                                 id?: string | number;
                                 method?: string;
+                                params?: {
+                                    name?: string;
+                                    arguments?: { urls?: string[] };
+                                };
                             };
                             const headers = new Headers({
                                 "Content-Type": "application/json",
                             });
                             if (payload.method === "tools/call") {
-                                headers.set("x-pollinations-mcp-cost", "0.007");
+                                // Exa's list rates: a search, or a page each.
+                                const pages =
+                                    payload.params?.name === "web_fetch_exa"
+                                        ? (payload.params.arguments?.urls
+                                              ?.length ?? 0)
+                                        : 0;
+                                headers.set(
+                                    "x-pollinations-mcp-cost",
+                                    String(pages ? pages / 1000 : 0.007),
+                                );
                                 headers.set(
                                     "x-pollinations-mcp-tool",
-                                    "web_search_exa",
+                                    pages ? "web_fetch_exa" : "web_search_exa",
                                 );
                                 headers.set("x-pollinations-mcp-status", "200");
                                 headers.set(
                                     "x-pollinations-mcp-adjustment-id",
-                                    "exa.search.v1",
+                                    pages
+                                        ? "exa.contents.text.v1"
+                                        : "exa.search.v1",
                                 );
                                 headers.set(
                                     "x-pollinations-mcp-adjustment-units",
-                                    "1",
+                                    String(pages || 1),
                                 );
+                                // A malformed receipt the deployed Worker must
+                                // never send, to prove Gen refuses to bill it.
+                                if (payload.params?.name === "broken") {
+                                    headers.set(
+                                        "x-pollinations-mcp-cost",
+                                        "not-a-number",
+                                    );
+                                }
                             }
                             return Response.json(
                                 {

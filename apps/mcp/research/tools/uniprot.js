@@ -4,12 +4,28 @@ import { z } from "zod";
 const API_ROOT = "https://rest.uniprot.org/uniprotkb/search";
 const FUNCTION_LIMIT = 1_500;
 
+// Cut on code points, not UTF-16 units, so an astral character at the limit
+// is kept whole instead of leaving a lone surrogate.
+function truncateCodePoints(text, limit) {
+    const characters = [...text];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : text;
+}
+
 function proteinName(description) {
     return (
         description?.recommendedName?.fullName?.value ??
         description?.submissionNames?.[0]?.fullName?.value ??
         null
     );
+}
+
+// Many bacterial, plant and parasite genes have no name yet, only the locus or
+// ORF name that papers use, such as Rv0001.
+function geneLabel(gene) {
+    return (gene.geneName ?? gene.orderedLocusNames?.[0] ?? gene.orfNames?.[0])
+        ?.value;
 }
 
 export const uniProtTools = [
@@ -54,13 +70,15 @@ export const uniProtTools = [
                             entry.entryType?.includes("Swiss-Prot") ?? false,
                         name: proteinName(entry.proteinDescription),
                         genes: (entry.genes ?? [])
-                            .map((g) => g.geneName?.value)
+                            .map(geneLabel)
                             .filter(Boolean),
                         organism: entry.organism?.scientificName ?? null,
                         taxonId: entry.organism?.taxonId ?? null,
                         length: entry.sequence?.length ?? null,
-                        function: fn ? fn.slice(0, FUNCTION_LIMIT) : null,
-                        functionTruncated: fn.length > FUNCTION_LIMIT,
+                        function: fn
+                            ? truncateCodePoints(fn, FUNCTION_LIMIT)
+                            : null,
+                        functionTruncated: [...fn].length > FUNCTION_LIMIT,
                         url: `https://www.uniprot.org/uniprotkb/${entry.primaryAccession}`,
                     };
                 }),

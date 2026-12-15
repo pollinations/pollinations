@@ -19,8 +19,8 @@ function model(overrides: Partial<ModelPrice> = {}): ModelPrice {
     };
 }
 
-describe("model per-pollen calculations", () => {
-    it("shows a free model as unlimited generations per pollen", () => {
+describe("model per-dollar calculations", () => {
+    it("shows a free model as unlimited generations per dollar", () => {
         const freeModel = model({ free: true });
 
         expect(calculatePerPollen(freeModel)).toBe("∞");
@@ -41,15 +41,18 @@ describe("model per-pollen calculations", () => {
         ).toBe("50");
     });
 
-    it("identifies a zero-priced catalog model as free", () => {
-        const [freeModel] = getModelPricesFromCatalog([
+    it("keeps a zero-priced catalog model free even with older paid usage", () => {
+        const catalog: Parameters<typeof getModelPricesFromCatalog>[0] = [
             {
                 name: "community/free-model",
                 category: "text",
                 community: true,
                 pricing: { currency: "pollen" },
             },
-        ]);
+        ];
+        const [freeModel] = getModelPricesFromCatalog(catalog, {
+            "community/free-model": { avgCost: 0.02, requestCount: 1 },
+        });
 
         expect(freeModel?.free).toBe(true);
         expect(calculatePerPollen(freeModel)).toBe("∞");
@@ -102,7 +105,7 @@ describe("model per-pollen calculations", () => {
     );
 });
 
-it("does not promise a whole request when one costs more than a Pollen", () => {
+it("does not promise a whole request when one costs more than a dollar", () => {
     expect(calculatePerPollen(model({ realAvgCost: 2 }))).toBe("<1");
 });
 

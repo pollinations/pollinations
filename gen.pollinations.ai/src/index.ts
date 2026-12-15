@@ -20,7 +20,9 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
-import { getPublicOrigin } from "@shared/public-origin.ts";
+import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
+import { isIsolatedStaging } from "@shared/public-urls.ts";
+import { recordDenial } from "@shared/rate-limit.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -36,7 +38,7 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
-import { communityCatalog } from "./community-models.ts";
+import { refreshCommunityCatalog } from "./community-models.ts";
 import {
     ingestMediaReceipts,
     type MediaLibraryReceipt,
@@ -60,6 +62,7 @@ import { jobRoutes } from "./routes/jobs.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
+import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
 import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
@@ -68,12 +71,8 @@ import { wellKnownRoutes } from "./routes/well-known.ts";
 import { serveSite } from "./sites.ts";
 
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
-export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
-export {
-    GenerationCoordinator,
-    GenerationCoordinatorV2,
-} from "./durable-objects/GenerationCoordinator.ts";
+export { GenerationCoordinatorV2 } from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();
@@ -150,6 +149,7 @@ function sitemapXml(c: Context<Env>): Response {
 
 function llmsTxt(c: Context<Env>): Response {
     const origin = getPublicOrigin(c);
+    const enterOrigin = siblingOrigin(origin, "enter");
     return new Response(
         `# Pollinations
 
@@ -190,9 +190,9 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Account
 
-- [Create a secret key](https://enter.pollinations.ai/keys): Sign in and manage keys.
+- [Create a secret key](${enterOrigin}/keys): Sign in and manage keys.
 - [Buy a prepaid key with USDC (x402)](${origin}/docs/llm.txt?section=x402): No account or sign-in; pay from $0.01 on Base.
-- [Balance](https://enter.pollinations.ai/pollen): Check your available balance.
+- [Balance](${enterOrigin}/pollen): Check your available balance.
 `,
         {
             headers: {
@@ -231,6 +231,7 @@ function redirectLegacyDocs(c: Context<Env>): Response {
 
 app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .use("*", requestId())
+    .use("*", recordDenial)
     .use("*", nameD1Caller)
     .use("*", logger)
     .use("*", async (c, next) => {
@@ -333,8 +334,18 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", modelStatsRoutes)
     .route(
         "/",
+        // The Messages route already counted this request against the edge
+        // limits; counting its chat request too would halve them.
         createMessagesRoutes((request, c) =>
-            app.fetch(request, c.env, c.executionCtx),
+            app.fetch(
+                request,
+                {
+                    ...c.env,
+                    EDGE_RATE_LIMITER: undefined,
+                    EDGE_IP_RATE_LIMITER: undefined,
+                },
+                c.executionCtx,
+            ),
         ),
     )
     .route("/", proxyRoutes);
@@ -419,16 +430,22 @@ async function runScheduled(
 ): Promise<void> {
     if (controller.cron === "* * * * *") {
         // infra-watch reads the heartbeat's age to spot a failing refresh.
-        await communityCatalog(env)
-            .refresh()
-            .catch((error) => {
-                console.error("Community model catalog refresh failed", error);
-            });
+        await refreshCommunityCatalog(env).catch((error) => {
+            console.error("Community model catalog refresh failed", error);
+        });
         return;
     }
-    // Every 5 minutes. Leases end only after the keeper has renewed the
-    // kept sandboxes; catalog refreshes do not change their cadence. A
-    // failed keeper still stops expired boxes: a lease outlives one run.
+    if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
+    // Every 5 minutes. The listing memory runs beside the sandbox work so
+    // neither delays nor fails the other.
+    ctx.waitUntil(
+        updateHiddenCommunityModels(env).catch((error) => {
+            console.error("Community listing memory update failed", error);
+        }),
+    );
+    // Leases end only after the keeper has renewed the kept sandboxes;
+    // catalog refreshes do not change their cadence. A failed keeper still
+    // stops expired boxes: a lease outlives one run.
     try {
         await keepSandboxes(env, ctx);
     } finally {

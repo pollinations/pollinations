@@ -1356,7 +1356,7 @@ describe("API Key Management", () => {
             expect(updated.metadata.earningsEnabled).toBe(true);
         });
 
-        test("should update pollen budget", async ({ accountToken }) => {
+        test("should update credit budget", async ({ accountToken }) => {
             // Create a new key
             const createdKey = await createApiKeyViaApi(accountToken, {
                 name: "budget-test",

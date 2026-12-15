@@ -18,10 +18,6 @@ import {
     isVisibleModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
-import {
-    pricePublisherScan,
-    publisherSafetyFeatures,
-} from "@shared/registry/safety-pricing.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
 import { DEFAULT_DECISION_MODEL } from "@shared/schemas/decisions.ts";
 import type { EventType } from "@shared/schemas/generation-event.ts";
@@ -267,14 +263,6 @@ function buildRegistry(
     }
     applyAgentMetadata(entries, byIdOrAlias);
     linkFallbackEntries(entries, byIdOrAlias);
-    for (const entry of entries) {
-        const features = publisherSafetyFeatures(entry);
-        if (!features.length) continue;
-        entry.info.pricing_adjustments = [
-            ...(entry.info.pricing_adjustments ?? []),
-            ...pricePublisherScan(features, 0).rates,
-        ];
-    }
     entries.sort(compareModelEntries);
 
     return {
@@ -311,7 +299,7 @@ async function loadGenerationModelRegistry(
         }
     } catch (error) {
         // Community models are additive: every request that resolves a model
-        // goes through this registry, so letting a D1 failure escape turns a
+        // goes through this registry, so letting a catalog failure escape turns a
         // community-catalog problem into a total gen outage. The realistic
         // trigger is schema skew — a migration lands before the Worker that
         // understands it — which is exactly when the static models are still
@@ -338,7 +326,7 @@ export async function getGenerationModelRegistry(
     // Deliberately no in-flight promise cache: sharing one pending promise
     // across requests hands request A's D1 I/O to requests B..N, and if A is
     // cancelled the promise can never settle, wedging the isolate for good.
-    // The shared catalog refresh permit bounds D1 work across requests.
+    // Requests only read the cron's KV snapshot, never D1.
     const dbBinding = env.DB;
     const { registry, expiresAt } = await loadGenerationModelRegistry(env);
     cachedRegistry = {

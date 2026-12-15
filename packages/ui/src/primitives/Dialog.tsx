@@ -24,6 +24,7 @@ export type DialogProps = {
     labelledBy?: string;
     size?: keyof typeof sizeClasses;
     showBackdrop?: boolean;
+    closeOnInteractOutside?: boolean;
     backdropBlur?: boolean;
     positionerClassName?: string;
     contentClassName?: string;
@@ -41,6 +42,7 @@ export const Dialog: FC<DialogProps> = ({
     labelledBy,
     size = "md",
     showBackdrop = true,
+    closeOnInteractOutside = true,
     backdropBlur = true,
     positionerClassName,
     contentClassName,
@@ -51,6 +53,7 @@ export const Dialog: FC<DialogProps> = ({
     return (
         <ArkDialog.Root
             open={open}
+            closeOnInteractOutside={closeOnInteractOutside}
             initialFocusEl={() => contentRef.current}
             onOpenChange={(details) => onOpenChange?.(details.open)}
         >

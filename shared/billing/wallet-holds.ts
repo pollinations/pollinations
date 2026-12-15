@@ -189,16 +189,15 @@ export async function releaseWalletHold(
 }
 
 /**
- * Debits the actual charge from the hold's bucket, and from `apiKeyId`'s
- * budget when it has one, and removes the hold in one transaction. A repeated
- * settlement finds no hold and debits nothing.
+ * Debits the actual charge from the hold's bucket, and from the budget of the
+ * key it set aside budget from, and removes the hold in one transaction. A
+ * repeated settlement finds no hold and debits nothing.
  */
 export async function settleWalletHold(
     db: DrizzleD1Database,
     userId: string,
     id: string,
     actual: number,
-    apiKeyId?: string,
 ): Promise<
     | {
           bucket: HoldBucket;
@@ -211,7 +210,7 @@ export async function settleWalletHold(
 > {
     if (!Number.isFinite(actual) || actual < 0)
         throw new RangeError(`Invalid wallet hold charge ${actual}`);
-    const hold = (column: "bucket" | "amount") =>
+    const hold = (column: "bucket" | "amount" | "api_key_id") =>
         sql`SELECT ${sql.raw(column)} FROM wallet_hold
             WHERE id = ${id} AND user_id = ${userId}`;
     const debit = (
@@ -238,9 +237,8 @@ export async function settleWalletHold(
             })
             .where(
                 and(
-                    eq(apikey.id, apiKeyId ?? ""),
+                    eq(apikey.id, sql`(${hold("api_key_id")})`),
                     isNotNull(apikey.pollenBalance),
-                    sql`EXISTS (${hold("bucket")})`,
                 ),
             ),
         db

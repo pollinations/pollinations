@@ -196,11 +196,6 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         walletHoldId,
     } = params;
 
-    // A key's budget is set aside only on the hold, which its caller releases.
-    const budgetKeyId = hasApiKeyBudget(apiKeyPollenBalance)
-        ? apiKeyId
-        : undefined;
-
     if (!isBilledUsage || totalPrice == null || totalPrice === 0) {
         return {
             markup: null,
@@ -252,13 +247,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
 
     if (userId) {
         const deduction = walletHoldId
-            ? await settleHeldDebit(
-                  db,
-                  userId,
-                  walletHoldId,
-                  billedPrice,
-                  budgetKeyId,
-              )
+            ? await settleHeldDebit(db, userId, walletHoldId, billedPrice)
             : await deductUserBalance(
                   db,
                   userId,
@@ -299,9 +288,9 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     // API key budgets are decremented by the amount the user authorized the
     // app to spend, including BYOP markup when it applies. Settling a hold
     // already did it. Later failures must not discard the committed debit.
-    if (budgetKeyId && !walletHoldId) {
+    if (apiKeyId && hasApiKeyBudget(apiKeyPollenBalance) && !walletHoldId) {
         try {
-            await debitApiKeyBudget(db, budgetKeyId, billedPrice);
+            await debitApiKeyBudget(db, apiKeyId, billedPrice);
         } catch {
             log.error(
                 "API key budget debit failed for {keyId} after committed debit",
@@ -439,15 +428,8 @@ async function settleHeldDebit(
     userId: string,
     holdId: string,
     amount: number,
-    apiKeyId: string | undefined,
 ): Promise<Awaited<ReturnType<typeof deductUserBalance>> | undefined> {
-    const settled = await settleWalletHold(
-        db,
-        userId,
-        holdId,
-        amount,
-        apiKeyId,
-    );
+    const settled = await settleWalletHold(db, userId, holdId, amount);
     if (!settled) return undefined;
     // Holds are estimates. An account that overruns them repeatedly, or by
     // a lot, is the abuse signal.

@@ -19,6 +19,7 @@ import {
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import {
     HOLD_TTL_SECONDS,
+    heldFromKey,
     raiseWalletHold,
     releaseWalletHold,
     reserveKeyHold,
@@ -812,6 +813,34 @@ describe("billing deduction", () => {
             apiKeyPollenBalance: 10,
         });
 
+        expect(await getApiKeyBalance(apiKeyId)).toBe(10);
+    });
+
+    it("gives back a held key budget that unbilled usage leaves unsettled", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 10,
+        });
+        const hold = await holdKeyBudget(userId, apiKeyId, 4);
+        const left = async () =>
+            (
+                await db.get<{ left: number }>(sql`
+                    SELECT ROUND(pollen_balance - ${heldFromKey(apiKeyId)}, 8) AS left
+                    FROM apikey WHERE id = ${apiKeyId}`)
+            )?.left;
+
+        await handleBalanceDeduction({
+            db,
+            isBilledUsage: false,
+            userId,
+            apiKeyId,
+            apiKeyPollenBalance: 10,
+            walletHoldId: hold.id,
+        });
+        expect(await left()).toBe(6);
+        await releaseWalletHold(db, userId, hold.id);
+        expect(await left()).toBe(10);
         expect(await getApiKeyBalance(apiKeyId)).toBe(10);
     });
 

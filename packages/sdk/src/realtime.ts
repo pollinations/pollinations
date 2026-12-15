@@ -1,5 +1,5 @@
 /**
- * Real-time voice and transcription sessions over the OpenAI-compatible
+ * Realtime voice and transcription sessions over the OpenAI-compatible
  * Realtime WebSocket.
  *
  * @example
@@ -82,7 +82,10 @@ export function realtimeUrl(options: RealtimeOptions): string {
     }
     // The endpoint is appended to the base URL, so a base URL with a path
     // prefix (a reverse proxy) keeps that prefix.
-    const base = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const rawBase = options.baseUrl ?? DEFAULT_BASE_URL;
+    let end = rawBase.length;
+    while (end > 0 && rawBase.charCodeAt(end - 1) === 47) end--;
+    const base = rawBase.slice(0, end);
     const url = new URL(`${base}/v1/realtime`);
     url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
     url.searchParams.set("model", options.model ?? DEFAULT_REALTIME_MODEL);

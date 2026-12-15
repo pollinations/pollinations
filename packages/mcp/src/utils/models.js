@@ -28,11 +28,16 @@ export function getModels(type = "all", context, filters) {
     return fetchModels(buildUrl(path, filters), context);
 }
 
-export const getImageModels = (context) => getModels("image", context);
-export const getTextModels = (context) => getModels("text", context);
-export const getVideoModels = (context) => getModels("video", context);
-export const getEmbeddingModels = (context) => getModels("embedding", context);
-export const getModel3dModels = (context) => getModels("3d", context);
+export const getImageModels = (context) =>
+    getModels("image", context, { reliability: "all" });
+export const getTextModels = (context) =>
+    getModels("text", context, { reliability: "all" });
+export const getVideoModels = (context) =>
+    getModels("video", context, { reliability: "all" });
+export const getEmbeddingModels = (context) =>
+    getModels("embedding", context, { reliability: "all" });
+export const getModel3dModels = (context) =>
+    getModels("3d", context, { reliability: "all" });
 
 async function validateAgainstRegistry(modelName, fetcher, kind, context) {
     if (!modelName) return { valid: true };

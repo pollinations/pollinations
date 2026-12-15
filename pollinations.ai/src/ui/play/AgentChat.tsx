@@ -33,7 +33,6 @@ import {
     type AgentToolCall,
     type AgentTurn,
     finalMedia,
-    replyMedia,
     replyText,
     toolLabel,
     toolMedia,
@@ -478,12 +477,17 @@ export function Reply({
     const [open, setOpen] = useState(false);
     const running = turn.status === "running";
     const text = replyText(turn);
-    const media = replyMedia(turn.items, !running);
-    const result = running ? [] : finalMedia(turn.items, true);
-    const steps = turn.items.filter((item) => item.type === "tool").length;
+    const result = running
+        ? []
+        : finalMedia(turn.items, turn.status === "done");
+    const steps = turn.items.filter((item) => item.type === "tool");
+    // Keep links in the text unless the result or a tool step displays the file.
+    const shownMedia = [...result, ...steps.flatMap(toolMedia)];
     const words = (item: AgentItem & { type: "text" }, key: number) => (
         <Suspense key={key} fallback={item.text}>
-            <Markdown media="links">{withoutMedia(item.text, media)}</Markdown>
+            <Markdown media="links">
+                {withoutMedia(item.text, shownMedia)}
+            </Markdown>
         </Suspense>
     );
     // With no file to show, what the agent said is the result.
@@ -563,7 +567,7 @@ export function Reply({
             >
                 <summary className="w-fit cursor-pointer marker:text-theme-text-muted">
                     <span className="inline-flex align-middle">
-                        <TurnStatus turn={turn} steps={steps} />
+                        <TurnStatus turn={turn} steps={steps.length} />
                     </span>
                 </summary>
                 {/* Drawn only once opened: the process can hold many files. */}

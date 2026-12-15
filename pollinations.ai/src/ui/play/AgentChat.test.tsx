@@ -2,6 +2,7 @@ import { PolliProvider, useAuthActions } from "@pollinations/sdk/react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { Reply, useAgentChat } from "./AgentChat";
+import type { AgentTurn } from "./agent-turn";
 
 type Chat = ReturnType<typeof useAgentChat>;
 type Auth = ReturnType<typeof useAuthActions>;
@@ -116,6 +117,76 @@ it("shows media from other hosts as links and loads nothing from them", async ()
     // The only request the page made itself is the one to the agent.
     expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+async function renderReply({
+    items,
+    status,
+}: Pick<AgentTurn, "items" | "status">) {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+        renderer = create(
+            <Reply
+                turn={{ id: "1", prompt: "Make a video", items, status }}
+                renderMedia={(url) => <span data-media={url} />}
+            />,
+        );
+    });
+    return renderer.root;
+}
+
+it("keeps a final video link when a tool only returned the preview", async () => {
+    const frame = "https://media.pollinations.ai/frame.png";
+    const video = "https://media.pollinations.ai/final.mp4";
+    const root = await renderReply({
+        status: "done",
+        items: [
+            {
+                type: "tool",
+                callId: "1",
+                name: "generateImage",
+                arguments: {},
+                result: {
+                    output: {
+                        content: [{ type: "resource_link", uri: frame }],
+                    },
+                },
+            },
+            {
+                type: "text",
+                text: `[Frame](${frame}) Here is your [video](${video}).`,
+            },
+        ],
+    });
+    await act(async () =>
+        root
+            .findByType("details")
+            .props.onToggle({ currentTarget: { open: true } }),
+    );
+    await settled(() =>
+        expect(root.findAllByType("a").map((link) => link.props.href)).toEqual([
+            video,
+        ]),
+    );
+});
+
+it.each(["stopped", "interrupted"] as const)(
+    "never loads a partial URL when the reply is %s",
+    async (status) => {
+        const root = await renderReply({
+            status,
+            items: [
+                {
+                    type: "text",
+                    text: "Video: https://media.pollinations.ai/fina",
+                },
+            ],
+        });
+        expect(root.findAll((node) => node.props["data-media"])).toHaveLength(
+            0,
+        );
+    },
+);
 
 it("keeps a conversation across tabs and clears it on disconnect", async () => {
     const renderer = await ask(reply("Hello"));

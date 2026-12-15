@@ -2137,3 +2137,23 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("PubChem preserves missing mass rather than inventing zero", async () => {
+    const { pubChemTools } = await import("./tools/pubchem.js");
+    const run = pubChemTools[0][3];
+    const result = await run(
+        { query: "water", by: "name", limit: 5 },
+        async () => ({
+            PropertyTable: {
+                Properties: [
+                    { CID: 1, MolecularWeight: null, ExactMass: "" },
+                    { CID: 2, MolecularWeight: "18.015", ExactMass: "18.0106" },
+                ],
+            },
+        }),
+    );
+    assert.equal(result.compounds[0].MolecularWeight, null);
+    assert.equal(result.compounds[0].ExactMass, null);
+    assert.equal(result.compounds[1].MolecularWeight, 18.015);
+    assert.equal(result.compounds[1].ExactMass, 18.0106);
+});

@@ -5,6 +5,13 @@ const API_ROOT = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound";
 const PROPERTIES =
     "Title,IUPACName,MolecularFormula,MolecularWeight,ExactMass,SMILES,InChIKey,XLogP,TPSA,HBondDonorCount,HBondAcceptorCount,Charge";
 
+function massOrNull(value) {
+    if (value == null || (typeof value === "string" && !value.trim()))
+        return null;
+    const mass = Number(value);
+    return Number.isFinite(mass) ? mass : null;
+}
+
 export const pubChemTools = [
     [
         "pubchem_compound",
@@ -39,8 +46,8 @@ export const pubChemTools = [
                 total: data.PropertyTable.Properties.length,
                 compounds: compounds.map((c) => ({
                     ...c,
-                    MolecularWeight: Number(c.MolecularWeight),
-                    ExactMass: Number(c.ExactMass),
+                    MolecularWeight: massOrNull(c.MolecularWeight),
+                    ExactMass: massOrNull(c.ExactMass),
                     url: `https://pubchem.ncbi.nlm.nih.gov/compound/${c.CID}`,
                 })),
             };

@@ -118,10 +118,10 @@ describe("responses chat transport", () => {
 
         expect(await collect(stream)).toEqual([
             { type: "start" },
-            { type: "text-start", id: "msg_1" },
-            { type: "text-delta", id: "msg_1", delta: "Hel" },
-            { type: "text-delta", id: "msg_1", delta: "lo" },
-            { type: "text-end", id: "msg_1" },
+            { type: "text-start", id: "msg_1:0" },
+            { type: "text-delta", id: "msg_1:0", delta: "Hel" },
+            { type: "text-delta", id: "msg_1:0", delta: "lo" },
+            { type: "text-end", id: "msg_1:0" },
             {
                 type: "finish",
                 finishReason: "stop",
@@ -149,6 +149,38 @@ describe("responses chat transport", () => {
         });
     });
 
+    it("keeps separate text parts from the same response item", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            sseResponse(
+                sse([
+                    delta,
+                    { ...delta, content_index: 1, delta: "World" },
+                    { ...delta, delta: "lo" },
+                    { type: "response.completed" },
+                ]),
+            ),
+        );
+        const stream = await transportWithKey().sendMessages({ messages });
+        const chunks = await collect(stream);
+        const starts = chunks.flatMap((chunk) =>
+            chunk.type === "text-start" ? [chunk.id] : [],
+        );
+
+        expect(starts).toHaveLength(2);
+        expect(new Set(starts).size).toBe(2);
+        expect(
+            chunks.filter((chunk) => chunk.type.startsWith("text-")),
+        ).toEqual([
+            { type: "text-start", id: starts[0] },
+            { type: "text-delta", id: starts[0], delta: "Hel" },
+            { type: "text-start", id: starts[1] },
+            { type: "text-delta", id: starts[1], delta: "World" },
+            { type: "text-delta", id: starts[0], delta: "lo" },
+            { type: "text-end", id: starts[0] },
+            { type: "text-end", id: starts[1] },
+        ]);
+    });
+
     it("shows a gateway refusal as answer text", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             sseResponse(
@@ -166,7 +198,7 @@ describe("responses chat transport", () => {
         const stream = await transportWithKey().sendMessages({ messages });
         expect(await collect(stream)).toContainEqual({
             type: "text-delta",
-            id: "msg_1",
+            id: "msg_1:0",
             delta: "I cannot help with that.",
         });
     });

@@ -394,7 +394,7 @@ test("requireModelAccess uses staging host for staging environment", async () =>
     } as CloudflareBindings);
     expect(responseEnv.status).toBe(403);
     expect(await responseEnv.text()).toBe(
-        "Model 'forbidden-model' is not allowed for this API key, which is limited to text. Allow it at https://staging.enter.pollinations.ai/grant?id=staging-key-id&category=image&ref=agent_grant",
+        "Model 'forbidden-model' is not allowed for this API key, which is limited to text. Allow it at https://enter.pollinations.dev/grant?id=staging-key-id&category=image&ref=agent_grant",
     );
 });
 

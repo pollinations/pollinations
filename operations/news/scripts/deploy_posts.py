@@ -136,6 +136,8 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
     apps = json.loads(subprocess.run(["node", "-e", script], input=json.dumps(files),
                                     text=True, capture_output=True, check=True, cwd=root).stdout)
     for app in apps:
+        if app["name"] == "infra-watch":
+            continue  # the Cloudflare production infra_watch filter adds its deploy-infra-watch target
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")
         target = app.get("deploymentId", app["path"])

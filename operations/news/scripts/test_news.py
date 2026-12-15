@@ -1649,6 +1649,11 @@ class DeploymentReadinessTest(unittest.TestCase):
         targets = deploy_posts.required_targets(["shared/registry/text.ts"])
         self.assertIn(f"{workflow}:deploy-infra-watch", targets)
         self.assertNotIn(f"{workflow}:deploy-infra_watch", targets)
+        # Infra Watch is deployed only by Cloudflare production, never Deploy / Applications.
+        self.assertEqual(deploy_posts.required_targets(["operations/monitoring/infra-watch/src/index.js"]),
+                         [f"{workflow}:deploy-infra-watch"])
+        text = (Path(deploy_posts.get_repo_root()) / ".github/workflows/deploy-applications.yml").read_text()
+        self.assertIn('name !== "infra-watch"', text)
         deployed = deploy_posts.deployed(
             workflow,
             [{"name": "deploy-infra-watch", "conclusion": "success",

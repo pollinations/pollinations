@@ -118,8 +118,10 @@ const deleteSite = ({ name }, context) =>
 
 const siteName = z
     .string()
+    .regex(/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/)
+    .refine((name) => !name.includes("--"), "Site names cannot contain --")
     .describe(
-        "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter",
+        "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter, ending with a letter or digit, and without consecutive hyphens",
     );
 
 export const accountTools = [

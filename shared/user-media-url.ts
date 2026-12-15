@@ -77,7 +77,11 @@ export async function fetchUserMedia(
         }
         const next = validateUserMediaUrl(location, url);
         if (!next.ok) return response;
-        await response.body?.cancel();
+        try {
+            await response.body?.cancel();
+        } catch {
+            // A redirect body that refuses to cancel must not block following it.
+        }
         url = next.url;
     }
 }

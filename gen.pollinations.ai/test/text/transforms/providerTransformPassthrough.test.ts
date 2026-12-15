@@ -86,8 +86,8 @@ describe("provider transform passthrough", () => {
 });
 
 describe("stop parameter support", () => {
-    // Azure-hosted GPT and xAI Grok 4.6/4.7 reject `stop` outright, so the
-    // request must not carry it at all (#22426).
+    // GPT routes (Chat and Responses, including fallbacks) and Grok 4.6/4.7
+    // reject `stop` outright, so the request must not carry it (#22426).
     it.each([
         "openai",
         "openai/gpt-5.4",
@@ -99,8 +99,16 @@ describe("stop parameter support", () => {
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
+        "openai/gpt-6-luna",
+        "openai/gpt-6.3-astra",
+        "openai/gpt-5.4-nano:openai",
+        "openai/gpt-5.5:aws",
+        "pollinations/midijourney",
+        "pollinations/midijourney-large",
         "x-ai/grok-4.6",
         "x-ai/grok-4.7",
+        "x-ai/grok-4.7:azure:datazone",
+        "x-ai/grok-4.7:xai",
     ])("drops stop for %s", async (modelName) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);

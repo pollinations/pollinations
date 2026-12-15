@@ -40,7 +40,11 @@ const gptOssEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const grok46Effort = remapReasoningEffort({ none: "low", max: "xhigh" });
+// Grok 4.6/4.7 reject `stop` on Azure and direct xAI (#22426).
+const grok46Transform = pipe(
+    remapReasoningEffort({ none: "low", max: "xhigh" }),
+    omitParameters("stop"),
+);
 const kimiK26Effort = remapReasoningEffort({ xhigh: "max" });
 const inceptionEffort = remapReasoningEffort({
     none: "instant",
@@ -118,6 +122,9 @@ const claudeSonnet46BedrockThinking = createClaudeThinkingTransform(
     { max: "max" },
 );
 
+// Every GPT route rejects `stop`: Azure and OpenAI Chat answer "Unsupported
+// parameter", and the Responses adapter has no equivalent. Dropping it keeps
+// fallbacks between the two consistent (#22426).
 const omitOpenAISampling = omitParameters(
     "temperature",
     "top_p",
@@ -126,11 +133,8 @@ const omitOpenAISampling = omitParameters(
     "presence_penalty",
     "repetition_penalty",
     "seed",
+    "stop",
 );
-// Azure-hosted GPT rejects `stop` with "Unsupported parameter", which fails
-// the whole request. Dropping it keeps Chat Completions and Messages working
-// instead of erroring for callers that send a stop sequence (#22426).
-const azureGptTransform = pipe(omitOpenAISampling, omitParameters("stop"));
 const omitClaudeSampling = omitParameters("temperature", "top_p", "top_k");
 
 interface ModelDefinition {
@@ -277,13 +281,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.4-nano",
         config: portkeyConfig["gpt-5.4-nano"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: maxToXhigh,
     },
     {
         name: "openai/gpt-5-nano",
         config: portkeyConfig["gpt-5-nano-2025-08-07"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: maxToHigh,
     },
     {
@@ -303,7 +307,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.3-codex",
         config: portkeyConfig["gpt-5.3-codex"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: maxToXhighAndMinimalToLow,
         useResponsesApi: true,
     },
@@ -339,7 +343,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.4",
         config: portkeyConfig["gpt-5.4"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: maxToXhigh,
     },
     {
@@ -352,13 +356,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.4-mini",
         config: portkeyConfig["gpt-5.4-mini"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: maxToXhigh,
     },
     {
         name: "openai/gpt-5.5",
         config: portkeyConfig["gpt-5.5"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: maxToXhighAndMinimalToLow,
     },
     {
@@ -378,7 +382,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.6-sol",
         config: portkeyConfig["gpt-5.6-sol"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
     },
@@ -420,7 +424,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.6-terra",
         config: portkeyConfig["gpt-5.6-terra"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
     },
@@ -441,7 +445,7 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-5.6-luna",
         config: portkeyConfig["gpt-5.6-luna"],
-        transform: azureGptTransform,
+        transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
     },
@@ -853,22 +857,22 @@ const models: ModelDefinition[] = [
     {
         name: "x-ai/grok-4.6",
         config: portkeyConfig["grok-4.6"],
-        transform: pipe(grok46Effort, omitParameters("stop")),
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7",
         config: portkeyConfig["grok-4.7"],
-        transform: pipe(grok46Effort, omitParameters("stop")),
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7:azure:datazone",
         config: portkeyConfig["grok-4.7-datazone"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7:xai",
         config: portkeyConfig["grok-4.7-xai"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.6:aws",

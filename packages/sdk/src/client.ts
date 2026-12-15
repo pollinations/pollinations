@@ -1420,6 +1420,11 @@ export class Pollinations {
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
+            seconds: options.seconds,
+            steps: options.steps,
+            negative_prompt: options.negativePrompt,
+            loop: options.loop,
+            prompt_influence: options.promptInfluence,
         });
     }
 
@@ -1488,8 +1493,14 @@ export class Pollinations {
             seed: options.seed,
             instrumental: options.instrumental,
             instructions: options.instructions,
+            seconds: options.seconds,
+            steps: options.steps,
+            negative_prompt: options.negativePrompt,
+            loop: options.loop,
+            prompt_influence: options.promptInfluence,
             speed: options.speed,
             reference_audio: options.referenceAudio,
+            strength: options.strength,
             reference_video: options.referenceVideo,
         };
 

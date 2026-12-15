@@ -1712,6 +1712,27 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     }
     assert.equal(requests.length, 3);
 });
+test("DataCite search accepts every DataCite resource type", async (t) => {
+    const types = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        types.push(new URL(input).searchParams.get("resource-type-id"));
+        return Response.json({ meta: { total: 0 }, data: [] });
+    });
+    const c = await client(t);
+    for (const resource_type of ["journal-article", "dissertation", "image"]) {
+        const res = await call(c, "datacite_search", {
+            query: "x",
+            resource_type,
+        });
+        assert.notEqual(res.isError, true, JSON.stringify(res));
+    }
+    assert.deepEqual(types, ["journal-article", "dissertation", "image"]);
+    const typo = await call(c, "datacite_search", {
+        query: "x",
+        resource_type: "paper",
+    });
+    assert.equal(typo.isError, true);
+});
 
 test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {

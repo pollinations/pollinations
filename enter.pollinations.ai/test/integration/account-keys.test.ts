@@ -1524,10 +1524,7 @@ describe("Account Key Management API", () => {
                     model,
                 ]);
             }
-            const ownerToken = await signSessionToken({
-                secret: env.BETTER_AUTH_SECRET,
-                userId: "other-owner",
-            });
+            const ownerToken = await signSessionToken(env, "other-owner");
             const own = await create(ownerToken, [secret]);
             expect(own.status).toBe(200);
             expect((await own.json()).permissions.models).toEqual([secret]);

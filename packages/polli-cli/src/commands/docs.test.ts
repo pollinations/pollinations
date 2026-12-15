@@ -56,22 +56,17 @@ it.each(["/v1/chat/completions", "/v1/models", "models"])(
     },
 );
 
+const speech =
+    "#### `POST` `/v1/audio/speech` — Generate Audio\nSpeech docs.\n";
+const timestamps =
+    "#### `POST` `/v1/audio/speech/with-timestamps` — Generate Speech with Timestamps\nTimestamp docs.\n";
+
 it.each([
-    [
-        "/v1/audio/speech",
-        "#### `POST` `/v1/audio/speech` — Generate Audio\nSpeech docs.\n",
-    ],
-    [
-        "/v1/audio/speech/with-timestamps",
-        "#### `POST` `/v1/audio/speech/with-timestamps` — Generate Speech with Timestamps\nTimestamp docs.\n",
-    ],
+    ["/v1/audio/speech", speech],
+    ["/v1/audio/speech/with-timestamps", timestamps],
 ])(
     "returns only the exact endpoint operation for %s",
     async (endpoint, expected) => {
-        const speech =
-            "#### `POST` `/v1/audio/speech` — Generate Audio\nSpeech docs.\n";
-        const timestamps =
-            "#### `POST` `/v1/audio/speech/with-timestamps` — Generate Speech with Timestamps\nTimestamp docs.\n";
         vi.stubGlobal(
             "fetch",
             vi

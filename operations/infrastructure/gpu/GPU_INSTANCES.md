@@ -715,15 +715,14 @@ Instance `47353224` replaced network-defective instance `47259457` on
 2026-08-10. The host has Vast reliability `0.997827` and costs
 **$0.002222/hr**, or **$1.60 per 30-day month**, more than the retired slot.
 
-**Provisioning:** for a fresh canary, choose a host supporting CUDA 12.6 and run
-`operations/infrastructure/gpu/klein/setup-vast.sh` with
-`pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime`. The model is public and does not
+**Provisioning:** use `operations/infrastructure/gpu/klein/setup-vast.sh` with
+`pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel`. The model is public and does not
 require `HF_TOKEN`. Pre-create a remotely managed tunnel with catch-all service
 `http://localhost:8000`, then pass only its scoped token to the Vast host.
 
 ```bash
 vastai create instance <OFFER> \
-  --image pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime \
+  --image pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel \
   --disk 60 --ssh --direct --label klein-vast-01 \
   --env '-p 8000:8000' --cancel-unavail
 vastai attach ssh <INSTANCE> "$(cat ~/.ssh/id_ed25519.pub)"

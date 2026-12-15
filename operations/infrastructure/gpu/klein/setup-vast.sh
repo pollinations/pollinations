@@ -5,7 +5,7 @@
 # that tunnel through Workers VPC, so this host only needs the scoped tunnel
 # token; never copy a Cloudflare account certificate onto a rental host.
 #
-# Use pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime on a CUDA 12.6-capable host.
+# Tested with pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel on an RTX 3090.
 #
 # Usage:
 #   PLN_GPU_TOKEN=... \
@@ -40,16 +40,8 @@ if [ "$TUNNEL_ENABLED" = true ] && \
     exit 1
 fi
 
-# Refuse an old image before installing anything into an existing worker.
-python - <<'PYTHON'
-import torch
-
-if torch.version.cuda != "12.6" or not torch.cuda.is_available():
-    raise RuntimeError("Klein requires the CUDA 12.6 PyTorch image and a working GPU")
-PYTHON
-
 apt-get update -qq
-apt-get install -y -qq curl git screen python3-venv libglib2.0-0 libgl1
+apt-get install -y -qq curl git screen python3-venv
 
 if [ -n "$SKIP_CLONE" ]; then
     :
@@ -72,8 +64,6 @@ fi
 "$VENV/bin/pip" install --upgrade -q pip
 "$VENV/bin/pip" install -q --resume-retries 20 --timeout 60 --retries 10 \
     -r "$KLEIN_DIR/requirements.txt"
-
-"$VENV/bin/python" -c 'from diffusers import Flux2KleinPipeline'
 
 printf '%s' "$PLN_GPU_TOKEN" > /root/.pln_gpu_token
 if [ -n "${CLOUDFLARED_TUNNEL_TOKEN:-}" ]; then

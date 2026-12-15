@@ -89,10 +89,19 @@ const ESCALATION: Record<Tier, Tier[]> = {
 const HARD_WORDS =
     /\b(architect|architecture|design|derive|prove|refactor|research|compare|analyz|analys|strateg|debug|optimi|migrat|benchmark|trade-?off|review)\b/i;
 
+const CACHE_MS = 60_000;
+
 type Signals = {
     models: Map<string, ModelInfo>;
     status: Map<string, StatusRow>;
 };
+
+let cache: (Signals & { at: number }) | null = null;
+
+/** Test helper: drop the cached catalog and health snapshot. */
+export function resetSignalCache(): void {
+    cache = null;
+}
 
 function num(value: unknown, fallback = 0): number {
     const parsed = typeof value === "string" ? Number(value) : value;
@@ -104,7 +113,9 @@ function num(value: unknown, fallback = 0): number {
 async function loadSignals(
     pollinations: AgentContext["pollinations"],
 ): Promise<Signals> {
-    // The catalog is filtered by the current caller's key.
+    const now = Date.now();
+    if (cache && now - cache.at < CACHE_MS) return cache;
+
     const models = new Map<string, ModelInfo>();
     const status = new Map<string, StatusRow>();
     try {
@@ -127,7 +138,8 @@ async function loadSignals(
     } catch {
         // Same here: without status the router falls back to price order.
     }
-    return { models, status };
+    cache = { at: now, models, status };
+    return cache;
 }
 
 function priceOf(model: ModelInfo | undefined): number {

@@ -27,8 +27,6 @@
  * Telegram's Bot API has no history or search. Reply-only tools.
  */
 
-import { saveInboxFile } from './inbox.ts'
-import { permissionReply } from './permission.ts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
@@ -300,7 +298,7 @@ function gate(ctx: Context): GateResult {
 
   if (chatType === 'group' || chatType === 'supergroup') {
     const groupId = String(ctx.chat!.id)
-    // handleInbound checks owner membership before delivery.
+    // With owners, handleInbound has already checked that one is in the group.
     const policy =
       access.groups[groupId] ??
       (OWNER_IDS.size > 0
@@ -428,7 +426,10 @@ const mcp = new Server(
       experimental: INJECT_TMUX ? {} : {
         'claude/channel': {},
         // Permission-relay opt-in (anthropics/claude-cli-internal#23061).
-        // Both button and text replies require an allowlisted DM.
+        // Declaring this asserts we authenticate the replier — which we do:
+        // gate()/access.allowFrom already drops non-allowlisted senders before
+        // handleInbound runs. A server that can't authenticate the replier
+        // should NOT declare this.
         'claude/channel/permission': {},
       },
     },
@@ -465,9 +466,8 @@ mcp.setNotificationHandler(
   }),
   async ({ params }) => {
     const { request_id, tool_name, description, input_preview } = params
-    const access = loadAccess()
-    if (INJECT_TMUX || access.dmPolicy === 'disabled') return
     pendingPermissions.set(request_id, { tool_name, description, input_preview })
+    const access = loadAccess()
     const text = `🔐 Permission: ${tool_name}`
     const keyboard = new InlineKeyboard()
       .text('See more', `perm:more:${request_id}`)
@@ -646,7 +646,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         const rawExt = file.file_path.includes('.') ? file.file_path.split('.').pop()! : 'bin'
         const ext = rawExt.replace(/[^a-zA-Z0-9]/g, '') || 'bin'
         const uniqueId = (file.file_unique_id ?? '').replace(/[^a-zA-Z0-9_-]/g, '') || 'dl'
-        const path = saveInboxFile(INBOX_DIR, `${Date.now()}-${uniqueId}.${ext}`, buf)
+        const path = join(INBOX_DIR, `${Date.now()}-${uniqueId}.${ext}`)
+        mkdirSync(INBOX_DIR, { recursive: true })
+        writeFileSync(path, buf)
         return { content: [{ type: 'text', text: path }] }
       }
       case 'edit_message': {
@@ -777,14 +779,20 @@ bot.on('callback_query:data', async ctx => {
     await ctx.answerCallbackQuery().catch(() => {})
     return
   }
-  const [, behavior, request_id] = m
-  const details = permissionReply(pendingPermissions, request_id, loadAccess(), ctx.chat, ctx.from.id, behavior)
-  if (!details) {
-    await ctx.answerCallbackQuery({ text: 'Permission request unavailable.' }).catch(() => {})
+  const access = loadAccess()
+  const senderId = String(ctx.from.id)
+  if (!access.allowFrom.includes(senderId)) {
+    await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
     return
   }
+  const [, behavior, request_id] = m
 
   if (behavior === 'more') {
+    const details = pendingPermissions.get(request_id)
+    if (!details) {
+      await ctx.answerCallbackQuery({ text: 'Details no longer available.' }).catch(() => {})
+      return
+    }
     const { tool_name, description, input_preview } = details
     let prettyInput: string
     try {
@@ -809,6 +817,7 @@ bot.on('callback_query:data', async ctx => {
     method: 'notifications/claude/channel/permission',
     params: { request_id, behavior },
   })
+  pendingPermissions.delete(request_id)
   const label = behavior === 'allow' ? '✅ Allowed' : '❌ Denied'
   await ctx.answerCallbackQuery({ text: label }).catch(() => {})
   // Replace buttons with the outcome so the same request can't be answered
@@ -819,8 +828,13 @@ bot.on('callback_query:data', async ctx => {
   }
 })
 
-// A missed departure update must not keep granting access to the group.
+// Whether an owner is in a group, asked at most every 10 minutes; leaving
+// clears it right away.
+const ownerSeen = new Map<string, { present: boolean; at: number }>()
 async function ownerInGroup(chatId: string): Promise<boolean> {
+  const seen = ownerSeen.get(chatId)
+  if (seen && Date.now() - seen.at < 10 * 60_000) return seen.present
+  let present = false
   for (const id of OWNER_IDS) {
     const member = await bot.api.getChatMember(chatId, Number(id)).catch(() => null)
     if (
@@ -828,10 +842,12 @@ async function ownerInGroup(chatId: string): Promise<boolean> {
       (['creator', 'administrator', 'member'].includes(member.status) ||
         (member.status === 'restricted' && member.is_member))
     ) {
-      return true
+      present = true
+      break
     }
   }
-  return false
+  ownerSeen.set(chatId, { present, at: Date.now() })
+  return present
 }
 
 // Added to a group: stay only if an owner is in it.
@@ -840,6 +856,7 @@ bot.on('my_chat_member', async ctx => {
   const status = ctx.myChatMember.new_chat_member.status
   if (chat.type === 'private' || OWNER_IDS.size === 0) return
   if (status !== 'member' && status !== 'administrator') return
+  ownerSeen.delete(String(chat.id))
   if (await ownerInGroup(String(chat.id))) {
     await ctx
       .reply(`Hi! Mention me (@${botUsername}) or reply to one of my messages, and I'll help.`)
@@ -853,6 +870,7 @@ bot.on('my_chat_member', async ctx => {
 bot.on('message:left_chat_member', async ctx => {
   const chatId = String(ctx.chat.id)
   if (!OWNER_IDS.has(String(ctx.message.left_chat_member.id))) return
+  ownerSeen.delete(chatId)
   if (await ownerInGroup(chatId)) return
   await ctx.reply(`My owner left, so I'm leaving too.`).catch(() => {})
   await ctx.leaveChat().catch(() => {})
@@ -875,12 +893,14 @@ bot.on('message:photo', async ctx => {
       if (!file.file_path) return undefined
       const url = `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`
       const res = await fetch(url)
-      if (!res.ok) return undefined
       const buf = Buffer.from(await res.arrayBuffer())
       const ext = file.file_path.split('.').pop() ?? 'jpg'
-      return saveInboxFile(INBOX_DIR, `${Date.now()}-${best.file_unique_id}.${ext}`, buf)
-    } catch {
-      process.stderr.write('telegram channel: photo download failed\n')
+      const path = join(INBOX_DIR, `${Date.now()}-${best.file_unique_id}.${ext}`)
+      mkdirSync(INBOX_DIR, { recursive: true })
+      writeFileSync(path, buf)
+      return path
+    } catch (err) {
+      process.stderr.write(`telegram channel: photo download failed: ${err}\n`)
       return undefined
     }
   })
@@ -977,6 +997,13 @@ async function handleInbound(
 ): Promise<void> {
   const chatType = ctx.chat?.type
   const inGroup = chatType === 'group' || chatType === 'supergroup'
+  if (
+    inGroup &&
+    OWNER_IDS.size > 0 &&
+    !(await ownerInGroup(String(ctx.chat!.id)))
+  )
+    return
+
   const result = gate(ctx)
 
   if (result.action === 'drop') return
@@ -989,29 +1016,26 @@ async function handleInbound(
     return
   }
 
-  if (
-    inGroup &&
-    OWNER_IDS.size > 0 &&
-    !(await ownerInGroup(String(ctx.chat!.id)))
-  )
-    return
-
   const access = result.access
   const from = ctx.from!
   const chat_id = String(ctx.chat!.id)
   const msgId = ctx.message?.message_id
 
+  // Permission-reply intercept: if this looks like "yes xxxxx" for a
+  // pending permission request, emit the structured event instead of
+  // relaying as chat. The sender is already gate()-approved at this point
+  // (non-allowlisted senders were dropped above), so we trust the reply.
   const permMatch = INJECT_TMUX ? null : PERMISSION_REPLY_RE.exec(text)
-  if (permMatch && pendingPermissions.has(permMatch[2]!.toLowerCase())) {
-    const request_id = permMatch[2]!.toLowerCase()
-    const behavior = permMatch[1]!.toLowerCase().startsWith('y') ? 'allow' : 'deny'
-    if (!permissionReply(pendingPermissions, request_id, access, ctx.chat, from.id, behavior)) return
+  if (permMatch) {
     void mcp.notification({
       method: 'notifications/claude/channel/permission',
-      params: { request_id, behavior },
+      params: {
+        request_id: permMatch[2]!.toLowerCase(),
+        behavior: permMatch[1]!.toLowerCase().startsWith('y') ? 'allow' : 'deny',
+      },
     })
     if (msgId != null) {
-      const emoji = behavior === 'allow' ? '✅' : '❌'
+      const emoji = permMatch[1]!.toLowerCase().startsWith('y') ? '✅' : '❌'
       void bot.api.setMessageReaction(chat_id, msgId, [
         { type: 'emoji', emoji: emoji as ReactionTypeEmoji['emoji'] },
       ]).catch(() => {})

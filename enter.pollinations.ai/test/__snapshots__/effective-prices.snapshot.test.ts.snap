@@ -352,18 +352,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000001,
     },
   },
-  "anthropic/claude-haiku-4.5:openrouter:vertex-global": {
+  "anthropic/claude-haiku-4.5:aws": {
     "cost": {
-      "completionTextTokens": 0.000005275,
-      "promptCacheWriteTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000001055,
-      "promptTextTokens": 0.000001055,
+      "completionTextTokens": 0.000005,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000001,
     },
     "price": {
-      "completionTextTokens": 0.000005275,
-      "promptCacheWriteTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000001055,
-      "promptTextTokens": 0.000001055,
+      "completionTextTokens": 0.000005,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000001,
     },
   },
   "anthropic/claude-haiku-5.5": {
@@ -424,6 +424,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000005,
     },
   },
+  "anthropic/claude-opus-4.6:aws": {
+    "cost": {
+      "completionTextTokens": 0.000025,
+      "promptCacheWriteTokens": 0.00000625,
+      "promptCachedTokens": 0.0000005,
+      "promptTextTokens": 0.000005,
+    },
+    "price": {
+      "completionTextTokens": 0.000025,
+      "promptCacheWriteTokens": 0.00000625,
+      "promptCachedTokens": 0.0000005,
+      "promptTextTokens": 0.000005,
+    },
+  },
   "anthropic/claude-opus-4.7": {
     "cost": {
       "completionTextTokens": 0.000025,
@@ -438,18 +452,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000005,
     },
   },
-  "anthropic/claude-opus-4.7:openrouter:vertex-global": {
+  "anthropic/claude-opus-4.7:aws": {
     "cost": {
-      "completionTextTokens": 0.000026375,
-      "promptCacheWriteTokens": 0.00000659375,
-      "promptCachedTokens": 0.0000005275,
-      "promptTextTokens": 0.000005275,
+      "completionTextTokens": 0.000025,
+      "promptCacheWriteTokens": 0.00000625,
+      "promptCachedTokens": 0.0000005,
+      "promptTextTokens": 0.000005,
     },
     "price": {
-      "completionTextTokens": 0.000026375,
-      "promptCacheWriteTokens": 0.00000659375,
-      "promptCachedTokens": 0.0000005275,
-      "promptTextTokens": 0.000005275,
+      "completionTextTokens": 0.000025,
+      "promptCacheWriteTokens": 0.00000625,
+      "promptCachedTokens": 0.0000005,
+      "promptTextTokens": 0.000005,
     },
   },
   "anthropic/claude-opus-5": {
@@ -5777,17 +5791,17 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "qwen/qwen3.8-27b": {
     "cost": {
       "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.000000003587,
-      "promptImageTokens": 0.00000003587,
-      "promptTextTokens": 0.00000003587,
-      "promptVideoTokens": 0.00000003587,
+      "promptCachedTokens": 0.0000000172176,
+      "promptImageTokens": 0.0000000633,
+      "promptTextTokens": 0.0000000633,
+      "promptVideoTokens": 0.0000000633,
     },
     "price": {
       "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.000000003587,
-      "promptImageTokens": 0.00000003587,
-      "promptTextTokens": 0.00000003587,
-      "promptVideoTokens": 0.00000003587,
+      "promptCachedTokens": 0.0000000172176,
+      "promptImageTokens": 0.0000000633,
+      "promptTextTokens": 0.0000000633,
+      "promptVideoTokens": 0.0000000633,
     },
   },
   "qwen/qwen3.8-flash": {
@@ -6034,6 +6048,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0,
     },
   },
+  "sandflow/dust-v1-9b": {
+    "cost": {
+      "completionImageTokens": 0,
+    },
+    "price": {
+      "completionImageTokens": 0,
+    },
+  },
+  "sandflow/sand3d-instant-v1": {
+    "cost": {
+      "completionImageTokens": 0,
+    },
+    "price": {
+      "completionImageTokens": 0,
+    },
+  },
+  "sandflow/sand3d-instant-v1:paid": {
+    "cost": {},
+    "price": {},
+  },
+  "sandflow/sand3d-object-v1": {
+    "cost": {},
+    "price": {},
+  },
   "sesame/csm-1b": {
     "cost": {
       "completionAudioTokens": 0.000007,
@@ -6208,16 +6246,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000005,
       "promptCachedTokens": 0.00000001,
       "promptTextTokens": 0.0000001,
-    },
-  },
-  "subquadratic/subq-snap-1.2": {
-    "cost": {
-      "completionTextTokens": 0,
-      "promptTextTokens": 0.00000004,
-    },
-    "price": {
-      "completionTextTokens": 0,
-      "promptTextTokens": 0.00000004,
     },
   },
   "tencent/hy3": {

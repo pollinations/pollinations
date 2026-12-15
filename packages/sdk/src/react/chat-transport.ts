@@ -8,7 +8,14 @@ import { useAuth } from "./hooks.js";
 /** A `useChat` message. Structural, so the optional `ai` peer is not imported. */
 export interface ChatMessage {
     role: string;
-    parts: { type: string; text?: string }[];
+    /** Text parts, and `file` parts (`url`, `mediaType`, `filename`) for attachments. */
+    parts: {
+        type: string;
+        text?: string;
+        url?: string;
+        mediaType?: string;
+        filename?: string;
+    }[];
     metadata?: unknown;
 }
 
@@ -17,6 +24,13 @@ export type PollinationsChatChunk =
     | { type: "start" }
     | { type: "text-start" | "text-end"; id: string }
     | { type: "text-delta"; id: string; delta: string }
+    | {
+          type: "tool-input-start";
+          toolCallId: string;
+          toolName: string;
+          dynamic: true;
+          providerExecuted: true;
+      }
     | {
           type: "tool-input-available";
           toolCallId: string;
@@ -55,6 +69,7 @@ interface TransportSettings {
 type ResponsesEvent = {
     type?: string;
     item_id?: string;
+    content_index?: number;
     delta?: string;
     message?: string;
     item?: ResponseItem;
@@ -90,6 +105,36 @@ function toResponsesInput(messages: ChatMessage[]): unknown[] {
     return messages.flatMap(({ role, parts, metadata }): unknown[] => {
         const output = (metadata as { output?: unknown[] } | undefined)?.output;
         if (role === "assistant" && output?.length) return output;
+        if (
+            role === "user" &&
+            parts.some((part) => part.type === "file" && part.url)
+        ) {
+            const content = parts.flatMap((part): unknown[] => {
+                if (part.type === "text" && part.text) {
+                    return [{ type: "input_text", text: part.text }];
+                }
+                if (part.type !== "file" || !part.url) return [];
+                const { mediaType, url, filename } = part;
+                if (mediaType?.startsWith("image/")) {
+                    return [{ type: "input_image", image_url: url }];
+                }
+                if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+                    throw new PollinationsError(
+                        "Upload non-image attachments first and provide a public HTTPS URL.",
+                        "INVALID_FILE_URL",
+                        400,
+                    );
+                }
+                return [
+                    {
+                        type: "input_file",
+                        file_url: url,
+                        ...(filename ? { filename } : {}),
+                    },
+                ];
+            });
+            return [{ role, content }];
+        }
         const content = parts
             .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
             .join("");
@@ -98,15 +143,17 @@ function toResponsesInput(messages: ChatMessage[]): unknown[] {
 }
 
 /**
- * Tool chunks for one completed output item of a server-run MCP tool: the call
- * and its result. Caller-run functions are not supported and produce no chunks.
+ * Tool chunks for one completed output item of a server-run tool: the call
+ * and its result. Some agents report calls and never a result. Calls to the
+ * caller's own `tools` are not supported and produce no chunks.
  */
 function functionItemChunks(
     item: ResponseItem | undefined,
+    callerTools: ReadonlySet<string>,
 ): PollinationsChatChunk[] {
     const toolCallId = item?.call_id ?? "";
     if (item?.type === "function_call") {
-        if (!item.name?.startsWith("mcp__")) return [];
+        if (!item.name || callerTools.has(item.name)) return [];
         return [
             {
                 type: "tool-input-available",
@@ -159,12 +206,33 @@ function functionItemChunks(
 function responseEventChunks(
     event: ResponsesEvent,
     openText: Set<string>,
+    callerTools: ReadonlySet<string>,
 ): { chunks: PollinationsChatChunk[]; terminal: boolean } {
     switch (event.type) {
+        // A call can run for a long time before its item is done.
+        case "response.output_item.added": {
+            const { type, name, call_id } = event.item ?? {};
+            const running =
+                type === "function_call" && name && !callerTools.has(name);
+            return {
+                chunks: running
+                    ? [
+                          {
+                              type: "tool-input-start",
+                              toolCallId: call_id ?? "",
+                              toolName: name,
+                              dynamic: true,
+                              providerExecuted: true,
+                          },
+                      ]
+                    : [],
+                terminal: false,
+            };
+        }
         // A refusal explains why the model did not answer; show it as text.
         case "response.refusal.delta":
         case "response.output_text.delta": {
-            const id = event.item_id ?? "text";
+            const id = `${event.item_id ?? "text"}:${event.content_index ?? 0}`;
             const chunks: PollinationsChatChunk[] = openText.has(id)
                 ? []
                 : [{ type: "text-start", id }];
@@ -173,7 +241,10 @@ function responseEventChunks(
             return { chunks, terminal: false };
         }
         case "response.output_item.done":
-            return { chunks: functionItemChunks(event.item), terminal: false };
+            return {
+                chunks: functionItemChunks(event.item, callerTools),
+                terminal: false,
+            };
         case "response.completed":
         case "response.incomplete": {
             const ends = [...openText].map(
@@ -234,6 +305,7 @@ function responseChunks(
     body: ReadableStream<Uint8Array>,
     request: AbortController,
     release: () => void,
+    callerTools: ReadonlySet<string>,
 ): ReadableStream<PollinationsChatChunk> {
     return new ReadableStream<PollinationsChatChunk>({
         async start(controller) {
@@ -248,6 +320,7 @@ function responseChunks(
                     const result = responseEventChunks(
                         JSON.parse(data) as ResponsesEvent,
                         openText,
+                        callerTools,
                     );
                     for (const chunk of result.chunks)
                         controller.enqueue(chunk);
@@ -351,7 +424,15 @@ export function createResponsesTransport(
                         502,
                     );
                 }
-                return responseChunks(response.body, request, release);
+                const tools =
+                    (body as { tools?: { name?: string }[] } | undefined)
+                        ?.tools ?? [];
+                return responseChunks(
+                    response.body,
+                    request,
+                    release,
+                    new Set(tools.map((tool) => tool.name ?? "")),
+                );
             } catch (err) {
                 release();
                 throw err;
@@ -370,6 +451,7 @@ export type ResponsesTransport = ReturnType<typeof createResponsesTransport>;
 
 /**
  * `useChat` transport that sends `/v1/responses` with the signed-in user's key.
+ * Non-image attachments require a public HTTPS URL. The transport does not upload files.
  * Pass `model` to choose the text model. Sends fail until the user logs in,
  * and a key change or unmount aborts the streams still in flight.
  *

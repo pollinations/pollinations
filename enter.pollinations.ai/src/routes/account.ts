@@ -264,7 +264,10 @@ async function grantFromCallerKey(
         pollenBudget: number | null;
     },
     budgetToReserve = grant.pollenBudget ?? 0,
-    { strictModels = true }: { strictModels?: boolean } = {},
+    {
+        strictModels = true,
+        ownerUserId,
+    }: { strictModels?: boolean; ownerUserId?: string } = {},
 ): Promise<number> {
     if (!callerKey) return 0;
     const deny = (message: string): never => {
@@ -287,6 +290,7 @@ async function grantFromCallerKey(
             grant.allowedModels &&
             (await keyAllowsModelPermissions(db, models, grant.allowedModels, {
                 strict: strictModels,
+                ownerUserId,
             }))
         )
     ) {
@@ -357,7 +361,7 @@ async function requireKeyWithinCallerKey(
             0,
             // A model removed from the catalog cannot be called, so it must
             // not stop another key from editing or revoking this key.
-            { strictModels: false },
+            { strictModels: false, ownerUserId: key.referenceId },
         ).then(
             () => true,
             (error) => {
@@ -1260,6 +1264,8 @@ export const accountRoutes = new Hono<Env>()
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
     .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
+    // `.on()` would type the client's sync response as `unknown`.
+    .use("/agents/:id/sync", actionRateLimit("agent-sync"))
     .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(
@@ -2142,6 +2148,7 @@ export const accountRoutes = new Hono<Env>()
                       : await filterKnownModelPermissions(
                             c.env.DB,
                             inheritedModels,
+                            user.id,
                         );
             // The checked deadline is the one stored, so the time creation
             // takes can't stretch it past the calling key's.
@@ -2149,14 +2156,20 @@ export const accountRoutes = new Hono<Env>()
                 expiresIn === undefined
                     ? (callerKey?.expiresAt ?? null)
                     : new Date(Date.now() + expiresIn * 1000);
-            const budgetTaken = await grantFromCallerKey(c.env.DB, callerKey, {
-                accountPermissions,
-                allowedModels: keyModels ?? null,
-                expiresAt: keyExpiresAt,
-                // Publishable keys never have a budget.
-                pollenBudget:
-                    type === "publishable" ? 0 : (pollenBudget ?? null),
-            });
+            const budgetTaken = await grantFromCallerKey(
+                c.env.DB,
+                callerKey,
+                {
+                    accountPermissions,
+                    allowedModels: keyModels ?? null,
+                    expiresAt: keyExpiresAt,
+                    // Publishable keys never have a budget.
+                    pollenBudget:
+                        type === "publishable" ? 0 : (pollenBudget ?? null),
+                },
+                undefined,
+                { ownerUserId: user.id },
+            );
 
             const created = await createApiKeyForUser({
                 authClient: c.var.auth.client,
@@ -2317,6 +2330,7 @@ export const accountRoutes = new Hono<Env>()
                     permissions.models = await toModelPermissions(
                         c.env.DB,
                         allowedModels,
+                        user.id,
                     );
                 } else delete permissions.models;
             }
@@ -2372,7 +2386,10 @@ export const accountRoutes = new Hono<Env>()
                     extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
                     // Models the request leaves alone may have left the
                     // catalog since; only newly granted ones must resolve.
-                    { strictModels: allowedModels !== undefined },
+                    {
+                        strictModels: allowedModels !== undefined,
+                        ownerUserId: user.id,
+                    },
                 );
                 const unchangedSinceRead = and(
                     key.pollenBalance === null

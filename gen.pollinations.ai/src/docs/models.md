@@ -150,10 +150,13 @@ On `GET /models`, `GET /image/models`, `GET /text/models`, and related lists:
 | --- | --- |
 | `max_duration` / `min_duration` / `allowed_durations` | Video length caps in seconds |
 | `resolutions` | Allowed output resolutions when Pollinations restricts them |
+| `aspect_ratios` | Selectable shapes. An empty list means the source determines the shape. Omission means unspecified. Some models also accept `adaptive` or map other inputs to a supported shape. |
 | `per_user_rpm` | Maximum requests per minute per account for this model, including the shared ceiling for free models |
-| `max_reference_images` | Max images accepted as references / vision inputs |
+| `video_capabilities` | `start_frame` and `end_frame` each allow one image in the `image` parameter, in that order. |
+| `max_reference_images` | Maximum input images. For video, this limits guidance images in `reference_images` only. Omitted when unspecified. |
+| `frame_conflicts` | With a first or last frame, `all` excludes all reference inputs and `images` excludes only `reference_images`. See [`GET /video/models`](https://gen.pollinations.ai/video/models). |
 
-Generation rejects values outside these ranges. Upstream may advertise wider
-options; the registry wins for Pollinations requests.
+Use the catalog values when building a form. A provider may expose different
+options on its own endpoints.
 
 For current per-model values, read the live [`GET /models`](https://gen.pollinations.ai/models) response instead of a copied table.

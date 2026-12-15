@@ -103,6 +103,8 @@ export interface ChatCompletion {
     fallbackTarget?: string;
     /** Internal URL of the gateway request that produced this completion. */
     upstreamRequestUrl?: URL;
+    /** The provider's own ID for that request. */
+    upstreamRequestId?: string;
     [key: string]: unknown;
 }
 

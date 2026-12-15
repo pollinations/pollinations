@@ -32,7 +32,7 @@ const index = helpQuestions.map((item) => {
         words(label).join(" "),
     );
     return {
-        item: { ...item, preview: text.split("\n")[0] },
+        item,
         phrases,
         labels: phrases.join(" ").split(" "),
         body: words(text),
@@ -76,6 +76,5 @@ export function searchHelp(query: string) {
     return ranked
         .filter(({ matched, relevant }) => relevant && matched === best)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 12)
         .map(({ item }) => item);
 }

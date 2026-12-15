@@ -27,20 +27,24 @@ const Answer = memo(function Answer({ answer }: { answer: string }) {
 
 export function Help() {
     const [query, setQuery] = useState("");
+    const [toggledResult, setToggledResult] = useState(false);
     const hash = useRouterState({ select: (state) => state.location.hash });
     const navigate = useNavigate();
     const active = findHelpQuestion(hash);
     const clicked = useRef<string | null>(null);
+    const searchBar = useRef<HTMLDivElement>(null);
     const results = query.trim() ? searchHelp(query) : undefined;
 
     function updateQuery(value: string) {
         setQuery(value);
+        setToggledResult(false);
         // The mobile search stays available even at the bottom of the page.
-        const top = document.getElementById("faq");
-        if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView();
+        document.getElementById("faq")?.scrollIntoView();
     }
 
     function select(id: string) {
+        if (results) setToggledResult(true);
+        if (id === hash) return;
         clicked.current = id;
         void navigate({
             to: "/help",
@@ -58,9 +62,13 @@ export function Help() {
         if (!id) return;
         const frame = requestAnimationFrame(() => {
             const target = document.getElementById(id);
+            const searchBottom =
+                searchBar.current?.getBoundingClientRect().bottom ?? 0;
             if (
                 target &&
-                (!inline || target.getBoundingClientRect().top < 72)
+                (!inline ||
+                    target.getBoundingClientRect().top <
+                        Math.max(0, searchBottom))
             ) {
                 target.scrollIntoView({ block: "start" });
             }
@@ -68,17 +76,13 @@ export function Help() {
         return () => cancelAnimationFrame(frame);
     }, [hash, active]);
 
-    function questionRow(item: HelpQuestion, preview?: string) {
+    function questionRow(item: HelpQuestion) {
         const id = item.anchors[0];
-        const open = active?.anchors[0] === id;
+        // Automatically revealing a sole match shouldn't change browser history.
+        const open =
+            results && !toggledResult ? results.length === 1 : active === item;
         return (
-            <HelpRow
-                key={id}
-                item={item}
-                open={open}
-                preview={preview}
-                onSelect={select}
-            >
+            <HelpRow key={id} item={item} open={open} onSelect={select}>
                 <Answer answer={item.answer} />
                 {open && id === "how-much-does-a-generation-cost" && (
                     <PriceExamples />
@@ -88,8 +92,11 @@ export function Help() {
     }
 
     const search = (
-        <div className="flex items-center gap-3 max-lg:fixed max-lg:inset-x-3 max-lg:top-0 max-lg:z-20 max-lg:h-16 max-lg:pl-13">
-            <div className="min-w-0 flex-1">
+        <div
+            ref={searchBar}
+            className="flex items-center gap-3 max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:h-16 max-lg:bg-app-bg max-sm:px-4"
+        >
+            <div className="min-w-0 flex-1 max-lg:ml-(--menu-space)">
                 <CatalogSearchInput
                     label="Search help"
                     value={query}
@@ -111,10 +118,10 @@ export function Help() {
     const matches = results && (
         <Surface variant="panel" as="section" className="flex flex-col gap-2">
             <Heading as="h2" size="section" className="mb-2" aria-live="polite">
-                {results.length ? "Search results" : "No results"}
+                {results.length} {results.length === 1 ? "result" : "results"}
             </Heading>
             {results.length ? (
-                results.map((item) => questionRow(item, item.preview))
+                results.map(questionRow)
             ) : (
                 <p>
                     Try a shorter search or{" "}

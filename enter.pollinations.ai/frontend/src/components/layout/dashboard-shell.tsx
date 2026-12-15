@@ -218,27 +218,30 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                     avatarUrl={githubAvatarUrl}
                     onOpen={() => setIsDrawerOpen(true)}
                 />
+                {signInBanner && (
+                    <div
+                        className={cn(
+                            "shrink-0 lg:hidden",
+                            isDrawerOpen && "invisible",
+                        )}
+                    >
+                        {signInBanner}
+                    </div>
+                )}
                 <ScrollArea
                     ref={mainScrollRef}
                     className={cn(
                         // The page starts on the profile row's line (the rail's py-4).
                         "min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
-                        // Keep the Help search and menu above scrolling questions on phones.
-                        activePage === "help"
-                            ? "max-lg:mt-16"
-                            : signInBanner
-                              ? "pt-3"
-                              : "pt-16",
+                        activePage === "help" && "max-lg:scroll-pt-16",
+                        // Without the banner, Help search shares the menu row.
+                        !signInBanner &&
+                            (activePage === "help"
+                                ? "max-lg:[--menu-space:3rem]"
+                                : "pt-16"),
                     )}
                 >
                     <main className="mx-auto flex max-w-[800px] flex-col gap-3">
-                        {/* The open drawer has its own sign-in; the banner
-                            keeps its space so the page doesn't move. */}
-                        {signInBanner && (
-                            <div className={isDrawerOpen ? "invisible" : ""}>
-                                {signInBanner}
-                            </div>
-                        )}
                         {children}
                     </main>
                 </ScrollArea>

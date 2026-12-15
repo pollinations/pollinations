@@ -13,41 +13,28 @@ export function DashboardSignInDialog({ onCancel }: { onCancel: () => void }) {
 }
 
 /** Below desktop the rail's sign-in button sits in a closed drawer. */
-export function DashboardSignInBanner({
-    compact = false,
-}: {
-    compact?: boolean;
-}) {
+export function DashboardSignInBanner() {
     const [open, setOpen] = useState(false);
     return (
         <aside
             aria-label="Sign in to Pollinations.ai"
-            className={
-                compact
-                    ? "flex w-full items-center justify-between gap-3 px-4 sm:px-0 lg:hidden"
-                    : "flex w-full flex-col px-4 pb-3 sm:px-0 lg:hidden"
-            }
+            className="flex min-h-16 items-center justify-between gap-3 pr-4 pl-16"
         >
-            <div
-                className={
-                    compact ? "min-w-0" : "flex min-h-10 items-center pl-12"
-                }
+            <Text
+                tone="muted"
+                className="text-balance max-[24rem]:text-sm max-[22rem]:text-xs"
             >
-                <Text size="body" tone="muted">
-                    Start building with Pollinations.
-                </Text>
-            </div>
-            <div className={compact ? "shrink-0" : "flex pl-12"}>
-                <Button
-                    intent="brand"
-                    size={compact ? "sm" : "lg"}
-                    className="polli:gap-2"
-                    aria-haspopup="dialog"
-                    onClick={() => setOpen(true)}
-                >
-                    Sign in
-                </Button>
-            </div>
+                Start building with Pollinations.
+            </Text>
+            <Button
+                intent="brand"
+                size="sm"
+                className="polli:shrink-0"
+                aria-haspopup="dialog"
+                onClick={() => setOpen(true)}
+            >
+                Sign in
+            </Button>
             {open && <DashboardSignInDialog onCancel={() => setOpen(false)} />}
         </aside>
     );

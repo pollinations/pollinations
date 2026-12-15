@@ -31,8 +31,6 @@ export function parseHelp(markdown: string) {
                     ...parseHeading(label.trim()),
                     aliases: keywords ? keywords[1].split(", ") : [],
                     answer: body.slice(keywords?.[0].length ?? 0).trim(),
-                    sectionId: id,
-                    topic: title,
                 };
             });
             return { id, title, questions };

@@ -13,6 +13,7 @@ import {
     ShieldCheckIcon,
     SparklesIcon,
     Surface,
+    TabButton,
     WalletIcon,
     WarningIcon,
 } from "@pollinations/ui";
@@ -64,13 +65,11 @@ const topics: Record<
 export function HelpRow({
     item,
     open,
-    preview,
     onSelect,
     children,
 }: {
     item: HelpQuestion;
     open?: boolean;
-    preview?: string;
     onSelect?: (id: string) => void;
     children: ReactNode;
 }) {
@@ -90,19 +89,7 @@ export function HelpRow({
         >
             <summary className="polli-control cursor-pointer list-none rounded-card px-3.5 py-3 sm:px-4 [&::-webkit-details-marker]:hidden">
                 <h3 className="flex items-center justify-between gap-3 text-left font-body text-base font-semibold tracking-normal leading-snug text-theme-text-strong">
-                    <span className="min-w-0">
-                        {preview && (
-                            <span className="mb-1 block text-xs font-medium text-theme-text-muted">
-                                {item.topic}
-                            </span>
-                        )}
-                        {item.question}
-                        {preview && !open && (
-                            <span className="mt-1 block truncate text-sm font-normal text-theme-text-base">
-                                {preview}
-                            </span>
-                        )}
-                    </span>
+                    <span className="min-w-0">{item.question}</span>
                     <ChevronIcon className="size-4 shrink-0 text-theme-text-muted group-open:rotate-180" />
                 </h3>
             </summary>
@@ -146,39 +133,25 @@ export function HelpLayout({
             id="faq"
             className="flex min-w-0 scroll-mt-2 lg:scroll-mt-16 flex-col gap-3"
         >
-            <Surface
-                variant="panel"
-                className={
-                    results
-                        ? "flex flex-col gap-4 max-lg:contents"
-                        : "flex flex-col gap-4"
-                }
-            >
-                <Heading
-                    as="h1"
-                    size="section"
-                    className={results ? "max-lg:sr-only" : undefined}
+            <h1 className="sr-only">Help</h1>
+            {search}
+            {!results && (
+                <nav
+                    aria-label="Help topics"
+                    className="flex flex-wrap gap-1.5 px-4 sm:px-0"
                 >
-                    Help
-                </Heading>
-                {search}
-                {!results && (
-                    <nav
-                        aria-label="Help topics"
-                        className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2"
-                    >
-                        {sections.map(({ id, title }) => (
-                            <a
-                                key={id}
-                                href={`#${id}`}
-                                className="polli-control rounded-full bg-surface-opaque px-1.5 py-2 text-center text-sm font-medium text-theme-text-strong hover:bg-theme-fill-wash"
-                            >
-                                {topics[id]?.label ?? title}
-                            </a>
-                        ))}
-                    </nav>
-                )}
-            </Surface>
+                    {sections.map(({ id, title }) => (
+                        <TabButton
+                            as="a"
+                            key={id}
+                            href={`#${id}`}
+                            active={false}
+                        >
+                            {topics[id]?.label ?? title}
+                        </TabButton>
+                    ))}
+                </nav>
+            )}
             {results ??
                 sections.map(({ id, title, questions }) => {
                     const { icon: Icon, color } = topics[id] ?? {};

@@ -3318,5 +3318,7 @@ it("forwards the calendar timezone for account reports", async () => {
         expect(new URL(url).searchParams.get("timezone")).toBe(timezone);
     }
     await client.accountUsage();
-    expect(new URL(fetchMock.mock.calls[4][0]).searchParams.has("timezone")).toBe(false);
+    expect(
+        new URL(fetchMock.mock.calls[4][0]).searchParams.has("timezone"),
+    ).toBe(false);
 });

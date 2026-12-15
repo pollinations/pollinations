@@ -46,7 +46,7 @@ async function fetchPublicAudio(source, maxMb) {
         response.type === "opaqueredirect" ||
         (response.status >= 300 && response.status < 400)
     ) {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(
             "Source audio URL redirects. Use the final, directly accessible HTTPS URL.",
         );

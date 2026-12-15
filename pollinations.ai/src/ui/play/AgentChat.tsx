@@ -459,9 +459,7 @@ function TurnStatus({ turn, steps }: { turn: AgentTurn; steps: number }) {
 
 const TILES =
     "m-0 grid list-none items-start gap-3 p-0 [&>li]:min-w-0 [&>li:has(audio)]:col-span-full";
-// Thumbnails: the download button shrinks with the tile it sits on, and a
-// clip keeps only its play button.
-const SMALL_TILES = `${TILES} [&_a[download]]:origin-bottom-right [&_a[download]]:scale-[0.65] [&_.play-video-extra]:hidden [&_.play-video-bar]:right-auto [&_.play-video-bar]:pr-1`;
+const SMALL_TILES = `${TILES} [&_a[download]]:origin-bottom-right [&_a[download]]:scale-[0.65]`;
 
 /**
  * One reply: the result, then one line saying where it stands. That line opens

@@ -34,8 +34,6 @@ import {
     LoadingStatus,
     MediaPlaceholder,
     MicIcon,
-    PauseIcon,
-    PlayIcon,
     RobotIcon,
     ScrollArea,
     Slider,
@@ -46,6 +44,7 @@ import {
     Textarea,
     UploadedFileTile,
     VideoIcon,
+    VideoPlayer,
     VideoRecorder,
     WarningIcon,
     XIcon,
@@ -426,7 +425,7 @@ function AgentMedia({ url }: { url: string }) {
     if (result === undefined)
         return <LoadingStatus>Loading media…</LoadingStatus>;
     if (result === null) return <InlineLink href={url}>{url}</InlineLink>;
-    return <ResultPanel result={result} playable />;
+    return <ResultPanel result={result} />;
 }
 
 // Kept in memory so leaving /play and coming back restores the last inputs,
@@ -1047,7 +1046,7 @@ function Lightbox({
     open: boolean;
     onClose: () => void;
 }) {
-    if (result.type !== "image" && result.type !== "video") return null;
+    if (result.type !== "image") return null;
 
     return (
         <Dialog
@@ -1055,7 +1054,7 @@ function Lightbox({
             onOpenChange={(nextOpen) => {
                 if (!nextOpen) onClose();
             }}
-            ariaLabel={`Enlarged ${result.type}`}
+            ariaLabel="Enlarged image"
             size="xl"
             contentClassName="play-media-lightbox relative border-0 p-0"
         >
@@ -1068,25 +1067,13 @@ function Lightbox({
             >
                 <XIcon className="size-5" />
             </Button>
-            {open &&
-                (result.type === "image" ? (
-                    <img
-                        src={result.url}
-                        alt="Generated, enlarged"
-                        className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg object-contain"
-                    />
-                ) : (
-                    <video
-                        src={result.url}
-                        controls
-                        autoPlay
-                        loop
-                        playsInline
-                        className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg"
-                    >
-                        <track kind="captions" />
-                    </video>
-                ))}
+            {open && (
+                <img
+                    src={result.url}
+                    alt="Generated, enlarged"
+                    className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg object-contain"
+                />
+            )}
         </Dialog>
     );
 }
@@ -1110,111 +1097,7 @@ function BusyPlaceholder({ category }: { category: "image" | "video" }) {
     );
 }
 
-const clock = (seconds: number) =>
-    `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-
-/** A clip with the basics in the site's own style: play, seek and time. */
-function ResultVideo({ src }: { src: string }) {
-    const video = useRef<HTMLVideoElement>(null);
-    const [playing, setPlaying] = useState(false);
-    const [position, setPosition] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const toggle = () => {
-        const element = video.current;
-        if (!element) return;
-        if (element.paused) void element.play().catch(() => {});
-        else element.pause();
-    };
-    const seek = (seconds: number) => {
-        const next = Math.min(Math.max(seconds, 0), duration);
-        if (video.current) video.current.currentTime = next;
-        setPosition(next);
-    };
-    const readDuration = (element: HTMLVideoElement) =>
-        setDuration(Number.isFinite(element.duration) ? element.duration : 0);
-    return (
-        <div className="relative">
-            {/* The Play button below does the same for the keyboard. */}
-            <video
-                ref={video}
-                src={src}
-                playsInline
-                preload="metadata"
-                onClick={toggle}
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                onEnded={() => setPlaying(false)}
-                onTimeUpdate={(event) =>
-                    setPosition(event.currentTarget.currentTime)
-                }
-                onLoadedMetadata={(event) => readDuration(event.currentTarget)}
-                onDurationChange={(event) => readDuration(event.currentTarget)}
-                className="block h-auto max-h-[min(70dvh,640px)] w-auto max-w-full cursor-pointer"
-            >
-                <track kind="captions" />
-            </video>
-            <div className="play-video-bar absolute inset-x-2 bottom-2 flex items-center gap-3 rounded-full bg-surface-opaque/90 py-1 pr-4 pl-1">
-                <Button
-                    size="icon"
-                    intent="neutral"
-                    aria-label={playing ? "Pause" : "Play"}
-                    title={playing ? "Pause" : "Play"}
-                    onClick={toggle}
-                    className="size-8! min-h-0! shrink-0 bg-transparent! p-0!"
-                >
-                    {playing ? (
-                        <PauseIcon className="size-4" />
-                    ) : (
-                        <PlayIcon className="size-4" />
-                    )}
-                </Button>
-                {/* A plain track: click or arrow keys to move through the clip. */}
-                <div
-                    role="slider"
-                    tabIndex={0}
-                    aria-label="Seek"
-                    aria-valuemin={0}
-                    aria-valuemax={Math.round(duration)}
-                    aria-valuenow={Math.round(position)}
-                    aria-valuetext={`${clock(position)} of ${clock(duration)}`}
-                    onClick={(event) => {
-                        const track =
-                            event.currentTarget.getBoundingClientRect();
-                        seek(
-                            ((event.clientX - track.left) / track.width) *
-                                duration,
-                        );
-                    }}
-                    onKeyDown={(event) => {
-                        if (event.key === "ArrowRight") seek(position + 1);
-                        else if (event.key === "ArrowLeft") seek(position - 1);
-                    }}
-                    className="play-video-extra relative h-1.5 min-w-0 flex-1 cursor-pointer rounded-full bg-theme-text-muted/30"
-                >
-                    <div
-                        className="absolute inset-y-0 left-0 rounded-full bg-(--polli-color-fill)"
-                        style={{
-                            width: `${duration ? (position / duration) * 100 : 0}%`,
-                        }}
-                    />
-                </div>
-                <span className="play-video-extra shrink-0 text-sm tabular-nums text-theme-text-strong">
-                    {clock(position)} / {clock(duration)}
-                </span>
-            </div>
-        </div>
-    );
-}
-
-function ResultPanel({
-    result,
-    playable = false,
-}: {
-    result: PlaygroundResult;
-    /** Give a clip its own controls in place, where it sits among pictures:
-     * the play button and its length say it is one. */
-    playable?: boolean;
-}) {
+function ResultPanel({ result }: { result: PlaygroundResult }) {
     const [expanded, setExpanded] = useState(false);
 
     if (result.type === "decision")
@@ -1288,10 +1171,7 @@ function ResultPanel({
                         result={result}
                         className={cn(
                             "absolute right-3 z-10",
-                            // Clear of a player's own controls.
-                            result.type === "video" && playable
-                                ? "top-3"
-                                : "bottom-3",
+                            result.type === "video" ? "top-3" : "bottom-3",
                         )}
                     />
                     {result.type === "image" && (
@@ -1309,32 +1189,8 @@ function ResultPanel({
                         </button>
                     )}
 
-                    {result.type === "video" && playable && (
-                        <ResultVideo src={result.url} />
-                    )}
-                    {result.type === "video" && !playable && (
-                        // The inline preview drops its native controls so the
-                        // whole frame is one click target for the lightbox —
-                        // nesting controls inside a button would fight it.
-                        // It already autoplays muted; the lightbox has the
-                        // controls.
-                        <button
-                            type="button"
-                            aria-label="Enlarge video"
-                            className={zoomButtonClass}
-                            onClick={() => setExpanded(true)}
-                        >
-                            <video
-                                src={result.url}
-                                autoPlay
-                                loop
-                                muted
-                                playsInline
-                                className="pointer-events-none block h-auto max-h-[min(70dvh,640px)] w-auto max-w-full"
-                            >
-                                <track kind="captions" />
-                            </video>
-                        </button>
+                    {result.type === "video" && (
+                        <VideoPlayer key={result.url} src={result.url} />
                     )}
                 </div>
             )}

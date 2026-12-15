@@ -1,4 +1,4 @@
-// Weekly community leaderboards. See .claude/skills/community-leaderboard/SKILL.md.
+// Daily text and weekly image leaderboards. See .claude/skills/community-leaderboard/SKILL.md.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +66,11 @@ function formatCount(n) {
     return n.toLocaleString("en-US").replace(/,/g, "<i>,</i>");
 }
 
+function modelName(name) {
+    const [owner, ...rest] = name.split("/");
+    return `<b>${owner}</b>/${rest.join("/")}`.replaceAll("_", "_<wbr>");
+}
+
 function buildHtml(
     kind,
     { rows, speedChampions, totals, date, summary, minimum },
@@ -81,14 +86,12 @@ function buildHtml(
     const bodyRows = rows
         .map((r, i) => {
             const isFirst = i === 0;
-            const [owner, ...rest] = r.model.split("/");
-            const model = rest.join("/");
             const pct = (r[kind.count] / top) * 100;
             const crown = isFirst ? '<span class="crown"></span>' : "";
             return `  <div class="row${isFirst ? " first" : ""}">
     <div class="bar" style="width:${pct}%"></div>
     <span class="score">${formatCount(r[kind.count])}</span>
-    <span class="name">${crown}<b>${owner}</b>/${model}</span>
+    <span class="name">${crown}${modelName(r.model)}</span>
     <span class="numeric">${r.requests.toLocaleString("en-US")}</span>
     <span class="numeric">${r[kind.speed] || "—"}</span>
     <span class="hp">${hpBadge(r.success)}<b>${rate(r.success)}</b></span>
@@ -100,8 +103,6 @@ function buildHtml(
     const best = speedChampions[0]?.[kind.speed];
     const cards = speedChampions
         .map((c, i) => {
-            const [owner, ...rest] = c.model.split("/");
-            const model = rest.join("/");
             const pct =
                 (kind.lowerIsFaster
                     ? best / c[kind.speed]
@@ -110,7 +111,7 @@ function buildHtml(
             return `    <div class="card${gold}">
       <div class="big">${c[kind.speed]} <span class="unit">${kind.speedUnit}</span></div>
       <div class="sbar"><div class="fill" style="width:${pct}%"></div></div>
-      <div class="who"><b>${owner}</b>/${model}</div>
+      <div class="who">${modelName(c.model)}</div>
     </div>`;
         })
         .join("\n");
@@ -170,7 +171,9 @@ ${cards}
   .bar { position:absolute; left:0; top:0; bottom:0; background:#D8DFF8; z-index:1; }
   .score { font-family:'Press Start 2P', monospace; font-size:12px; text-align:left; }
   .score i { font-style:normal; color:#a89fc0; }
-  .name { font-size:16px; font-weight:400; color:#4a3f5c; overflow-wrap:anywhere; }
+  .name, .who { color:#4a3f5c; line-height:1.3; text-wrap:balance; overflow-wrap:anywhere; }
+  .name { font-size:16px; padding:6px 12px 6px 0; }
+  .row.first .name { padding-left:34px; }
   .name b { font-weight:700; color:#110518; }
   .numeric { text-align:right; font-weight:700; font-size:16px; color:#4a3f5c; }
   .hp { display:flex; justify-content:flex-end; align-items:center; font-size:16px; }
@@ -186,7 +189,7 @@ ${cards}
   .row.first .bar { background:#E8F372; }
   .row.first .score { font-size:14px; }
   .row.first .numeric { color:#110518; }
-  .crown { width:3px; height:3px; background:transparent; position:relative; top:-6px; margin-right:30px; display:inline-block;
+  .crown { width:3px; height:3px; background:transparent; position:absolute; left:0; top:10px;
     box-shadow: 0 0 0 #110518, 12px 0 0 #110518, 24px 0 0 #110518, 0 3px 0 #110518, 3px 3px 0 #110518, 9px 3px 0 #110518, 12px 3px 0 #110518, 15px 3px 0 #110518, 21px 3px 0 #110518, 24px 3px 0 #110518, 0 6px 0 #110518, 3px 6px 0 #110518, 6px 6px 0 #110518, 9px 6px 0 #110518, 12px 6px 0 #110518, 15px 6px 0 #110518, 18px 6px 0 #110518, 21px 6px 0 #110518, 24px 6px 0 #110518, 0 9px 0 #110518, 3px 9px 0 #110518, 6px 9px 0 #110518, 9px 9px 0 #110518, 12px 9px 0 #110518, 15px 9px 0 #110518, 18px 9px 0 #110518, 21px 9px 0 #110518, 24px 9px 0 #110518; }
   .bonus { margin-top:26px; }
   .bonus-title { display:flex; align-items:center; gap:14px; margin-bottom:12px; }
@@ -198,7 +201,7 @@ ${cards}
   .card.gold { background:#E8F372; }
   .card .big { font-family:'Press Start 2P', monospace; font-size:26px; display:flex; align-items:baseline; gap:8px; }
   .card .unit { font-family:'Press Start 2P', monospace; font-size:9px; color:#4a3f5c; }
-  .card .who { margin-top:10px; font-size:14px; overflow-wrap:anywhere; color:#4a3f5c; }
+  .card .who { margin-top:10px; font-size:14px; }
   .card .who b { color:#110518; }
   .card .sbar { margin-top:12px; height:12px; border:2px solid #110518; background:#fff; position:relative; }
   .card .sbar .fill { position:absolute; inset:0; right:auto; background:#818900; }
@@ -208,7 +211,7 @@ ${cards}
 </style></head>
 <body>
 <div class="hud">
-  <span class="px lime-tag">COMMUNITY MODELS &middot; WEEKLY</span>
+  <span class="px lime-tag">COMMUNITY MODELS &middot; ${kind === TEXT ? "DAILY" : "WEEKLY"}</span>
   <span class="px">${date}</span>
 </div>
 <div class="titlebar">
@@ -269,6 +272,18 @@ function buildDiscordMarkdown(
     return lines.join("\n");
 }
 
+function periodLabel(kind, row) {
+    if (kind === TEXT) return `Last 24 hours ending ${row.as_of} UTC`;
+    const start = new Date(row.week_start);
+    const end = new Date(start);
+    end.setUTCDate(start.getUTCDate() + 6);
+    const formatter = new Intl.DateTimeFormat("en-US", {
+        dateStyle: "medium",
+        timeZone: "UTC",
+    });
+    return `${formatter.formatRange(start, end)} UTC`;
+}
+
 // Count every active public model, even if it falls below the ranking cutoff.
 function board(kind, rows, listed) {
     const all = rows.filter((r) => listed.has(r.model) && r.requests > 0);
@@ -279,14 +294,7 @@ function board(kind, rows, listed) {
                 b[kind.count] - a[kind.count] || a.model.localeCompare(b.model),
         );
     if (ranked.length === 0) return null;
-    const start = new Date(ranked[0].week_start);
-    const end = new Date(start);
-    end.setUTCDate(start.getUTCDate() + 6);
-    const formatter = new Intl.DateTimeFormat("en-US", {
-        dateStyle: "medium",
-        timeZone: "UTC",
-    });
-    const date = `${formatter.formatRange(start, end)} UTC`;
+    const date = periodLabel(kind, ranked[0]);
     const shown = ranked.slice(0, TOP_N);
     const sum = (models, field) =>
         models.reduce((total, r) => total + r[field], 0);

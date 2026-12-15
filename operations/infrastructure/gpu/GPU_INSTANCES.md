@@ -918,7 +918,7 @@ uses Azure PostgreSQL. CatGPT and Opposite Prompt run on the
 [Azure bot sandbox](../../../apps/discord-bots/family/README.md).
 [Infra Watch](../../monitoring/infra-watch/) handles community alerts and the
 [leaderboard workflow](../../../.github/workflows/monitor-community-leaderboards.yml)
-posts the weekly boards.
+posts the text board daily and the image board weekly.
 
 ## Heartbeat Registration
 

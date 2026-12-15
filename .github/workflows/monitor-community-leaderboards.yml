@@ -2,7 +2,8 @@ name: Monitor / community leaderboards
 
 on:
   schedule:
-    # Previous Monday through Sunday (UTC), posted to #dev-community-models.
+    # Text every day at noon UTC. Include the weekly image board on Mondays.
+    - cron: "0 12 * * 0,2-6"
     - cron: "0 12 * * 1"
   workflow_dispatch:
     inputs:
@@ -48,5 +49,5 @@ jobs:
       - name: Post the leaderboards
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          BOARDS: ${{ inputs.boards || 'text image' }}
+          BOARDS: ${{ inputs.boards || (github.event.schedule == '0 12 * * 1' && 'text image' || 'text') }}
         run: sops exec-env ../infra-watch/secrets/secrets.vars.json "node post.mjs $BOARDS"

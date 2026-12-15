@@ -14,7 +14,7 @@ const LISTED = new Set([
     "d/refused",
 ]);
 const text = (model, requests, total_tokens, median_tps, success = 100) => ({
-    week_start: MONDAY,
+    as_of: "2026-12-29 12:05",
     model,
     requests,
     total_tokens,
@@ -41,11 +41,11 @@ test("the text board ranks busy public models by tokens, with totals over all pu
         LISTED,
     );
     const lines = board.markdown.split("\n");
-    // Worded like the image board's post, line for line.
-    assert.match(
+    assert.equal(
         lines[0],
-        /^# 💬 COMMUNITY TEXT MODEL LEADERBOARD — Dec 28, 2026\s*–\s*Jan 3, 2027 UTC$/,
+        "# 💬 COMMUNITY TEXT MODEL LEADERBOARD — Last 24 hours ending 2026-12-29 12:05 UTC",
     );
+    assert.match(board.html, /COMMUNITY MODELS &middot; DAILY/);
     assert.ok(board.html.includes(lines[0].split(" — ")[1]));
     assert.match(
         lines[3],
@@ -80,6 +80,12 @@ test("the image board ranks by images and awards the lowest median time", () => 
         LISTED,
     );
     const lines = board.markdown.split("\n");
+    assert.match(
+        lines[0],
+        /^# 🖼️ COMMUNITY IMAGE MODEL LEADERBOARD — Dec 28, 2026\s*–\s*Jan 3, 2027 UTC$/,
+    );
+    assert.ok(board.html.includes(lines[0].split(" — ")[1]));
+    assert.match(board.html, /COMMUNITY MODELS &middot; WEEKLY/);
     assert.equal(
         lines[2],
         "**498 images** generated across 3 active models (528 requests).",
@@ -165,4 +171,12 @@ test("missing text speed and nearly perfect success do not earn awards", () => {
         /flawless|PERFECT|FASTEST|fastest|NaN|Infinity/,
     );
     assert.equal(textBoard([text("a/chatty", 50, 0, 0, 0)], LISTED), null);
+});
+
+test("break opportunities in rows and speed cards preserve the full Discord model name", () => {
+    const name = "publisher/long_model_name";
+    const board = imageBoard([image(name, 10, 10, 2, 100)], new Set([name]));
+    assert.equal(board.html.match(/long_<wbr>model_<wbr>name/g)?.length, 2);
+    assert.ok(board.markdown.includes(name));
+    assert.doesNotMatch(board.markdown, /<wbr>/);
 });

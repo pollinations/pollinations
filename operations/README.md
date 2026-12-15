@@ -21,7 +21,7 @@ support. The catalog lists each job’s cadence, scope and runbook.
 | Folder | What it is |
 | --- | --- |
 | [`monitoring/infra-watch`](monitoring/infra-watch/) | Checks every minute and posts Discord alerts, plus the outside heartbeat |
-| [`monitoring/community-leaderboards`](monitoring/community-leaderboards/) | Weekly community model leaderboards posted to Discord |
+| [`monitoring/community-leaderboards`](monitoring/community-leaderboards/) | Daily text and weekly image leaderboards posted to Discord |
 | [`monitoring/model-evals`](monitoring/model-evals/) | Weekly model quality tests whose scores feed the Trust tab |
 
 Infra-watch checks the Enter and Gen D1 telemetry in Tinybird every minute.

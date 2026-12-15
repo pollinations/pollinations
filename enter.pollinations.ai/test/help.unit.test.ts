@@ -75,6 +75,11 @@ it.each([
     ["can-i-bring-my-own-model", "community-models"],
     ["who-can-see-my-uploaded-files", "who-can-see-what-i-upload-or-generate"],
     ["where-can-i-get-help", "where-do-i-get-help"],
+    ["play", "where-should-i-start"],
+    ["what-is-pollinations", "what-is-pollinations"],
+    ["is-it-open-source", "what-is-pollinations"],
+    ["who-is-behind-pollinations", "what-is-pollinations"],
+    ["sandboxes", "sandboxes"],
 ])("keeps the old link #%s working", (hash, questionId) => {
     expect(findHelpQuestion(hash)?.anchors[0]).toBe(questionId);
 });
@@ -118,8 +123,55 @@ it.each([
     ["contact", "where-do-i-get-help"],
     ["license", "who-owns-what-i-generate"],
     ["payout", "when-are-earnings-credited-and-can-i-withdraw-them"],
+    ["cancel subscription", "how-do-i-top-up-and-is-there-a-subscription"],
+    ["how do I cancel auto top-up", "how-does-auto-top-up-work"],
+    ["minimum age", "how-do-i-sign-in-and-how-do-i-keep-my-account-safe"],
+    ["sandbox price", "sandboxes"],
+    ["own images", "who-owns-what-i-generate"],
+    ["company", "what-is-pollinations"],
+    ["is it open source", "what-is-pollinations"],
+    ["who is behind Pollinations", "what-is-pollinations"],
+    [
+        "nsfw",
+        "what-am-i-not-allowed-to-generate-and-why-was-i-blocked-or-suspended",
+    ],
+    [
+        "adult",
+        "what-am-i-not-allowed-to-generate-and-why-was-i-blocked-or-suspended",
+    ],
+    [
+        "banned",
+        "what-am-i-not-allowed-to-generate-and-why-was-i-blocked-or-suspended",
+    ],
+    [
+        "moderation",
+        "what-am-i-not-allowed-to-generate-and-why-was-i-blocked-or-suspended",
+    ],
+    ["copyright", "who-owns-what-i-generate"],
+    ["gdpr", "what-data-do-you-collect-about-me"],
+    ["cache", "why-did-i-get-the-same-result-twice"],
+    ["domain", "is-it-an-app-builder-or-a-coding-tool"],
+    ["python", "where-do-i-start-building-my-own-app"],
+    ["tts", "text-and-chat"],
+    ["transcribe", "text-and-chat"],
+    ["svg", "text-and-chat"],
+    ["watermark", "which-models-are-available-and-how-do-i-choose-one"],
+    ["webhook", "sandboxes"],
+    [
+        "deprecated",
+        "what-happens-when-a-model-is-down-and-can-i-choose-my-own-backups",
+    ],
 ])("ranks the intended answer first for %s", (query, id) => {
     expect(searchHelp(query)[0]?.anchors[0]).toBe(id);
+});
+
+it("allows extra wording when there is a clear topic", () => {
+    expect(searchHelp("sandbox hourly")[0]?.anchors[0]).toBe("sandboxes");
+    expect(searchHelp("sandbox hourly price")[0]?.anchors[0]).toBe("sandboxes");
+    expect(searchHelp("cancel my monthly subscription")[0]?.anchors[0]).toBe(
+        "how-do-i-top-up-and-is-there-a-subscription",
+    );
+    expect(searchHelp("delete something")).toEqual([]);
 });
 
 it("keeps unrelated partial matches out of results", () => {

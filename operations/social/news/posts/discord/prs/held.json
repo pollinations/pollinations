@@ -27,9 +27,7 @@
     "22804": {
       "merge_sha": "f6e0d9be37336891f8784acd6c0ed1e6f3efbb97",
       "merged_at": "2026-12-14T23:35:08Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-infra-watch"
-      ]
+      "required": []
     },
     "22808": {
       "merge_sha": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57",

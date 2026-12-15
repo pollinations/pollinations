@@ -26,35 +26,29 @@ const topics: Record<
     {
         icon: ComponentType<{ className?: string }>;
         color: string;
-        label?: string;
     }
 > = {
     "start-here": { icon: RocketIcon, color: "text-intent-success-text" },
     "something-went-wrong": {
         icon: WarningIcon,
         color: "text-intent-warning-text",
-        label: "Troubleshooting",
     },
     "what-can-i-make": {
         icon: SparklesIcon,
         color: "text-intent-alpha-text",
-        label: "Create",
     },
     "credits-and-quests": { icon: WalletIcon, color: "text-intent-free-text" },
     "payments-and-refunds": {
         icon: CardIcon,
         color: "text-intent-info-text",
-        label: "Payments",
     },
     "keys-and-connected-apps": {
         icon: KeyIcon,
         color: "text-intent-warning-text",
-        label: "Keys & Apps",
     },
     "build-publish-and-earn": {
         icon: CodeIcon,
         color: "text-intent-alpha-text",
-        label: "Build & Earn",
     },
     "privacy-and-safety": {
         icon: ShieldCheckIcon,
@@ -147,7 +141,7 @@ export function HelpLayout({
                             href={`#${id}`}
                             active={false}
                         >
-                            {topics[id]?.label ?? title}
+                            {title}
                         </TabButton>
                     ))}
                 </nav>

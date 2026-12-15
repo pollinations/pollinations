@@ -1,6 +1,6 @@
 # Help
 
-## Start here {#start-here}
+## Start Here {#start-here}
 
 ### Where should I start? {#where-should-i-start #play}
 <!-- search: play, first image, get started, beginner, getting started -->
@@ -44,7 +44,7 @@ Pollinations lets you try AI models in [Play](https://pollinations.ai/play) or u
 
 [Myceli.AI OÜ](https://pollinations.ai/terms) runs the service. The code is [open source](https://github.com/pollinations/pollinations).
 
-## Something went wrong {#something-went-wrong}
+## Troubleshooting {#something-went-wrong}
 
 ### Why was my request refused? {#why-was-my-request-refused-when-i-still-have-credit}
 <!-- search: 402, insufficient balance, insufficient funds, out of credits, payment required, still have credit -->
@@ -110,7 +110,7 @@ Ask the community or mention **Polli** on [Discord](https://discord.gg/k9F7SyTgq
 
 Keep keys and personal information out of public messages.
 
-## What can I make? {#what-can-i-make}
+## Create {#what-can-i-make}
 
 ### What can I create without coding? {#what-can-i-make-without-coding #what-can-i-create-with-pollen #app-gallery #polli}
 <!-- search: no code, gallery, apps, chat, open webui -->
@@ -238,7 +238,7 @@ Top-ups are usually final. For a duplicate, unauthorized or missing payment, ema
 
 See the [refund policy](https://pollinations.ai/refunds) and [Terms](https://pollinations.ai/terms) for exceptions and your rights.
 
-## Keys & Connected Apps {#keys-and-connected-apps}
+## Keys & Apps {#keys-and-connected-apps}
 
 ### How do I sign in safely? {#how-do-i-sign-in-and-how-do-i-keep-my-account-safe}
 <!-- search: login, log in, sign in, password, 2fa, two factor, minimum age, how old -->
@@ -284,7 +284,7 @@ Open [Keys](/keys) and find the secret key for the app. Choose **Delete secret k
 
 Open [Settings](/account#connectors), find the service under **Connected apps** and select **Disconnect**. To stop an app spending your credit, [revoke its key](#revoke-access).
 
-## Build, Publish & Earn {#build-publish-and-earn}
+## Build & Earn {#build-publish-and-earn}
 
 ### How much does a sandbox cost? {#sandboxes}
 <!-- search: sandbox, sandbox price, sandbox pricing, pause, ssh, vs code, linux, webhook -->

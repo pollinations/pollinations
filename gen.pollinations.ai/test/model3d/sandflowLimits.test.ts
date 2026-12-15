@@ -1,0 +1,106 @@
+import { env, evictDurableObject } from "cloudflare:test";
+import { expect, it } from "vitest";
+import {
+    applySandflowLimit,
+    createSandflowLimits,
+    SANDFLOW_LEASE_MS,
+    type SandflowQuota,
+} from "../../src/model3d/sandflowLimits.ts";
+
+it("reserves starts atomically and persists the shared provider cooldown across eviction", async () => {
+    let delay = 0;
+    const jobs = Array.from({ length: 3 }, (_, i) =>
+        createSandflowLimits(env, String(i), (seconds) => {
+            delay = seconds;
+        }),
+    );
+    const started = await Promise.allSettled(jobs.map((job) => job.start()));
+    expect(
+        started.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(2);
+    expect(
+        started.find((result) => result.status === "rejected"),
+    ).toMatchObject({ reason: { status: 429 } });
+    expect(delay).toBeGreaterThan(0);
+    await jobs[0].backoff(
+        new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+    );
+    const namespace = env.COMMUNITY_MODEL_RATE_LIMITER;
+    await evictDurableObject(
+        namespace.get(namespace.idFromName("provider:sandflow")),
+    );
+    await expect(
+        createSandflowLimits(env, "another", (seconds) => {
+            delay = seconds;
+        }).start(),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(delay).toBeGreaterThan(110);
+});
+
+it("reserves uploads through submission, and releasing twice never refunds starts", () => {
+    const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
+    const user = "one";
+    const start = { kind: "start", user, ticket: "first" } as const;
+    expect(
+        applySandflowLimit(quota, { ...start, kind: "upload" }, 0, true),
+    ).toBe(0);
+    expect(
+        applySandflowLimit(
+            quota,
+            { kind: "submit", ticket: "first" },
+            80_000,
+            true,
+        ),
+    ).toBe(0);
+    expect(
+        applySandflowLimit(quota, { ...start, ticket: "second" }, 90_000, true),
+    ).toBe(0);
+    const finish = { kind: "finish", ticket: "first" } as const;
+    applySandflowLimit(quota, finish, 91_000, true);
+    applySandflowLimit(quota, finish, 91_000, true);
+    expect(
+        applySandflowLimit(quota, { ...start, ticket: "third" }, 92_000, true),
+    ).toBe(48_000);
+    expect(
+        applySandflowLimit(quota, { ...start, ticket: "third" }, 140_000, true),
+    ).toBe(0);
+    expect(
+        applySandflowLimit(
+            quota,
+            { ...start, ticket: "fourth" },
+            200_000,
+            true,
+        ),
+    ).toBeGreaterThan(0);
+    expect(
+        applySandflowLimit(
+            quota,
+            { ...start, ticket: "fourth" },
+            200_000 + SANDFLOW_LEASE_MS,
+            true,
+        ),
+    ).toBe(0);
+});
+
+it("bounds production starts and active jobs across accounts and counts polls against the rolling call limit", () => {
+    const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
+    const start = (i: number) => ({
+        kind: "start" as const,
+        ticket: String(i),
+        user: String(i),
+    });
+    for (let i = 0; i < 32; i++) {
+        const now = Math.floor(i / 12) * 60_000;
+        if (i === 12)
+            expect(applySandflowLimit(quota, start(i), 59_999, true)).toBe(1);
+        expect(applySandflowLimit(quota, start(i), now, true)).toBe(0);
+    }
+    expect(applySandflowLimit(quota, start(32), 120_000, true)).toBeGreaterThan(
+        0,
+    );
+    const poll = { kind: "request", ticket: "0" } as const;
+    for (let i = 8; i < 76; i++)
+        expect(applySandflowLimit(quota, poll, 120_000, true)).toBe(0);
+    expect(applySandflowLimit(quota, poll, 179_999, true)).toBe(1);
+    expect(applySandflowLimit(quota, poll, 180_000, true)).toBe(0);
+});

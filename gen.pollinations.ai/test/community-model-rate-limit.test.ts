@@ -17,6 +17,11 @@ import { enforceModelRateLimit } from "../src/utils/model-rate-limit.ts";
 
 // Capacity-constrained models use a lower cap instead of the 60 RPM floor.
 const QUOTA_BOUND_MODELS = new Set([
+    "sandflow/dust-v1-9b",
+    "sandflow/sand3d-instant-v1",
+    "sandflow/sand3d-instant-v1:paid",
+    "sandflow/sand3d-object-v1",
+
     "inclusionai/ling-3.1-flash",
     ...TEXT_SERVICES["inclusionai/ling-3.1-flash"].fallbacks,
     "inferenceport-ai/lightning-image-turbo",

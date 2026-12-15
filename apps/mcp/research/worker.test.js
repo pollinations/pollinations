@@ -2146,34 +2146,38 @@ test("Wikidata preserves measurement uncertainty and coordinate globe", async (t
         }
         return Response.json({
             claims: {
-                P1: [{
-                    rank: "normal",
-                    mainsnak: {
-                        datatype: "quantity",
-                        datavalue: {
-                            value: {
-                                amount: "+123",
-                                unit: "1",
-                                lowerBound: "+113",
-                                upperBound: "+133",
+                P1: [
+                    {
+                        rank: "normal",
+                        mainsnak: {
+                            datatype: "quantity",
+                            datavalue: {
+                                value: {
+                                    amount: "+123",
+                                    unit: "1",
+                                    lowerBound: "+113",
+                                    upperBound: "+133",
+                                },
                             },
                         },
                     },
-                }],
-                P2: [{
-                    rank: "normal",
-                    mainsnak: {
-                        datatype: "globecoordinate",
-                        datavalue: {
-                            value: {
-                                latitude: 10,
-                                longitude: 20,
-                                precision: 0.1,
-                                globe: "http://www.wikidata.org/entity/Q111",
+                ],
+                P2: [
+                    {
+                        rank: "normal",
+                        mainsnak: {
+                            datatype: "globecoordinate",
+                            datavalue: {
+                                value: {
+                                    latitude: 10,
+                                    longitude: 20,
+                                    precision: 0.1,
+                                    globe: "http://www.wikidata.org/entity/Q111",
+                                },
                             },
                         },
                     },
-                }],
+                ],
             },
         });
     });

@@ -91,7 +91,9 @@ test("generateImage forwards documented GIF and background controls", async (t) 
     globalThis.fetch = async (_input, init) => {
         requests.push(JSON.parse(init.body));
         return Response.json({
-            data: [{ url: "https://media.example/gif", media_type: "image/gif" }],
+            data: [
+                { url: "https://media.example/gif", media_type: "image/gif" },
+            ],
         });
     };
     const [, , , generateImage] = imageTools.find(
@@ -106,10 +108,7 @@ test("generateImage forwards documented GIF and background controls", async (t) 
         aspect_ratio: "16:9",
     };
     const context = { http: { authInfo: { token: "sk_test" } } };
-    await generateImage(
-        schema.parse({ prompt: "a bee", ...options }),
-        context,
-    );
+    await generateImage(schema.parse({ prompt: "a bee", ...options }), context);
     await generateImage(schema.parse({ prompt: "a bee" }), context);
     for (const [key, value] of Object.entries(options)) {
         assert.equal(requests[0][key], value);

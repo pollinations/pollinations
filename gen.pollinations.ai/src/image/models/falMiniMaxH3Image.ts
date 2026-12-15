@@ -44,7 +44,11 @@ function billedUsageFromCost(
     cost: number,
 ): Usage | undefined {
     if (!Number.isFinite(cost) || cost <= 0) return undefined;
-    const rate = IMAGE_SERVICES[modelId]?.cost.completionImageTokens;
+    const costDef = IMAGE_SERVICES[modelId]?.cost;
+    const rate =
+        costDef && "completionImageTokens" in costDef
+            ? costDef.completionImageTokens
+            : undefined;
     if (!rate || rate <= 0) return undefined;
     return { completionImageTokens: Math.max(1, Math.round(cost / rate)) };
 }

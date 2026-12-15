@@ -95,7 +95,7 @@ export async function callSandflow(
     const key = c.env.SANDFLOW_API_KEY;
     if (!key)
         throw new UpstreamError(503, { message: "Sandflow is unavailable." });
-    const limits = createSandflowLimits(c.env, user, (seconds) =>
+    const limits = createSandflowLimits(c.env, user, params.model, (seconds) =>
         c.header("Retry-After", String(seconds)),
     );
     let pending = false;

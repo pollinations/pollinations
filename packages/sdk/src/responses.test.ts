@@ -258,3 +258,18 @@ describe("responsesStream()", () => {
         expect(body.locked).toBe(false);
     });
 });
+
+it.each([
+    { value: null },
+    { value: 42 },
+    { value: [] },
+    { value: {} },
+    { value: { ...result, output: null } },
+])("rejects malformed non-stream Responses envelope $value", async ({ value }) => {
+    fetchMock.mockResolvedValue(Response.json(value));
+    await expect(client().responses({ input: "hello" })).rejects.toMatchObject({
+        name: "PollinationsError",
+        code: "INVALID_RESPONSE",
+        status: 502,
+    });
+});

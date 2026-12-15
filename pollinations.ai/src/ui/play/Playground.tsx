@@ -140,7 +140,9 @@ import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import {
     videoDurationMode,
     videoOptions,
+    videoReferenceFileLimit,
     videoReferenceOptions,
+    videoReferenceTotalExceeded,
 } from "./video-options";
 
 const RECONNECT_ATTEMPTS = 3;
@@ -1687,8 +1689,20 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const hasReferenceMedia = videoReferenceMedia.some(
         (media) => videoReferences[media].length > 0,
     );
-    const { limits, conflictsWithFrames } =
+    const referenceOptions =
         currentModel?.referenceOptions ?? videoReferenceOptions();
+    const { limits, maxTotal, conflictsWithFrames } = referenceOptions;
+    const referenceCounts = {
+        image: videoReferenceMedia.includes("image")
+            ? videoReferences.image.length
+            : 0,
+        video: videoReferenceMedia.includes("video")
+            ? videoReferences.video.length
+            : 0,
+        audio: videoReferenceMedia.includes("audio")
+            ? videoReferences.audio.length
+            : 0,
+    };
     const hasFrames = supportsFrames && referenceImages.length > 0;
     const mediaDisabled = (media: UploadMedia) =>
         hasFrames && conflictsWithFrames(media);
@@ -1772,7 +1786,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             ? mediaDisabled(invalidReference)
                 ? `Remove ${invalidReference} references to use frames.`
                 : `Use at most ${limits[invalidReference]} ${invalidReference} references.`
-            : null);
+            : videoReferenceTotalExceeded(referenceOptions, referenceCounts)
+              ? `Use at most ${maxTotal} references in total.`
+              : null);
     // An input image or video fixes the output shape, so Auto follows it;
     // otherwise Auto may render square and the default ratio applies.
     const sendsVisualInput =
@@ -2033,15 +2049,21 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     }
 
     function videoUploadProps(media: UploadMedia) {
-        const maxFiles = limits[media] ?? Infinity;
+        const { maxFiles, limitedByTotal } = videoReferenceFileLimit(
+            referenceOptions,
+            media,
+            referenceCounts,
+        );
         const label = media === "audio" ? "audio clip" : media;
         const value = videoReferences[media];
         return {
             ...uploadProps(
                 [media],
-                Number.isFinite(maxFiles)
-                    ? `Use up to ${maxFiles} ${label}${maxFiles === 1 ? "" : "s"}.`
-                    : "Too many files.",
+                limitedByTotal
+                    ? `Use at most ${maxTotal} references in total.`
+                    : Number.isFinite(maxFiles)
+                      ? `Use up to ${maxFiles} ${label}${maxFiles === 1 ? "" : "s"}.`
+                      : "Too many files.",
             ),
             value,
             maxFiles,
@@ -2923,6 +2945,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                         {clipStatus && (
                                             <Text size="xs" tone="muted">
                                                 {clipStatus}
+                                            </Text>
+                                        )}
+                                        {maxTotal !== undefined && (
+                                            <Text size="xs" tone="muted">
+                                                Use up to {maxTotal} references
+                                                in total.
                                             </Text>
                                         )}
                                         {((supportsFrames &&

@@ -3,7 +3,9 @@ import { getImageModelsInfo } from "../../../../shared/registry/model-info";
 import {
     videoDurationMode,
     videoOptions,
+    videoReferenceFileLimit,
     videoReferenceOptions,
+    videoReferenceTotalExceeded,
 } from "./video-options";
 
 const ratios = new Map(
@@ -146,6 +148,46 @@ describe("video controls", () => {
         expect(videoReferenceOptions().conflictsWithFrames("image")).toBe(
             false,
         );
+    });
+    it("caps FLUX 3.1 Video at eight combined references", () => {
+        const catalog = getImageModelsInfo();
+        const flux = videoReferenceOptions(
+            catalog.find(
+                (model) => model.name === "black-forest-labs/flux-3.1-video",
+            ),
+        );
+        expect(flux.maxTotal).toBe(8);
+        expect(flux.conflictsWithFrames("image")).toBe(true);
+        expect(flux.conflictsWithFrames("video")).toBe(true);
+
+        const exactlyEight = { image: 4, video: 3, audio: 1 };
+        expect(videoReferenceTotalExceeded(flux, exactlyEight)).toBe(false);
+        expect(
+            videoReferenceTotalExceeded(flux, { ...exactlyEight, audio: 2 }),
+        ).toBe(true);
+        expect(videoReferenceFileLimit(flux, "audio", exactlyEight)).toEqual({
+            maxFiles: 1,
+            limitedByTotal: true,
+        });
+
+        const seedance = videoReferenceOptions(
+            catalog.find((model) => model.name === "bytedance/seedance-2.0"),
+        );
+        expect(seedance.maxTotal).toBeUndefined();
+        expect(
+            videoReferenceTotalExceeded(seedance, {
+                image: 20,
+                video: 20,
+                audio: 20,
+            }),
+        ).toBe(false);
+        expect(
+            videoReferenceFileLimit(seedance, "video", {
+                image: 0,
+                video: 3,
+                audio: 0,
+            }),
+        ).toEqual({ maxFiles: 3, limitedByTotal: false });
     });
     it.each(["alibaba/happywan", "alibaba/happywan-prime"])(
         "disables all reference inputs with frames for %s",

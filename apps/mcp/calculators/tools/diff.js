@@ -130,7 +130,9 @@ function toUnified(before, after, context) {
     }
 
     return {
-        diff: out.join("\n"),
+        // Each hunk line is newline-terminated, including the final line, so the body
+        // can be placed under standard file headers and applied as a patch.
+        diff: `${out.join("\n")}\n`,
         added: ops.filter((op) => op.type === "insert").length,
         removed: ops.filter((op) => op.type === "delete").length,
     };

@@ -118,6 +118,12 @@ const deleteSite = ({ name }, context) =>
 
 const siteName = z
     .string()
+    .min(3)
+    .max(32)
+    .regex(
+        /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/,
+        "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter, ending with an alphanumeric character, with no consecutive hyphens",
+    )
     .describe(
         "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter",
     );
@@ -227,7 +233,7 @@ export const accountTools = [
                 .number()
                 .min(0)
                 .optional()
-                .describe("Budget cap in US dollars for a secret key"),
+                .describe("Budget cap in US dollars for a key"),
             permissions: z
                 .array(z.string())
                 .optional()

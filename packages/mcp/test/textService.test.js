@@ -279,3 +279,22 @@ for (const [name, assistant] of [
         assert.deepEqual(sent.messages, messages);
     });
 }
+
+test("generateText matches Gen's seed and stop sequence bounds", () => {
+    const shape = textTools.find(([name]) => name === "generateText")[2];
+    const schema = z.object(shape);
+    const messages = [{ role: "user", content: "Hi" }];
+    for (const seed of [-1, 0, 2147483647]) {
+        assert.equal(schema.safeParse({ messages, seed }).success, true);
+    }
+    for (const seed of [-2, 0.5, 2147483648]) {
+        assert.equal(schema.safeParse({ messages, seed }).success, false);
+    }
+    for (const stop of ["end", ["end"], ["a", "b", "c", "d"]]) {
+        assert.equal(schema.safeParse({ messages, stop }).success, true);
+    }
+    for (const stop of [[], ["a", "b", "c", "d", "e"]]) {
+        assert.equal(schema.safeParse({ messages, stop }).success, false);
+    }
+    assert.equal(schema.safeParse({ messages }).success, true);
+});

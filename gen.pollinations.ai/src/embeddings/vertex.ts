@@ -1,6 +1,7 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
+import { EMBEDDING_UPSTREAM_TIMEOUT_MS } from "./limits.ts";
 import type {
     GeminiEmbedResponse,
     GeminiModality,
@@ -38,7 +39,16 @@ export function extractModalityUsage(result: GeminiEmbedResponse): Usage {
     }
     const usage: Usage = {};
     for (const { modality, tokenCount } of details) {
-        if (!tokenCount) continue;
+        if (
+            typeof tokenCount !== "number" ||
+            !Number.isSafeInteger(tokenCount) ||
+            tokenCount < 0
+        ) {
+            throw new UpstreamError(502, {
+                message:
+                    "Vertex embed response is missing valid per-modality token counts",
+            });
+        }
         const key = modality && MODALITY_TO_USAGE_KEY[modality];
         if (!key) {
             throw UpstreamError.fromProvider(502, {
@@ -75,6 +85,14 @@ export async function callGeminiEmbed(
                 ...(outputDimensionality && { outputDimensionality }),
             },
         }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(EMBEDDING_UPSTREAM_TIMEOUT_MS),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: "Vertex embedding request failed",
+            requestUrl: new URL(url),
+            cause,
+        });
     });
     await ensureUpstreamOk(response, url);
     return response.json() as Promise<GeminiEmbedResponse>;

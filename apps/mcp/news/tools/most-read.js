@@ -80,9 +80,19 @@ export const mostReadTools = [
                 attempt++
             ) {
                 const [year, month, day] = feedDate.split("-");
-                data = await getJson(
-                    `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
-                );
+                try {
+                    data = await getJson(
+                        `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
+                    );
+                } catch (error) {
+                    // The current day's feed is not published yet; keep looking
+                    // back for the default call. An explicit date still errors.
+                    if (date === undefined && error?.status === 404) {
+                        feedDate = dayText(dayMs(feedDate) - DAY_MS);
+                        continue;
+                    }
+                    throw error;
+                }
                 if (
                     Array.isArray(data?.mostread?.articles) ||
                     date !== undefined

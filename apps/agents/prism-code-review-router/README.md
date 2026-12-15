@@ -3,7 +3,7 @@
 A code agent tuned for code review, debugging and architecture. It classifies locally, then selects a model using live capabilities, health, prices and the caller's visible balance. No extra classifier call.
 
 Source: [`apps/agents/prism-code-review-router`](https://github.com/pollinations/pollinations/tree/main/apps/agents/prism-code-review-router). To deploy, put this folder's `agent.ts` at the root of a public repository.
-Callable name from the author's submission: `cesus-agent/prism-code-review-router`.
+Callable name from the author's submission: `cesus-agent/prism-code-review-router` (that listing is not currently live).
 Addresses [quest #15017](https://github.com/pollinations/pollinations/issues/15017).
 
 ## Routing
@@ -27,13 +27,13 @@ Tests cover image/tool selection, agent and unknown-price exclusion, wallet-awar
 
 ## Deploy
 
-Copy this example's `agent.ts` into a public repository with `agent.ts` at its root, then create or sync a code agent from it. Merging here does not update an existing deployment.
+Copy this example's `agent.ts` into a public repository with `agent.ts` at its root, then create or sync a code agent from it. Merging here does not update an existing deployment. Replace `your-github-username` with your GitHub username in the example below.
 
 ```bash
 curl https://gen.pollinations.ai/v1/responses \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"cesus-agent/prism-code-review-router","input":"Review this small function for bugs."}'
+  -d '{"model":"your-github-username/prism-code-review-router","input":"Review this small function for bugs."}'
 ```
 
 The submission's original live demonstrations covered small code questions, review and a security audit. Rerun them after syncing: model availability, prices and health change.

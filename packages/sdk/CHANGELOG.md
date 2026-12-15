@@ -2,6 +2,24 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.56] - 2026-12-15
+
+### Added
+
+- `audio()` and `generateAudio()` send `instrumental`, `instructions` and
+  `responseFormat`; `audioSpeech()` sends `instrumental`, `instructions` and
+  `speed` (#22606 by @patbing).
+- `audioTransform()` sends `responseFormat` for `voice-changer` (#22718 by
+  @patbing).
+- Usage records expose the optional API key fields: the key ID on detailed
+  rows, and the key ID and display name on daily rows (#22695 by @Suraj7450).
+
+### Fixed
+
+- `createKey()` and `deploySite()` reject a non-object response body with a
+  `PollinationsError` (`INVALID_RESPONSE`) instead of returning it (#22729,
+  #22784 by @kreggscode).
+
 ## [5.1.0-alpha.55] - 2026-12-14
 
 ### Changed

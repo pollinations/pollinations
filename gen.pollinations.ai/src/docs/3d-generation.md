@@ -16,7 +16,8 @@ Check `/3d/models` for current pricing and input requirements.
 
 ### Sandflow
 
-Each account can start two generations per minute and run two at once across these models.
+Each account can start one generation per minute and run one at a time on each free Sandflow model.
+Across all Sandflow models, each account can start two generations per minute and run two at once.
 Shared capacity may also return HTTP 429.
 
 - `sandflow/dust-v1-9b` and `sandflow/sand3d-instant-v1` are free. A single reference image replaces the prompt.

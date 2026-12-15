@@ -1,5 +1,12 @@
-import { Input, SearchIcon } from "@pollinations/ui";
+import {
+    ClockIcon,
+    Input,
+    PulseIcon,
+    SearchIcon,
+    WalletIcon,
+} from "@pollinations/ui";
 import type { FC } from "react";
+import { SortMenu } from "../sort-menu.tsx";
 import { KEY_SORT_LABELS, type KeySort } from "./key-filter-sort.ts";
 
 export const KeyListToolbar: FC<{
@@ -8,8 +15,8 @@ export const KeyListToolbar: FC<{
     sort: KeySort;
     onSortChange: (sort: KeySort) => void;
 }> = ({ query, onQueryChange, sort, onSortChange }) => (
-    <div className="flex flex-wrap items-center gap-2">
-        <div className="catalog-search relative min-w-56 flex-1">
+    <div className="flex items-center gap-2">
+        <div className="catalog-search relative min-w-0 flex-1">
             <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-theme-text-muted" />
             <Input
                 value={query}
@@ -20,21 +27,23 @@ export const KeyListToolbar: FC<{
                 onChange={(event) => onQueryChange(event.currentTarget.value)}
             />
         </div>
-        <label className="flex items-center gap-2 text-sm font-medium text-theme-text-muted">
-            Sort
-            <select
-                value={sort}
-                onChange={(event) =>
-                    onSortChange(event.currentTarget.value as KeySort)
-                }
-                className="min-h-10 rounded-lg bg-theme-bg-subtle px-3 text-sm text-theme-text-base"
-            >
-                {Object.entries(KEY_SORT_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                        {label}
-                    </option>
-                ))}
-            </select>
-        </label>
+        <SortMenu
+            label="Sort keys"
+            labels={KEY_SORT_LABELS}
+            value={sort}
+            onChange={onSortChange}
+        >
+            {sort === "created" ? (
+                <ClockIcon className="h-5 w-5" />
+            ) : sort === "recently-used" ? (
+                <PulseIcon className="h-5 w-5" />
+            ) : sort === "budget" ? (
+                <WalletIcon className="h-5 w-5" />
+            ) : (
+                <span className="text-xs font-medium whitespace-nowrap">
+                    A–Z
+                </span>
+            )}
+        </SortMenu>
     </div>
 );

@@ -860,6 +860,61 @@ test.each([
     },
 );
 
+test.each(["create", "resume", "extend"])(
+    "a rejected lease debit rolls back %s without billing the caller",
+    async (operation) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey(10, 1);
+        const endAt = inSeconds(60);
+        if (operation !== "create") {
+            e2b.sandboxes.push(
+                keptSandbox("existing", owner.userId, {
+                    state: operation === "resume" ? "paused" : "running",
+                    endAt,
+                }),
+            );
+        }
+        await env.DB.exec(
+            `CREATE TRIGGER reject_lease BEFORE UPDATE OF tier_balance, pack_balance ON user BEGIN SELECT RAISE(ABORT, 'debit failed'); END;`,
+        );
+        try {
+            const response =
+                operation === "create"
+                    ? await createSandbox(owner.key, { timeout: 3600 })
+                    : await post(owner.key, "/v2/sandboxes/existing/connect", {
+                          timeout: 300,
+                      });
+            expect(response.status).toBe(500);
+            expect(await response.text()).not.toContain("debit failed");
+            if (operation === "create") {
+                expect(e2b.sandboxes).toHaveLength(0);
+                expect(await keeps()).toHaveLength(0);
+            } else if (operation === "resume") {
+                expect(e2b.sandboxes[0].state).toBe("paused");
+            } else {
+                expect(e2b.sandboxes[0].state).toBe("running");
+                expect(
+                    Math.abs(
+                        Date.parse(e2b.sandboxes[0].endAt) - Date.parse(endAt),
+                    ),
+                ).toBeLessThan(1500);
+            }
+            expect(await keyBudget(owner.id)).toBe(1);
+            expect(await questPollen(owner.userId)).toBe(10);
+            expect(e2b.leases()).toHaveLength(0);
+            expect(
+                await env.DB.prepare(
+                    "SELECT id FROM wallet_hold WHERE user_id = ?",
+                )
+                    .bind(owner.userId)
+                    .first(),
+            ).toBeNull();
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_lease");
+        }
+    },
+);
+
 test("failed create releases the hold before DELETE and preserves the original error if DELETE fails", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey(10, 1);

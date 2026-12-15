@@ -38,6 +38,9 @@ export function createVideoCommand() {
             "--image <url...>",
             "Reference frame URL(s) for start/end frames (repeatable)",
         )
+        .option("--reference-images <url...>", "Image URLs for visual guidance")
+        .option("--reference-videos <url...>", "Video URLs for motion guidance")
+        .option("--reference-audios <url...>", "Audio URLs for audio guidance")
         .option("--output <path>", "Save to file", "video.mp4")
         .option(
             "--estimate",
@@ -64,17 +67,32 @@ export function createVideoCommand() {
             if (opts.audio !== undefined)
                 params.set("audio", String(opts.audio));
             if (opts.seed) params.set("seed", opts.seed);
-            if (opts.image?.length) {
-                const bad = opts.image.find(
-                    (u: string) => !/^https?:\/\//i.test(u),
+            if (
+                opts.estimate &&
+                (opts.referenceImages ||
+                    opts.referenceVideos ||
+                    opts.referenceAudios)
+            ) {
+                printError(
+                    "--estimate does not support video guidance references",
                 );
+                throw new ExitSignal(1);
+            }
+            for (const [flag, param, urls] of [
+                ["image", "image", opts.image],
+                ["reference-images", "reference_images", opts.referenceImages],
+                ["reference-videos", "reference_videos", opts.referenceVideos],
+                ["reference-audios", "reference_audios", opts.referenceAudios],
+            ] as const) {
+                if (!urls?.length) continue;
+                const bad = urls.find((u: string) => !/^https?:\/\//i.test(u));
                 if (bad) {
                     printError(
-                        `--image requires a public http(s) URL, not a local path: ${bad}`,
+                        `--${flag} requires a public http(s) URL, not a local path: ${bad}`,
                     );
                     throw new ExitSignal(1);
                 }
-                params.set("image", opts.image.join("|"));
+                params.set(param, urls.join("|"));
             }
 
             const modelName = opts.model ?? DEFAULT_VIDEO_MODEL;

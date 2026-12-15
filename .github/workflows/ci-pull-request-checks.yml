@@ -122,23 +122,6 @@ jobs:
       - name: Validate app catalog
         run: node operations/app-management/app.js validate
 
-      - name: Get changed files
-        id: changed-files
-        run: |
-          # Get only added/modified files (exclude deleted files)
-          # Also exclude paths that biome.jsonc ignores (node_modules, dist, etc.)
-          FILES=$(git diff --diff-filter=d --name-only HEAD^1 HEAD | grep -E '\.(js|ts|jsx|tsx|json|jsonc)$' | grep -v -E '(node_modules|dist|build|\.next|\.cache|out|package-lock\.json|secrets)/' | grep -v 'package-lock\.json$' || true)
-          echo "Changed files:"
-          echo "$FILES"
-          echo "files<<EOF" >> $GITHUB_OUTPUT
-          echo "$FILES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-          if [ -n "$FILES" ]; then
-            echo "any_changed=true" >> $GITHUB_OUTPUT
-          else
-            echo "any_changed=false" >> $GITHUB_OUTPUT
-          fi
-
       - name: Verify SDK package lock
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- \
@@ -146,18 +129,19 @@ jobs:
             npm ci --ignore-scripts --prefix packages/sdk
           fi
 
-      - name: Run Biome on changed files
-        if: steps.changed-files.outputs.any_changed == 'true'
+      - name: Check formatting on changed files
+        shell: bash
         run: |
-          echo "Running Biome on changed files:"
-          echo "${{ steps.changed-files.outputs.files }}"
-          echo "${{ steps.changed-files.outputs.files }}" | xargs npx biome check --write --no-errors-on-unmatched
-
-      - name: Check for formatting changes
-        if: steps.changed-files.outputs.any_changed == 'true'
-        run: |
+          # Keep paths as data, including whitespace, quotes and leading dashes.
+          git diff --diff-filter=d --name-only -z HEAD^1 HEAD -- \
+            '*.js' '*.ts' '*.jsx' '*.tsx' '*.json' '*.jsonc' \
+            ':(exclude,glob)**/package-lock.json' \
+            ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/dist/**' ':(exclude,glob)**/build/**' \
+            ':(exclude,glob)**/.next/**' ':(exclude,glob)**/.cache/**' ':(exclude,glob)**/out/**' ':(exclude,glob)**/secrets/**' |
+            sed -z 's|^|./|' |
+            xargs -0 -r node_modules/.bin/biome check --write --no-errors-on-unmatched
           if [[ -n $(git status --porcelain) ]]; then
-            echo "❌ Biome found formatting issues. Run 'npm run format' locally."
+            echo "❌ Biome found formatting issues. Run 'npm run format:changed' locally."
             git diff
             exit 1
           else
@@ -187,6 +171,8 @@ jobs:
         run: >-
           node --test
           .github/scripts/*.test.mjs
+          apps/agents/pr-review-fixer/agent.test.ts
+          apps/agents/triage-router/agent.test.ts
           enter.pollinations.ai/scripts/*.test.mjs
           enter.pollinations.ai/observability/scripts/*.test.mjs
           operations/app-management/*.test.js
@@ -507,13 +493,53 @@ jobs:
         if: steps.website-files.outputs.any_changed == 'true'
         run: npm test --prefix pollinations.ai
 
+  # The only Windows job: the Ubuntu jobs cannot see polli-cli's platform
+  # assumptions (paths, /dev/null, chmod, symlinks).
+  windows:
+    name: Test polli-cli on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for polli-cli or workflow changes
+        id: changes
+        shell: bash
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- packages/polli-cli .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: packages/polli-cli/package-lock.json
+
+      # Separate steps: pwsh only fails a step on the last command's exit code.
+      - name: Install polli-cli dependencies
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm ci
+
+      - name: Test polli-cli
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm test
+
   # Carries the status-check name required by the main branch ruleset so the
   # jobs above gate merges without a ruleset change.
   gate:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website, windows]
     if: always()
 
     steps:

@@ -1,6 +1,6 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
-import { hasFreePricing } from "@shared/model-price-display.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
+import { hasFreePricing } from "@shared/registry/public-pricing.ts";
 import { trackedFetch } from "../../lib/outage.ts";
 import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
 import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";

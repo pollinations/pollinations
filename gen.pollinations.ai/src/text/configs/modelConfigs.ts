@@ -799,9 +799,12 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // On these Alibaba models max_tokens caps only the answer; the caller's
+    // limit includes reasoning, which Alibaba calls max_completion_tokens.
     "qwen3.7-plus-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.7-plus",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -866,6 +869,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.8-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-max",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -875,6 +879,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.8-max-0902": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-max-0902",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -898,6 +903,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.7-flash-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.7-flash",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -918,6 +924,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "qwen3.8-flash-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-flash",
+            supportsMaxCompletionTokens: true,
             responsesEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
             responsesApiKeyBinding: "DASHSCOPE_API_KEY",
@@ -1085,7 +1092,10 @@ export const portkeyConfig: PortkeyConfigMap = {
     "meta-models/Muse-Glimmer-30B": () =>
         createDeepInfraModelConfig({ model: "meta-models/Muse-Glimmer-30B" }),
     "qwen/qwen3.8-2.4t-a95b": () =>
-        createAlibabaModelConfig({ model: "qwen3.8-2.4t-a95b" }),
+        createAlibabaModelConfig({
+            model: "qwen3.8-2.4t-a95b",
+            supportsMaxCompletionTokens: true,
+        }),
     "moonshotai/Kimi-K2.6": () =>
         createDeepInfraModelConfig({ model: "moonshotai/Kimi-K2.6" }),
     "meta-llama/Llama-3.3-70B-Instruct-Turbo": () =>
@@ -1250,6 +1260,13 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // Pinned to Cloudflare: the DeepSeek endpoint on OpenRouter doubles on
+    // weekday peaks.
+    "deepseek/deepseek-v4.1-flash-1214:openrouter":
+        createPinnedOpenRouterConfig(
+            "deepseek/deepseek-v4.1-flash-1214",
+            "cloudflare",
+        ),
 
     // -- Inception Labs -----------------------------------------------------
     "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
@@ -1259,6 +1276,12 @@ export const portkeyConfig: PortkeyConfigMap = {
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>
         createFireworksModelConfig({
             model: "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+        }),
+
+    // -- Fireworks AI (DeepSeek V4.1 Flash 1214) -----------------------------
+    "accounts/fireworks/models/deepseek-v4p1-flash-1214": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
         }),
 
     // -- Fireworks AI (Muse Spark Open) --------------------------------------

@@ -807,6 +807,20 @@ describe("Pollinations server-owned defaults", () => {
         },
     );
 
+    it.each([null, [], "text", 42])(
+        "rejects a non-object transcription body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+
+            await expect(
+                newClient().transcribe(new ArrayBuffer(8)),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("omits an unset transcription model", async () => {
         const client = newClient();
         fetchMock.mockResolvedValue(makeResponse({ text: "hello" }));
@@ -1869,6 +1883,31 @@ describe("Pollinations simple text facade", () => {
             status: 502,
         });
     });
+
+    it.each([
+        { kind: "null", choice: null },
+        { kind: "string", choice: "unexpected" },
+        { kind: "array", choice: ["unexpected"] },
+    ])(
+        "rejects malformed streaming choice rows ($kind) before yielding",
+        async ({ choice }) => {
+            fetchMock.mockResolvedValue(
+                makeResponse(
+                    `data: ${JSON.stringify({ choices: [choice] })}\n\ndata: [DONE]\n\n`,
+                    { kind: "stream", contentType: "text/event-stream" },
+                ),
+            );
+            const stream = newClient().chatStream([
+                { role: "user", content: "hello" },
+            ]);
+
+            await expect(stream.next()).rejects.toMatchObject({
+                name: "PollinationsError",
+                code: "MALFORMED_STREAM",
+                status: 502,
+            });
+        },
+    );
 
     it("rejects invalid JSON in a stream", async () => {
         fetchMock.mockResolvedValue(

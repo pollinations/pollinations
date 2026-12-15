@@ -15,10 +15,10 @@ const sandflow = {
     priceMultiplier: 1,
     inputModalities: ["text", "image"],
     outputModalities: ["3d"],
-    perUserRpm: 2,
 } satisfies Partial<ModelDefinition>;
 const freeSandflow = {
     ...sandflow,
+    perUserRpm: 1,
     aliases: [],
     paidOnly: false,
     flatRate: true,
@@ -27,6 +27,7 @@ const freeSandflow = {
 } satisfies Partial<ModelDefinition>;
 const paidSandflow = {
     ...sandflow,
+    perUserRpm: 2,
     aliases: [],
     paidOnly: true,
     flatRate: false,

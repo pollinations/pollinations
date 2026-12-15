@@ -27,7 +27,6 @@ import {
     vi,
 } from "vitest";
 import type { Env } from "@/env.ts";
-import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import { imageCache, imageExecutionCache } from "@/middleware/media-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
@@ -599,7 +598,6 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                     operation === "edits"
                         ? prepareOpenAIImageEdit
                         : prepareOpenAIImageGeneration,
-                    prepareGenerationRequest,
                     (c, next) => {
                         const cache = (originalKey
                             ? imageExecutionCache
@@ -665,7 +663,9 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                 ctx,
             );
             expect(replay.status).toBe(200);
-            expect(await replay.text()).toBe(secondPrompt);
+            // The executor hands its output only to Media; callers read the
+            // stored copy, checked below.
+            expect(await replay.text()).toBe("");
             expect(cacheWrite).toBeDefined();
             await cacheWrite;
             await waitOnExecutionContext(ctx);

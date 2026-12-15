@@ -38,7 +38,7 @@ const MODELS = [
     },
     // balanced pool
     {
-        id: "deepseek/deepseek-v4.1-flash",
+        id: "deepseek/deepseek-v4.1-flash-1017",
         context_length: 1048576,
         input_modalities: ["text", "image"],
         supported_endpoints: RESPONSES,
@@ -176,7 +176,7 @@ test("a 422 escalates without losing images, roles, or instructions", async () =
     resetSignalCache();
     const { pollinations, forwarded } = harness({
         respond: (body) =>
-            body.model === "deepseek/deepseek-v4.1-flash"
+            body.model === "deepseek/deepseek-v4.1-flash-1017"
                 ? new Response("unprocessable", { status: 422 })
                 : Response.json({ ok: true }),
     });
@@ -324,7 +324,7 @@ test("an image request is routed to a vision model even at fast tier", async () 
         pollinations,
     });
 
-    assert.equal(forwarded[0].model, "deepseek/deepseek-v4.1-flash");
+    assert.equal(forwarded[0].model, "deepseek/deepseek-v4.1-flash-1017");
     assert.equal(response.headers.get("x-router-tier"), "balanced");
 });
 
@@ -364,10 +364,10 @@ test("a 5xx from the chosen model escalates one tier and reports it", async () =
     });
 
     assert.equal(forwarded.length, 2);
-    assert.equal(forwarded[1].model, "deepseek/deepseek-v4.1-flash");
+    assert.equal(forwarded[1].model, "deepseek/deepseek-v4.1-flash-1017");
     assert.equal(
         response.headers.get("x-router-escalated-to"),
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1017",
     );
     assert.equal(response.status, 200);
 });

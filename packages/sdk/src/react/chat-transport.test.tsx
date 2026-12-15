@@ -385,10 +385,178 @@ describe("responses chat transport", () => {
         );
 
         const chunks = await collect(
-            await transportWithKey().sendMessages({ messages }),
+            await transportWithKey().sendMessages({
+                messages,
+                body: { tools: [{ type: "function", name: "get_weather" }] },
+            }),
         );
 
         expect(chunks.map((chunk) => chunk.type)).toEqual(["start", "finish"]);
+    });
+
+    it("shows a server-run call that never reports a result", async () => {
+        const call = {
+            type: "function_call",
+            call_id: "call_4",
+            name: "generate_image",
+        };
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            sseResponse(
+                sse([
+                    {
+                        type: "response.output_item.added",
+                        item: { ...call, arguments: "" },
+                    },
+                    {
+                        type: "response.output_item.done",
+                        item: { ...call, arguments: '{"model":"flux"}' },
+                    },
+                    { type: "response.completed", response: {} },
+                ]),
+            ),
+        );
+
+        const chunks = await collect(
+            await transportWithKey().sendMessages({ messages }),
+        );
+
+        const tool = {
+            toolCallId: "call_4",
+            toolName: "generate_image",
+            dynamic: true,
+            providerExecuted: true,
+        };
+        expect(chunks.slice(1, 3)).toEqual([
+            { type: "tool-input-start", ...tool },
+            { type: "tool-input-available", ...tool, input: { model: "flux" } },
+        ]);
+    });
+
+    it.each([
+        "data:application/pdf;base64,JVBERi0=",
+        "blob:https://example.com/local",
+        "http://example.com/a.pdf",
+    ])(
+        "rejects a non-image attachment without a public HTTPS link before sending (%s)",
+        async (url) => {
+            const fetchMock = vi.spyOn(globalThis, "fetch");
+            await expect(
+                transportWithKey().sendMessages({
+                    messages: [
+                        {
+                            role: "user",
+                            parts: [
+                                {
+                                    type: "file",
+                                    mediaType: "application/pdf",
+                                    url,
+                                },
+                            ],
+                        },
+                    ],
+                }),
+            ).rejects.toMatchObject({
+                code: "INVALID_FILE_URL",
+                message: expect.stringContaining("public HTTPS"),
+            });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it("sends non-image files as input_file links alongside inline images", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                sseResponse(
+                    sse([{ type: "response.completed", response: {} }]),
+                ),
+            );
+
+        await collect(
+            await transportWithKey().sendMessages({
+                messages: [
+                    {
+                        role: "user",
+                        parts: [
+                            { type: "text", text: "Transcribe this." },
+                            {
+                                type: "file",
+                                mediaType: "audio/mpeg",
+                                url: "https://media.example/clip",
+                                filename: "clip.mp3",
+                            },
+                            {
+                                type: "file",
+                                mediaType: "video/mp4",
+                                url: "https://media.example/film",
+                            },
+                            {
+                                type: "file",
+                                mediaType: "image/png",
+                                url: "data:image/png;base64,iVBORw0KGgo=",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+
+        const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+        expect(body.input[0].content).toEqual([
+            { type: "input_text", text: "Transcribe this." },
+            {
+                type: "input_file",
+                file_url: "https://media.example/clip",
+                filename: "clip.mp3",
+            },
+            { type: "input_file", file_url: "https://media.example/film" },
+            {
+                type: "input_image",
+                image_url: "data:image/png;base64,iVBORw0KGgo=",
+            },
+        ]);
+    });
+
+    it("sends attached images as input_image links", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                sseResponse(
+                    sse([{ type: "response.completed", response: {} }]),
+                ),
+            );
+
+        await collect(
+            await transportWithKey().sendMessages({
+                messages: [
+                    {
+                        role: "user",
+                        parts: [
+                            { type: "text", text: "What is this?" },
+                            {
+                                type: "file",
+                                mediaType: "image/png",
+                                url: "https://media.example/cat",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+
+        const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+        expect(body.input).toEqual([
+            {
+                role: "user",
+                content: [
+                    { type: "input_text", text: "What is this?" },
+                    {
+                        type: "input_image",
+                        image_url: "https://media.example/cat",
+                    },
+                ],
+            },
+        ]);
     });
 
     it("emits one error when the stream reports both error and response.failed", async () => {

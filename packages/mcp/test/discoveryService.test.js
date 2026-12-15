@@ -99,3 +99,26 @@ test("listModels forwards the documented free-model filter", async (t) => {
     assert.equal(calls[0].url.searchParams.get("free"), "true");
     assert.equal(calls[0].url.searchParams.get("limit"), "5");
 });
+
+test("getModelStatus forwards the documented traffic filter", async (t) => {
+    const { z } = await import("zod");
+    const [, , shape, handler] = discoveryTools.find(
+        ([name]) => name === "getModelStatus",
+    );
+    const schema = z.object(shape);
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const urls = [];
+    globalThis.fetch = async (input) => {
+        urls.push(new URL(input));
+        return Response.json({ data: [] });
+    };
+    await handler(schema.parse({ traffic: "regular", minutes: 5 }), CONTEXT);
+    await handler(schema.parse({}), CONTEXT);
+    assert.equal(urls[0].searchParams.get("traffic"), "regular");
+    assert.equal(urls[0].searchParams.get("minutes"), "5");
+    assert.equal(urls[1].searchParams.has("traffic"), false);
+    assert.equal(schema.safeParse({ traffic: "unknown" }).success, false);
+});

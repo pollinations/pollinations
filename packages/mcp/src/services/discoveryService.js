@@ -30,7 +30,10 @@ async function listSkills() {
 
 async function getModelStatus(params, context) {
     const status = await fetchJsonWithAuth(
-        buildUrl("/models/status", { minutes: params.minutes }),
+        buildUrl("/models/status", {
+            minutes: params.minutes,
+            traffic: params.traffic,
+        }),
         {},
         context,
     );
@@ -96,6 +99,10 @@ export const discoveryTools = [
         "getModelStatus",
         "Return recent per-model and per-route request counts, errors, fallback rescues, and latency from GET /models/status.",
         {
+            traffic: z
+                .enum(["all", "regular"])
+                .optional()
+                .describe("Traffic scope; regular excludes monitor probes"),
             minutes: z
                 .number()
                 .int()

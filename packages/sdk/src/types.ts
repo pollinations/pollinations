@@ -530,12 +530,18 @@ export interface AudioGenerateOptions extends RequestOptions {
     duration?: number;
     /** Seed for reproducibility */
     seed?: number;
+    /** Output format; defaults and supported formats depend on the model */
+    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Music without vocals (ElevenLabs Music v2 and v2.5) */
+    instrumental?: boolean;
+    /** Emotion or style for models that follow one, such as Gemini TTS */
+    instructions?: string;
 }
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
-    /** Output format; defaults and supported formats depend on the model */
-    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Speech speed, 0.25 to 4 (`openai/tts-1` and `openai/tts-1-hd`) */
+    speed?: number;
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
     /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */

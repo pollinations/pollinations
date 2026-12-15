@@ -75,7 +75,7 @@ function emit(): void {
 }
 
 function handleStorage(event: StorageEvent): void {
-    if (event.key !== STORAGE_KEY) return;
+    if (event.key !== null && event.key !== STORAGE_KEY) return;
     const next = readStored() ?? systemMode();
     if (next === current) return;
     current = next;

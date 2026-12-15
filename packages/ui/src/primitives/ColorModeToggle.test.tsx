@@ -58,6 +58,16 @@ test("follows system color-mode changes unless an override is saved", async () =
         expect(renderer?.toJSON()).toMatchObject({ children: ["light"] });
         expect(classes.has("dark")).toBe(false);
         expect(storage.get("polli-color-mode")).toBe("light");
+
+        // Another tab clearing site storage emits a storage event with key null.
+        await act(async () => {
+            storage.clear();
+            const cleared = new Event("storage");
+            Object.defineProperty(cleared, "key", { value: null });
+            window.dispatchEvent(cleared);
+        });
+        expect(renderer?.toJSON()).toMatchObject({ children: ["dark"] });
+        expect(classes.has("dark")).toBe(true);
     } finally {
         await act(async () => renderer?.unmount());
         vi.unstubAllGlobals();

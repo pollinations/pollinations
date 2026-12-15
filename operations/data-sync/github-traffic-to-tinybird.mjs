@@ -17,7 +17,11 @@
  */
 
 import { parseArgs } from "node:util";
-import { MAX_ERROR_BYTES, fetchWithTimeout, readBoundedText } from "./http-utils.mjs";
+import {
+    fetchWithTimeout,
+    MAX_ERROR_BYTES,
+    readBoundedText,
+} from "./http-utils.mjs";
 
 const REPO = "pollinations/pollinations";
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
@@ -57,7 +61,9 @@ async function fetchTraffic(fetched_at) {
                 },
             );
             if (!res.ok) {
-                const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+                const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+                    () => "",
+                );
                 throw new Error(`${endpoint}: HTTP ${res.status} ${body}`);
             }
             const body = await readBoundedText(res);
@@ -79,7 +85,9 @@ async function append(rows) {
         },
     );
     if (!res.ok) {
-        const text = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+        const text = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+            () => "",
+        );
         throw new Error(`Tinybird HTTP ${res.status} ${text}`);
     }
     const text = await readBoundedText(res);

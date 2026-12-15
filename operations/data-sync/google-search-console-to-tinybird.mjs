@@ -28,10 +28,14 @@
  *   TINYBIRD_SYNC_TOKEN  Required unless --dry-run
  */
 
-import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { MAX_ERROR_BYTES, fetchWithTimeout, readBoundedText } from "./http-utils.mjs";
+import { parseArgs } from "node:util";
 import { trafficPages } from "../../shared/product-pages.ts";
+import {
+    fetchWithTimeout,
+    MAX_ERROR_BYTES,
+    readBoundedText,
+} from "./http-utils.mjs";
 
 const SITE = "sc-domain:pollinations.ai";
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
@@ -97,7 +101,9 @@ async function searchAnalytics(request) {
         },
     );
     if (!res.ok) {
-        const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+        const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+            () => "",
+        );
         throw new Error(`Search Console HTTP ${res.status} ${body}`);
     }
     const body = await readBoundedText(res);
@@ -121,10 +127,18 @@ async function finalDays(days) {
 export async function report(
     date,
     request,
-    { fetchPage = searchAnalytics, rowLimit = ROW_LIMIT, maxPages = MAX_GSC_PAGES } = {},
+    {
+        fetchPage = searchAnalytics,
+        rowLimit = ROW_LIMIT,
+        maxPages = MAX_GSC_PAGES,
+    } = {},
 ) {
     const pages = [];
-    for (let pageIdx = 0, start_row = 0; pageIdx < maxPages; pageIdx++, start_row += rowLimit) {
+    for (
+        let pageIdx = 0, start_row = 0;
+        pageIdx < maxPages;
+        pageIdx++, start_row += rowLimit
+    ) {
         const page = await fetchPage({
             startDate: date,
             endDate: date,
@@ -134,7 +148,9 @@ export async function report(
         pages.push({ start_row, ...page });
         if (page.rows.length < rowLimit) return pages;
     }
-    throw new Error(`Search Console pagination exceeded ${maxPages} pages for ${date}`);
+    throw new Error(
+        `Search Console pagination exceeded ${maxPages} pages for ${date}`,
+    );
 }
 
 async function append(rows) {
@@ -149,7 +165,9 @@ async function append(rows) {
         },
     );
     if (!res.ok) {
-        const text = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+        const text = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+            () => "",
+        );
         throw new Error(`Tinybird HTTP ${res.status} ${text}`);
     }
     const text = await readBoundedText(res);
@@ -204,7 +222,10 @@ async function main() {
     );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+    process.argv[1] &&
+    import.meta.url === pathToFileURL(process.argv[1]).href
+) {
     main().catch((err) => {
         console.error("Sync failed:", err.message);
         process.exit(1);

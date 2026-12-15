@@ -54,8 +54,12 @@
  */
 
 import { parseArgs } from "node:util";
-import { MAX_ERROR_BYTES, fetchWithTimeout, readBoundedText } from "./http-utils.mjs";
 import { trafficPages } from "../../shared/product-pages.ts";
+import {
+    fetchWithTimeout,
+    MAX_ERROR_BYTES,
+    readBoundedText,
+} from "./http-utils.mjs";
 
 const ZONE_ID = "1815735e6400a65d924e0e9f9eb6e18a"; // pollinations.ai
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
@@ -133,7 +137,9 @@ async function fetchWithRetry(url, options) {
         const res = await fetchWithTimeout(url, options);
         if (res.ok) return res;
 
-        const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+        const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+            () => "",
+        );
         const retryable = res.status >= 500 || res.status === 429;
         if (!retryable || attempt === MAX_RETRIES) {
             throw new Error(`HTTP ${res.status} ${url}: ${body}`);
@@ -285,7 +291,9 @@ async function append(row) {
             body: JSON.stringify(row),
         },
     );
-    const { successful_rows, quarantined_rows } = JSON.parse(await readBoundedText(res));
+    const { successful_rows, quarantined_rows } = JSON.parse(
+        await readBoundedText(res),
+    );
     if (successful_rows !== 1 || quarantined_rows > 0) {
         throw new Error(
             `${row.date} ${row.dataset} ${row.host}: ${quarantined_rows} rows quarantined`,

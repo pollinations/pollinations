@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchWithTimeout, readBoundedText } from "./http-utils.mjs";
 import { report } from "./google-search-console-to-tinybird.mjs";
+import { fetchWithTimeout, readBoundedText } from "./http-utils.mjs";
 
 test("fetchWithTimeout attaches an AbortSignal by default", async () => {
     let seenSignal;
@@ -55,7 +55,10 @@ test("google-search-console report enforces maxPages bound", async () => {
                 maxPages: 3,
                 fetchPage: async () => {
                     calls++;
-                    return { body: "{}", rows: [{ keys: ["a"] }, { keys: ["b"] }] };
+                    return {
+                        body: "{}",
+                        rows: [{ keys: ["a"] }, { keys: ["b"] }],
+                    };
                 },
             },
         ),

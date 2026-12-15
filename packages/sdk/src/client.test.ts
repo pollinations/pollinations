@@ -3306,6 +3306,32 @@ describe("device polling deadline", () => {
     });
 });
 
+it("forwards the video reference on synchronous and asynchronous audio GETs", async () => {
+    const client = newClient();
+    const referenceVideo = "https://example.test/video.mp4?version=2";
+    const options = { model: "sonilo/sonilo-1.1-sfx", referenceVideo };
+    fetchMock.mockResolvedValueOnce(
+        makeResponse(null, { contentType: "audio/mpeg" }),
+    );
+    fetchMock.mockResolvedValueOnce(
+        Response.json(
+            {
+                id: "a".repeat(64),
+                status: "pending",
+                status_url: "https://example.test/v1/jobs/" + "a".repeat(64),
+            },
+            { status: 202 },
+        ),
+    );
+    await client.audio("footsteps", options);
+    await client.audioAsync("footsteps", options);
+    for (const [url] of fetchMock.mock.calls) {
+        expect(new URL(url).searchParams.get("reference_video")).toBe(
+            referenceVideo,
+        );
+    }
+});
+
 it("preserves caller metadata alongside explicit router overrides", async () => {
     const client = newClient();
     fetchMock.mockResolvedValue(

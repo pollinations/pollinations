@@ -56,6 +56,15 @@ async function endpointDocsUrl(endpoint: string): Promise<string> {
     return `${DOCS_URL}#tag/${slug}/${method.toUpperCase()}${encodeURI(path)}`;
 }
 
+function headingMatchesExactPath(heading: string, endpoint: string): boolean {
+    const escaped = endpoint.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Do not match a longer endpoint that shares this path as a prefix.
+    return new RegExp(
+        `(?<![A-Za-z0-9_./-])${escaped}(?![A-Za-z0-9_/-])`,
+        "i",
+    ).test(heading);
+}
+
 // Light markdown polish for human terminals. Agents get raw text via --json or piped output.
 function styleMarkdown(md: string): string {
     return md
@@ -93,22 +102,31 @@ export const docsCommand = new Command("docs")
                         sections[sections.length - 1] += line;
                     }
                     const needle = endpoint.replace(/^\//, "").toLowerCase();
+                    const hasExactHeading =
+                        endpoint.startsWith("/") &&
+                        sections.some(
+                            (section) =>
+                                /^#{1,6} /.test(section) &&
+                                headingMatchesExactPath(
+                                    section.split("\n")[0],
+                                    endpoint,
+                                ),
+                        );
                     // The preamble before the first heading is not a section title.
                     const headingMatches: string[] = [];
                     let selectedLevel = 0;
                     for (const section of sections) {
                         const level = section.match(/^(#{1,6}) /)?.[1].length;
                         if (!level) continue;
+                        const heading = section.split("\n")[0];
+                        const matches = hasExactHeading
+                            ? headingMatchesExactPath(heading, endpoint)
+                            : heading.toLowerCase().includes(needle);
                         // Keep a matching heading's children in the same block.
                         if (selectedLevel && level > selectedLevel) {
                             headingMatches[headingMatches.length - 1] +=
                                 section;
-                        } else if (
-                            section
-                                .split("\n")[0]
-                                .toLowerCase()
-                                .includes(needle)
-                        ) {
+                        } else if (matches) {
                             selectedLevel = level;
                             headingMatches.push(section);
                         } else {

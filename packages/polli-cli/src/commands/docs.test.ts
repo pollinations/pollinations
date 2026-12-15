@@ -56,6 +56,43 @@ it.each(["/v1/chat/completions", "/v1/models", "models"])(
     },
 );
 
+it.each([
+    [
+        "/v1/audio/speech",
+        "#### `POST` `/v1/audio/speech` — Generate Audio\nSpeech docs.\n",
+    ],
+    [
+        "/v1/audio/speech/with-timestamps",
+        "#### `POST` `/v1/audio/speech/with-timestamps` — Generate Speech with Timestamps\nTimestamp docs.\n",
+    ],
+])(
+    "returns only the exact endpoint operation for %s",
+    async (endpoint, expected) => {
+        const speech =
+            "#### `POST` `/v1/audio/speech` — Generate Audio\nSpeech docs.\n";
+        const timestamps =
+            "#### `POST` `/v1/audio/speech/with-timestamps` — Generate Speech with Timestamps\nTimestamp docs.\n";
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(
+                    new Response(`## Audio\n${speech}${timestamps}`),
+                ),
+        );
+        const write = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        setOutputMode("json");
+
+        await docsCommand.parseAsync([endpoint], { from: "user" });
+
+        expect(JSON.parse(String(write.mock.calls[0][0])).content).toBe(
+            expected,
+        );
+    },
+);
+
 it("keeps raw Markdown when piped", async () => {
     const markdown = "## Chat\nUse `model` to select a model.\n";
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(markdown)));

@@ -274,6 +274,16 @@ for (const path of [
 await check(`${gen}/account/integrations`, 401);
 await check(`${gen}/account/earnings?days=7`, 401);
 
+// Enter's Models and Agents pages share this cross-origin catalog request.
+const catalog = await check(`${gen}/models?reliability=all`, 200, {
+    headers: { Origin: enter },
+});
+assert.ok(
+    ["*", enter].includes(catalog.headers.get("access-control-allow-origin")),
+);
+assert.ok((await catalog.json()).some((model) => model.name || model.id));
+await check(`${gen}/models?reliability=all&key=invalid`, 404);
+
 const models = await check(`${gen}/v1/models`);
 assert.ok((await models.json()).data.length > 0);
 

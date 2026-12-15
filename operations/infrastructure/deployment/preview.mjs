@@ -15,6 +15,7 @@ const routes = {
         "/.well-known/oauth-protected-resource",
         "/account/balance",
         "/models",
+        "/models?reliability=all",
         "/v1/models",
         "/models/stats",
     ],

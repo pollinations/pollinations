@@ -542,6 +542,12 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
             requireAccountPermission(c, "keys");
+            // Each call reads every community listing.
+            await limitAccountAction(
+                c,
+                "community-fallback-candidates",
+                user.id,
+            );
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,

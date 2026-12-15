@@ -80,6 +80,9 @@ describe("key filtering", () => {
 
 it("keeps Create when a search hides every key in the tab", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    // The sort popover schedules a DOM check even when closed.
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
     let renderer: ReactTestRenderer | undefined;
     try {
         await act(async () => {

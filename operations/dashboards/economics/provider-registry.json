@@ -6720,6 +6720,22 @@
       "aliases": []
     },
     {
+      "id": "sandflow",
+      "aliases": [],
+      "modelLabels": {
+        "dust-v1-9b": "sandflow/dust-v1-9b",
+        "sand3d-instant-v1": [
+          "sandflow/sand3d-instant-v1",
+          "sandflow/sand3d-instant-v1:paid"
+        ],
+        "sand3d-instant-v1 | dust": "sandflow/sand3d-instant-v1",
+        "sand3d-instant-v1 | low": "sandflow/sand3d-instant-v1:paid",
+        "sand3d-instant-v1 | high": "sandflow/sand3d-instant-v1:paid",
+        "sand3d-instant-v1 | max": "sandflow/sand3d-instant-v1:paid",
+        "sand3d-object-v1": "sandflow/sand3d-object-v1"
+      }
+    },
+    {
       "id": "scaleway",
       "aliases": [],
       "modelLabels": {

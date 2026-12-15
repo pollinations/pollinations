@@ -8,18 +8,18 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// Existing E2B sandboxes still use staging.*.pollinations.ai.
-const STAGING = process.env.POLLINATIONS_ENV === "staging";
+if (process.env.POLLINATIONS_ENV === "staging") {
+    console.error(
+        "POLLINATIONS_ENV=staging is retired. Run export POLLINATIONS_ENV=isolated-staging and polli auth login.",
+    );
+    process.exit(1);
+}
 const ISOLATED = process.env.POLLINATIONS_ENV === "isolated-staging";
 
 const CONFIG_DIR = join(homedir(), ".pollinations");
 const CREDENTIALS_FILE = join(
     CONFIG_DIR,
-    ISOLATED
-        ? "credentials.isolated-staging.json"
-        : STAGING
-          ? "credentials.staging.json"
-          : "credentials.json",
+    ISOLATED ? "credentials.isolated-staging.json" : "credentials.json",
 );
 
 export interface PolliCredentials {
@@ -79,20 +79,12 @@ export const resolveApiKey = (flagKey?: string): string | undefined =>
     flagKey ?? _keyOverride ?? (envApiKey() || loadCredentials().apiKey);
 
 export const BASE_URL =
-    env.POLLINATIONS_BASE_URL ??
-    (STAGING
-        ? "https://staging.gen.pollinations.ai"
-        : "https://gen.pollinations.ai");
-
+    env.POLLINATIONS_BASE_URL ?? "https://gen.pollinations.ai";
 export const ENTER_URL =
-    env.POLLINATIONS_ENTER_URL ??
-    (STAGING
-        ? "https://staging.enter.pollinations.ai"
-        : "https://enter.pollinations.ai");
+    env.POLLINATIONS_ENTER_URL ?? "https://enter.pollinations.ai";
 
 // Staging has no copy of polli's app key, so staging logins skip attribution.
-export const LOGIN_CLIENT_ID =
-    STAGING || ISOLATED ? undefined : "pk_VZF38YW4tQX36SEn";
+export const LOGIN_CLIENT_ID = ISOLATED ? undefined : "pk_VZF38YW4tQX36SEn";
 
 export const MEDIA_URL =
     env.POLLINATIONS_MEDIA_URL ?? "https://media.pollinations.ai";
@@ -102,9 +94,7 @@ export const authTarget = {
         ? "isolated-staging"
         : env.POLLINATIONS_BASE_URL || env.POLLINATIONS_ENTER_URL
           ? "custom"
-          : STAGING
-            ? "staging"
-            : "production",
+          : "production",
     host: URL.canParse(BASE_URL) ? new URL(BASE_URL).host : "invalid",
     login_host: URL.canParse(ENTER_URL) ? new URL(ENTER_URL).host : "invalid",
 };

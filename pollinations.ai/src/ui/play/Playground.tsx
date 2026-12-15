@@ -31,8 +31,10 @@ import {
     InfoTip,
     InlineLink,
     Input,
+    LoadingStatus,
     MediaPlaceholder,
     MicIcon,
+    RobotIcon,
     ScrollArea,
     Slider,
     StableLabel,
@@ -44,6 +46,7 @@ import {
     VideoIcon,
     VideoPlayer,
     VideoRecorder,
+    WarningIcon,
     XIcon,
 } from "@pollinations/ui";
 import { AppUserMenu } from "@pollinations/ui/app-user-menu/sdk";
@@ -72,11 +75,13 @@ import {
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
-import { API_BASE_URL, ENTER_URL } from "../../config";
+import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
+import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
+import { agentExampleInput } from "./agent-turn";
 import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
@@ -101,6 +106,13 @@ import {
     resolveVisualSeed,
     rotateVisualSeed,
 } from "./media-model-settings";
+import {
+    agentAttachments,
+    agentFilters,
+    matchesAgentFilter,
+    modelAbilities,
+    takesFileLinks,
+} from "./model-abilities";
 import {
     audioConstraintError,
     audioFilesForModelSwitch,
@@ -170,12 +182,22 @@ type PlaygroundModel = MediaModelMetadata & {
     description: string;
     category: ModelCategory;
     inputModalities: string[];
+    /** Catalog capabilities such as web_search, for the ability chips. */
+    capabilities: string[];
+    mcpServers?: string[];
     outputFormats?: ModelInfo["output_formats"];
     supportedEndpoints: string[];
     voices: string[];
     paidOnly: boolean;
     free: boolean;
     publisher?: string;
+    /** Community listings show their owner's uploaded logo, else their type. */
+    community: boolean;
+    /** Published by an official Pollinations account. */
+    verified: boolean;
+    brandIconUrl?: string;
+    /** Listed on the Agent tab; reached through /v1/responses. */
+    agent: boolean;
     addedDate?: number;
     referenceOptions: ReturnType<typeof videoReferenceOptions>;
     audioInputConstraints?: ModelInfo["audio_input_constraints"];
@@ -183,6 +205,12 @@ type PlaygroundModel = MediaModelMetadata & {
 };
 
 const WORKSPACES = [
+    {
+        label: "Agent",
+        icon: RobotIcon,
+        category: "text",
+        operations: ["agent"],
+    },
     {
         label: "Image",
         icon: ImageIcon,
@@ -208,6 +236,8 @@ const WORKSPACES = [
         operations: ["decide"],
     },
 ] as const;
+/** Agents publish no image limit; this keeps a message to a few attachments. */
+const AGENT_MAX_IMAGES = 4;
 type Workspace = (typeof WORKSPACES)[number];
 const TASKS = WORKSPACES.flatMap((workspace) =>
     workspace.operations.map((id) => ({
@@ -217,6 +247,11 @@ const TASKS = WORKSPACES.flatMap((workspace) =>
     })),
 );
 type Task = (typeof TASKS)[number];
+
+/** Run by its owner rather than Pollinations; listed after official models. */
+function isCommunityRun(model: { community: boolean; verified: boolean }) {
+    return model.community && !model.verified;
+}
 
 function playgroundModel(
     model: ModelInfo & { added_date?: number },
@@ -234,6 +269,12 @@ function playgroundModel(
         outputFormats: model.output_formats,
         supportedEndpoints: model.supported_endpoints ?? [],
         videoCapabilities: model.video_capabilities ?? [],
+        capabilities: model.capabilities ?? [],
+        mcpServers: Array.isArray(model.mcp_servers)
+            ? model.mcp_servers.filter(
+                  (id): id is string => typeof id === "string",
+              )
+            : undefined,
         resolutions: model.resolutions ?? [],
         aspectRatios: model.aspect_ratios,
         minDuration: model.min_duration,
@@ -241,14 +282,24 @@ function playgroundModel(
         defaultDuration: model.default_duration,
         allowedDurations: model.allowed_durations ?? [],
         durationStep: model.duration_step,
-        maxReferenceImages:
-            model.category === "image" ? model.max_reference_images : undefined,
+        maxReferenceImages: model.agent
+            ? (model.max_reference_images ?? AGENT_MAX_IMAGES)
+            : model.category === "image"
+              ? model.max_reference_images
+              : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
         free: hasFreePricing(model),
+        agent: !!model.agent,
         addedDate: model.added_date,
         publisher: model.publisher,
+        community: !!model.community,
+        verified: model.verified === true,
+        brandIconUrl:
+            typeof model.brand_icon_url === "string"
+                ? model.brand_icon_url
+                : undefined,
         referenceOptions: videoReferenceOptions(model),
         audioInputConstraints: model.audio_input_constraints,
         transcriptionOptions: model.transcription_options,
@@ -332,6 +383,52 @@ function mediaResult(
     };
 }
 
+/**
+ * One media link from an agent's reply, fetched like any other result so it
+ * gets the same panel. A link that cannot load stays a plain link.
+ */
+function AgentMedia({ url }: { url: string }) {
+    const [result, setResult] = useState<PlaygroundResult | null>();
+    useEffect(() => {
+        let objectUrl: string | undefined;
+        let active = true;
+        const request = new AbortController();
+        fetch(url, {
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            signal: request.signal,
+        })
+            .then(async (response) => {
+                if (!response.ok) throw new Error(response.statusText);
+                const media = {
+                    buffer: await response.arrayBuffer(),
+                    contentType: response.headers.get("content-type") ?? "",
+                };
+                const kind = (["audio", "video"] as const).find((type) =>
+                    media.contentType.startsWith(`${type}/`),
+                );
+                const next = kind
+                    ? mediaResult(kind, media)
+                    : imageResult(media);
+                if ("url" in next) objectUrl = next.url;
+                if (active) setResult(next);
+                else if (objectUrl) URL.revokeObjectURL(objectUrl);
+            })
+            .catch(() => {
+                if (active) setResult(null);
+            });
+        return () => {
+            active = false;
+            request.abort();
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [url]);
+    if (result === undefined)
+        return <LoadingStatus>Loading media…</LoadingStatus>;
+    if (result === null) return <InlineLink href={url}>{url}</InlineLink>;
+    return <ResultPanel result={result} />;
+}
+
 // Kept in memory so leaving /play and coming back restores the last inputs,
 // result and any run still in flight. Connect saves selected files for the redirect.
 let lastInputs: PlaySearch | undefined;
@@ -357,6 +454,10 @@ function exampleReferenceUrls(media: UploadMedia, count: number) {
 
 function supportsTask(model: PlaygroundModel, task: Task) {
     if (model.category !== task.workspace.category) return false;
+    if (task.id === "agent")
+        return (
+            model.agent && model.supportedEndpoints.includes("/v1/responses")
+        );
     if (task.id === "decide")
         return model.supportedEndpoints.includes("/alpha/decisions");
     if (model.category === "audio") return audioTaskForModel(model) === task.id;
@@ -550,6 +651,7 @@ function acceptsFramePair(model: PlaygroundModel) {
 
 function matchesModelFilter(model: PlaygroundModel, filter: string) {
     if (filter === "All") return true;
+    if (model.agent) return matchesAgentFilter(model, filter);
     if (model.category === "audio") return audioGroupForModel(model) === filter;
     if (model.category === "video") {
         if (filter === videoFilters.end_frame) return acceptsFramePair(model);
@@ -621,14 +723,15 @@ function ModelPicker({
         if (value === "Fast") return fastModels.has(model.id);
         return matchesModelFilter(model, value);
     }
-    const filterOptions =
-        category === "video"
-            ? ["All", ...Object.values(videoFilters)]
-            : imageModels
-              ? imageFilterOptions
-              : category === "audio"
-                ? audioFilters
-                : [];
+    const filterOptions = models[0]?.agent
+        ? agentFilters
+        : category === "video"
+          ? ["All", ...Object.values(videoFilters)]
+          : imageModels
+            ? imageFilterOptions
+            : category === "audio"
+              ? audioFilters
+              : [];
     const [questOnly, setQuestOnly] = useState(false);
     const eligibleModels = questOnly
         ? models.filter((model) => !model.paidOnly)
@@ -838,37 +941,57 @@ function ModelPicker({
                                     </fieldset>
                                 )}
                                 <div className="flex flex-col gap-1">
-                                    {visible.map((model) => (
-                                        <TabButton
-                                            key={model.id}
-                                            active={model.id === selectedModel}
-                                            size="sm"
-                                            variant="ghost"
-                                            aria-description={model.publisher}
-                                            className="play-model-option w-full justify-start pr-0 text-left"
-                                            onClick={() => {
-                                                onSelectModel(
-                                                    model,
-                                                    activeFilter !== "All" &&
-                                                        activeFilter !==
-                                                            "Fast" &&
-                                                        (imageModels ||
-                                                            category ===
-                                                                "video")
-                                                        ? activeFilter
-                                                        : undefined,
-                                                );
-                                                close();
-                                            }}
-                                        >
-                                            <MediaModelOption
-                                                model={model}
-                                                perDollar={estimatePerDollar(
-                                                    model,
-                                                    costByModel.get(model.id),
+                                    {visible.map((model, index) => (
+                                        <Fragment key={model.id}>
+                                            {isCommunityRun(model) &&
+                                                !(
+                                                    index > 0 &&
+                                                    isCommunityRun(
+                                                        visible[index - 1],
+                                                    )
+                                                ) && (
+                                                    <p className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs text-theme-text-muted before:h-px before:w-3 before:bg-theme-text-muted/30 after:h-px after:flex-1 after:bg-theme-text-muted/30">
+                                                        Community · run by their
+                                                        publishers
+                                                    </p>
                                                 )}
-                                            />
-                                        </TabButton>
+                                            <TabButton
+                                                active={
+                                                    model.id === selectedModel
+                                                }
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-description={
+                                                    model.publisher
+                                                }
+                                                className="play-model-option w-full justify-start pr-0 text-left"
+                                                onClick={() => {
+                                                    onSelectModel(
+                                                        model,
+                                                        activeFilter !==
+                                                            "All" &&
+                                                            activeFilter !==
+                                                                "Fast" &&
+                                                            (imageModels ||
+                                                                category ===
+                                                                    "video")
+                                                            ? activeFilter
+                                                            : undefined,
+                                                    );
+                                                    close();
+                                                }}
+                                            >
+                                                <MediaModelOption
+                                                    model={model}
+                                                    perDollar={estimatePerDollar(
+                                                        model,
+                                                        costByModel.get(
+                                                            model.id,
+                                                        ),
+                                                    )}
+                                                />
+                                            </TabButton>
+                                        </Fragment>
                                     ))}
                                 </div>
                             </ScrollArea>
@@ -1118,9 +1241,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         params.task === "gif" || (!params.task && params.tab === "gif");
     const task =
         TASKS.find((item) => item.id === (legacyGif ? "image" : params.task)) ??
-        TASKS.find((item) => item.workspace.category === params.tab) ??
+        TASKS.find(
+            (item) =>
+                item.workspace.category === params.tab ||
+                item.id === params.tab,
+        ) ??
         TASKS[0];
     const isDecide = task.id === "decide";
+    const isAgent = task.id === "agent";
     const activeCategory = task.workspace.category;
     const lastTask = useRef(new Map<Workspace, Task>());
     const taskDrafts = useRef(drafts);
@@ -1239,12 +1367,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     // Community models stay off the playground menu: this page pitches the
     // official catalog, and owner/model entries would double the list. Every
     // pick below goes through this so state never lands on a hidden model.
+    // Agents are the exception: they are all community models.
     const visibleModels = useMemo(
         () =>
             catalog.models
                 .filter(
                     (model) =>
-                        !model.community && model.health?.status !== "down",
+                        (!model.community || model.agent) &&
+                        model.health?.status !== "down",
                 )
                 .map(playgroundModel)
                 .filter((model): model is PlaygroundModel => model !== null)
@@ -1295,6 +1425,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         return visibleModels
             .filter((model) => tasks.some((item) => supportsTask(model, item)))
             .sort((a, b) => {
+                const community =
+                    Number(isCommunityRun(a)) - Number(isCommunityRun(b));
+                if (community) return community;
                 const aNew = isNewModel(a.addedDate);
                 const bNew = isNewModel(b.addedDate);
                 if (aNew !== bNew) return aNew ? -1 : 1;
@@ -1355,11 +1488,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             }
         }
         if (selectedModel || !stats) return;
-        const first = pickerModels.find(
+        const usable = pickerModels.filter(
             (model) =>
                 (!isLoggedIn || catalog.allowedModelIds.has(model.id)) &&
                 (!params.task || supportsTask(model, task)),
         );
+        const first =
+            usable.find((model) => model.id === DEFAULT_AGENT_ID) ?? usable[0];
         if (first) {
             setParams((previous) => ({
                 ...previous,
@@ -1392,9 +1527,20 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             : (currentModel.voices[0] ?? "");
 
     useEffect(() => {
-        lastInputs = { ...params, tab: activeCategory, voice: selectedVoice };
+        lastInputs =
+            isAgent && currentModel
+                ? { tab: activeCategory, task: task.id, model: currentModel.id }
+                : { ...params, tab: activeCategory, voice: selectedVoice };
         showInUrl(lastInputs);
-    }, [showInUrl, params, activeCategory, selectedVoice]);
+    }, [
+        showInUrl,
+        params,
+        activeCategory,
+        selectedVoice,
+        isAgent,
+        currentModel,
+        task.id,
+    ]);
 
     useEffect(() => {
         fetch(`${API_BASE_URL}/models/stats`, {
@@ -1486,17 +1632,30 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         currentModel?.category === "video" &&
         !currentModel.inputModalities.includes("text");
     const showPromptInput =
+        !isAgent &&
         !videoWithoutPrompt &&
         (formatInfo
             ? formatInfo.input_modalities.includes("text")
             : currentModel?.category !== "audio" ||
               (transcription?.prompt ??
                   currentModel.inputModalities.includes("text")));
-    const promptLabel = isDecide
-        ? "Context"
-        : isAudioTranscription
-          ? "Instructions"
-          : "Description";
+    const linkImages =
+        isAgent && !!currentModel && takesFileLinks(currentModel);
+    const agentChat = useAgentChat(
+        isAgent ? currentModel?.id : undefined,
+        async (file) => {
+            if (!session) throw new Error("Connect to attach images.");
+            return uploadReference(session.client, file, session.referenceUrls);
+        },
+        linkImages,
+    );
+    const promptLabel = isAgent
+        ? "Message"
+        : isDecide
+          ? "Context"
+          : isAudioTranscription
+            ? "Instructions"
+            : "Description";
     const selectedModelAllowed =
         !!currentModel &&
         isLoggedIn &&
@@ -1509,6 +1668,22 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                   ),
               )
             : [];
+    // An agent takes audio and video links like the Video tab's references.
+    const agentKinds =
+        isAgent && currentModel ? agentAttachments(currentModel) : [];
+    const queueMedia = isAgent
+        ? UPLOAD_MEDIA_ORDER.filter(
+              (media) => media !== "image" && agentKinds.includes(media),
+          )
+        : videoReferenceMedia;
+    const agentFiles = isAgent
+        ? [
+              ...(agentKinds.includes("image") ? referenceImages : []),
+              ...referenceQueue
+                  .filter(({ media }) => queueMedia.includes(media))
+                  .map(({ file }) => file),
+          ]
+        : [];
     const hasReferenceMedia = videoReferenceMedia.some(
         (media) => videoReferences[media].length > 0,
     );
@@ -1689,12 +1864,24 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             : { reference_audio: "YOUR_UPLOADED_AUDIO_URL" }
                         : {}),
               }
-            : decisionRequest;
-    const postEndpoint = isDecide
-        ? "/alpha/decisions"
-        : currentAudioEndpoint === "/audio/{text}"
-          ? "/v1/audio/speech"
-          : currentAudioEndpoint;
+            : isAgent && currentModel
+              ? {
+                    model: currentModel.id,
+                    input: agentExampleInput(
+                        agentChat.draft.trim(),
+                        agentFiles,
+                        linkImages,
+                    ),
+                    stream: true,
+                }
+              : decisionRequest;
+    const postEndpoint = isAgent
+        ? "/v1/responses"
+        : isDecide
+          ? "/alpha/decisions"
+          : currentAudioEndpoint === "/audio/{text}"
+            ? "/v1/audio/speech"
+            : currentAudioEndpoint;
     const routePrompt = videoWithoutPrompt ? "generate" : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
@@ -1841,6 +2028,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         setAudioFiles((files) =>
             audioFilesForModelSwitch(files, task.id, model.inputModalities),
         );
+        if (isAgent) setReferenceImages([]);
         setReferenceQueue([]);
     }
 
@@ -2038,22 +2226,25 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const editsImage =
         currentModel?.category === "image" &&
         (requiresImage || (acceptsImageParam && referenceImages.length > 0));
-    const generateLabel = isDecide
-        ? "Evaluate"
-        : currentModel?.category === "video"
-          ? "Generate video"
-          : currentModel?.category === "audio"
-            ? isAudioTranscription
-                ? "Transcribe audio"
-                : currentAudioEndpoint === "/v1/audio/voice-changer"
-                  ? "Change voice"
-                  : currentAudioEndpoint === "/v1/audio/voice-isolator"
-                    ? "Isolate speech"
-                    : currentAudioEndpoint === "/alpha/audio/stem-separation"
-                      ? "Separate stems"
-                      : "Generate audio"
-            : imageActionLabel(editsImage, format);
-    const GenerateIcon = task.workspace.icon;
+    const generateLabel = isAgent
+        ? "Send"
+        : isDecide
+          ? "Evaluate"
+          : currentModel?.category === "video"
+            ? "Generate video"
+            : currentModel?.category === "audio"
+              ? isAudioTranscription
+                  ? "Transcribe audio"
+                  : currentAudioEndpoint === "/v1/audio/voice-changer"
+                    ? "Change voice"
+                    : currentAudioEndpoint === "/v1/audio/voice-isolator"
+                      ? "Isolate speech"
+                      : currentAudioEndpoint === "/alpha/audio/stem-separation"
+                        ? "Separate stems"
+                        : "Generate audio"
+              : imageActionLabel(editsImage, format);
+    const GenerateIcon =
+        isAgent && agentChat.busy ? XIcon : task.workspace.icon;
     const busyLabel = isDecide
         ? "Evaluating…"
         : isAudioTranscription
@@ -2066,7 +2257,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const againLabel = generateLabel.startsWith("Generate ")
         ? "Generate again"
         : generateLabel;
-    const generateText = (
+    const generateText = isAgent ? (
+        <StableLabel
+            text={agentChat.busy ? "Stop" : "Send"}
+            options={["Send", "Stop"]}
+        />
+    ) : (
         <StableLabel
             text={
                 isGenerating ? busyLabel : result ? againLabel : generateLabel
@@ -2084,13 +2280,17 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
               (media) => videoReferences[media].length === 0,
           )
         : undefined;
-    const missingInput = videoWithoutPrompt
-        ? missingVideoReference && `Upload ${missingVideoReference} first`
-        : requiresMediaUpload && audioFiles.length === 0
-          ? `Upload ${mediaUploadLabel} first`
-          : !requiresMediaUpload && !routePrompt
+    const missingInput = isAgent
+        ? !agentChat.busy && !agentChat.draft.trim() && agentFiles.length === 0
             ? `Add ${promptLabel.toLowerCase()} first`
-            : undefined;
+            : undefined
+        : videoWithoutPrompt
+          ? missingVideoReference && `Upload ${missingVideoReference} first`
+          : requiresMediaUpload && audioFiles.length === 0
+            ? `Upload ${mediaUploadLabel} first`
+            : !requiresMediaUpload && !routePrompt
+              ? `Add ${promptLabel.toLowerCase()} first`
+              : undefined;
 
     /** Why the button cannot fire, or null when it can. Shown beside the button. */
     const blockedReason = recording
@@ -2146,7 +2346,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             });
         }
     }
-    const run = needsSignIn ? connect : generate;
+    function sendToAgent() {
+        if (agentChat.busy) return agentChat.stop();
+        agentChat.send(agentChat.draft.trim(), agentFiles);
+        setReferenceImages([]);
+        setReferenceQueue([]);
+    }
+    const run = needsSignIn ? connect : isAgent ? sendToAgent : generate;
     const modelStats = stats?.find((stat) => stat.model === currentModel?.id);
     const cost =
         formatRunCost(modelStats?.avg_cost_usd) ??
@@ -2160,7 +2366,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             maxBytes={maxBytes}
             onRecord={onRecord}
             onBusyChange={setRecordingVideo}
-            disabled={recordingAudio || isGenerating || mediaDisabled("video")}
+            disabled={
+                recordingAudio ||
+                isGenerating ||
+                mediaDisabled("video") ||
+                agentChat.busy
+            }
         />
     );
     const audioUploadProps = acceptsMediaUpload
@@ -2224,13 +2435,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         ) : null;
     const queuedTiles = referenceQueue.map(
         (item) =>
-            videoReferenceMedia.includes(item.media) && (
+            queueMedia.includes(item.media) && (
                 <UploadedFileTile
                     key={item.id}
                     drop={videoUploadProps(item.media)}
                     file={item.file}
                     modality={item.media}
                     disabled={
+                        agentChat.busy ||
                         (item.media === "audio" &&
                             (recording || isGenerating)) ||
                         (item.media === "video" && recordingVideo)
@@ -2246,12 +2458,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 />
             ),
     );
-    const videoPicker = videoReferenceMedia.includes("video")
+    const videoPicker = queueMedia.includes("video")
         ? videoUploadProps("video")
         : undefined;
     const mediaTiles = (
         <>
-            {videoReferenceMedia.map((media) => {
+            {queueMedia.map((media) => {
                 const props = videoUploadProps(media);
                 return media === "audio" ? (
                     <AudioInput
@@ -2262,7 +2474,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         disabled={
                             isGenerating ||
                             recordingVideo ||
-                            mediaDisabled(media)
+                            mediaDisabled(media) ||
+                            agentChat.busy
                         }
                     />
                 ) : (
@@ -2272,6 +2485,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         {...props}
                         disabled={
                             mediaDisabled(media) ||
+                            agentChat.busy ||
                             (media === "video" && recordingVideo)
                         }
                         label={capitalize(media)}
@@ -2413,15 +2627,70 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 isLoading={isLoading || !isHydrated}
                                 onSelectModel={selectModel}
                                 details={
-                                    currentModel?.description && (
-                                        <Text
-                                            as="div"
-                                            size="sm"
-                                            data-theme="neutral"
-                                            className="w-fit max-w-full rounded-lg bg-theme-bg-active px-2.5 py-0.5 leading-5! text-theme-text-strong"
-                                        >
-                                            {currentModel.description}
-                                        </Text>
+                                    currentModel && (
+                                        <>
+                                            {/* What the model does, then what
+                                            else it can do. Its price sits by
+                                            the button that spends it. */}
+                                            {currentModel.description && (
+                                                <Text
+                                                    as="div"
+                                                    size="sm"
+                                                    data-theme="neutral"
+                                                    className="w-fit max-w-full rounded-lg bg-theme-bg-active px-2.5 py-0.5 leading-5! text-theme-text-strong"
+                                                >
+                                                    {currentModel.description}
+                                                </Text>
+                                            )}
+                                            <div className="flex flex-wrap items-start gap-2 empty:hidden">
+                                                {modelAbilities(
+                                                    currentModel,
+                                                ).some(
+                                                    (ability) =>
+                                                        !ability.shownByInputs,
+                                                ) && (
+                                                    <ul
+                                                        aria-label="Abilities"
+                                                        className="contents list-none"
+                                                    >
+                                                        {modelAbilities(
+                                                            currentModel,
+                                                        )
+                                                            .filter(
+                                                                (ability) =>
+                                                                    !ability.shownByInputs,
+                                                            )
+                                                            .map(
+                                                                ({
+                                                                    label,
+                                                                    Icon,
+                                                                }) => (
+                                                                    <li
+                                                                        key={
+                                                                            label
+                                                                        }
+                                                                        className="flex"
+                                                                    >
+                                                                        <Chip
+                                                                            size="md"
+                                                                            data-theme="neutral"
+                                                                            className="gap-1"
+                                                                        >
+                                                                            <Icon
+                                                                                aria-hidden="true"
+                                                                                className="size-3.5 text-intent-info-text"
+                                                                            />
+                                                                            {
+                                                                                label
+                                                                            }
+                                                                        </Chip>
+                                                                    </li>
+                                                                ),
+                                                            )}
+                                                    </ul>
+                                                )}
+                                            </div>
+                                        </>
                                     )
                                 }
                             />
@@ -2434,6 +2703,65 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 aria-label="Model input"
                                 className="flex min-w-0 flex-col gap-3"
                             >
+                                {isAgent && currentModel && (
+                                    <AgentChat
+                                        key={currentModel.id}
+                                        agentTitle={currentModel.title}
+                                        turns={agentChat.turns}
+                                        draft={agentChat.draft}
+                                        onDraftChange={agentChat.setDraft}
+                                        onSubmit={() => {
+                                            if (
+                                                !blockedReason &&
+                                                !agentChat.busy
+                                            )
+                                                run();
+                                        }}
+                                        onRetry={agentChat.retry}
+                                        renderMedia={(url) => (
+                                            <AgentMedia url={url} />
+                                        )}
+                                        attachments={
+                                            agentKinds.length > 0 && (
+                                                <div className="flex flex-col gap-2">
+                                                    <div className="flex flex-wrap items-start gap-3">
+                                                        {agentKinds.includes(
+                                                            "image",
+                                                        ) && (
+                                                            <FileUpload
+                                                                value={
+                                                                    referenceImages
+                                                                }
+                                                                onChange={
+                                                                    setReferenceImages
+                                                                }
+                                                                maxFiles={
+                                                                    maxReferenceImages
+                                                                }
+                                                                disabled={
+                                                                    agentChat.busy
+                                                                }
+                                                                {...uploadProps(
+                                                                    ["image"],
+                                                                    `Use up to ${maxReferenceImages} images.`,
+                                                                )}
+                                                                label="Image"
+                                                            />
+                                                        )}
+                                                        {queuedTiles}
+                                                        {mediaTiles}
+                                                    </div>
+                                                    {(referenceImages.length >
+                                                        0 ||
+                                                        referenceQueue.length >
+                                                            0) && (
+                                                        <UploadPrivacyNote />
+                                                    )}
+                                                </div>
+                                            )
+                                        }
+                                    />
+                                )}
                                 {showPromptInput && (
                                     <FieldStack
                                         label={isDecide ? "Context" : undefined}
@@ -2942,6 +3270,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 generateText
                             )}
                         </Button>
+                        {isAgent &&
+                            currentModel &&
+                            agentChat.turns.length > 0 && (
+                                <NewChatButton
+                                    agentTitle={currentModel.title}
+                                    disabled={agentChat.busy}
+                                    onClear={agentChat.clear}
+                                />
+                            )}
                         <Text
                             id={statusId}
                             size="xs"
@@ -2955,6 +3292,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         {currentModel && !blockedReason && (
                             <Text as="div" size="sm" data-theme="neutral">
                                 <RunStatBadge
+                                    agentName={
+                                        isAgent ? currentModel.title : undefined
+                                    }
                                     cost={cost}
                                     time={time}
                                     paidOnly={currentModel.paidOnly}
@@ -2963,6 +3303,31 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             </Text>
                         )}
                     </div>
+                    {/* Said once per conversation: gone after the first message. */}
+                    {isAgent &&
+                        currentModel &&
+                        isCommunityRun(currentModel) &&
+                        agentChat.turns.length === 0 && (
+                            <Text
+                                size="xs"
+                                tone="muted"
+                                data-theme="neutral"
+                                className="-mt-2 flex items-start gap-2"
+                            >
+                                <WarningIcon
+                                    aria-hidden="true"
+                                    className="mt-0.5 size-3.5 shrink-0 text-intent-warning-text"
+                                />
+                                <span>
+                                    Made by a community member, not
+                                    Pollinations. Avoid sensitive data.{" "}
+                                    <InlineLink href="/privacy" tone="quiet">
+                                        Privacy Policy
+                                    </InlineLink>
+                                </span>
+                            </Text>
+                        )}
+
                     <RunAnnouncement
                         busyLabel={isGenerating ? busyLabel : null}
                         hasResult={!!result && !error}

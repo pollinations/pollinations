@@ -1,4 +1,4 @@
-import { Chip } from "@pollinations/ui";
+import { Chip, ShieldCheckIcon } from "@pollinations/ui";
 import { ModelBrandIcon } from "@pollinations/ui/gen";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { isNewModel } from "../../../../shared/model-recency";
@@ -18,6 +18,11 @@ export function MediaModelOption({
         paidOnly: boolean;
         publisher?: string;
         addedDate?: number;
+        category?: string;
+        community?: boolean;
+        agent?: boolean;
+        verified?: boolean;
+        brandIconUrl?: string;
     };
 }) {
     return (
@@ -28,6 +33,21 @@ export function MediaModelOption({
             />
             <span className="flex min-w-0 flex-1 items-baseline gap-[0.6em]">
                 <span className="truncate">{model.title}</span>
+                {model.verified && (
+                    <Chip
+                        size="sm"
+                        data-theme="accent"
+                        className="play-model-chip relative pl-6!"
+                        title="Published and run by Pollinations"
+                    >
+                        {/* Out of flow: the badge then shares its text's baseline, like New. */}
+                        <ShieldCheckIcon
+                            aria-hidden="true"
+                            className="absolute top-1/2 left-2 size-3 -translate-y-1/2"
+                        />
+                        Verified
+                    </Chip>
+                )}
                 {isNewModel(model.addedDate) && (
                     <Chip intent="info" size="sm" className="play-model-chip">
                         New

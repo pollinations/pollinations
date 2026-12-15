@@ -60,3 +60,15 @@ export function resolveVisualSeed(input: string, automatic: number): number {
     const value = input.trim() ? Number(input) : NaN;
     return Number.isNaN(value) ? automatic : value;
 }
+
+type VisualKind = "image" | "video";
+type VisualSeeds = Record<VisualKind, number>;
+
+/** A completed generation must not change the other media type's retry seed. */
+export function rotateVisualSeed(
+    current: VisualSeeds,
+    category: VisualKind,
+    next: number,
+): VisualSeeds {
+    return { ...current, [category]: next };
+}

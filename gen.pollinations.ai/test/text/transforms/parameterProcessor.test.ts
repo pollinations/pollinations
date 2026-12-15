@@ -326,7 +326,7 @@ describe("processParameters", () => {
     it.each([
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-4.7",
-        "anthropic/claude-opus-4.7:openrouter:vertex-global",
+        "anthropic/claude-opus-4.7:aws",
         "anthropic/claude-opus-5",
         "anthropic/claude-fable-5",
         "anthropic/claude-fable-5:openrouter:vertex-global",
@@ -374,8 +374,10 @@ describe("processParameters", () => {
 
     it.each([
         "anthropic/claude-haiku-4.5",
+        "anthropic/claude-haiku-4.5:aws",
         "anthropic/claude-sonnet-4.6",
         "anthropic/claude-opus-4.6",
+        "anthropic/claude-opus-4.6:aws",
     ])("keeps the existing temperature preference for %s", async (model) => {
         const transform = findModelByName(model)?.transform;
         if (!transform) throw new Error("expected catalog transform");

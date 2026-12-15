@@ -10,7 +10,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -19,6 +19,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:seedance2:ops");
 const logError = debug("pollinations:seedance2:error");
@@ -40,7 +41,7 @@ interface SeedanceV2Input {
 export async function callSeedanceV2API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const modelName = safeParams.model;
     const definition = IMAGE_SERVICES[modelName] as ModelDefinition;
     const resolution = (safeParams.resolution ??
@@ -121,20 +122,13 @@ export async function callSeedanceV2API(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: `Failed to download ${definition.title} output video`,
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
-    logOps(
-        `${definition.title} video downloaded:`,
-        (buffer.length / 1024 / 1024).toFixed(2),
-        "MB",
-    );
 
     // Bill on the actual output length Replicate reports; fall back to the
     // requested duration if the metric is missing.
     const billedDuration = actualDurationSeconds ?? duration;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: modelName,

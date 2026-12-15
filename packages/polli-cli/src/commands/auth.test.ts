@@ -249,6 +249,8 @@ describe("auth status", () => {
         const printed = stdout.mock.calls
             .map((call) => String(call[0]))
             .join("");
+        expect(printed).toContain("environment: production");
+        expect(printed).toContain("host: gen.pollinations.ai");
         expect(printed).toContain("balance: $2.50");
         expect(printed).toContain("key_budget: $4.47");
         expect(printed).not.toContain("pollen");

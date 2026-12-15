@@ -285,9 +285,9 @@ export function resolveModel(
         } else if (c.req.method === "POST") {
             const contentType = c.req.header("content-type") || "";
             if (contentType.includes("multipart/form-data")) {
-                let formData: FormData | undefined;
+                let formData = c.var.formData;
                 try {
-                    formData = await c.req.formData();
+                    formData ??= await c.req.formData();
                 } catch {
                     // Form parsing failed, use default
                 }

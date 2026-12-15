@@ -5,6 +5,7 @@
   </picture>
   
   <p><strong>Open-source AI for people who make things.</strong></p>
+  <p>Pollinations.ai is an open-source AI platform: one OpenAI-compatible API for image, text, video, audio, 3D, realtime and embedding models, plus a playground, SDK, CLI and MCP server. Pay as you go.</p>
 
 [![Stars](https://img.shields.io/github/stars/pollinations/pollinations?style=for-the-badge&logo=github)](https://github.com/pollinations/pollinations/stargazers)
 [![License](https://img.shields.io/github/license/pollinations/pollinations?style=for-the-badge)](LICENSE)
@@ -21,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Asuragen](https://asuragen.netlify.app) | **Asuragen — AI Studio** gives you a black-and-white workspace for chatting with AI models and generating images side by side or one at a time. Made with Pollinations ai. | [@red444ytchess-jpg](https://github.com/red444ytchess-jpg) |
 | [✍️ Stretch — stretchtext for any web page](https://github.com/agapovpavel387-code/stretchtext-web) | Stretchtext for any web page: click a sentence and a Pollinations model grows it in place, click again to go deeper, click the minus chip to collapse. Readers pay with their own Pollen. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 | [🖼️ Design Darbaar](https://izanastfu.github.io/design-darbaar) | Design Darbaar creates AI menu covers, restaurant posters, logos and social creatives with Pollinations image models. Sign in with Pollinations and generate on your own Pollen balance. | [@IzanaStfu](https://github.com/IzanaStfu) |
 | [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
@@ -30,7 +32,6 @@
 | [🖼️ epoch-lens](https://github.com/nicohoshi/epoch-lens) | An Agent Skills skill that locks one camera on a scene and chains image edits across eras (1920 to 2126), vector-verifies the framing, and builds an offline curtain-slider comparison page. | [@nicohoshi](https://github.com/nicohoshi) |
 | [🖼️ pollinations-comic](https://github.com/yoshikuro0625-ship-it/pollinations-comic-skill) | One sentence in, a finished 4-panel comic strip out. A text model writes the script and an image model draws the panels via the polli CLI. About $0.01 per strip. | [@kycodeclaude](https://github.com/kycodeclaude) |
 | [🎮 Hide in Plain Sight](https://benjaminkincses.github.io/hide-in-plain-sight) | Hide a secret word in an ordinary picture, then read it back with a fresh model call. Type a word, a Pollinations model draws a scene spelling it, and Reveal asks a new model what it finds. | [@benjaminkincses](https://github.com/benjaminkincses) |
-| [🎮 Pocket Arcade](https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site) | Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game. | [@MrBRolz](https://github.com/MrBRolz) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->
@@ -39,16 +40,20 @@
 
 <!-- Updated daily by .github/workflows/repo-update-readme.yml from the news index. -->
 <!-- news:start -->
-- <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **A home for media** <sub>Dec 13</sub><br>A media library and dashboard page were added for working with generated media.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **More Playground controls**](https://pollinations.ai/play) <sub>Dec 13</sub><br>The Playground gained more generation controls.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Realtime SDK support**](https://www.npmjs.com/package/@pollinations/sdk) <sub>Dec 13</sub><br>SDK realtime support was added alongside the broader platform update.
-- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Gemini Live routes**](https://gen.pollinations.ai/docs) <sub>Dec 13</sub><br>Gemini Live routes were added to the API.
-- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Transcription routes added**](https://gen.pollinations.ai/docs) <sub>Dec 13</sub><br>The API gained transcription routes for audio input.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Cloudflare Clef 2**](https://enter.pollinations.ai/models) <sub>Dec 13</sub><br>Use the paid-only Clef 2 decision model to score typed questions against text, structured JSON, or images and get probabilities for each option. It accepts text and image input with a 65,536-token context.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Crumb joins Polli**](https://www.npmjs.com/package/@pollinations/cli) <sub>Dec 13</sub><br>Connect Crumb 1.7.1+ with `polli harness crumb on`. The adapter leaves Crumb's model packs alone; Crumb selects models with `/model`.
-- <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Security report Quest** <sub>Dec 13</sub><br>Send security reports through GitHub private vulnerability reporting. A confirmed and fixed report can earn Quest credit once its severity-rated advisory is published and you accept reporter credit: $2 for low, $10 for medium, or $25 for high or critical.
-- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Identify text notices**](https://gen.pollinations.ai/docs) <sub>Dec 13</sub><br>Text-route 402 and 403 notices returned as chat replies now include `X-Pollinations-Notice`, so apps can tell them from model answers. JSON, audio, and notice-disabled paths still return plain HTTP errors without that header.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **GPT-6.3 Astra added**](https://enter.pollinations.ai/models?q=openai/gpt-6.3-astra) <sub>Dec 11</sub><br>Use `openai/gpt-6.3-astra` with text, up to 10 reference images, tool calls, and reasoning. It has a 1,050,000-token context window and requires paid credit; Quest-only wallets cannot use it.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Safety checks get a small fee**](https://gen.pollinations.ai/docs/tag/safety) <sub>Dec 18</sub><br>Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.
+  
+  - `privacy`, `secrets`: hide personal data, keys and passwords, **$0.10 per million characters**
+  - `sexual`, `violence`: block sexual, violent or hateful prompts, **$0.15 per million characters**
+  - `shield`: blocks jailbreaks and prompt injection, **$0.15 per million characters**
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Video shapes from the catalog**](https://pollinations.ai/play) <sub>Dec 14</sub><br>Play offers each model's published video shapes, including a square option for Kling 3.0 Pro and four choices for HappyWan. Models whose source media determines the shape hide the picker.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Clearer video reference controls**](https://pollinations.ai/play) <sub>Dec 14</sub><br>Play uses model rules to disable video inputs that conflict with start or end frames. Gen also checks guidance-image limits separately from frame controls before generation.
+- [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Audio inputs in model metadata**](https://enter.pollinations.ai/models) <sub>Dec 14</sub><br>Model endpoints can describe reference-clip counts and lengths, required image or video inputs, and supported transcription options. Play reads the published values for verified models; unverified Voice Changer and Music v2 length previews remain local.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Antigravity joins Polli MCP**](https://www.npmjs.com/package/@pollinations/cli) <sub>Dec 14</sub><br>Use `polli mcp install antigravity --all` to add Pollinations MCP servers to Antigravity. The CLI can also detect and remove installed servers.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Discover Agent Skills**](https://gen.pollinations.ai/docs/tag/mcp-servers) <sub>Dec 14</sub><br>The MCP `listSkills` tool returns the published Agent Skills index with descriptions, artifact URLs and SHA-256 digests. It lists the files without downloading them.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Edit local images with SDK**](https://www.npmjs.com/package/@pollinations/sdk) <sub>Dec 14</sub><br>Pass local `File` or `Blob` images to `imageEdit()`, including lists mixed with image URLs. The SDK sends local images as multipart form data; URL-only edits still use JSON.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Diarized transcription in SDK**](https://www.npmjs.com/package/@pollinations/sdk) <sub>Dec 14</sub><br>SDK transcription calls now accept `responseFormat: "diarized_json"` and an optional `speakersExpected` hint. An exported response type covers speaker-labeled segments and their times.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Choose SDK speech format**](https://www.npmjs.com/package/@pollinations/sdk) <sub>Dec 14</sub><br>Set `responseFormat` in `audioSpeech()` to request MP3, Opus, AAC, FLAC, WAV or PCM. Available formats and defaults depend on the model.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Optional silent CLI video**](https://www.npmjs.com/package/@pollinations/cli) <sub>Dec 14</sub><br>Use `polli gen video --no-audio` to request video without a soundtrack on models that support disabling audio. Omit the flag to keep the model's default.
 <!-- news:end -->
 
 [More news on enter.pollinations.ai →](https://enter.pollinations.ai/news)

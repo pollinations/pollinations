@@ -5,6 +5,11 @@ import {
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
+export const SandflowEffort = z.enum(["low", "high", "max"]).optional().meta({
+    description:
+        "Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration.",
+});
+
 const VALID_3D_MODELS = [
     ...Object.keys(MODEL3D_SERVICES),
     ...Object.values(MODEL3D_SERVICES).flatMap((service) => service.aliases),
@@ -23,6 +28,7 @@ export const Generate3dRequestQueryParamsSchema = z.object({
             description:
                 "Model to use. See /3d/models for the full list and per-model input requirements.",
         }),
+    effort: SandflowEffort,
     resolution: z.enum(["low", "medium", "high"]).optional().meta({
         description:
             "Output detail for `microsoft/trellis-2`. Defaults to `low`.",
@@ -86,6 +92,7 @@ export const Generate3dRequestBodySchema = z
                 description:
                     "Reference image URL or array of URLs for image-to-3D generation, optionally guided by the path prompt on supported models. A string is treated as one complete URL.",
             }),
+        effort: SandflowEffort,
         resolution: z
             .enum(["low", "medium", "high"])
             .optional()

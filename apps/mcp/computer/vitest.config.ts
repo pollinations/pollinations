@@ -15,7 +15,12 @@ const mediaScript = buildSync({
     bundle: true,
     write: false,
     format: "esm",
+    alias: { stream: "node:stream" },
     external: ["cloudflare:workers", "node:*"],
+    // Busboy loads Node streams with require() in the ESM test worker.
+    banner: {
+        js: 'import { createRequire } from "node:module"; const require = createRequire("/");',
+    },
     tsconfig: path.join(
         __dirname,
         "../../../media.pollinations.ai/tsconfig.json",

@@ -43,6 +43,10 @@ export function decisionForm(model: string, params: PlaySearch) {
         question = { type, instructions: instructions.trim() };
     else if (new Set(options).size !== options.length || options.length < 2)
         error = "Enter at least two distinct options.";
+    else if (type === "score" && options.length > 10)
+        error = "Enter at most 10 scale levels.";
+    else if (type === "choice" && options.length > 255)
+        error = "Enter at most 255 choices.";
     else if (type === "choice")
         question = {
             type,

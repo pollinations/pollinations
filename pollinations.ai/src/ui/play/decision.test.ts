@@ -56,4 +56,39 @@ describe("Decide form", () => {
         }
         expect(decisionForm(model, { question: " " }).error).toBeTruthy();
     });
+    it("accepts the API limits and rejects larger scales and choice lists", () => {
+        const levels = (count: number) =>
+            Array.from({ length: count }, (_, i) => `Level ${i + 1}`).join(
+                "\n",
+            );
+        const choices = (count: number) =>
+            Array.from({ length: count }, (_, i) => `Choice ${i + 1}`).join(
+                "\n",
+            );
+
+        expect(
+            decisionForm(model, { questionType: "score", levels: levels(10) })
+                .question,
+        ).toMatchObject({ type: "score" });
+        expect(
+            decisionForm(model, {
+                questionType: "choice",
+                choices: choices(255),
+            }).question,
+        ).toMatchObject({ type: "choice" });
+
+        const score = decisionForm(model, {
+            questionType: "score",
+            levels: levels(11),
+        });
+        expect(score.question).toBeUndefined();
+        expect(score.error).toBe("Enter at most 10 scale levels.");
+
+        const choice = decisionForm(model, {
+            questionType: "choice",
+            choices: choices(256),
+        });
+        expect(choice.question).toBeUndefined();
+        expect(choice.error).toBe("Enter at most 255 choices.");
+    });
 });

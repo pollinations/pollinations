@@ -1420,6 +1420,7 @@ export class Pollinations {
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
+            reference_video: options.referenceVideo,
         });
     }
 

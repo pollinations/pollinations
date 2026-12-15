@@ -1139,6 +1139,8 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.5),
                 promptCachedTokens: perMillion(0.1),
+                // Explicit 5-minute cache writes cost 1.25x input (1-hour: 2x).
+                promptCacheWriteTokens: perMillion(0.625),
                 completionTextTokens: perMillion(2.2),
             },
         },

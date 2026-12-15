@@ -2182,6 +2182,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $0.40 per
             // million input and $1.60 per million output tokens.
             promptTextTokens: perMillion(0.4),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(1.6),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2208,6 +2210,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $2.00 per
             // million input and $5.50 per million output tokens.
             promptTextTokens: perMillion(2),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(5.5),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2234,6 +2238,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $3.60 per
             // million input and $12.00 per million output tokens.
             promptTextTokens: perMillion(3.6),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(12),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2260,6 +2266,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $5.50 per
             // million input and $20.00 per million output tokens.
             promptTextTokens: perMillion(5.5),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(20),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2284,8 +2292,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             // InferencePort /v1/models list price (2026-10-02): $0.75 per
-            // million input and output tokens, no cache discount.
+            // million input and output tokens.
             promptTextTokens: perMillion(0.75),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(0.75),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2310,8 +2320,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             // InferencePort /v1/models list price (2026-10-02): $0.75 per
-            // million input and output tokens, no cache discount.
+            // million input and output tokens.
             promptTextTokens: perMillion(0.75),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(0.75),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },

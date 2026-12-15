@@ -77,7 +77,7 @@ export const AGENT_FIELD_DESCRIPTIONS = {
     mcp_servers:
         "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
     pricing:
-        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
+        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Cached, cache-write and image input tokens without their own rate bill at `promptTextTokens`. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
 };
 
 export const ModelInfoSchema = z.object({

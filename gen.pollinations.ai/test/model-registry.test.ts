@@ -669,7 +669,7 @@ it("treats a model as free only when no rate or billing rule can charge", () => 
     ).toBe(false);
 });
 
-it("bills split-out cached and image tokens at the text input rate unless the sheet rates them", () => {
+it("bills split-out cached, cache-write and image tokens at the text input rate unless the sheet rates them", () => {
     const base = getRegistryModelDefinition("openai/gpt-5-nano");
     const textRate = 2e-6;
     const bill = (cost: typeof base.cost) =>
@@ -679,6 +679,7 @@ it("bills split-out cached and image tokens at the text input rate unless the sh
             usage: {
                 promptTextTokens: 100,
                 promptCachedTokens: 200,
+                promptCacheWriteTokens: 400,
                 promptImageTokens: 300,
                 promptAudioTokens: 50,
             },
@@ -686,10 +687,12 @@ it("bills split-out cached and image tokens at the text input rate unless the sh
 
     const unrated = bill({ promptTextTokens: textRate });
     expect(unrated.promptCachedTokens).toBeCloseTo(200 * textRate, 15);
+    expect(unrated.promptCacheWriteTokens).toBeCloseTo(400 * textRate, 15);
     expect(unrated.promptImageTokens).toBeCloseTo(300 * textRate, 15);
     // The tracked event records the rate each line was billed at.
     expect(priceToEventParams({ promptTextTokens: textRate })).toMatchObject({
         tokenPricePromptCached: textRate,
+        tokenPricePromptCacheWrite: textRate,
         tokenPricePromptImage: textRate,
     });
     // Other media still need their own rate.
@@ -698,8 +701,10 @@ it("bills split-out cached and image tokens at the text input rate unless the sh
     const rated = bill({
         promptTextTokens: textRate,
         promptCachedTokens: 0,
+        promptCacheWriteTokens: 3e-6,
         promptImageTokens: 5e-6,
     });
     expect(rated.promptCachedTokens).toBe(0);
+    expect(rated.promptCacheWriteTokens).toBeCloseTo(400 * 3e-6, 15);
     expect(rated.promptImageTokens).toBeCloseTo(300 * 5e-6, 15);
 });

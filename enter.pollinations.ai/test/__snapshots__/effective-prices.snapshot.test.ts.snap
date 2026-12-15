@@ -2618,40 +2618,48 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "inferenceport-ai/ipai-3-flash": {
     "cost": {
       "completionTextTokens": 0.0000016,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.0000004,
     },
     "price": {
       "completionTextTokens": 0.0000016,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.0000004,
     },
   },
   "inferenceport-ai/ipai-3-max": {
     "cost": {
       "completionTextTokens": 0.000012,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.0000036,
     },
     "price": {
       "completionTextTokens": 0.000012,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.0000036,
     },
   },
   "inferenceport-ai/ipai-3-pro": {
     "cost": {
       "completionTextTokens": 0.0000055,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.000002,
     },
     "price": {
       "completionTextTokens": 0.0000055,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.000002,
     },
   },
   "inferenceport-ai/ipai-3-ultra": {
     "cost": {
       "completionTextTokens": 0.00002,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.0000055,
     },
     "price": {
       "completionTextTokens": 0.00002,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.0000055,
     },
   },
@@ -2666,20 +2674,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "inferenceport-ai/lightning-text-v2": {
     "cost": {
       "completionTextTokens": 0.00000075,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.00000075,
     },
     "price": {
       "completionTextTokens": 0.00000075,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.00000075,
     },
   },
   "inferenceport-ai/lightning-text-v2.1": {
     "cost": {
       "completionTextTokens": 0.00000075,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.00000075,
     },
     "price": {
       "completionTextTokens": 0.00000075,
+      "promptCachedTokens": 0,
       "promptTextTokens": 0.00000075,
     },
   },
@@ -3745,11 +3757,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "nvidia/nemotron-3-ultra:deepinfra": {
     "cost": {
       "completionTextTokens": 0.0000022,
+      "promptCacheWriteTokens": 0.000000625,
       "promptCachedTokens": 0.0000001,
       "promptTextTokens": 0.0000005,
     },
     "price": {
       "completionTextTokens": 0.00000165,
+      "promptCacheWriteTokens": 0.00000046875,
       "promptCachedTokens": 0.000000075,
       "promptTextTokens": 0.000000375,
     },

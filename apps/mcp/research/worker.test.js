@@ -2137,3 +2137,12 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("DataCite DOI lookup rejects an absent record instead of returning null metadata", async () => {
+    const { dataciteTools } = await import("./tools/datacite.js");
+    const run = dataciteTools.find(([name]) => name === "datacite_doi")[3];
+    await assert.rejects(
+        run({ doi: "10.5281/zenodo.1234567" }, async () => ({ data: null })),
+        /Invalid DataCite DOI response/,
+    );
+});

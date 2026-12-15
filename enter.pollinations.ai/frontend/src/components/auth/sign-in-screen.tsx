@@ -2,7 +2,6 @@ import { Button, OutageNotice, XIcon } from "@pollinations/ui";
 import { GitHubSignInButton, GoogleSignInButton } from "@pollinations/ui/auth";
 import type { ReactNode } from "react";
 import { authClient } from "../../auth.ts";
-import { config } from "../../config.ts";
 import { useSocialSignIn } from "../../hooks/use-social-sign-in.ts";
 import { isOutageStatus, useOutageRetry } from "../../lib/outage.ts";
 import { AuthFlowScreen } from "./auth-flow-screen.tsx";
@@ -49,7 +48,7 @@ export function SignInScreen({
             onClose={onCancel}
             actions={
                 <>
-                    {!googleOnly && !config.isolatedStaging && (
+                    {!googleOnly && (
                         <GitHubSignInButton
                             className="w-full"
                             onClick={() => void signIn("github")}

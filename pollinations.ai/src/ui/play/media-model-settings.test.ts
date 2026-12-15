@@ -3,6 +3,7 @@ import {
     type MediaModelMetadata,
     mediaModelSettings,
     resolveVisualSeed,
+    rotateVisualSeed,
 } from "./media-model-settings";
 
 const empty: MediaModelMetadata = {
@@ -140,6 +141,23 @@ describe("catalog-only media settings", () => {
 });
 
 describe("Playground visual seed", () => {
+    it.each([
+        ["image", "video"],
+        ["video", "image"],
+    ] as const)(
+        "keeps a failed %s seed when %s succeeds",
+        (failed, successful) => {
+            const seeds = { image: 101, video: 202 };
+            const failedRequest = resolveVisualSeed("", seeds[failed]);
+            const updated = rotateVisualSeed(seeds, successful, 303);
+
+            expect(resolveVisualSeed("", updated[failed])).toBe(failedRequest);
+            expect(resolveVisualSeed("", updated[successful])).toBe(303);
+            expect(resolveVisualSeed("0", updated[failed])).toBe(0);
+            expect(seeds).toEqual({ image: 101, video: 202 });
+        },
+    );
+
     it.each(["0", "0.0"])("keeps the explicit zero seed %s", (input) => {
         expect(resolveVisualSeed(input, 2934)).toBe(0);
     });

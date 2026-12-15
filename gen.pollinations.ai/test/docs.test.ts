@@ -477,10 +477,19 @@ describe("docs routes", () => {
         };
         const model3dBodySchema =
             model3dRequestBody.content["application/json"].schema;
-        expect(Object.keys(model3dBodySchema.properties)).toHaveLength(4);
+        expect(Object.keys(model3dBodySchema.properties)).toHaveLength(5);
         expect(Object.keys(model3dBodySchema.properties)).toEqual(
-            expect.arrayContaining(["model", "image", "resolution", "seed"]),
+            expect.arrayContaining([
+                "model",
+                "image",
+                "resolution",
+                "seed",
+                "effort",
+            ]),
         );
+        expect(model3dBodySchema.properties.effort).toMatchObject({
+            enum: ["low", "high", "max"],
+        });
         expect(model3dBodySchema.properties.safe).toBeUndefined();
         expect(
             (model3dBodySchema.properties.resolution as { default?: string })
@@ -849,7 +858,7 @@ describe("docs routes", () => {
         expect(html).toContain(".scalar-app .markdown table");
         expect(html).toContain("overflow-x: auto");
         expect(html).toContain(
-            'property="og:title" content="Docs | pollinations.ai"',
+            'property="og:title" content="AI API Docs for Images, Text, Video and Audio | pollinations.ai"',
         );
         expect(html).toContain(
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',
@@ -883,7 +892,7 @@ describe("docs routes", () => {
 
         expect(response.status).toBe(200);
         expect(html).toContain(
-            "<title>Pollinations Pay – Pollinations API Docs</title>",
+            "<title>Let Users Pay for AI in Your App – Pollinations API Docs</title>",
         );
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/pollinations-pay" />',

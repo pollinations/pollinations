@@ -23,7 +23,7 @@ and update the legal register with the operational change.
 | Environment | Gateway (Cloudflare Worker) | Generation |
 |-------------|----------------------------|------------|
 | **Production** | `enter.pollinations.ai` | `gen.pollinations.ai` Worker |
-| **Staging** | `staging.enter.pollinations.ai` | `staging.gen.pollinations.ai` Worker |
+| **Isolated staging** | `enter.pollinations.dev` | `gen.pollinations.dev` Worker |
 
 The former `enter-services` / `enter-services-staging` EC2 boxes
 (`text-pollinations.service`, `image-pollinations.service`) are decommissioned;
@@ -40,26 +40,17 @@ production`, dispatched from the `production` branch) — never
 `wrangler deploy --env production` from a local machine. See AGENTS.md
 "Cloudflare Production Deployment Safety".
 
-Staging deploys through the `Deploy / Cloudflare staging` workflow
-(`workflow_dispatch`: pick the branch and the `service`). It runs
-`migrate:staging` first, then `deploy:staging`. Tick `push_secrets` to also
-push `secrets/staging.vars.json` to the Workers; a new or changed value needs
-Secret Mutation Safety approval (`AGENTS.md`) before it is merged. The same
-npm scripts also work locally per service:
-
-```bash
-cd enter.pollinations.ai
-npm run deploy:staging   # staging only
-```
-
-Check what a Worker has with `wrangler secret list --env staging`. Details:
-[token-rotation.md](token-rotation.md).
+From the repository root, run `npm run deploy:isolated-staging` for a dry run of Enter and Gen.
+Verify the generated configs target the isolated account (`0f99c648…`) and the intended .dev domains.
+Add `-- --publish` to deploy when requested. Include `--generation` on both runs to keep generation enabled.
+Without that flag a Gen deploy disables generation and MCP calls. Publishing Enter, Gen or Media applies pending migrations once to isolated D1. No secrets are synchronized.
+The manual GitHub workflow **Deploy / Isolated staging** runs the same script on a trusted branch with generation enabled.
+The original Wrangler staging configs supply build inputs and target the account containing production. Never deploy them directly.
 
 ## Testing on Staging
 
-- Test token: `ENTER_API_TOKEN_STAGING` in `enter.pollinations.ai/.testingtokens`. If auth fails, run `npm run check-tokens` in `enter.pollinations.ai` before blaming the deploy; tokens expire without the file changing.
-- Agents are called by `owner/name` model id on staging, same as production.
-- Check the staging workflow’s migration step, `wrangler secret list --env staging` and the dispatch namespace list. Do not expand Wrangler OAuth scopes to inspect D1.
+- Run `npm run check:isolated-staging -- --generation --mcp` from the repository root. Omit `--generation` if disabled.
+- Use CLI 0.1.116 or newer in a separate shell. Set `export POLLINATIONS_ENV=isolated-staging` and verify both .dev hosts with `polli auth status` before signing in.
 
 ---
 
@@ -70,7 +61,6 @@ The `wrangler.toml` contains environment configs:
 | Environment | Route | Service URLs |
 |-------------|-------|--------------|
 | `production` | `enter.pollinations.ai` | `gen.pollinations.ai` |
-| `staging` | `staging.enter.pollinations.ai` | `staging.gen.pollinations.ai` |
 | `local` | `localhost:3000` | Local dev |
 
 ---
@@ -106,6 +96,5 @@ current source before relying on them.
 # Notes
 
 - **Production** deploys on push to `production` branch
-- **Staging** deploys via the `Deploy / Cloudflare staging` workflow (manual dispatch), or per service with `npm run deploy:staging`
 - Always test on staging before merging to production
 - `enter.pollinations.ai` handles auth/billing; generation requests are served by the `gen.pollinations.ai` Worker

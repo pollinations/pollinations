@@ -55,10 +55,16 @@ async function uploadFalReference(
             errorLabel: "fal could not prepare the reference upload",
         },
     );
-    const { upload_url, file_url } = (await upload.json()) as {
-        upload_url: string;
-        file_url: string;
-    };
+    const prepped = (await upload.json()) as {
+        upload_url?: string;
+        file_url?: string;
+    } | null;
+    if (!prepped?.upload_url || !prepped.file_url) {
+        throw UpstreamError.fromProvider(502, {
+            message: "fal could not prepare the reference upload",
+        });
+    }
+    const { upload_url, file_url } = prepped;
     await fetchUpstream(upload_url, {
         method: "PUT",
         headers: { "Content-Type": mimeType },
@@ -112,7 +118,7 @@ export async function callIdeogramVectorAPI(
             errorLabel: "Ideogram SVG generation failed",
         },
     );
-    const { images } = (await response.json()) as {
+    const { images } = ((await response.json()) ?? {}) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = images?.[0];

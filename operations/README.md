@@ -36,9 +36,10 @@ status and refusal counts together help interpret the alert.
 Memory kills of the Gen and Enter production Workers come from Cloudflare's
 Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
 Read). The first kill in 30 minutes opens an orange alert, red at three
-within 10 minutes. An account refused at the paid request limit while five
-of its wallet holds are over 15 minutes old opens a lockout alert, red at
-three accounts. Release the `infra_watch_request_limit` endpoint before
+within 10 minutes. An account refused at the paid request limit in the last 30
+minutes that now has five wallet holds 10 to 20 minutes old (holds stop
+counting at 20 minutes; the refusal and the holds can belong to different
+requests) opens a lockout alert, red at three accounts. Release the `infra_watch_request_limit` endpoint before
 the monitoring Worker. Both cards retain peak impact and a timeline of
 changes after recovery. Infra Watch rechecks unresolved holds even when
 refusals leave the 30-minute window. Three consecutive failed reads open
@@ -46,6 +47,22 @@ an alert for the affected check. During a shared Tinybird outage, the
 analytics card covers lockout checks. If only the lockout endpoint stays
 down, its warning opens as soon as analytics recovers. A failed read
 cannot clear an existing incident.
+
+### Signup domain releases
+
+After approving a release, set `release:<domain>` to exactly `released` in
+production Enter’s `SETUP_HOLDS` KV namespace. Any marker exempts new signups.
+Only this exact value lets Infra Watch clear existing restrictions. It waits
+two minutes and for pending sweeps, then checks 500 signups per minute. After
+three consecutive failures on a page it pings maintainers and keeps retrying.
+
+If the card asks for review, check the marker first. If the original burst
+start is missing, existing accounts stay restricted. Leave the approved marker
+in place and send the incident link to a maintainer. Check the original
+signup events in Tinybird against the incident and privately identify affected
+accounts. Use a separately reviewed repair scoped to verified account IDs,
+checking the domain and any manual restrictions first. Never guess a start
+time or run a domain-wide update from a personal Wrangler session.
 
 ### Rate-limit refusals
 

@@ -156,6 +156,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
         ["POST", "/api/referral?ref=image", "/api/referral"],
+        ["POST", "/api/analytics/website-page-view", "/api/analytics/"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {
@@ -310,6 +311,18 @@ describe("Device Authorization Flow", () => {
         const later = await poll();
         expect(await later.json()).toMatchObject({ error: "invalid_grant" });
         expect(writeDataPoint).toHaveBeenCalledTimes(1);
+    });
+
+    test("the token endpoints refuse an oversized body before parsing it", async () => {
+        for (const path of ["/api/device/token", "/api/oauth/token"]) {
+            const response = await SELF.fetch(`${BASE}${path}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: `{"device_code":"${"x".repeat(9 * 1024 * 1024)}"}`,
+            });
+            expect(response.status).toBe(413);
+            await response.body?.cancel();
+        }
     });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {

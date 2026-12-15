@@ -239,6 +239,51 @@ describe("sites deploy", () => {
         setOutputMode("human");
     });
 
+    it("stops before uploading if an asset changes after the manifest is sent", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-deploy-changing-"));
+        const file = join(dir, "index.html");
+        const uploadUrl = "https://asset-upload.example.invalid";
+        try {
+            writeFileSync(file, "<h1>old</h1>");
+
+            setKeyOverride("sk_test");
+            const stderr = vi
+                .spyOn(process.stderr, "write")
+                .mockImplementation(() => true);
+            const fetch = vi.fn(async (url: string, init: RequestInit) => {
+                if (url.endsWith("/account/sites/demo/upload")) {
+                    const { manifest } = JSON.parse(String(init.body));
+                    // A rebuild replaced the asset with different bytes of the
+                    // same size while the manifest request was in flight.
+                    writeFileSync(file, "<h1>new</h1>");
+                    return Response.json({
+                        uploadUrl,
+                        jwt: "upload-token",
+                        buckets: [[manifest["/index.html"].hash]],
+                    });
+                }
+                if (url === uploadUrl) return Response.json({ success: true });
+                return Response.json({
+                    name: "demo",
+                    url: "https://demo.example.invalid",
+                });
+            });
+            vi.stubGlobal("fetch", fetch);
+
+            await expect(
+                sitesCommand.parseAsync(["deploy", dir, "--name", "demo"], {
+                    from: "user",
+                }),
+            ).rejects.toMatchObject({ code: 1 });
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(stderr.mock.calls.flat().join("")).toContain(
+                "Site file changed during deployment: /index.html",
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it("uploads WebVTT captions with their registered media type", async () => {
         const dir = mkdtempSync(join(tmpdir(), "polli-deploy-captions-"));
         const uploadUrl = "https://asset-upload.example.invalid";

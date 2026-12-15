@@ -84,5 +84,5 @@ curl 'https://gen.pollinations.ai/image/a%20red%20fox?model=black-forest-labs/fl
 curl https://gen.pollinations.ai/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
-  -d '{"model": "openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash", "messages": [{"role": "user", "content": "Say hello."}]}'
+  -d '{"model": "openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash-1017", "messages": [{"role": "user", "content": "Say hello."}]}'
 ```

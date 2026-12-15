@@ -98,8 +98,9 @@ export async function callVercelSeedance25FlashAPI(
                 "Vercel Seedance returned no valid billable video token count",
         });
     }
+    const bytes = result.video.uint8Array;
     return {
-        buffer: Buffer.from(result.video.uint8Array),
+        buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
         mimeType: result.video.mediaType,
         durationSeconds: duration,
         trackingData: {

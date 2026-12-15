@@ -104,14 +104,6 @@ export const CHAT_PARAMETERS = {
     bedrockClaudeNoSampling: [...CHAT, ...TOOLS, "reasoning_effort", "stop"],
     // Fable 5.1 and Opus 5.5 reject forced tool choice.
     bedrockClaudeNoForcedTools: [...CHAT, "reasoning_effort", "tools", "stop"],
-    openRouterHaiku: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "stop",
-    ],
     openRouterOpus: [
         ...TOOL_CHAT,
         ...OPENROUTER_REASONING,

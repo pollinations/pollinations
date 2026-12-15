@@ -2682,6 +2682,25 @@ test.for([
     },
 );
 
+test("POST /api/webhooks/stripe refuses an oversized body before reading it all", async () => {
+    // Streamed without Content-Length, so only counting the bytes stops it.
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (sent++ < 9) controller.enqueue(chunk);
+            else controller.close();
+        },
+    });
+    const response = await SELF.fetch(stripeWebhookUrl, {
+        method: "POST",
+        headers: { "stripe-signature": "t=1,v1=0" },
+        body,
+    });
+    expect(response.status).toBe(413);
+    expect(await response.text()).toContain("8 MiB");
+});
+
 test("POST /api/webhooks/stripe accepts wrong-mode events without writes", async ({
     sessionToken,
 }) => {

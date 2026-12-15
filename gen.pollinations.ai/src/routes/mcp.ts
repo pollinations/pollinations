@@ -1,4 +1,3 @@
-import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import {
     isPrepaidKey,
@@ -7,7 +6,6 @@ import {
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
-import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -29,6 +27,7 @@ import {
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
     type McpServerDefinition,
+    mcpUserId,
 } from "@shared/registry/mcp.ts";
 import {
     priceToEventParams,
@@ -47,13 +46,18 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
+import {
+    releaseFunds,
+    settleAfterDisconnect,
+    takeKeyReservation,
+    type WalletHold,
+} from "../utils/wallet-hold.ts";
 
 function requestForMcp(
     request: Request,
     server: McpServerDefinition,
     user: AuthUser,
-    agentRun: AgentRunClaims | undefined,
+    mcpUser: string,
 ): Request {
     const headers = new Headers(request.headers);
     // Gen accepts the key as a Bearer token, X-API-Key or ?key=. Servers that
@@ -68,12 +72,7 @@ function requestForMcp(
     headers.delete(MCP_USER_ID_HEADER);
     headers.delete(MCP_USER_GITHUB_HEADER);
     if (server.userScoped) {
-        // Each agent gets its own state on the account, apart from the
-        // account owner's.
-        headers.set(
-            MCP_USER_ID_HEADER,
-            agentRun ? `${user.id}:agent:${agentRun.agentModelId}` : user.id,
-        );
+        headers.set(MCP_USER_ID_HEADER, mcpUser);
         if (user.githubId && user.githubUsername) {
             headers.set(
                 MCP_USER_GITHUB_HEADER,
@@ -149,9 +148,7 @@ async function settleUsage(
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // Tool cost is known only after execution. Reconcile the final
-            // receipt directly instead of inventing a maximum-cost preflight.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: takeKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -240,7 +237,6 @@ const perItemToolCosts: Partial<
 // receipt's adjustment ID or trust a tool registered on a different server.
 const meteredTools: Partial<Record<string, ReadonlySet<string>>> = {
     composio: COMPOSIO_ROUTER_TOOLS,
-    computer: new Set(["bash", "javascript"]),
     ffmpeg: new Set(["runFfmpeg", "probeMedia"]),
     visuals: new Set(["renderChart", "renderDiagram", "renderTable"]),
 };
@@ -303,7 +299,7 @@ export const mcpRoutes = new Hono<Env>()
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
-    .all("/mcp/:serverId", async (c) => {
+    .all("/mcp/:serverId", settleAfterDisconnect, async (c) => {
         const user = c.var.auth.requireUser();
         // Prepaid keys share one holding account, which every MCP server
         // would act on for all buyers alike.
@@ -353,9 +349,10 @@ export const mcpRoutes = new Hono<Env>()
                 await requireAccountFunds(c, 0);
             }
         }
-        // A tool call reserves its fixed price (cost × multiplier) up front;
-        // a cost known only from the receipt needs a positive paid balance.
-        // Free servers and tools, initialization and discovery need nothing.
+        // A tool call reserves its fixed price (cost × multiplier) up front,
+        // from the wallet and the key's budget; a cost known only from the
+        // receipt reserves an unsized hold. Free servers and tools,
+        // initialization and discovery need nothing.
         let hold: WalletHold | undefined;
         if (
             server.billing === "usage_receipt" &&
@@ -377,44 +374,51 @@ export const mcpRoutes = new Hono<Env>()
         const binding = c.env[server.binding] as Fetcher;
 
         const startedAt = new Date();
-        const releaseHold = async () => {
-            if (hold)
-                await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
-        };
-        const response = await binding
-            .fetch(requestForMcp(c.req.raw, server, user, c.var.auth.agentRun))
-            .catch(async (error) => {
-                await releaseHold();
-                throw error;
-            });
-        if (server.billing === "usage_receipt") {
-            // A receipt Gen can't bill is the server's bug: fail the call
-            // loudly and charge nothing, so the server gets fixed.
-            let usage: McpUsageReceipt | undefined;
-            let cost = 0;
-            try {
-                usage = parseMcpUsageHeaders(response.headers);
-                if (usage) cost = usageCost(server, usage);
-            } catch {
-                await releaseHold();
-                c.var.log.error("Invalid MCP usage receipt for {server}", {
-                    server: server.id,
-                });
-                throw new HTTPException(502, {
-                    message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
-                });
-            }
-            if (usage) {
+        // Whatever the receipt didn't charge goes back, however the call ends.
+        try {
+            const mcpUser = mcpUserId(
+                user.id,
+                c.var.auth.apiKey,
+                c.var.auth.agentRun?.agentModelId,
+            );
+            const response = await binding.fetch(
+                requestForMcp(c.req.raw, server, user, mcpUser),
+            );
+            if (server.billing === "usage_receipt") {
+                // A receipt Gen can't bill is the server's bug: fail the call
+                // loudly and charge nothing, so the server gets fixed.
+                let usage: McpUsageReceipt | undefined;
+                let cost = 0;
                 try {
-                    await settleUsage(c, server, usage, cost, startedAt, hold);
+                    usage = parseMcpUsageHeaders(response.headers);
+                    if (usage) cost = usageCost(server, usage);
                 } catch {
-                    c.var.log.error("MCP billing failed for {server}", {
+                    c.var.log.error("Invalid MCP usage receipt for {server}", {
                         server: server.id,
                     });
+                    throw new HTTPException(502, {
+                        message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
+                    });
+                }
+                if (usage) {
+                    try {
+                        await settleUsage(
+                            c,
+                            server,
+                            usage,
+                            cost,
+                            startedAt,
+                            hold,
+                        );
+                    } catch {
+                        c.var.log.error("MCP billing failed for {server}", {
+                            server: server.id,
+                        });
+                    }
                 }
             }
+            return responseForCaller(response);
+        } finally {
+            await releaseFunds(c, hold);
         }
-        // Whatever the receipt didn't charge goes back.
-        await releaseHold();
-        return responseForCaller(response);
     });

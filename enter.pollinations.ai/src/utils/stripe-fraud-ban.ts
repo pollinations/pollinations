@@ -1,10 +1,11 @@
 import type Stripe from "stripe";
 import {
-    collectStripeFraudScores,
+    collectStripePayments,
     FRAUD_BAN_EXCLUDED_USER_ID,
     FRAUD_BAN_THRESHOLD,
     FraudCheckError,
     type FraudUser,
+    scoreStripePayments,
 } from "./stripe-fraud-score.ts";
 
 type FraudQuery = { sql: string; params: string[] };
@@ -18,7 +19,48 @@ type QueryRunner = (
     body: FraudQuery | { batch: FraudQuery[] },
 ) => Promise<{ results?: unknown[] }[]>;
 
-/** All-history hourly check. Callers must explicitly enable writes. */
+async function loadFraudUsers(
+    query: QueryRunner,
+    ids: Set<string>,
+    customers: Set<string>,
+) {
+    const users = new Map<string, FraudReportUser>();
+    // D1 permits 100 parameters per statement. Keep each lookup on one index.
+    for (const [column, keys] of [
+        ["id", [...ids]],
+        ["stripe_customer_id", [...customers]],
+    ] as const) {
+        for (let i = 0; i < keys.length; i += 100) {
+            const params = keys.slice(i, i + 100);
+            const [page] = await query({
+                sql: `SELECT id, stripe_customer_id, name, banned, ban_expires FROM user WHERE ${column} IN (${params.map(() => "?").join(",")})`,
+                params,
+            });
+            if (!Array.isArray(page?.results))
+                throw new FraudCheckError("Invalid D1 user page");
+            for (const user of page.results as FraudReportUser[]) {
+                if (
+                    typeof user?.id !== "string" ||
+                    (user.stripe_customer_id !== null &&
+                        typeof user.stripe_customer_id !== "string")
+                )
+                    throw new FraudCheckError("Invalid D1 user identity");
+                const existing = users.get(user.id);
+                if (
+                    existing &&
+                    existing.stripe_customer_id !== user.stripe_customer_id
+                )
+                    throw new FraudCheckError("Inconsistent D1 user identity");
+                users.set(user.id, user);
+            }
+        }
+    }
+    if (!users.size && (ids.size || customers.size))
+        throw new FraudCheckError("No matching D1 users; refusing to continue");
+    return [...users.values()];
+}
+
+/** Callers must explicitly enable writes. */
 export async function runFraudBanCheck(
     stripe: Stripe,
     query: QueryRunner,
@@ -30,35 +72,15 @@ export async function runFraudBanCheck(
     const account = await stripe.accounts.retrieveCurrent();
     if (account.id !== "acct_1SrY3q7rcjS3l7tr")
         throw new FraudCheckError("Unexpected Stripe account");
-    const users: FraudReportUser[] = [];
-    let cursor = "";
-    for (;;) {
-        const [page] = await query({
-            sql: "SELECT id, stripe_customer_id, name, banned, ban_expires FROM user WHERE id > ? ORDER BY id LIMIT 5000",
-            params: [cursor],
-        });
-        if (!Array.isArray(page?.results))
-            throw new FraudCheckError("Invalid D1 user page");
-        const rows = page.results as FraudReportUser[];
-        if (
-            rows.some(
-                (user) =>
-                    typeof user.id !== "string" ||
-                    (user.stripe_customer_id !== null &&
-                        typeof user.stripe_customer_id !== "string"),
-            )
-        )
-            throw new FraudCheckError("Invalid D1 user identity");
-        users.push(...rows);
-        if (rows.length < 5000) break;
-        const next = rows.at(-1)?.id;
-        if (!next || next <= cursor)
-            throw new FraudCheckError("Invalid D1 pagination");
-        cursor = next;
+    const payments = await collectStripePayments(stripe);
+    const ids = new Set<string>();
+    const customers = new Set<string>();
+    for (const { customerId, metadataIds } of payments) {
+        if (customerId) customers.add(customerId);
+        for (const id of metadataIds) ids.add(id);
     }
-    if (!users.length)
-        throw new FraudCheckError("No D1 users; refusing to continue");
-    const result = await collectStripeFraudScores(stripe, users);
+    const users = await loadFraudUsers(query, ids, customers);
+    const result = scoreStripePayments(payments, users);
     const excluded = new Set([FRAUD_BAN_EXCLUDED_USER_ID, ...excludedUserIds]);
     // Radar's own risk prediction can reach the threshold on volume alone, so a
     // ban additionally requires a dispute, a fraud report or a fraud warning.
@@ -68,6 +90,8 @@ export async function runFraudBanCheck(
             (result.scores.get(user.id) ?? 0) >= FRAUD_BAN_THRESHOLD &&
             result.confirmed.has(user.id),
     );
+    // Preserve the previous report order across lookup batches.
+    candidates.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     // Public Actions logs contain aggregate counts only.
     console.log(
         JSON.stringify({
@@ -85,7 +109,7 @@ export async function runFraudBanCheck(
             for (const customer of result.customers.get(user.id) ?? []) {
                 await expireOpenStripeCheckoutSessions(stripe, customer, () => {
                     console.error(
-                        "Checkout expiry failed; the next hourly run will retry.",
+                        "Checkout expiry failed; the next run will retry.",
                     );
                 });
             }

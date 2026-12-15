@@ -2254,6 +2254,22 @@ describe("Pollinations sites", () => {
         expect(list?.[0]).toBe("https://example.test/account/sites");
         expect(remove?.[1]).toMatchObject({ method: "DELETE" });
     });
+
+    it.each([null, [], "text", 42])(
+        "rejects a non-object deploy site body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+
+            await expect(
+                newClient().deploySite("my-app", [
+                    { file: "index.html", data: "<h1>Hi</h1>" },
+                ]),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
 });
 
 describe("SDK delete response cleanup", () => {

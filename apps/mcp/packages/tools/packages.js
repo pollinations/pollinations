@@ -107,8 +107,14 @@ export async function lookup({ ecosystem, name, version }) {
     }
     if (ecosystem === "packagist") {
         const [vendor, pkg] = name.split("/");
+        // Development versions such as `dev-main` or `2.x-dev` are published in
+        // Packagist's companion `~dev.json` feed, not the tagged p2 feed.
+        const isDevVersion =
+            typeof version === "string" &&
+            (/^dev-/i.test(version) || /-dev$/i.test(version));
+        const feed = isDevVersion ? "~dev.json" : ".json";
         const data = await fetchJson(
-            `https://packagist.org/p2/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}.json`,
+            `https://packagist.org/p2/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}${feed}`,
         );
         // p2 lists are minified: only the first entry is complete, each later one
         // lists the fields that changed and "__unset" removes a field, as in
@@ -177,7 +183,7 @@ export async function lookup({ ecosystem, name, version }) {
             ecosystem,
             name: data.name,
             fullName: data.full_name,
-            version: data.versions?.stable,
+            version: selected.version,
             revision: data.revision,
             description: data.desc,
             license: data.license,
@@ -228,7 +234,7 @@ export async function lookup({ ecosystem, name, version }) {
             homepage: pubspec.homepage ?? null,
             repository: pubspec.repository ?? null,
             environment: pubspec.environment ?? null,
-            dependencies: pubspec.dependencies ?? {},
+            dependencies: selected.dependencies ?? {},
             isDiscontinued: Boolean(data.isDiscontinued),
             registryUrl: `https://pub.dev/packages/${encoded}/versions/${encodeURIComponent(target.version)}`,
         };
@@ -273,7 +279,7 @@ export async function lookup({ ecosystem, name, version }) {
             depends: data.Depends,
             imports: data.Imports,
             publishedAt: data["Date/Publication"],
-            registryUrl: `https://cran.r-project.org/package=${encoded}`,
+            registryUrl: `https://cran.r-pkg.org/package=${encoded}`,
         };
     }
     if (ecosystem === "hex") {
@@ -346,7 +352,7 @@ export async function lookup({ ecosystem, name, version }) {
         throw new Error(
             version
                 ? "Crate version not found"
-                : "No non-yanked stable release; request an exact version",
+            : "No non-yanked stable release; request an exact version",
         );
     return {
         ecosystem,
@@ -396,13 +402,14 @@ export const packageTools = [
         "Read npm download counts for a package per day over a period: last-day, last-week, last-month, last-year, or a custom YYYY-MM-DD:YYYY-MM-DD range (npm caps ranges at 18 months). npm packages only.",
         {
             name: z.string().trim().min(1).max(214),
-            range: z
+            version: z
                 .string()
                 .trim()
-                .regex(
-                    /^(last-(day|week|month|year)|\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})$/,
-                )
-                .default("last-week"),
+                .min(1)
+                .max(100)
+                .regex(/^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/)
+                .optional()
+                .describe("Exact version, or an npm dist-tag"),
         },
         async ({ name, range }) => {
             if (

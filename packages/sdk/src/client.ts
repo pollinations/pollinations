@@ -1350,9 +1350,8 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                const result = (await response.json()) as
-                    | ResponsesResult
-                    | null;
+                const result =
+                    (await response.json()) as ResponsesResult | null;
                 if (
                     !result ||
                     result.object !== "response" ||

@@ -192,6 +192,14 @@ it("keeps JSON for callers that do not ask for markdown", async () => {
     expect(Array.isArray(await response.json())).toBe(true);
 });
 
+it("keeps JSON for callers that prefer it over markdown", async () => {
+    const response = await fetchWorker("/models", {
+        headers: { Accept: "application/json, text/markdown;q=0.5" },
+    });
+
+    expect(response.headers.get("content-type")).toContain("application/json");
+});
+
 it("applies markdown to the per-modality lists too", async () => {
     const response = await fetchWorker("/image/models", {
         headers: { Accept: "text/markdown" },

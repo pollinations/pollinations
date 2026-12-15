@@ -356,7 +356,12 @@ const modelsListHandler = (
             // gets one line per model instead; anything else keeps the JSON.
             // Both bodies depend on Accept, so caches must key on it.
             c.header("Vary", "Accept", { append: true });
-            if (acceptsMarkdown(c.req.header("accept") ?? "")) {
+            if (
+                acceptsMarkdown(
+                    c.req.header("accept") ?? "",
+                    "application/json",
+                )
+            ) {
                 // The list also depends on the key and the model-filter
                 // headers, and Cloudflare ignores Vary, so nothing may store it.
                 c.header("Cache-Control", "no-store");

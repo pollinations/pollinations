@@ -21,7 +21,7 @@ function previewLinks(source: string) {
         source
             .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
             .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter)
-            // Generated images use the team gate. Uploads stay closed.
+            // Enter checks the session for private images. Uploads stay closed.
             .replaceAll("https://media.pollinations.ai", STAGING_WORKERS.media)
     );
 }
@@ -66,16 +66,11 @@ export default defineConfig({
         react(),
         tailwindcss(),
         !process.env.VITEST &&
-            (process.env.ISOLATED_STAGING
+            (process.env.VITE_ISOLATED_STAGING === "1"
                 ? {
                       name: "isolated-staging",
                       renderChunk: previewLinks,
-                      transformIndexHtml(html) {
-                          return previewLinks(html).replace(
-                              "<body>",
-                              '<body><aside style="position:fixed;bottom:0;left:0;z-index:9999;background:#191919;color:white;font:14px system-ui;padding:6px 12px">Staging · Generation incurs real provider costs <form method="post" action="/auth/logout" style="display:inline;margin-left:10px"><button style="text-decoration:underline" type="submit">Sign out of staging</button></form></aside>',
-                          );
-                      },
+                      transformIndexHtml: previewLinks,
                   }
                 : cloudflare()),
     ],

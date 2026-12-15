@@ -2,7 +2,6 @@ import { ArrowRightIcon, Button, RefreshIcon } from "@pollinations/ui";
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { STAGING_GATE } from "../../../src/staging-client.ts";
 import { authClient } from "../auth.ts";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
@@ -24,10 +23,7 @@ export const Route = createFileRoute("/app/sign-in")({
 // its signed callback host. Each app still checks its own role requirement.
 function AppSignIn() {
     const { client_id, redirect_uri } = Route.useSearch();
-    const staging = client_id === STAGING_GATE.clientId;
-    const title = staging
-        ? "Sign in to Pollinations Staging"
-        : "Sign in to Pollinations";
+    const title = "Sign in to Pollinations";
     const { data: session, isPending } = authClient.useSession();
     // Signed-out background checks can set isPending again.
     const [sessionChecked, setSessionChecked] = useState(!isPending);
@@ -135,7 +131,7 @@ function AppSignIn() {
     if (user && session.session.googleVerified) {
         return (
             <AuthFlowScreen
-                title={staging ? "Continue to Staging" : "Continue"}
+                title="Continue"
                 description={`Signed in as ${user.email}. Continue to ${redirectHost}?`}
                 accountHref="/account"
                 error={

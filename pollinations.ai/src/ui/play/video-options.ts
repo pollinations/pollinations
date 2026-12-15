@@ -1,6 +1,44 @@
+import type { ModelInfo } from "@pollinations/sdk";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 
-const videoDefaultRatios = ["", "16:9", "9:16"];
+export function videoReferenceOptions(
+    model?: Pick<
+        ModelInfo,
+        | "max_reference_images"
+        | "max_reference_videos"
+        | "max_reference_audios"
+        | "frame_conflicts"
+    >,
+) {
+    const limits = {
+        image: model?.max_reference_images,
+        video: model?.max_reference_videos,
+        audio: model?.max_reference_audios,
+    };
+    return {
+        limits,
+        conflictsWithFrames: (media: keyof typeof limits) =>
+            model?.frame_conflicts === "all" ||
+            (model?.frame_conflicts === "images" && media === "image"),
+    };
+}
+
+/** When the source or model sets the length, omit duration from the request. */
+export function videoDurationMode(
+    id: string,
+    hasVideo: boolean,
+    ratio?: string,
+) {
+    const rule = mediaInputs(id)?.duration;
+    if (rule === "input") return "input";
+    if (
+        rule === "auto-with-video" &&
+        hasVideo &&
+        (!ratio || ratio === "adaptive")
+    )
+        return "auto";
+}
 
 export function videoOptions(
     id: string,
@@ -8,13 +46,9 @@ export function videoOptions(
     aspectRatios?: readonly string[],
 ) {
     const rules = playgroundModelOverride(id);
-    // Auto omits the parameter. Source-controlled and fixed ratios need no choice.
-    const ratios =
-        aspectRatios === undefined
-            ? (rules?.ratios ?? videoDefaultRatios)
-            : aspectRatios.length > 1
-              ? ["", ...aspectRatios]
-              : aspectRatios;
+    const choices = aspectRatios ?? [];
+    // Source-controlled and fixed ratios need no choice.
+    const ratios = choices.length > 1 ? ["", ...choices] : choices;
     const preferred = rules?.defaultRatio;
     const soundToggle = rules?.soundToggleDefault;
     return {
@@ -29,6 +63,5 @@ export function videoOptions(
               ? "on"
               : "optional",
         defaultSound: soundToggle ?? true,
-        exclusiveReferences: rules?.exclusiveReferences ?? false,
     } as const;
 }

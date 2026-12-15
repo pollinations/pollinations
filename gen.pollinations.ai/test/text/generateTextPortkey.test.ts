@@ -1056,7 +1056,9 @@ describe("generateTextPortkey", () => {
             await generateTextPortkey(
                 [{ role: "user", content: "hello" }],
                 {
-                    model: "gpt-5.6-luna",
+                    // A model outside the catalog has no transform that could
+                    // drop `stop`, so the adapter's own guard still applies.
+                    model: "community-responses-model",
                     stop: ["END"],
                     modelConfig: azureModelConfig,
                 },
@@ -1075,7 +1077,7 @@ describe("generateTextPortkey", () => {
     });
 
     it.each(["openai/gpt-5.6-luna", "gpt-5.6-luna"])(
-        "strips sampling before routing %s through Responses",
+        "strips sampling and stop before routing %s through Responses",
         async (model) => {
             const portkeyFetcher = vi.fn();
             const fetchSpy = vi
@@ -1094,6 +1096,7 @@ describe("generateTextPortkey", () => {
                         "top_p",
                         "seed",
                         "repetition_penalty",
+                        "stop",
                         "max_tokens",
                         "max_completion_tokens",
                     ]) {
@@ -1127,6 +1130,7 @@ describe("generateTextPortkey", () => {
                     seed: 42,
                     repetition_penalty: 1.1,
                     max_tokens: 128,
+                    stop: ["END"],
                     modelConfig: azureModelConfig,
                 },
                 portkeyFetcher,

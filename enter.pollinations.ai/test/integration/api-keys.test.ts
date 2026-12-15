@@ -231,6 +231,23 @@ describe("API Key Management", () => {
                 },
             );
             expect(zero.status).toBe(200);
+
+            const cleared = await SELF.fetch(
+                `http://localhost:3000/api/account/keys/${created.id}`,
+                {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ pollenBudget: null }),
+                },
+            );
+            expect(cleared.status).toBe(200);
+            await expect(cleared.json()).resolves.toMatchObject({
+                pollenBalance: 0,
+            });
+            const storedAfterClear = await db.query.apikey.findFirst({
+                where: (apikey, { eq }) => eq(apikey.id, created.id),
+            });
+            expect(storedAfterClear?.pollenBalance).toBe(0);
         });
 
         test("should create publishable key metadata in one step", async ({

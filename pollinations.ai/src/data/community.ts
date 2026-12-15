@@ -83,7 +83,7 @@ const loadMonth = cachePublic(async (month: string) => {
  * Merged PRs over the six latest written months, people and bots alike.
  * Accounts merge by id, oldest month first, so the newest login and avatar win.
  */
-async function loadContributors(): Promise<Contributor[]> {
+export async function loadContributors(): Promise<Contributor[]> {
     const now = new Date();
     // From last month back; two spare months cover a month not written yet.
     const months = Array.from({ length: CONTRIBUTOR_MONTHS + 2 }, (_, i) =>
@@ -91,10 +91,21 @@ async function loadContributors(): Promise<Contributor[]> {
             .toISOString()
             .slice(0, 7),
     );
-    const found = (await Promise.all(months.map((month) => loadMonth(month))))
-        .filter((month) => month !== null)
-        .slice(0, CONTRIBUTOR_MONTHS)
-        .reverse();
+    const results = await Promise.allSettled(
+        months.map((month) => loadMonth(month)),
+    );
+    const found: { contributors: Contributor[] }[] = [];
+    for (const result of results) {
+        if (result.status === "rejected") {
+            // Once six months are found, older months cannot change the
+            // ranking, so an error loading them is not a failure.
+            if (found.length >= CONTRIBUTOR_MONTHS) break;
+            throw result.reason;
+        }
+        if (result.value !== null) found.push(result.value);
+        if (found.length === CONTRIBUTOR_MONTHS) break;
+    }
+    found.reverse();
     const people = new Map<number, Contributor>();
     for (const month of found) {
         for (const person of month.contributors) {
@@ -199,7 +210,7 @@ const loadQuestLeaderboard = cachePublic(async () => {
 });
 
 export function useQuestLeaderboard() {
-    return useAsync<QuestLeaderboardData | null>(loadQuestLeaderboard, null);
+    return useAsync(loadQuestLeaderboard, null);
 }
 
 /**

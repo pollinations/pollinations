@@ -1,4 +1,5 @@
 import { InlineLink, Section } from "@pollinations/ui";
+import { genDocsUrl } from "../../config.ts";
 import { Changelog, Updates } from "./news-banner.tsx";
 import { newsDaily, useNewsIndex } from "./news-index.ts";
 
@@ -7,7 +8,7 @@ const CHANGELOG_LINKS = (
         <InlineLink href="/models" size="sm">
             Browse models
         </InlineLink>
-        <InlineLink href="https://gen.pollinations.ai/docs" size="sm">
+        <InlineLink href={genDocsUrl()} size="sm">
             API docs
         </InlineLink>
     </div>

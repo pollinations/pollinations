@@ -22,6 +22,7 @@ import {
     useRef,
     useState,
 } from "react";
+import { genDocsUrl } from "../../config.ts";
 import { CopyDocs } from "../copy-docs.tsx";
 import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
 import { McpServerList } from "./mcp-server-list.tsx";
@@ -78,7 +79,12 @@ const MODEL_SECTION_ORDER: SectionType[] = [
 /** Catalog pages: /models, and /agents showing agents or MCP servers. */
 export type CatalogKind = "models" | "agent" | "mcp";
 
-const AGENT_QUERY_FILTER_KEYS = ["publisher", "id", "capability"] as const;
+const AGENT_QUERY_FILTER_KEYS = [
+    "publisher",
+    "id",
+    "capability",
+    "success",
+] as const;
 const QUERY_FILTER_KEYS_BY_KIND: Record<
     CatalogKind,
     readonly ModelQueryFilterKey[]
@@ -605,7 +611,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         Avoid sensitive data.
                     </strong>{" "}
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <InlineLink href="https://gen.pollinations.ai/docs#tag/safety">
+                        <InlineLink href={genDocsUrl("/tag/safety")}>
                             Privacy filter
                         </InlineLink>
                         <span aria-hidden="true">·</span>

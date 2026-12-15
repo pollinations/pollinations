@@ -10,7 +10,7 @@ Search for an answer or browse the topics below.
 
 Pollinations is a platform for building AI apps. With one account and one key, your app can generate text, images, video, audio and 3D from many models, and use sandboxes, site hosting and file storage.
 
-For example, a story app can write a chapter with a text model, illustrate it with an image model and read it aloud with a speech model, all with the same key. You build and host your app. Pollinations provides the models, the sign-in for your users and the billing. Start with the [quick start](https://gen.pollinations.ai/docs#tag/quick-start).
+For example, a story app can write a chapter with a text model, illustrate it with an image model and read it aloud with a speech model, all with the same key. You build and host your app. Pollinations provides the models, the sign-in for your users and the billing. Start with the [quick start](https://gen.pollinations.ai/docs/tag/quick-start).
 
 ### Is it an app builder or a coding tool? {#is-it-an-app-builder-or-a-coding-tool #is-pollinations-a-coding-tool-or-app-builder}
 
@@ -64,7 +64,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** usually per token. Each model shows its rate.
 
-**Start:** to chat, open [Chat](https://openwebui.pollinations.app) or pick a text model in the [model catalog](https://enter.pollinations.ai/models). Chat runs in Open WebUI and signs in with your Pollinations account. To build, read the [text docs](https://gen.pollinations.ai/docs#tag/text).
+**Start:** to chat, open [Chat](https://openwebui.pollinations.app) or pick a text model in the [model catalog](https://enter.pollinations.ai/models). Chat runs in Open WebUI and signs in with your Pollinations account. To build, read the [text docs](https://gen.pollinations.ai/docs/tag/text).
 
 ### Play
 
@@ -88,7 +88,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** usually per image. Each model shows its rate.
 
-**Start:** the [image docs](https://gen.pollinations.ai/docs#tag/image), or try it in [Play](https://pollinations.ai/play).
+**Start:** the [image docs](https://gen.pollinations.ai/docs/tag/image), or try it in [Play](https://pollinations.ai/play).
 
 ### Video
 
@@ -96,7 +96,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** usually per second of video. Each model shows its rate.
 
-**Start:** the [video docs](https://gen.pollinations.ai/docs#tag/video). Long videos work best as a background job.
+**Start:** the [video docs](https://gen.pollinations.ai/docs/tag/video). Long videos work best as a background job.
 
 ### Audio
 
@@ -104,7 +104,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** depends on the model. Each model shows its rate.
 
-**Start:** the [audio docs](https://gen.pollinations.ai/docs#tag/audio).
+**Start:** the [audio docs](https://gen.pollinations.ai/docs/tag/audio).
 
 ### Realtime
 
@@ -112,7 +112,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** depends on the model. Some realtime models use your paid balance only, and the catalog marks them.
 
-**Start:** the [Realtime docs](https://gen.pollinations.ai/docs#tag/realtime).
+**Start:** the [Realtime docs](https://gen.pollinations.ai/docs/tag/realtime).
 
 ### Embeddings
 
@@ -120,7 +120,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** depends on the model. Each model shows its rate.
 
-**Start:** the [Embeddings docs](https://gen.pollinations.ai/docs#tag/embeddings).
+**Start:** the [Embeddings docs](https://gen.pollinations.ai/docs/tag/embeddings).
 
 ### 3D
 
@@ -128,7 +128,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** depends on the model. All current 3D models use your paid balance only.
 
-**Start:** the [3D docs](https://gen.pollinations.ai/docs#tag/3d).
+**Start:** the [3D docs](https://gen.pollinations.ai/docs/tag/3d).
 
 ## Build and run
 
@@ -146,7 +146,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** free. Each account can have 5 sites of up to 200 MB each.
 
-**Start:** run `polli sites deploy ./dist --name my-app`. See the [Sites docs](https://gen.pollinations.ai/docs#tag/sites).
+**Start:** run `polli sites deploy ./dist --name my-app`. See the [Sites docs](https://gen.pollinations.ai/docs/tag/sites).
 
 ### Media storage
 
@@ -156,7 +156,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Good to know:** anyone with a media link can open it. Adding a tag puts an upload in that tag's public gallery. Files expire 30 days after upload or their latest refresh, and you can extend an eligible file. Download anything you want to keep.
 
-**Start:** the [Media storage docs](https://gen.pollinations.ai/docs#tag/media-storage).
+**Start:** the [Media storage docs](https://gen.pollinations.ai/docs/tag/media-storage).
 
 ### Agents {#agents #can-i-build-my-own-agent}
 
@@ -164,7 +164,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** the agent itself has no price. The caller pays for the models and tools it uses.
 
-**Start:** link GitHub, then create one in [My listings](https://enter.pollinations.ai/my-models). See [Publish an agent](https://gen.pollinations.ai/docs#tag/publish-an-agent).
+**Start:** link GitHub, then create one in [My listings](https://enter.pollinations.ai/my-models). See [Publish an agent](https://gen.pollinations.ai/docs/tag/publish-an-agent).
 
 ### Community models {#community-models #can-i-bring-my-own-model}
 
@@ -172,7 +172,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** a private model is free to list. A public model can have a price, and you earn 75% of what people spend on it.
 
-**Start:** link GitHub, then register it in [My listings](https://enter.pollinations.ai/my-models). See [Publish a model](https://gen.pollinations.ai/docs#tag/publish-a-model).
+**Start:** link GitHub, then register it in [My listings](https://enter.pollinations.ai/my-models). See [Publish a model](https://gen.pollinations.ai/docs/tag/publish-a-model).
 
 ### Pollinations Pay {#pollinations-pay #what-is-pollinations-pay}
 
@@ -180,7 +180,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** free to add. You can turn on developer earnings, which adds 25% to your users' requests and credits it to you.
 
-**Start:** the [Pollinations Pay guide](https://gen.pollinations.ai/docs#tag/pollinations-pay).
+**Start:** the [Pollinations Pay guide](https://gen.pollinations.ai/docs/tag/pollinations-pay).
 
 ### SDK, CLI and MCP server
 
@@ -192,7 +192,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** the tools are free. You pay for the generations you run.
 
-**Start:** the [CLI docs](https://gen.pollinations.ai/docs#tag/cli) and the [MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).
+**Start:** the [CLI docs](https://gen.pollinations.ai/docs/tag/cli) and the [MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).
 
 ### Coding harnesses
 
@@ -200,7 +200,7 @@ Pollinations is operated by Myceli.AI OÜ, a company registered in Estonia. Its 
 
 **Cost:** you pay for the model usage.
 
-**Start:** run `polli harness <name> on`. See [Coding harnesses](https://gen.pollinations.ai/docs#tag/coding-harnesses).
+**Start:** run `polli harness <name> on`. See [Coding harnesses](https://gen.pollinations.ai/docs/tag/coding-harnesses).
 
 ### Polli
 
@@ -225,7 +225,7 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Say hello in five words."}]}'
 ```
 
-Look for the model's reply in `choices[0].message.content`. To check your key without generating anything, send the same `Authorization` header to `GET https://gen.pollinations.ai/account/key` and look for `"valid": true`. The [quick start](https://gen.pollinations.ai/docs#tag/quick-start) continues from there.
+Look for the model's reply in `choices[0].message.content`. To check your key without generating anything, send the same `Authorization` header to `GET https://gen.pollinations.ai/account/key` and look for `"valid": true`. The [quick start](https://gen.pollinations.ai/docs/tag/quick-start) continues from there.
 
 ### Can I try it without a credit card? {#can-i-try-it-without-a-credit-card #can-i-try-pollinations-without-a-credit-card}
 
@@ -240,14 +240,14 @@ Yes. Change the base URL and use your Pollinations key.
 - **OpenAI SDKs:** set the base URL to `https://gen.pollinations.ai/v1`.
 - **Anthropic SDKs:** set the base URL to `https://gen.pollinations.ai`.
 
-See [Authentication](https://gen.pollinations.ai/docs#tag/authentication) for examples.
+See [Authentication](https://gen.pollinations.ai/docs/tag/authentication) for examples.
 
 ### Which key should I use, and can it go in my website or app? {#which-key-should-i-use #which-api-key-should-i-use}
 
 - **Your personal secret key (`sk_`):** it spends your balance. Keep it on your server. Never put it in a website, a mobile app or a public repository.
 - **App Key (`pk_`):** it only identifies your app. It is safe to publish and cannot make requests by itself.
 
-For a website or mobile app, use [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay): each user signs in and your app receives a limited secret key for that user. That key also starts with `sk_`, but it can only spend what that user approved.
+For a website or mobile app, use [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay): each user signs in and your app receives a limited secret key for that user. That key also starts with `sk_`, but it can only spend what that user approved.
 
 ### Can I limit what a key can spend or do?
 
@@ -264,7 +264,7 @@ Set them on the [Keys](https://enter.pollinations.ai/keys) page.
 
 Yes. An agent or script with a crypto wallet can buy a prepaid key with USDC on the Base network, using the x402 payment standard. No account is needed.
 
-You choose any amount from $0.01 to $10,000 and the key's budget equals what you paid. Each payment creates a new key that is shown once. See [x402 prepaid keys](https://gen.pollinations.ai/docs#tag/x402-prepaid-keys).
+You choose any amount from $0.01 to $10,000 and the key's budget equals what you paid. Each payment creates a new key that is shown once. See [x402 prepaid keys](https://gen.pollinations.ai/docs/tag/x402-prepaid-keys).
 
 ## Models and limits
 
@@ -279,6 +279,12 @@ Pick by what you need to make, then compare price and speed. Read the list from 
 A paid-only model can only be paid from your paid balance. The catalog marks these models as paid only.
 
 If you call one without enough paid balance, the request is refused with status `402` and a link to top up. A chat app may show that refusal as a chat message. Quest credit stays usable on all other models.
+
+### What limits apply to free models?
+
+On the [Models page](https://enter.pollinations.ai/models), the blue **Free** badge and **∞ / $1** mean requests cost nothing. A sprout means you need a positive Quest or paid balance. A card means you need a positive paid balance. Hover over or tap the badge for details.
+
+All zero-price models except agents share **20 requests per minute** and **2,000 requests per rolling 24 hours** across your account’s API keys. Each request frees up a daily slot 24 hours later. Individual models may have lower rates.
 
 ### Are there rate limits, and where do I see them?
 
@@ -308,7 +314,7 @@ A slow request has no status yet, because it may still be generating. If your co
 - **Non-streaming text, embedding, image, video, 3D, audio and transcription requests:** the retry joins the generation still running, and it is billed once.
 - **Streaming text and requests whose results are not stored:** the retry runs again and can be charged again.
 
-The [model monitor](https://model-monitor.pollinations.ai) shows recent model health. See [Errors](https://gen.pollinations.ai/docs#tag/errors).
+The [model monitor](https://model-monitor.pollinations.ai) shows recent model health. See [Errors](https://gen.pollinations.ai/docs/tag/errors).
 
 ### How do I run a long generation without keeping the connection open?
 
@@ -317,7 +323,7 @@ Add the header `Prefer: respond-async` to a normal image, video, audio or 3D req
 - **New generation:** you get status `202` and a job ID at once.
 - **Result already stored:** you get the file directly with status `200` and no job ID.
 
-Check a job at `/v1/jobs/{id}` every few seconds and download the result when its status is `succeeded`. Checking is free. A job record is kept for 24 hours after it finishes. See [Jobs](https://gen.pollinations.ai/docs#tag/jobs).
+Check a job at `/v1/jobs/{id}` every few seconds and download the result when its status is `succeeded`. Checking is free. A job record is kept for 24 hours after it finishes. See [Jobs](https://gen.pollinations.ai/docs/tag/jobs).
 
 ## Caching and reliability
 
@@ -337,6 +343,14 @@ Anyone with a media link can open it. Your Media list is private. Adding a tag p
 - **Expiry:** files normally expire 30 days after upload or their latest refresh. Download anything you want to keep.
 
 Do not put secrets or personal data in a prompt or an upload. See the [Privacy Policy](https://pollinations.ai/privacy).
+
+### How long are my files kept?
+
+Uploaded and generated files are kept for 30 days. Opening a file in its last 15 days can renew it. In [Media](https://enter.pollinations.ai/media) you can Extend a file for 30 more days once 15 days or less remain. Deleting your account deletes your uploads. Download anything you want to keep.
+
+### Why can't I delete a generated file?
+
+Generated files are shared: anyone who sends the exact same request gets the same file at the same link. Deleting it would break it for them, so you can only remove it from your library. It expires on its own. Requesting it again puts it back in your library. To get a different result, change the seed or the prompt.
 
 ### Am I charged again when I repeat a request?
 
@@ -372,6 +386,8 @@ A request is never split across both balances. Paid-only models always use the p
 ### What does one image or video cost? {#how-much-does-a-generation-cost #what-is-pollen}
 
 It depends on the model. Models charge per token, per image or per second. The [model catalog](https://enter.pollinations.ai/models) shows every rate in US dollars. An app you connect to can add a developer fee.
+
+From 18 December, [prompt safety checks](https://gen.pollinations.ai/docs/tag/safety) cost $0.10–$0.15 per million characters checked, whether you turn them on with `safe` or a community model requires them.
 
 ### Why was my request refused when I still have credit?
 
@@ -468,7 +484,7 @@ Prices are shown without tax. VAT or a similar tax is added at checkout based on
 - **Website or web app:** the authorization code flow with PKCE. The `<polli-connect>` button runs it for you.
 - **CLI, bot, extension or device with no browser:** the device flow. The user opens a link and enters a code.
 
-In both cases your app receives a limited secret key for that user. See the [Pollinations Pay guide](https://gen.pollinations.ai/docs#tag/pollinations-pay).
+In both cases your app receives a limited secret key for that user. See the [Pollinations Pay guide](https://gen.pollinations.ai/docs/tag/pollinations-pay).
 
 ### What does the user see and approve, and how do they revoke it?
 

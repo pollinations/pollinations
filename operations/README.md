@@ -15,7 +15,6 @@ support. The catalog lists each job’s cadence, scope and runbook.
 | [`dashboards/kpi`](dashboards/kpi/) | kpi.pollinations.ai: growth numbers, plus the daily GitHub stars snapshot |
 | [`dashboards/model-monitor`](dashboards/model-monitor/) | model-monitor.pollinations.ai: public model health and the Trust tab |
 | [`dashboards/observability`](dashboards/observability/) | observability.pollinations.ai: Grafana dashboards |
-| [`dashboards/quest-dashboard`](dashboards/quest-dashboard/) | Quest payouts dashboard (Worker `quest-dash-live`) |
 
 ## Monitoring
 
@@ -34,6 +33,21 @@ degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
 can share an address, so that count also includes other callers. The probe
 status and refusal counts together help interpret the alert.
 
+Memory kills of the Gen and Enter production Workers come from Cloudflare's
+Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
+Read). The first kill in 30 minutes opens an orange alert, red at three
+within 10 minutes. An account refused at the paid request limit in the last 30
+minutes that now has five wallet holds 10 to 20 minutes old (holds stop
+counting at 20 minutes; the refusal and the holds can belong to different
+requests) opens a lockout alert, red at three accounts. Release the `infra_watch_request_limit` endpoint before
+the monitoring Worker. Both cards retain peak impact and a timeline of
+changes after recovery. Infra Watch rechecks unresolved holds even when
+refusals leave the 30-minute window. Three consecutive failed reads open
+an alert for the affected check. During a shared Tinybird outage, the
+analytics card covers lockout checks. If only the lockout endpoint stays
+down, its warning opens as soon as analytics recovers. A failed read
+cannot clear an existing incident.
+
 ### Rate-limit refusals
 
 In Cloudflare Workers Analytics Engine, run this query to see which route and
@@ -45,12 +59,20 @@ each second, then samples one in 100 on average for that limiter. Field
 Limiters named `shadow:…` never refused anything: they record what a limiter
 in measurement mode would have refused. Use `blob3 LIKE 'shadow:%'` to read them.
 
+Enter and Gen also sample final HTTP 401, 403 and 429 responses under
+`blob3 LIKE 'response:%'`. These rows have the Analytics Engine timestamp,
+registered route (`blob2`), server request ID (`blob5`), salted IP hash when
+available (`blob6`) and status (`double2`). Use `SUM(_sample_interval * double3)`
+for estimated response counts. They contribute zero to limiter totals. A
+response status alone does not identify which layer denied the request.
+
 ```sql
 SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
        SUM(_sample_interval * double1) AS refusals
 FROM rate_limit_refusals
 WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
   AND blob3 NOT LIKE 'shadow:%'
+  AND blob3 NOT LIKE 'response:%'
 GROUP BY blob1, blob2, blob3, blob4
 ORDER BY refusals DESC
 LIMIT 50

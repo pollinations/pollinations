@@ -1,3 +1,4 @@
+import { isLegacyApiKey } from "@shared/billing/internal-automation.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import type { Context } from "hono";
 import type { GenerationCacheEnv } from "../middleware/generation-cache.ts";
@@ -8,6 +9,9 @@ export type MediaLibraryReceipt = {
     id: string;
     stored_at: string;
     received_at: number;
+    // The model that produced the file, after any fallback, and its MIME type.
+    model: string;
+    content_type: string;
 };
 
 /** Called on the outer caller's read of the actual stored result, including after a shared run. */
@@ -21,14 +25,19 @@ export function recordMediaDelivery(
 ): void {
     const { auth, log } = c.var;
     const storedAt = result.headers.get("X-Media-Stored-At");
+    const contentType = (result.headers.get("Content-Type") ?? "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
     if (
         !auth?.user ||
+        // Legacy API files belong to anonymous callers, not to the account
+        // that serves them, and would otherwise make up most receipts.
+        isLegacyApiKey(auth.user.id, auth.apiKey?.id) ||
         !storedAt ||
         c.req.method === "HEAD" ||
         !result.ok ||
-        !/^(?:image|video|audio)\//i.test(
-            result.headers.get("Content-Type") ?? "",
-        )
+        !/^(?:image|video|audio)\//.test(contentType)
     )
         return;
 
@@ -38,6 +47,8 @@ export function recordMediaDelivery(
         id,
         stored_at: storedAt,
         received_at: Math.floor(Date.now() / 1000),
+        model: result.headers.get("x-model-used") ?? "",
+        content_type: contentType,
     };
     c.executionCtx.waitUntil(
         Promise.resolve()

@@ -86,6 +86,18 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: python3 operations/infrastructure/gpu/flux/test_dimensions.py
 
+      - name: Test Flux GPU thread runner
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/flux/test_threads.py
+
+      - name: Test Z-Image backend sizing
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/zimage/test_dimensions.py
+
+      - name: Test Z-Image Config D schedule
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/zimage/test_schedule.py
+
   lint:
     name: Lint and build
     runs-on: ubuntu-latest
@@ -194,7 +206,7 @@ jobs:
       - name: Get changed files that affect the enter frontend build
         id: enter-frontend
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(enter.pollinations.ai/|shared/|packages/(sdk|ui)/)'; then
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(enter\.pollinations\.ai/|shared/|packages/(sdk|ui)/|package(-lock)?\.json$)'; then
             echo "any_changed=true" >> $GITHUB_OUTPUT
           else
             echo "any_changed=false" >> $GITHUB_OUTPUT
@@ -292,7 +304,7 @@ jobs:
         id: gen-files
         run: |
           # Include imported docs and old paths of deleted or renamed inputs.
-          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^(gen\.pollinations\.ai/|shared/|packages/ui/src/(styles/tokens\.css|brand/lockup-horizontal(-white)?\.svg)$|pollinations\.ai/public/legal/SUBPROCESSORS\.md$|packages/polli-cli/(README|SKILL|TASKS)\.md$|\.claude/skills/(bring-your-own-pollen|pollinations-api|pollinations-sdk|quest-contributor)/SKILL\.md$|(BRING_YOUR_OWN_MODEL|BRING_YOUR_OWN_POLLEN|BUILD_YOUR_OWN_AGENT|CODING_HARNESSES)\.md$|package(-lock)?\.json$|\.github/workflows/ci-pull-request-checks\.yml$)' || true)
+          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^(gen\.pollinations\.ai/|shared/|packages/ui/src/(styles/tokens\.css|brand/(lockup-horizontal-white|mark)\.svg)$|pollinations\.ai/public/legal/SUBPROCESSORS\.md$|packages/polli-cli/(README|SKILL|TASKS)\.md$|\.claude/skills/(bring-your-own-pollen|pollinations-api|pollinations-sdk|quest-contributor)/SKILL\.md$|(BRING_YOUR_OWN_MODEL|BRING_YOUR_OWN_POLLEN|BUILD_YOUR_OWN_AGENT|CODING_HARNESSES)\.md$|package(-lock)?\.json$|\.github/workflows/ci-pull-request-checks\.yml$)' || true)
           echo "Changed files that affect gen.pollinations.ai:"
           echo "$FILES"
           echo "files<<EOF" >> $GITHUB_OUTPUT
@@ -359,6 +371,42 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         working-directory: media.pollinations.ai
         run: npm test
+
+  infra-watch:
+    name: Test Infra Watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for Infra Watch changes
+        id: changes
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- operations/monitoring/infra-watch shared enter.pollinations.ai/drizzle .github/workflows/ci-pull-request-checks.yml package.json package-lock.json; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            operations/monitoring/infra-watch/package-lock.json
+
+      - name: Install dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          npm ci
+          npm ci --prefix operations/monitoring/infra-watch
+
+      - name: Test Infra Watch
+        if: steps.changes.outputs.changed == 'true'
+        run: npm test --prefix operations/monitoring/infra-watch
 
   # The production deploy runs these suites only after a merge. Select servers
   # the way it does: the app folder plus its deploy.json `watch` paths.
@@ -429,7 +477,7 @@ jobs:
       - name: Get changed files that affect the website
         id: website-files
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(pollinations.ai/|packages/(sdk|ui)/)'; then
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(pollinations\.ai/|packages/(sdk|ui)/|package(-lock)?\.json$)'; then
             echo "any_changed=true" >> $GITHUB_OUTPUT
           else
             echo "any_changed=false" >> $GITHUB_OUTPUT
@@ -465,7 +513,7 @@ jobs:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website]
     if: always()
 
     steps:

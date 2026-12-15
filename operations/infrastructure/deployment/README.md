@@ -1,11 +1,44 @@
 # Deployment
 
+## Isolated staging
+
+Use **Deploy / Isolated staging** on a trusted branch or run the same script
+from the repository root with the `myceli-staging-deploy` Wrangler profile.
+Protect the GitHub `staging` environment with a required reviewer before adding
+`CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account. Review
+the selected branch before approving a deployment. Neither path synchronizes secrets.
+
+- Run `npm run deploy:isolated-staging -- --service api --generation` to dry-run
+  Enter and Gen. Add `--publish` to apply changes and check the release.
+  Other targets are `enter`, `gen`, `mcp`, `media`, `website`, `composio` and `all`.
+- Publishing Enter, Gen or Media applies pending migrations once to isolated D1.
+  GitHub enables generation on Gen. Omit `--generation` locally to disable
+  generation and MCP calls. Test credits can incur real costs.
+- Gen deploys its nine private MCP Workers first, skipping unchanged versions.
+  The isolated account needs the `pollinations-repo` AI Search index, Browser
+  Rendering and Dynamic Workers. Composio has its own deployment target.
+- Deploy the website and image router from the root with
+  `npx wrangler deploy --config operations/infrastructure/staging/wrangler.toml --profile myceli-staging-deploy`.
+- Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
+
+Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
+`STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
+Cloudflare account. An email or GitHub ID match grants access. Empty lists
+deny all accounts. Signed-in invitees can open any staging image by ID.
+Play uses a staging App Key with only `https://pollinations.dev/play` as its
+redirect. The public client ID lives in `shared/public-urls.ts`.
+The private `composio-staging` Worker uses its own `pollinations_staging`
+project. Keep its credential separate from the shared integration.
+Use only Stripe sandbox settings and a sandbox webhook for
+`https://enter.pollinations.dev/api/webhooks/stripe`.
+
 ## Workflows
 
 | Workflow | Target | Automatic trigger |
 | --- | --- | --- |
 | `deploy-applications.yml` | Repository applications | Relevant push to `production` |
 | `deploy-cloudflare-production.yml` | `enter`, `gen` and `media.pollinations.ai` | Relevant push to `production` |
+| `deploy-isolated-staging.yml` | Isolated `pollinations.dev` | Manual only |
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
 
@@ -54,6 +87,24 @@ Legacy Chat and React addresses use native Cloudflare Redirect Rules in the
 These rules return HTTP 301, discard the old path and preserve query strings.
 The four DNS records are proxied A records pointing to `192.0.2.1`; no Pages
 project or repository deployment manifest is needed.
+
+Collective memory is GitHub Pages from the `pages` branch of
+`pollinations/collective-memory` at `memory.pollinations.app` (a DNS-only
+CNAME to `pollinations.github.io`; the Sites name `memory` is reserved). A
+Redirect Rule sends `memory.pollinations.ai/*` to the same path on `.app` with
+HTTP 301 and the query string kept.
+
+Map to Isometric, AI Dungeon Master, Product Packaging Designer, Virtual Makeup,
+Changelog Generator, and Opposite Prompt Generator deploy from their standalone
+repositories through [`Deploy / Pollinations Site`](../../../.github/workflows/deploy-pollinations-site.yml).
+Their legacy Pages deployments redirect the old `*.pollinations.ai` hosts to
+the matching `*.pollinations.app` hosts once sign-in and generation are
+verified. The redirects preserve the path and query string.
+
+Serve `https://ai-dungeon-master.pollinations.ai/export-save.html` on the old
+Pages project and exclude this path from the redirect. It exports browser-local
+saves. The new site's sign-in screen can import the file. Retain the old Pages
+projects for rollback.
 
 Health checks expect HTTP 200 by default. Redirect-only apps set `verify_redirect`
 to their destination URL; every checked URL must return HTTP 301 with that exact

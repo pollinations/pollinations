@@ -1,5 +1,6 @@
 import { Button, useColorMode } from "@pollinations/ui";
 import { AuthFlowLayout } from "@pollinations/ui/auth";
+import { StagingBar } from "@shared/staging-bar.tsx";
 import {
     createRootRouteWithContext,
     HeadContent,
@@ -8,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Analytics } from "../components/analytics.tsx";
+import { config } from "../config.ts";
 import { metaTags, NOT_FOUND_META, pageMeta } from "../page-meta.ts";
 
 type RouterContext = {};
@@ -42,8 +44,9 @@ function RootLayout() {
     return (
         <>
             <HeadContent />
-            <Analytics />
+            {!config.isolatedStaging && <Analytics />}
             <Outlet />
+            {config.isolatedStaging && <StagingBar />}
         </>
     );
 }

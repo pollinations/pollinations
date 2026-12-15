@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { PricingInput } from "@shared/registry/cost-variants.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
@@ -167,6 +168,20 @@ async function generateDeepInfraImage(
     };
 }
 
+// Same pixel budget as the self-hosted FLUX worker, so a size it serves also
+// works when the request spills to DeepInfra (128-1920 px per side).
+const FLUX_SCHNELL_MAX_PIXELS = 1024 * 1024;
+
+function fluxSchnellDeepInfraSize(width: number, height: number) {
+    const scale = Math.min(
+        1,
+        Math.sqrt(FLUX_SCHNELL_MAX_PIXELS / (width * height)),
+    );
+    const fit = (side: number) =>
+        Math.min(1920, Math.max(128, Math.round(side * scale)));
+    return { width: fit(width), height: fit(height) };
+}
+
 /** Exact FLUX.1 Schnell fallback served by DeepInfra. */
 export async function callFluxSchnellDeepInfraAPI(
     prompt: string,
@@ -174,8 +189,7 @@ export async function callFluxSchnellDeepInfraAPI(
 ): Promise<ImageGenerationResult> {
     const input: FluxSchnellInput = {
         prompt,
-        width: safeParams.width,
-        height: safeParams.height,
+        ...fluxSchnellDeepInfraSize(safeParams.width, safeParams.height),
         num_images: 1,
     };
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;
@@ -207,7 +221,6 @@ async function runPrunaPrediction<TInput>(
             signal,
         });
         logOps(`${displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
         });
         if (typeof result.output !== "string" || result.output.length === 0) {
@@ -217,7 +230,7 @@ async function runPrunaPrediction<TInput>(
         }
         return result;
     } catch (err) {
-        logError(`${displayName} prediction failed:`, err);
+        logError(`${displayName} prediction failed`);
         throw toReplicateUpstreamError(err, `${displayName} generation failed`);
     }
 }
@@ -233,6 +246,26 @@ async function downloadOutput(
         signal,
     });
     return Buffer.from(await response.arrayBuffer());
+}
+
+/**
+ * Pruna's providers bill a prediction once it succeeds, so a later download
+ * or output check that fails still charges the reported video seconds.
+ */
+async function chargedAfterGeneration<T>(
+    seconds: number,
+    step: () => Promise<T>,
+    pricingInput?: PricingInput,
+): Promise<T> {
+    try {
+        return await step();
+    } catch (error) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${(error as Error).message} The video was generated, so this request was charged.`,
+            billedUsage: { completionVideoSeconds: seconds },
+            billedPricingInput: pricingInput,
+        });
+    }
 }
 
 // =============================================================================
@@ -266,8 +299,6 @@ export async function callPrunaImageAPI(
 ): Promise<ImageGenerationResult> {
     const input = buildPImageInput(prompt, safeParams);
 
-    logOps("p-image input:", { ...input, prompt: prompt.slice(0, 80) });
-
     return generateDeepInfraImage("prunaai/p-image", input);
 }
 
@@ -293,11 +324,6 @@ export async function callPrunaImageEditAPI(
 
     const input: PImageEditInput = { prompt, images };
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;
-
-    logOps("p-image-edit input:", {
-        prompt: prompt.slice(0, 80),
-        images: `[${images.length} image references]`,
-    });
 
     return generateDeepInfraImage("prunaai/p-image-edit", input);
 }
@@ -376,24 +402,20 @@ async function generatePrunaVideo(
     if (safeParams.fps) input.fps = safeParams.fps >= 36 ? 48 : 24;
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;
 
-    logOps(`${displayName} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image: input.image ? "[data uri]" : undefined,
-    });
-
     const { output, videoOutputDurationSeconds } =
         safeParams.model === "prunaai/p-video:replicate"
             ? await runPrunaPrediction("prunaai/p-video", input, displayName)
             : await runDeepInfraVideo(input);
 
-    const buffer = await downloadOutput(output, displayName);
+    // Replicate can omit the measured duration. DeepInfra always supplies it.
+    const billedDuration = videoOutputDurationSeconds ?? duration;
+
+    const buffer = await chargedAfterGeneration(billedDuration, () =>
+        downloadOutput(output, displayName),
+    );
     logOps(
         `Video downloaded, size: ${(buffer.length / 1024 / 1024).toFixed(2)} MB`,
     );
-
-    // Replicate can omit the measured duration. DeepInfra always supplies it.
-    const billedDuration = videoOutputDurationSeconds ?? duration;
 
     return {
         buffer,
@@ -449,11 +471,8 @@ async function readSourceVideoDuration(url: string): Promise<number> {
         if (duration && Number.isFinite(duration) && duration > 0) {
             return duration;
         }
-    } catch (error) {
-        logOps(
-            "Could not read the source video duration:",
-            (error as Error).name,
-        );
+    } catch {
+        logOps("Could not read the source video duration");
     } finally {
         input.dispose();
     }
@@ -610,20 +629,30 @@ export async function callPrunaUpscaleTurboAPI(
                 "Replicate returned no valid billable video resolution or duration.",
         });
     }
-    const response = await fetchUpstream(output, {
-        errorLabel: "Failed to download Pruna video upscale output",
-        signal: deadline,
-    });
-    const length = Number(response.headers.get("content-length"));
-    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
-        await response.body?.cancel();
-        throw UpstreamError.fromProvider(502, {
-            message:
-                "Replicate returned a video without a valid content length.",
-        });
-    }
+    const { stream, length } = await chargedAfterGeneration(
+        seconds,
+        async () => {
+            const response = await fetchUpstream(output, {
+                errorLabel: "Failed to download Pruna video upscale output",
+                signal: deadline,
+            });
+            const length = Number(response.headers.get("content-length"));
+            if (
+                !response.body ||
+                !Number.isSafeInteger(length) ||
+                length <= 0
+            ) {
+                await response.body?.cancel();
+                throw new Error(
+                    "Replicate returned a video without a valid content length.",
+                );
+            }
+            return { stream: response.body, length };
+        },
+        { resolution },
+    );
     return {
-        stream: response.body,
+        stream,
         length,
         mimeType: "video/mp4",
         durationSeconds: seconds,
@@ -650,7 +679,9 @@ async function generatePrunaVideoFromMedia<TInput>(
         });
     }
     return {
-        buffer: await downloadOutput(output, displayName, deadline),
+        buffer: await chargedAfterGeneration(seconds, () =>
+            downloadOutput(output, displayName, deadline),
+        ),
         mimeType: "video/mp4",
         durationSeconds: seconds,
         trackingData: {

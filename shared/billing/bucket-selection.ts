@@ -23,19 +23,25 @@ export type BalanceBucket = "tier" | "pack";
 export function canCoverEstimatedCharge(
     balances: UserBalance,
     estimatedCost: number,
-    isPaidOnly = false,
+    {
+        paidOnly,
+        reservesFunds,
+    }: { paidOnly?: boolean; reservesFunds?: boolean } = {},
 ): boolean {
+    const threshold = Math.max(0, estimatedCost);
+    if (paidOnly) {
+        // A wallet hold can take the last paid unit. A check alone needs headroom.
+        return reservesFunds
+            ? balances.packBalance > 0 && balances.packBalance >= threshold
+            : balances.packBalance > threshold;
+    }
+
     const tierBalance = balances.questPollenRestricted
         ? 0
         : balances.tierBalance;
     const hasPositiveBalance = tierBalance > 0 || balances.packBalance > 0;
     if (!hasPositiveBalance) return false;
 
-    const threshold = Math.max(0, estimatedCost);
-    // Paid-only stays strict: the flag means "must hold paid balance", a
-    // positive-balance requirement rather than a cost-coverage one. A paid-only
-    // model is never free, so no zero-balance caller needs to get through.
-    if (isPaidOnly) return balances.packBalance > threshold;
     // Once the wallet has a positive bucket, compare each bucket to the cost.
     return tierBalance >= threshold || balances.packBalance >= threshold;
 }

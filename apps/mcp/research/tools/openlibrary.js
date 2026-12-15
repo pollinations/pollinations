@@ -23,6 +23,8 @@ function normalizeIsbn(value) {
         return text;
     }
     if (/^\d{13}$/.test(text)) {
+        if (!/^97[89]/.test(text))
+            throw new Error("ISBN-13 must start with 978 or 979.");
         let total = 0;
         for (let index = 0; index < 13; index += 1)
             total += (index % 2 === 0 ? 1 : 3) * Number(text[index]);

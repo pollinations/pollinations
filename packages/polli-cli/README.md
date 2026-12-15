@@ -77,6 +77,8 @@ polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost est
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
+polli gen decide request.json                          # typed answers; also reads stdin
+polli gen decide request.json --json | jq -r .answers.team.choice
 polli gen audio-voice-change talk.mp3 --voice nova
 polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
 polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/

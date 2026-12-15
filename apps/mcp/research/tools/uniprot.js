@@ -21,6 +21,13 @@ function proteinName(description) {
     );
 }
 
+// Many bacterial, plant and parasite genes have no name yet, only the locus or
+// ORF name that papers use, such as Rv0001.
+function geneLabel(gene) {
+    return (gene.geneName ?? gene.orderedLocusNames?.[0] ?? gene.orfNames?.[0])
+        ?.value;
+}
+
 export const uniProtTools = [
     [
         "uniprot_search",
@@ -63,7 +70,7 @@ export const uniProtTools = [
                             entry.entryType?.includes("Swiss-Prot") ?? false,
                         name: proteinName(entry.proteinDescription),
                         genes: (entry.genes ?? [])
-                            .map((g) => g.geneName?.value)
+                            .map(geneLabel)
                             .filter(Boolean),
                         organism: entry.organism?.scientificName ?? null,
                         taxonId: entry.organism?.taxonId ?? null,

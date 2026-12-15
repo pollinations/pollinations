@@ -3369,6 +3369,16 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         assert.equal((await decode(text, "html")).output, text, text);
 });
 
+test("transform_encoding decodes legacy HTML numeric references as punctuation", async (t) => {
+    const client = await clientFor(t);
+    const { output } = await call(client, "transform_encoding", {
+        text: "&#128;15 &#x93;Hello&#x94;&#x97; &#129; &#x1f642;",
+        format: "html",
+        direction: "decode",
+    });
+    assert.equal(output, "€15 “Hello”— \u0081 🙂");
+});
+
 test("transform_encoding rejects incomplete explicit base64 padding", async (t) => {
     const client = await clientFor(t);
     for (const format of ["base64", "base64url"]) {

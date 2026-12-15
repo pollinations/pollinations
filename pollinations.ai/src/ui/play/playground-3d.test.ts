@@ -52,7 +52,9 @@ describe("3D playground output", () => {
         });
         try {
             expect(result.type).toBe("3d");
-            expect(result.filename).toBe(`pollinations-playground.${extension}`);
+            expect(result.filename).toBe(
+                `pollinations-playground.${extension}`,
+            );
             expect(result.formatLabel).toBe(extension.toUpperCase());
         } finally {
             URL.revokeObjectURL(result.url);

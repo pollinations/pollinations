@@ -51,13 +51,74 @@ function clean(value, maxLength = 200) {
 
 function section(body, label) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = String(body || "").match(
-        new RegExp(
-            `(?:^|\\n)### ${escaped}[ \\t]*\\r?\\n([\\s\\S]*?)(?=\\n### |$)`,
-            "i",
-        ),
-    );
-    return match ? match[1].trim() : "";
+    const headingRe = new RegExp(`^### ${escaped}[ \\t]*$`, "i");
+    const lines = String(body || "").split(/\r?\n/);
+
+    // Track fenced code blocks so a `### ` line inside a fence is treated as
+    // content rather than the start of the next form field.
+    const fenceMarker = (line) => line.match(/^ {0,3}(`{3,}|~{3,})/);
+
+    let inFence = false;
+    let fenceChar = "";
+    let fenceLen = 0;
+    let start = -1;
+    for (let i = 0; i < lines.length; i++) {
+        const marker = fenceMarker(lines[i]);
+        if (!inFence) {
+            if (marker) {
+                inFence = true;
+                fenceChar = marker[1][0];
+                fenceLen = marker[1].length;
+                continue;
+            }
+            if (headingRe.test(lines[i])) {
+                start = i;
+                break;
+            }
+        } else if (
+            marker &&
+            marker[1][0] === fenceChar &&
+            marker[1].length >= fenceLen &&
+            lines[i].slice(marker[0].length).trim() === ""
+        ) {
+            inFence = false;
+            fenceChar = "";
+            fenceLen = 0;
+        }
+    }
+    if (start === -1) return "";
+
+    inFence = false;
+    fenceChar = "";
+    fenceLen = 0;
+    const content = [];
+    for (let i = start + 1; i < lines.length; i++) {
+        const marker = fenceMarker(lines[i]);
+        if (!inFence) {
+            if (marker) {
+                inFence = true;
+                fenceChar = marker[1][0];
+                fenceLen = marker[1].length;
+                content.push(lines[i]);
+                continue;
+            }
+            if (/^### /.test(lines[i])) break;
+            content.push(lines[i]);
+        } else {
+            content.push(lines[i]);
+            if (
+                marker &&
+                marker[1][0] === fenceChar &&
+                marker[1].length >= fenceLen &&
+                lines[i].slice(marker[0].length).trim() === ""
+            ) {
+                inFence = false;
+                fenceChar = "";
+                fenceLen = 0;
+            }
+        }
+    }
+    return content.join("\n").trim();
 }
 
 // A horizontal rule is layout, not a value: an empty field followed by one used to

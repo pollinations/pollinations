@@ -2158,7 +2158,10 @@ test("ClinicalTrials keeps estimated enrollment and date status", async () => {
                             enrollmentInfo: { count: 100, type: "ESTIMATED" },
                         },
                         statusModule: {
-                            startDateStruct: { date: "2025-01", type: "ACTUAL" },
+                            startDateStruct: {
+                                date: "2025-01",
+                                type: "ACTUAL",
+                            },
                             completionDateStruct: {
                                 date: "2027-01",
                                 type: "ESTIMATED",

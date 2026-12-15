@@ -107,7 +107,7 @@ export async function verifySiteFiles(
                     cache: "no-store",
                 });
                 if (!response.ok) {
-                    await response.body?.cancel();
+                    await response.body?.cancel().catch(() => undefined);
                     throw new Error(`HTTP ${response.status}`);
                 }
                 const actual = Buffer.from(await response.arrayBuffer());

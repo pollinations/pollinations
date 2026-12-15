@@ -2137,3 +2137,13 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("arXiv distinguishes a malformed response from an empty search", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        new Response("<html>upstream maintenance</html>"),
+    );
+    const c = await client(t);
+    const result = await call(c, "arxiv_search", { query: "test" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Invalid arXiv feed/);
+});

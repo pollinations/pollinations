@@ -694,6 +694,42 @@ describe("genericOpenAIClient", () => {
         );
     });
 
+    it("keeps the provider's request ID for tracking, off the response body", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json(
+                {
+                    id: "chatcmpl_test",
+                    object: "chat.completion",
+                    model: "provider-model",
+                    choices: [
+                        {
+                            index: 0,
+                            message: { role: "assistant", content: "ok" },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 1,
+                        completion_tokens: 1,
+                        total_tokens: 2,
+                    },
+                },
+                { headers: { "apim-request-id": "azure-request-1" } },
+            ),
+        );
+
+        const completion = await genericOpenAIClient(
+            [{ role: "user", content: "hello" }],
+            { model: "provider-model" },
+            { endpoint: "https://azure.test/chat" },
+        );
+
+        expect(completion.upstreamRequestId).toBe("azure-request-1");
+        expect(JSON.stringify({ ...completion })).not.toContain(
+            "azure-request-1",
+        );
+    });
+
     it("strips top-level null options while preserving nested provider payloads", async () => {
         let upstreamBody: Record<string, unknown> | undefined;
 

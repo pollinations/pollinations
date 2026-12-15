@@ -1,5 +1,9 @@
 import type { Context } from "hono";
-import { PUBLIC_URL_PROFILES, PUBLIC_URLS } from "./public-urls.ts";
+import {
+    PUBLIC_URL_PROFILES,
+    PUBLIC_URLS,
+    STAGING_WORKERS,
+} from "./public-urls.ts";
 
 /**
  * The origin the request was sent to. Workers are attached to their public
@@ -19,12 +23,11 @@ type Tier = keyof typeof PUBLIC_URLS.enter;
 const TIERS = Object.keys(PUBLIC_URLS.enter) as Tier[];
 
 /**
- * The gen <-> enter sibling of an origin on the same tier (staging.gen ->
- * staging.enter), as its public Pollinations URL. Hosts outside PUBLIC_URLS,
- * such as localhost and previews, map to production.
+ * The gen <-> enter sibling of an origin on the same tier. Unknown origins such as localhost map to production.
  */
 export function siblingOrigin(origin: string, to: "gen" | "enter"): string {
     const from = to === "gen" ? "enter" : "gen";
+    if (origin === STAGING_WORKERS[from]) return STAGING_WORKERS[to];
     const { hostname } = new URL(origin);
     const tier = TIERS.find((t) =>
         Object.values(PUBLIC_URL_PROFILES).some(

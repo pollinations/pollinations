@@ -104,11 +104,7 @@ export async function callFalQwenImageAPI(
         seed: safeParams.seed,
     };
 
-    logOps(`Calling ${upstreamUrl}`, {
-        ...requestBody,
-        prompt: prompt.slice(0, 80),
-        image_urls: isEdit ? `[${references.length} data uris]` : undefined,
-    });
+    logOps("Calling fal", { isEdit, referenceImages: references.length });
 
     const response = await fetchUpstream(upstreamUrl, {
         method: "POST",

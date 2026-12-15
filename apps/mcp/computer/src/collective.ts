@@ -29,8 +29,8 @@ export function collectiveCredentials(env: {
                 username: "x-access-token",
                 password: token,
             };
-        } catch (error) {
-            console.error("collective memory token", error);
+        } catch {
+            console.error("Collective memory authentication failed");
             return null;
         }
     };

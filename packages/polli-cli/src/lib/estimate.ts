@@ -88,7 +88,10 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             });
         };
 
-        if (field === "completionImageTokens" && declared?.unit === "megapixel") {
+        if (
+            field === "completionImageTokens" &&
+            declared?.unit === "megapixel"
+        ) {
             if (
                 !Number.isFinite(req.width) ||
                 !Number.isFinite(req.height) ||
@@ -97,9 +100,13 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             )
                 unpriced.push(field);
             else
-                add(((req.width as number) * (req.height as number)) / 1_000_000, "megapixel");
-        }
-        else if (field === "completionImageTokens" && perImage) add(1, "image");
+                add(
+                    ((req.width as number) * (req.height as number)) /
+                        1_000_000,
+                    "megapixel",
+                );
+        } else if (field === "completionImageTokens" && perImage)
+            add(1, "image");
         else if (field === "promptImageTokens" && req.references === 0)
             continue;
         else if (field === "promptImageTokens" && perImage && !declared)

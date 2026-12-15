@@ -523,15 +523,18 @@ export async function removeFromLibrary(
                 and(extensionScope(userId, appId), eq(mediaExtension.id, id)),
             ),
     ]);
-    const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [id]);
-    const removedAt = removal?.removed_at ?? 0;
-    const latest = Math.max(0, ...extended.map((row) => row.time));
-    if (!received.some((row) => row.id === id) && latest <= removedAt) {
+    if (!received.some((row) => row.id === id)) {
+        const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
+            id,
+        ]);
+        const removedAt = removal?.removed_at ?? 0;
+        const latest = Math.max(0, ...extended.map((row) => row.time));
         // No visible receipt remains and no Extend row is newer than the
         // last removal: the file is already hidden, so a retry adds no
         // record. Uploads are deleted instead; their IDs have no receipts
         // and no removal, so they still answer not found.
-        return removedAt > 0 ? ({ removed: true, id } as const) : null;
+        if (latest <= removedAt)
+            return removedAt > 0 ? ({ removed: true, id } as const) : null;
     }
     // Extend rows stay: another app's row can keep the file in the
     // dashboard. Listing hides rows from deliveries before the removal.

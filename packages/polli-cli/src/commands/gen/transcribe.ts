@@ -35,7 +35,16 @@ export function createTranscribeCommand() {
                     body: formData,
                 });
 
-                const data = (await res.json()) as { text: string };
+                const data = (await res.json()) as { text?: unknown } | null;
+                if (
+                    !data ||
+                    typeof data !== "object" ||
+                    typeof data.text !== "string"
+                ) {
+                    throw new Error(
+                        "Malformed transcription response: missing text",
+                    );
+                }
 
                 if (getOutputMode() === "json") {
                     printResult(data);

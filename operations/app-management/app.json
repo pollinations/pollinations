@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "Polli Pocket Museum",
+    "url": null,
+    "description": "Agent Skill that turns any idea into a keyboard-friendly offline mini-museum, using Pollinations images and a zero-dependency HTML builder.",
+    "language": "en",
+    "category": "build",
+    "platform": "cli",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/polli-pocket-museum",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20891",
+    "approvedDate": "2026-12-15",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8aa7c09d-72c7-46c3-b309-0b0553322db8"
+  },
+  {
     "emoji": "🖼️",
     "name": "Asuragen",
     "url": "https://asuragen.netlify.app",

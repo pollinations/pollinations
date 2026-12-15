@@ -73,13 +73,10 @@ type VerifiedClientAttribution = {
     clientId: string;
 };
 
-const INVALID_REDIRECT_URI_MESSAGE =
-    "Must be a valid URL with a scheme (e.g. https://...)";
-
 export function validateRedirectUriFormat(redirectUri: string): void {
     if (!/^[a-z][a-z0-9+\-.]*:\/\/.+/.test(redirectUri)) {
         throw new HTTPException(400, {
-            message: INVALID_REDIRECT_URI_MESSAGE,
+            message: "Must be a valid URL with a scheme (e.g. https://...)",
         });
     }
     let parsed: URL;
@@ -87,7 +84,7 @@ export function validateRedirectUriFormat(redirectUri: string): void {
         parsed = new URL(redirectUri);
     } catch {
         throw new HTTPException(400, {
-            message: INVALID_REDIRECT_URI_MESSAGE,
+            message: "Must be a valid URL with a scheme (e.g. https://...)",
         });
     }
     if (parsed.hash) {
@@ -131,7 +128,6 @@ function pickCallerMetadata(
     const out: Record<string, unknown> = {};
     const redirectUris = cleanRedirectUris(metadata?.redirectUris ?? []);
     if (isPublishable && redirectUris.length > 0) {
-        redirectUris.forEach(validateRedirectUriFormat);
         out.redirectUris = redirectUris;
     }
     if (typeof metadata?.redirectOrigin === "string")
@@ -268,6 +264,11 @@ export async function createApiKeyForUser({
     }
     const effectivePollenBudget = isPublishable ? 0 : pollenBudget;
     const callerMetadata = pickCallerMetadata(metadata, isPublishable);
+    if (Array.isArray(callerMetadata.redirectUris)) {
+        for (const uri of callerMetadata.redirectUris as string[]) {
+            validateRedirectUriFormat(uri);
+        }
+    }
 
     const safeAccountPerms =
         sanitizeAuthorizeAccountPermissions(accountPermissions);
@@ -336,9 +337,7 @@ export async function createApiKeyForUser({
     }
     if (expiresAt) d1Updates.expiresAt = expiresAt;
     if (questPollenOnly) d1Updates.questPollenOnly = true;
-    if (byopClientKeyId) {
-        d1Updates.byopClientKeyId = byopClientKeyId;
-    }
+    if (byopClientKeyId) d1Updates.byopClientKeyId = byopClientKeyId;
 
     await db
         .update(schema.apikey)

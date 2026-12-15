@@ -153,6 +153,7 @@ export const accountTools = [
                 .number()
                 .int()
                 .min(1)
+                .max(50000)
                 .default(20)
                 .describe("Number of requests to return (history only)"),
             model: z
@@ -175,6 +176,7 @@ export const accountTools = [
                 .number()
                 .int()
                 .min(1)
+                .max(365)
                 .optional()
                 .describe("Rolling window in days"),
         },

@@ -154,18 +154,26 @@ export async function loadPull(
 ): Promise<Context> {
     const base = `/repos/${request.owner}/${request.repo}/pulls/${request.number}`;
     const pull = (await github(fetchImpl, base)) as Pull;
-    const files = (await github(
-        fetchImpl,
-        `${base}/files?per_page=100`,
-    )) as PullFile[];
+    const files: PullFile[] = [];
+    // GitHub returns at most 3,000 files. A short list still counts as a gap.
+    const limit = Math.min(pull.changed_files ?? 100, 3000);
+    for (let page = 1; files.length < limit; page++) {
+        const suffix = page === 1 ? "" : `&page=${page}`;
+        const batch = (await github(
+            fetchImpl,
+            `${base}/files?per_page=100${suffix}`,
+        )) as PullFile[];
+        files.push(...batch);
+        if (batch.length < 100) break;
+    }
     const headRepo = headRepoOf(pull, request);
     const candidates = files
         .filter((f) => f.status !== "removed")
         .sort((a, b) => b.changes - a.changes);
     const contents = new Map<string, string>();
     const skipped: string[] = [];
-    for (const file of candidates) {
-        if (contents.size >= MAX_FULL_FILES) {
+    for (const [index, file] of candidates.entries()) {
+        if (index >= MAX_FULL_FILES) {
             skipped.push(file.filename);
             continue;
         }
@@ -322,6 +330,10 @@ export function buildPrompt(request: Request_, context: Context): string {
                 `--- ${f.filename} (${f.status})\n${redact(f.patch ?? "(no textual patch)")}`,
         ),
     ];
+    // Only the diff is required for a verdict. Add optional context in whole blocks.
+    let prompt = parts.join("\n\n");
+    if (prompt.length >= MAX_PROMPT_CHARS) return prompt;
+    const patchOnly = [...skipped];
     for (const [name, text] of contents) {
         const lines = text.split("\n");
         const patch = files.find((f) => f.filename === name)?.patch ?? "";
@@ -336,11 +348,15 @@ export function buildPrompt(request: Request_, context: Context): string {
             ranges.length === 1 && ranges[0][1] === lines.length
                 ? ""
                 : ` (excerpts around the change; ${lines.length} lines in total)`;
-        parts.push(`FILE ${name}${label}:\n${shown}`);
+        const block = `\n\nFILE ${name}${label}:\n${shown}`;
+        if (prompt.length + block.length <= MAX_PROMPT_CHARS) prompt += block;
+        else patchOnly.push(name);
     }
-    if (skipped.length)
-        parts.push(`NOT SHOWN (patch only): ${skipped.join(", ")}`);
-    return parts.join("\n\n");
+    if (patchOnly.length) {
+        const note = `\n\nNOT SHOWN (patch only): ${patchOnly.join(", ")}`;
+        if (prompt.length + note.length <= MAX_PROMPT_CHARS) prompt += note;
+    }
+    return prompt;
 }
 
 /** Pull the first JSON object out of the model's text. */

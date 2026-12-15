@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import agent from "./agent.ts";
+import agent, { resetSignalCache } from "./agent.ts";
+
+test.beforeEach(resetSignalCache);
 
 const RESPONSES = ["/v1/chat/completions", "/v1/responses"];
 
@@ -134,17 +136,46 @@ function chatRequest(body: Record<string, unknown>) {
     });
 }
 
-test("consecutive callers route using their own model permissions", async () => {
+test("consecutive callers share only public health and use their own model permissions", async () => {
+    let healthCalls = 0;
     for (const id of ["openai/gpt-oss-20b", "openai/gpt-5-nano"]) {
         const { pollinations, forwarded } = harness({
             models: MODELS.filter((model) => model.id === id),
         });
         await agent({
             request: responsesRequest({ input: "Hello" }),
-            pollinations,
+            pollinations: (path, init) => {
+                if (path.startsWith("/models/status")) healthCalls++;
+                return pollinations(path, init);
+            },
         });
         assert.equal(forwarded[0].model, id);
     }
+    assert.equal(healthCalls, 1);
+});
+
+test("health failures are retried and successful health expires after a minute", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"] });
+    const { pollinations } = harness({});
+    let calls = 0;
+    async function route() {
+        return agent({
+            request: responsesRequest({ input: "Hello" }),
+            pollinations: (path, init) => {
+                if (path.startsWith("/models/status") && ++calls === 1)
+                    return Promise.reject(new Error("health unavailable"));
+                return pollinations(path, init);
+            },
+        });
+    }
+    assert.equal((await route()).status, 200);
+    await route();
+    t.mock.timers.tick(59_999);
+    await route();
+    assert.equal(calls, 2);
+    t.mock.timers.tick(1);
+    await route();
+    assert.equal(calls, 3);
 });
 
 test("a short plain request goes to the cheapest healthy fast model that serves the endpoint", async () => {

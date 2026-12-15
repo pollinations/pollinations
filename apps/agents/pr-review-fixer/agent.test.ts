@@ -458,6 +458,66 @@ test("binary files and pure renames with zero changed lines allow a clean verdic
     assert.doesNotMatch(report, /incomplete review/);
 });
 
+test("a complete diff still gets a verdict when optional files exceed the prompt budget", async () => {
+    const github = githubDouble([]);
+    const bodies: string[] = [];
+    const files = Array.from({ length: 7 }, (_, i) => ({
+        filename: `file-${i}.ts`,
+        status: "modified",
+        changes: 1,
+        patch: `@@ -1 +1 @@\n+change${i}`,
+    }));
+    const { report } = await review(
+        "https://github.com/acme/app/pull/42",
+        modelDouble(bodies, { verdict: "ok", findings: [], edits: [] }),
+        async (url) => {
+            if (url.endsWith("/files?per_page=100"))
+                return Response.json(files);
+            if (url.endsWith(".ts"))
+                return new Response(`${"a".repeat(28_000)} end-of-file`);
+            return github(url);
+        },
+    );
+    const { input } = JSON.parse(bodies[0]);
+    assert.ok(input.length <= 160_000);
+    assert.match(input, /\+change6/);
+    assert.match(input, /FILE file-0.ts/);
+    assert.equal(
+        input.match(/FILE file-/g).length,
+        input.match(/end-of-file/g).length,
+    );
+    assert.match(report, /nothing wrong found/);
+});
+
+test("reviews the last page of a PR with more than 100 files", async () => {
+    const github = githubDouble([]);
+    const bodies: string[] = [];
+    const files = Array.from({ length: 101 }, (_, i) => ({
+        filename: `deleted-${i}.ts`,
+        status: "removed",
+        changes: 1,
+        patch: `@@ -1 +0,0 @@\n-line${i}`,
+    }));
+    const { report } = await review(
+        "https://github.com/acme/app/pull/42",
+        modelDouble(bodies, { verdict: "ok", findings: [], edits: [] }),
+        async (url) => {
+            if (url.endsWith("/pulls/42"))
+                return Response.json({
+                    ...(await (await github(url)).json()),
+                    changed_files: files.length,
+                });
+            if (url.endsWith("/files?per_page=100"))
+                return Response.json(files.slice(0, 100));
+            if (url.endsWith("/files?per_page=100&page=2"))
+                return Response.json(files.slice(100));
+            return github(url);
+        },
+    );
+    assert.match(JSON.parse(bodies[0]).input, /-line100/);
+    assert.match(report, /nothing wrong found/);
+});
+
 test("an incomplete review never reports a clean PR", async () => {
     const github = githubDouble([]);
     for (const gap of ["page", "patch", "prompt"]) {

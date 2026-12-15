@@ -1,7 +1,7 @@
 /**
  * Triage router — a code agent that picks a model per request and answers as it.
  *
- * It routes on three signals, all read live at request time:
+ * It routes on three signals, with public health cached for one minute:
  *   1. task tier    — how much reasoning the request looks like it needs
  *   2. model health — 5xx rate, fallback rescues and p95 latency from /models/status
  *   3. price        — prompt + completion price per token from /v1/models
@@ -101,12 +101,9 @@ function num(value: unknown, fallback = 0): number {
         : fallback;
 }
 
-async function loadSignals(
-    pollinations: AgentContext["pollinations"],
-): Promise<Signals> {
+async function loadCatalog(pollinations: AgentContext["pollinations"]) {
     // The catalog is filtered by the current caller's key.
     const models = new Map<string, ModelInfo>();
-    const status = new Map<string, StatusRow>();
     try {
         const catalog = await pollinations("/v1/models");
         if (catalog.ok) {
@@ -116,6 +113,19 @@ async function loadSignals(
     } catch {
         // A missing catalog only costs precision; the pools still route.
     }
+    return models;
+}
+
+let cachedHealth: { until: number; status: Map<string, StatusRow> } | undefined;
+
+export function resetSignalCache() {
+    cachedHealth = undefined;
+}
+
+async function loadHealth(pollinations: AgentContext["pollinations"]) {
+    if (cachedHealth && Date.now() < cachedHealth.until)
+        return cachedHealth.status;
+    const status = new Map<string, StatusRow>();
     try {
         const health = await pollinations("/models/status?minutes=30");
         if (health.ok) {
@@ -123,11 +133,13 @@ async function loadSignals(
             for (const row of payload.data ?? []) {
                 if (row.is_rollup === 1) status.set(row.model, row);
             }
+            if (status.size)
+                cachedHealth = { until: Date.now() + 60_000, status };
         }
     } catch {
         // Same here: without status the router falls back to price order.
     }
-    return { models, status };
+    return status;
 }
 
 function priceOf(model: ModelInfo | undefined): number {
@@ -459,7 +471,11 @@ export default async function agent({
     pollinations,
 }: AgentContext): Promise<Response> {
     const body = asResponses((await request.json()) as Body);
-    const signals = await loadSignals(pollinations);
+    const [models, status] = await Promise.all([
+        loadCatalog(pollinations),
+        loadHealth(pollinations),
+    ]);
+    const signals = { models, status };
     const start = classify(body);
 
     let decision = pick(start.tier, body, signals);

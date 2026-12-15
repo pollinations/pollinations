@@ -1275,7 +1275,7 @@ describe("static provider fallbacks", () => {
         ).toMatchObject({
             model: "gpt-6-luna",
             directEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/decisions",
             directAuthHeader: "api-key",
             decisionsProtocol: "openai",
         });

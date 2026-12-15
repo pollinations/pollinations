@@ -6,6 +6,7 @@ const logError = debug("pollinations:error");
 
 const CONTENT_SAFETY_ENDPOINT =
     "https://myceli-prod-eastus.cognitiveservices.azure.com";
+const CONTENT_SAFETY_TIMEOUT_MS = 10_000;
 const CATEGORIES = ["Hate", "SelfHarm", "Sexual", "Violence"] as const;
 const SEVERITY_THRESHOLD = 4;
 
@@ -78,6 +79,8 @@ async function analyzeContent(
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify(body),
+                redirect: "manual",
+                signal: AbortSignal.timeout(CONTENT_SAFETY_TIMEOUT_MS),
             },
         );
 

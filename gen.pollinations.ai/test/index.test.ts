@@ -466,10 +466,7 @@ describe("gen worker routing", () => {
 
     it.each([
         ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
-        [
-            "https://staging.gen.pollinations.ai",
-            "https://staging.enter.pollinations.ai",
-        ],
+        ["https://gen.pollinations.dev", "https://enter.pollinations.dev"],
         [
             "https://dev.gen.pollinations.ai",
             "https://dev.enter.pollinations.ai",

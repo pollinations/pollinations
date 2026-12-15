@@ -276,7 +276,7 @@ A preview is the before/after check for any change to a prompt or a script: run 
 | Daily | `posts.py` | 1 (X) | the daily post |
 | Weekly | `posts.py` | 6 (X, LinkedIn, 3 Instagram, Discord) | the weekly posts |
 
-Every picture uses `nanobanana-2-lite` with the character reference `prompts/brand/characters-ref.jpg` (one Polli, one monitor robot, one Nomnom) and the shared style text in `common.IMAGE_STYLE_SUFFIX`, which also says each character appears at most once. The model and community posts have no picture.
+Every picture uses `microsoft/mai-image-2.7-flash`. Before the first image of each run, the generator checks that the live catalog marks the model as Quest-eligible. MAI follows the reference sheet's proportions. Per-PR Discord cards use a 16:9 sheet and daily and weekly pictures use a square sheet. Each prompt includes Polli's single-oval shape from `brand/bee.md` and the shared pixel art style. The model and community posts have no picture.
 
 No picture file is committed. Each post keeps its picture's `url`: the `media.pollinations.ai` copy the image API returns in its `Link` header, kept 30 days (refreshed by reads after day 15), long enough to be posted. Once posted, the picture lives on the platform it went to: Discord, X, LinkedIn or Instagram.
 
@@ -302,7 +302,9 @@ operations/news/prompts/
     visual.md               {visual_style}   the look of every picture, the cast
     bee.md                  {bee_character}  Polli
     links.md                {links}          links posts may use
-    characters-ref.jpg      the character sheet sent with every picture
+    characters-ref.jpg      original character sheet
+    characters-wide.jpg     16:9 reference for Discord PR cards
+    characters-square.jpg   square reference for daily and weekly posts
   summaries/                the texts every post is written from
     pr.md                   each merged PR: its note and picture prompt
     daily.md

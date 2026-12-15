@@ -1,11 +1,44 @@
 # Deployment
 
+## Isolated staging
+
+Use **Deploy / Isolated staging** on a trusted branch or run the same script
+from the repository root with the `myceli-staging-deploy` Wrangler profile.
+Protect the GitHub `staging` environment with a required reviewer before adding
+`CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account. Review
+the selected branch before approving a deployment. Neither path synchronizes secrets.
+
+- Run `npm run deploy:isolated-staging -- --service api --generation` to dry-run
+  Enter and Gen. Add `--publish` to apply changes and check the release.
+  Other targets are `enter`, `gen`, `mcp`, `media`, `website`, `composio` and `all`.
+- Publishing Enter, Gen or Media applies pending migrations once to isolated D1.
+  GitHub enables generation on Gen. Omit `--generation` locally to disable
+  generation and MCP calls. Test credits can incur real costs.
+- Gen deploys its nine private MCP Workers first, skipping unchanged versions.
+  The isolated account needs the `pollinations-repo` AI Search index, Browser
+  Rendering and Dynamic Workers. Composio has its own deployment target.
+- Deploy the website and image router from the root with
+  `npx wrangler deploy --config operations/infrastructure/staging/wrangler.toml --profile myceli-staging-deploy`.
+- Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
+
+Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
+`STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
+Cloudflare account. An email or GitHub ID match grants access. Empty lists
+deny all accounts. Signed-in invitees can open any staging image by ID.
+Play uses a staging App Key with only `https://pollinations.dev/play` as its
+redirect. The public client ID lives in `shared/public-urls.ts`.
+The private `composio-staging` Worker uses its own `pollinations_staging`
+project. Keep its credential separate from the shared integration.
+Use only Stripe sandbox settings and a sandbox webhook for
+`https://enter.pollinations.dev/api/webhooks/stripe`.
+
 ## Workflows
 
 | Workflow | Target | Automatic trigger |
 | --- | --- | --- |
 | `deploy-applications.yml` | Repository applications | Relevant push to `production` |
 | `deploy-cloudflare-production.yml` | `enter`, `gen` and `media.pollinations.ai` | Relevant push to `production` |
+| `deploy-isolated-staging.yml` | Isolated `pollinations.dev` | Manual only |
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
 

@@ -31,26 +31,5 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "enabled": true, "invocation_logs": false }
-  },
-  "env": {
-    "staging": {
-      "name": "pollinations-mcp-staging",
-      "workers_dev": false,
-      "routes": [],
-      "analytics_engine_datasets": [{ "binding": "REFUSAL_METRICS", "dataset": "rate_limit_refusals_staging" }],
-      "vars": { "REFUSAL_SERVICE": "mcp", "POLLINATIONS_BASE_URL": "https://staging.gen.pollinations.ai" },
-      "ratelimits": [
-        {
-          "name": "IP_RATE_LIMITER",
-          "namespace_id": "1046",
-          "simple": { "limit": 200, "period": 10 }
-        }
-      ],
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": { "enabled": true, "invocation_logs": false }
-      }
-    }
   }
 }

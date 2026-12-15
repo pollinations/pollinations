@@ -23,6 +23,10 @@ export function createVideoCommand() {
         .option("--width <n>", "Video width")
         .option("--height <n>", "Video height")
         .option(
+            "--resolution <res>",
+            "Resolution the model lists, such as 1080p; higher ones can cost more",
+        )
+        .option(
             "--duration <n>",
             "Duration in seconds (integer 1-120; the model may narrow this)",
         )
@@ -53,6 +57,7 @@ export function createVideoCommand() {
             if (opts.model) params.set("model", opts.model);
             if (opts.width) params.set("width", opts.width);
             if (opts.height) params.set("height", opts.height);
+            if (opts.resolution) params.set("resolution", opts.resolution);
             if (duration !== undefined)
                 params.set("duration", String(duration));
             if (opts.aspectRatio) params.set("aspectRatio", opts.aspectRatio);
@@ -82,6 +87,7 @@ export function createVideoCommand() {
                     width: Number(opts.width),
                     height: Number(opts.height),
                     references: opts.image?.length ?? 0,
+                    resolution: opts.resolution,
                     duration,
                     audio: !!opts.audio,
                 });

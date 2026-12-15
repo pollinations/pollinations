@@ -899,17 +899,16 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "anthropic/claude-opus-4.6": {
+        "anthropic/claude-opus-4.6:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-12-15").getTime(),
+        },
+    },
     "anthropic/claude-opus-4.7": {
-        "anthropic/claude-opus-4.7:openrouter:vertex-global": {
-            supportedParameters: CHAT_PARAMETERS.openRouterOpus,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(5) * 1.055,
-                promptCachedTokens: perMillion(0.5) * 1.055,
-                promptCacheWriteTokens: perMillion(6.25) * 1.055,
-                completionTextTokens: perMillion(25) * 1.055,
-            },
+        "anthropic/claude-opus-4.7:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-12-15").getTime(),
         },
     },
     "meta/llama-4-scout": {
@@ -991,16 +990,9 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-haiku-4.5": {
-        "anthropic/claude-haiku-4.5:openrouter:vertex-global": {
-            supportedParameters: CHAT_PARAMETERS.openRouterHaiku,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(1) * 1.055,
-                promptCachedTokens: perMillion(0.1) * 1.055,
-                promptCacheWriteTokens: perMillion(1.25) * 1.055,
-                completionTextTokens: perMillion(5) * 1.055,
-            },
+        "anthropic/claude-haiku-4.5:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-12-15").getTime(),
         },
     },
     "anthropic/claude-haiku-5.5": {

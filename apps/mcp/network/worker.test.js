@@ -40,15 +40,13 @@ async function clientFor(t, modern = false) {
     t.after(() => client.close());
     return client;
 }
-test("private Worker and public-internet routing in both environments", () => {
+test("private Worker and public-internet routing", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const x of [config, config.env.staging]) {
-        assert.equal(x.workers_dev, false);
-        assert.equal(x.preview_urls, false);
-        assert.deepEqual(x.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
     assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
     );

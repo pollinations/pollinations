@@ -477,10 +477,19 @@ describe("docs routes", () => {
         };
         const model3dBodySchema =
             model3dRequestBody.content["application/json"].schema;
-        expect(Object.keys(model3dBodySchema.properties)).toHaveLength(4);
+        expect(Object.keys(model3dBodySchema.properties)).toHaveLength(5);
         expect(Object.keys(model3dBodySchema.properties)).toEqual(
-            expect.arrayContaining(["model", "image", "resolution", "seed"]),
+            expect.arrayContaining([
+                "model",
+                "image",
+                "resolution",
+                "seed",
+                "effort",
+            ]),
         );
+        expect(model3dBodySchema.properties.effort).toMatchObject({
+            enum: ["low", "high", "max"],
+        });
         expect(model3dBodySchema.properties.safe).toBeUndefined();
         expect(
             (model3dBodySchema.properties.resolution as { default?: string })

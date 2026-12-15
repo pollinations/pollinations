@@ -69,6 +69,7 @@ interface TransportSettings {
 type ResponsesEvent = {
     type?: string;
     item_id?: string;
+    content_index?: number;
     delta?: string;
     message?: string;
     item?: ResponseItem;
@@ -237,7 +238,7 @@ function responseEventChunks(
         // A refusal explains why the model did not answer; show it as text.
         case "response.refusal.delta":
         case "response.output_text.delta": {
-            const id = event.item_id ?? "text";
+            const id = `${event.item_id ?? "text"}:${event.content_index ?? 0}`;
             const chunks: PollinationsChatChunk[] = openText.has(id)
                 ? []
                 : [{ type: "text-start", id }];

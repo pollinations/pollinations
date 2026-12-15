@@ -9,6 +9,7 @@ import {
 import {
     atRequestLimit,
     type HoldBucket,
+    keyBudgetLeft,
     releaseWalletHold,
     reserveKeyHold,
     reserveWalletHold,
@@ -327,13 +328,19 @@ export async function reserveKeyBudget(
     const least = roundPollenLedgerAmount(atLeast);
     if (least <= (hold.keyReserved ?? 0) && amount <= (hold.keyReserved ?? 0))
         return;
-    const reserved = await reserveKeyHold(drizzle(c.env.DB), {
+    const db = drizzle(c.env.DB);
+    const reserved = await reserveKeyHold(db, {
         id: hold.id,
         apiKeyId: apiKey.id,
         amount,
         atLeast: least,
     });
-    if (reserved === undefined) throw keyReservationFailed(c, least);
+    if (reserved === undefined)
+        throw keyReservationFailed(
+            c,
+            least,
+            await keyBudgetLeft(db, apiKey.id),
+        );
     hold.keyReserved = reserved;
 }
 

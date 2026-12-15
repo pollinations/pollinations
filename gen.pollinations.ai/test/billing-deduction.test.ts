@@ -19,7 +19,7 @@ import {
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import {
     HOLD_TTL_SECONDS,
-    heldFromKey,
+    keyBudgetLeft,
     raiseWalletHold,
     releaseWalletHold,
     reserveKeyHold,
@@ -687,6 +687,71 @@ describe("billing deduction", () => {
         ).toBeUndefined();
     });
 
+    it("refuses a key with what other running requests leave it, and names them", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 10,
+        });
+        await holdKeyBudget(userId, apiKeyId, 8);
+        const c = {
+            env,
+            var: { auth: { apiKey: { id: apiKeyId, pollenBalance: 10 } } },
+        } as unknown as Parameters<typeof reserveKeyBudget>[0];
+        const hold = async () => {
+            const id = crypto.randomUUID();
+            await reserveWalletHold(db, {
+                id,
+                userId,
+                bucket: "tier",
+                amount: 5,
+            });
+            return { id, bucket: "tier" as const, amount: 5 };
+        };
+        const busy = "Your other requests in progress on this key";
+
+        const sized = reserveKeyBudget(c, await hold(), 5, 3);
+        await expect(sized).rejects.toMatchObject({
+            message: expect.stringContaining("This key has $2.0000 left."),
+        });
+        await expect(sized).rejects.toMatchObject({
+            message: expect.stringContaining(busy),
+        });
+        await reserveKeyBudget(c, await hold(), 5, 1);
+        // Nothing left: even a request of unknown cost hears why.
+        await expect(
+            reserveKeyBudget(c, await hold(), 5, 0),
+        ).rejects.toMatchObject({
+            message: expect.stringMatching(
+                new RegExp(`This key has no budget left\\. ${busy}`),
+            ),
+        });
+    });
+
+    it("lets a held settlement take the key below zero, once", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 1,
+        });
+        const hold = await holdKeyBudget(userId, apiKeyId, 1);
+        const settle = () =>
+            handleBalanceDeduction({
+                db,
+                isBilledUsage: true,
+                totalPrice: 1.5,
+                userId,
+                apiKeyId,
+                apiKeyPollenBalance: 1,
+                walletHoldId: hold.id,
+            });
+
+        await settle();
+        await settle();
+        expect(await getApiKeyBalance(apiKeyId)).toBe(-0.5);
+        expect((await getUserBalance(db, userId)).tierBalance).toBe(98.5);
+    });
+
     it("renews a lapsed hold only if its key budget is still free", async () => {
         const userId = await createUser({ tierBalance: 100, packBalance: 0 });
         const { id: apiKeyId } = await createTestApiKey({
@@ -823,12 +888,7 @@ describe("billing deduction", () => {
             pollenBudget: 10,
         });
         const hold = await holdKeyBudget(userId, apiKeyId, 4);
-        const left = async () =>
-            (
-                await db.get<{ left: number }>(sql`
-                    SELECT ROUND(pollen_balance - ${heldFromKey(apiKeyId)}, 8) AS left
-                    FROM apikey WHERE id = ${apiKeyId}`)
-            )?.left;
+        const left = async () => (await keyBudgetLeft(db, apiKeyId))?.left;
 
         await handleBalanceDeduction({
             db,

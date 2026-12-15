@@ -152,6 +152,20 @@ export async function reserveKeyHold(
     return row?.keyAmount;
 }
 
+/**
+ * A finite key budget and what it has left after every running hold, or
+ * undefined when the key has no budget.
+ */
+export async function keyBudgetLeft(
+    db: DrizzleD1Database,
+    apiKeyId: string,
+): Promise<{ budget: number; left: number } | undefined> {
+    return await db.get<{ budget: number; left: number }>(sql`
+        SELECT pollen_balance AS budget,
+            ROUND(pollen_balance - ${heldFromKey(apiKeyId)}, ${POLLEN_BILLING_PRECISION}) AS left
+        FROM apikey WHERE id = ${apiKeyId} AND pollen_balance IS NOT NULL`);
+}
+
 /** Whether a refused hold hit the request limit rather than the balance. */
 export async function atRequestLimit(
     db: DrizzleD1Database,

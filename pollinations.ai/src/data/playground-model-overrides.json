@@ -68,24 +68,22 @@
     "elevenlabs/eleven-text-to-sound-v2": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "sound-effects"
     },
     "elevenlabs/eleven-text-to-sound-v3": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "sound-effects"
     },
     "elevenlabs/music-v2": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "elevenlabs/music-v2.5": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "google/gemini-3-pro-image": {
         "reason": "The Vertex adapter maps large dimensions to its 4K image tier.",
@@ -100,12 +98,12 @@
     "google/lyria-3-clip-preview": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "google/lyria-3.5": {
         "reason": "The speech endpoint also serves music generation.",
         "source": "gen.pollinations.ai/src/audio/lyria.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "google/veo-3.1-fast": {
         "reason": "Expose the optional soundtrack.",
@@ -152,18 +150,17 @@
     "sonilo/sonilo-1.1-sfx": {
         "reason": "Group video sound effects with the audio tools.",
         "source": "gen.pollinations.ai/src/audio/sonilo.ts",
-        "audioGroup": "Tools",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "sound-effects"
     },
     "stability-ai/stable-audio-3": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "stability-ai/stable-audio-3-medium": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
-        "audioTask": "music-and-sound-effects"
+        "audioTask": "music"
     },
     "x-ai/grok-imagine-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",

@@ -1,6 +1,14 @@
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    expectTypeOf,
+    it,
+    vi,
+} from "vitest";
 import { Pollinations } from "./client.js";
 import {
     chat,
@@ -14,7 +22,7 @@ import {
     resetClient,
     transcribe,
 } from "./helpers.js";
-import type { EmbeddingInput } from "./index.js";
+import type { DailyUsageRecord, EmbeddingInput, UsageRecord } from "./index.js";
 import { PollinationsError } from "./types.js";
 
 // Build a minimal Response-like object good enough for the client paths.
@@ -2918,6 +2926,43 @@ describe("stored image URL", () => {
         await expect(newClient().imageUrl("A sunflower")).rejects.toMatchObject(
             { code: "NO_IMAGE_URL" },
         );
+    });
+});
+
+describe("usage API key fields", () => {
+    it("keeps legacy usage records assignable without key metadata", () => {
+        expectTypeOf<
+            Omit<UsageRecord, "api_key_id">
+        >().toMatchTypeOf<UsageRecord>();
+        expectTypeOf<
+            Omit<DailyUsageRecord, "api_key_id" | "api_key">
+        >().toMatchTypeOf<DailyUsageRecord>();
+    });
+
+    it("exposes the key id on detailed usage records", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({ usage: [{ api_key_id: "key_42" }], count: 1 }),
+        );
+
+        const { usage } = await newClient().accountUsage();
+        expect(usage[0].api_key_id).toBe("key_42");
+    });
+
+    it("exposes the key id and nullable name on daily usage buckets", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({
+                usage: [{ api_key_id: "key_42", api_key: null }],
+                count: 1,
+            }),
+        );
+
+        const { usage } = await newClient().accountUsageDaily();
+        expect(usage[0].api_key_id).toBe("key_42");
+        expect(usage[0].api_key).toBeNull();
+        expectTypeOf(usage[0].api_key_id).toEqualTypeOf<string | undefined>();
+        expectTypeOf(usage[0].api_key).toEqualTypeOf<
+            string | null | undefined
+        >();
     });
 });
 

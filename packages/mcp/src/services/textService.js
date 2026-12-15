@@ -236,6 +236,7 @@ const toolSchema = z.object({
             "google_search",
             "google_maps",
             "url_context",
+            "computer_use",
             "file_search",
         ])
         .describe(

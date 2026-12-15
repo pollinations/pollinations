@@ -313,3 +313,13 @@ test("generateText forwards the documented completion token limit", async (t) =>
         false,
     );
 });
+
+test("generateText accepts the gateway's documented computer_use tool", () => {
+    const shape = textTools.find(([name]) => name === "generateText")[2];
+    const params = {
+        messages: [{ role: "user", content: "Open a public webpage" }],
+        tools: [{ type: "computer_use" }],
+    };
+    const parsed = z.object(shape).parse(params);
+    assert.deepEqual(parsed.tools, params.tools);
+});

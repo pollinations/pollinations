@@ -2294,7 +2294,15 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                return response.json() as Promise<CreatedKey>;
+                const data = (await response.json()) as CreatedKey;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid create key response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

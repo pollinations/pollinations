@@ -57,7 +57,7 @@ function createDecisionsMock() {
     const luna = async (request: Request) => {
         const host = new URL(request.url).hostname;
         state.requests.push({ host, body: await request.json() });
-        if (state.failAzure && host === "myceli-prod-eastus.openai.azure.com")
+        if (state.failAzure && host === "myceli-prod-eastus-b.openai.azure.com")
             return new Response(null, { status: 503 });
         if (!state.response) throw new Error("Missing Luna Decisions fixture");
         return state.response.clone();
@@ -89,7 +89,7 @@ function createDecisionsMock() {
                     },
                 });
             },
-            "myceli-prod-eastus.openai.azure.com": luna,
+            "myceli-prod-eastus-b.openai.azure.com": luna,
             "api.openai.com": luna,
             "decision.vllm-sr.ai": async (request: Request) => {
                 state.requests.push({
@@ -1332,8 +1332,8 @@ for (const failAzure of [false, true]) {
         await wait();
         expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual(
             failAzure
-                ? ["myceli-prod-eastus.openai.azure.com", "api.openai.com"]
-                : ["myceli-prod-eastus.openai.azure.com"],
+                ? ["myceli-prod-eastus-b.openai.azure.com", "api.openai.com"]
+                : ["myceli-prod-eastus-b.openai.azure.com"],
         );
         const billed = mocks.tinybird.state.events.filter(
             (event) => event.isBilledUsage,

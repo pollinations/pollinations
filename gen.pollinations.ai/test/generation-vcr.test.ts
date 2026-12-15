@@ -394,6 +394,7 @@ function createGenerationMocks() {
                     return fakePortkeyResponse(request);
                 },
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
+                "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
                 // Qwen3.7 Plus falls back to Alibaba direct.
                 "dashscope-intl.aliyuncs.com": responsesHandler,

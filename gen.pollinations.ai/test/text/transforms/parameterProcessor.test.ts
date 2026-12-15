@@ -240,7 +240,7 @@ describe("processParameters", () => {
         "pollinations/midijourney",
         "pollinations/midijourney-large",
     ])(
-        "removes sampling, keeps accepted reasoning levels and adds no defaults for %s",
+        "removes sampling and stop, keeps accepted reasoning levels and adds no defaults for %s",
         async (model) => {
             const transform = findModelByName(model)?.transform;
             if (!transform) throw new Error("expected catalog transform");
@@ -318,6 +318,7 @@ describe("processParameters", () => {
                         "frequency_penalty",
                         "presence_penalty",
                         "repetition_penalty",
+                        "stop",
                     ]) {
                         expect(result.options).not.toHaveProperty(key);
                     }
@@ -328,7 +329,6 @@ describe("processParameters", () => {
                     expect(result.options).toMatchObject({
                         stream,
                         max_completion_tokens: 128,
-                        stop: ["END"],
                         logprobs: true,
                     });
                     expect(result.options.stream_options).toEqual(

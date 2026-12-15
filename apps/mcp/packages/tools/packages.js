@@ -107,8 +107,14 @@ export async function lookup({ ecosystem, name, version }) {
     }
     if (ecosystem === "packagist") {
         const [vendor, pkg] = name.split("/");
+        // Composer branch versions (dev-main, 2.x-dev) live in the companion
+        // ~dev feed; the tagged p2 feed does not include them.
+        const lowerVersion = version?.toLowerCase();
+        const devFeed =
+            lowerVersion &&
+            (lowerVersion.startsWith("dev-") || lowerVersion.endsWith("-dev"));
         const data = await fetchJson(
-            `https://packagist.org/p2/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}.json`,
+            `https://packagist.org/p2/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}${devFeed ? "~dev" : ""}.json`,
         );
         // p2 lists are minified: only the first entry is complete, each later one
         // lists the fields that changed and "__unset" removes a field, as in

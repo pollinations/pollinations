@@ -5,9 +5,12 @@ import { isNewModel } from "../../../../shared/model-recency";
 
 export function MediaModelOption({
     model,
+    iconClassName = "size-4 text-theme-text-muted",
     showPricing = true,
     perDollar,
 }: {
+    /** Icon size and colour; the closed selector shows it larger, in the accent. */
+    iconClassName?: string;
     showPricing?: boolean;
     perDollar?: string;
     model: {
@@ -21,12 +24,12 @@ export function MediaModelOption({
         <span className="flex w-full min-w-0 items-center gap-2">
             <ModelBrandIcon
                 model={model}
-                className="size-4 shrink-0 text-theme-text-muted"
+                className={`${iconClassName} shrink-0`}
             />
-            <span className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="flex min-w-0 flex-1 items-baseline gap-[0.6em]">
                 <span className="truncate">{model.title}</span>
                 {isNewModel(model.addedDate) && (
-                    <Chip intent="success" size="sm" className="play-model-new">
+                    <Chip intent="info" size="sm" className="play-model-chip">
                         New
                     </Chip>
                 )}

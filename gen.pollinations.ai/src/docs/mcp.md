@@ -235,6 +235,12 @@ When an app is not connected, the client can return a sign-in link. You can also
 [connect apps in your account](https://enter.pollinations.ai/account#connectors).
 Sign-in links expire after 10 minutes; select Connect again for a fresh link.
 
+Each app you sign in to with Pollinations gets its own connected accounts and
+Computer, apart from yours. Later sign-ins to the app and keys it creates reuse
+them. Apps without an App Key are told apart by their web redirect host; those
+using the device flow or an app-scheme redirect share one. The polli CLI uses
+yours.
+
 ### Computer MCP
 
 The Computer server gives each account a private filesystem under `/workspace`

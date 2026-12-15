@@ -1,5 +1,32 @@
 import { PollinationsError } from "./types.js";
 
+const MONTHS = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+];
+
+const RFC850_DATE =
+    /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+
+// RFC 9110 section 5.6.7: a two-digit year more than 50 years in the future
+// means the most recent past year with the same last two digits.
+function resolveTwoDigitYear(twoDigitYear: number, nowMs: number): number {
+    const currentYear = new Date(nowMs).getUTCFullYear();
+    let year = Math.floor(currentYear / 100) * 100 + twoDigitYear;
+    if (year - currentYear > 50) year -= 100;
+    return year;
+}
+
 // Parse Retry-After header (can be seconds or HTTP date)
 function parseRetryAfter(response: Response): number | undefined {
     const retryAfter = response.headers.get("Retry-After");
@@ -15,12 +42,43 @@ function parseRetryAfter(response: Response): number | undefined {
     const httpDate =
         /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/;
     if (!httpDate.test(retryAfter)) return undefined;
-    // asctime dates carry no zone, but HTTP dates are always GMT.
-    const date = Date.parse(
-        retryAfter.endsWith("GMT") ? retryAfter : `${retryAfter} GMT`,
-    );
+
+    const nowMs = Date.now();
+    let date: number;
+    const rfc850 = retryAfter.match(RFC850_DATE);
+    if (rfc850) {
+        const [, day, monthName, yy, hour, minute, second] = rfc850;
+        const month = MONTHS.indexOf(monthName);
+        const year = resolveTwoDigitYear(Number(yy), nowMs);
+        const parsed = new Date(
+            Date.UTC(
+                year,
+                month,
+                Number(day),
+                Number(hour),
+                Number(minute),
+                Number(second),
+            ),
+        );
+        if (
+            parsed.getUTCFullYear() !== year ||
+            parsed.getUTCMonth() !== month ||
+            parsed.getUTCDate() !== Number(day) ||
+            parsed.getUTCHours() !== Number(hour) ||
+            parsed.getUTCMinutes() !== Number(minute) ||
+            parsed.getUTCSeconds() !== Number(second)
+        ) {
+            return undefined;
+        }
+        date = parsed.getTime();
+    } else {
+        // asctime dates carry no zone, but HTTP dates are always GMT.
+        date = Date.parse(
+            retryAfter.endsWith("GMT") ? retryAfter : `${retryAfter} GMT`,
+        );
+    }
     if (!Number.isNaN(date)) {
-        const delayMs = date - Date.now();
+        const delayMs = date - nowMs;
         return delayMs > 0 ? Math.ceil(delayMs / 1000) : undefined;
     }
 

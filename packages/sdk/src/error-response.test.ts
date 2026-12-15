@@ -115,6 +115,22 @@ describe("pollinationsErrorFromResponse Retry-After", () => {
             expect(err.retryAfter).toBe(60);
         },
     );
+
+    it("resolves an rfc850 two-digit year with the rolling 50-year limit", async () => {
+        vi.useFakeTimers({ now: Date.UTC(2050, 0, 1, 0, 0, 0) });
+        const err = await pollinationsErrorFromResponse(
+            errorWith("Saturday, 01-Jan-50 00:01:00 GMT"),
+        );
+        expect(err.retryAfter).toBe(60);
+    });
+
+    it("treats an rfc850 year more than 50 years ahead as a past year", async () => {
+        vi.useFakeTimers({ now: Date.UTC(2037, 0, 1, 0, 0, 0) });
+        const err = await pollinationsErrorFromResponse(
+            errorWith("Sunday, 06-Nov-89 08:49:37 GMT"),
+        );
+        expect(err.retryAfter).toBeUndefined();
+    });
 });
 
 describe("isOutageError", () => {

@@ -115,6 +115,12 @@ test("generateImage forwards documented GIF and background controls", async (t) 
         assert.equal(requests[0][key], value);
         assert.equal(Object.hasOwn(requests[1], key), false);
     }
-    assert.equal(schema.safeParse({ prompt: "a bee", frame_count: 17 }).success, false);
-    assert.equal(schema.safeParse({ prompt: "a bee", frame_duration_ms: 19 }).success, false);
+    assert.equal(
+        schema.safeParse({ prompt: "a bee", frame_count: 17 }).success,
+        false,
+    );
+    assert.equal(
+        schema.safeParse({ prompt: "a bee", frame_duration_ms: 19 }).success,
+        false,
+    );
 });

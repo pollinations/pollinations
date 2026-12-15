@@ -849,7 +849,7 @@ test("diff_text produces a minimal unified diff with line counts", async (t) => 
         after: "a\nB\nc\n",
         context: 3,
     });
-    assert.equal(changed.diff, "@@ -1,3 +1,3 @@\n a\n-b\n+B\n c");
+    assert.equal(changed.diff, "@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n");
     assert.equal(changed.added, 1);
     assert.equal(changed.removed, 1);
 
@@ -866,7 +866,7 @@ test("diff_text produces a minimal unified diff with line counts", async (t) => 
         after: "x\n",
         context: 3,
     });
-    assert.equal(inserted.diff, "@@ -0,0 +1 @@\n+x");
+    assert.equal(inserted.diff, "@@ -0,0 +1 @@\n+x\n");
     assert.equal(inserted.added, 1);
     assert.equal(inserted.removed, 0);
 
@@ -876,7 +876,7 @@ test("diff_text produces a minimal unified diff with line counts", async (t) => 
         after: "1\n2\n3\n4\nX\n6\n7\n8\n9\n10",
         context: 1,
     });
-    assert.equal(narrow.diff, "@@ -4,3 +4,3 @@\n 4\n-5\n+X\n 6");
+    assert.equal(narrow.diff, "@@ -4,3 +4,3 @@\n 4\n-5\n+X\n 6\n");
 
     // The script is minimal: moving one line must report one removal and one addition,
     // not a whole-block replacement.
@@ -901,7 +901,7 @@ test("diff_text reports a missing final newline the way diff(1) does", async (t)
     });
     assert.equal(
         added.diff,
-        "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a",
+        "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n",
     );
     assert.equal(added.added, 1);
     assert.equal(added.removed, 1);
@@ -913,7 +913,7 @@ test("diff_text reports a missing final newline the way diff(1) does", async (t)
     });
     assert.equal(
         removed.diff,
-        "@@ -1 +1 @@\n-a\n+a\n\\ No newline at end of file",
+        "@@ -1 +1 @@\n-a\n+a\n\\ No newline at end of file\n",
     );
     assert.equal(removed.added, 1);
     assert.equal(removed.removed, 1);
@@ -926,7 +926,7 @@ test("diff_text reports a missing final newline the way diff(1) does", async (t)
     });
     assert.equal(
         both.diff,
-        "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file",
+        "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n",
     );
 
     // The incomplete last line sits outside the hunk, so nothing is printed for it: the
@@ -939,7 +939,7 @@ test("diff_text reports a missing final newline the way diff(1) does", async (t)
         after: "1\n2\n3\n4\nX\n6\n7\n8\n9\n10",
         context: 1,
     });
-    assert.equal(outside.diff, "@@ -4,3 +4,3 @@\n 4\n-5\n+X\n 6");
+    assert.equal(outside.diff, "@@ -4,3 +4,3 @@\n 4\n-5\n+X\n 6\n");
 });
 
 test("diff_text rejects input past the line cap", async (t) => {

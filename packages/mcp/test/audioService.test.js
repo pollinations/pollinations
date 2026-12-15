@@ -548,7 +548,10 @@ test("generateAudio accepts subsecond stable-audio durations", () => {
     const shape = audioTools.find(([name]) => name === "generateAudio")[2];
     const schema = z.object(shape);
     for (const seconds of [0.5, 0.75, 1, 380]) {
-        assert.equal(schema.safeParse({ text: "hello", seconds }).success, true);
+        assert.equal(
+            schema.safeParse({ text: "hello", seconds }).success,
+            true,
+        );
     }
     assert.equal(schema.safeParse({ text: "hello" }).success, true);
 });

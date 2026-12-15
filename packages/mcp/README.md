@@ -58,7 +58,7 @@ For all Pollinations-hosted MCP servers, see the
 | `generate3D` | Generate a 3D model (GLB or PLY, depending on the model) | `/3d/{prompt}` |
 | `getGenerationJob` | Poll a media job started with `async=true`; returns the media link once it succeeds | `/v1/jobs/{id}`, `/v1/jobs/{id}/result` |
 | `createEmbeddings` | Create text or multimodal embeddings | `/v1/embeddings` |
-| `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` | Model registry routes |
+| `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `free`, `limit` | Model registry routes |
 | `getModelStatus` | Inspect recent requests, errors, and latency | `/models/status` |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
 | `listSkills` | List published Agent Skills, artifact URLs, and SHA-256 digests | `/.well-known/agent-skills/index.json` |

@@ -213,11 +213,13 @@ export const audioTools = [
                 .describe("Audio model. Use listModels with type=audio"),
             duration: z
                 .number()
+                .min(0.5)
+                .max(380)
                 .optional()
                 .describe("Duration in seconds where supported"),
             seconds: z
                 .number()
-                .min(1)
+                .min(0.5)
                 .max(380)
                 .optional()
                 .describe("Duration for stable-audio models"),
@@ -250,7 +252,7 @@ export const audioTools = [
                 .max(1)
                 .optional()
                 .describe("Prompt influence for sound effects"),
-            seed: z.number().int().optional().describe("Random seed"),
+            seed: z.number().int().min(-1).max(4294967295).optional().describe("Random seed"),
             safe: z
                 .union([z.string(), z.boolean()])
                 .optional()

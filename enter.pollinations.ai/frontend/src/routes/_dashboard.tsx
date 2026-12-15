@@ -74,6 +74,12 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
+            // An invitation can be withdrawn while the dashboard is open.
+            if (config.isolatedStaging && result?.error?.status === 403) {
+                forgetSessionToken();
+                lastDashboardSession = null;
+                return { user: null };
+            }
             if (lastDashboardSession) return lastDashboardSession;
             // No response or a 5xx: keep the dashboard up through the outage.
             if (!result || isOutageStatus(result.error.status)) {
@@ -159,13 +165,9 @@ function DashboardLayout() {
     return (
         <DashboardShell
             navItems={
-                config.isolatedStaging
-                    ? DASHBOARD_NAV_ITEMS.filter(
-                          (item) => item.id === "keys" || item.id === "account",
-                      )
-                    : data.user || data.sessionUnavailable
-                      ? DASHBOARD_NAV_ITEMS
-                      : SIGNED_OUT_NAV_ITEMS
+                data.user || data.sessionUnavailable
+                    ? DASHBOARD_NAV_ITEMS
+                    : SIGNED_OUT_NAV_ITEMS
             }
             accountName={user?.name || data.githubUsername}
             githubAvatarUrl={data.user?.image || ""}
@@ -211,37 +213,22 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {config.isolatedStaging ? (
-                <div className="mb-4 rounded-lg bg-theme-bg-subtle px-4 py-3 text-sm">
-                    <strong>Isolated staging</strong> · Test credits only.
-                    Generation incurs real provider costs.
-                    <Suspense fallback={null}>
-                        <Await promise={data.balance}>
-                            {(balance) =>
-                                balance &&
-                                ` · ${balance.tierBalance + balance.packBalance} test credit`
-                            }
-                        </Await>
-                    </Suspense>
-                </div>
-            ) : (
-                data.user && (
-                    <Suspense fallback={null}>
-                        <Await promise={data.balance}>
-                            {(balance) =>
-                                // One banner: out of credit, it also carries the
-                                // request limit. The Credits page already shows
-                                // the balance, so there only the limit.
-                                balance &&
-                                (!onPollenPage && isOutOfCredit(balance) ? (
-                                    <OutOfPollenBanner {...balance} />
-                                ) : (
-                                    <RequestLimitBanner {...balance} />
-                                ))
-                            }
-                        </Await>
-                    </Suspense>
-                )
+            {data.user && (
+                <Suspense fallback={null}>
+                    <Await promise={data.balance}>
+                        {(balance) =>
+                            // One banner: out of credit, it also carries the
+                            // request limit. The Credits page already shows
+                            // the balance, so there only the limit.
+                            balance &&
+                            (!onPollenPage && isOutOfCredit(balance) ? (
+                                <OutOfPollenBanner {...balance} />
+                            ) : (
+                                <RequestLimitBanner {...balance} />
+                            ))
+                        }
+                    </Await>
+                </Suspense>
             )}
             {outagePageTitle ? (
                 <Section title={outagePageTitle}>

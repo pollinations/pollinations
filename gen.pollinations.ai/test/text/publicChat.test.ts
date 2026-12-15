@@ -1239,6 +1239,7 @@ it.each([
                 model,
                 [
                     "myceli-prod-eastus.openai.azure.com",
+                    "myceli-prod-eastus-b.openai.azure.com",
                     "bedrock-runtime.us-east-1.amazonaws.com",
                     "api.openai.com",
                 ],

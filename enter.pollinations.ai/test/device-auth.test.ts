@@ -312,6 +312,18 @@ describe("Device Authorization Flow", () => {
         expect(writeDataPoint).toHaveBeenCalledTimes(1);
     });
 
+    test("the token endpoints refuse an oversized body before parsing it", async () => {
+        for (const path of ["/api/device/token", "/api/oauth/token"]) {
+            const response = await SELF.fetch(`${BASE}${path}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: `{"device_code":"${"x".repeat(9 * 1024 * 1024)}"}`,
+            });
+            expect(response.status).toBe(413);
+            await response.body?.cancel();
+        }
+    });
+
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
         const prepare = vi.fn();
         const ipLimit = vi.fn(async () => ({ success: true }));

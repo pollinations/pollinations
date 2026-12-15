@@ -1,12 +1,13 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const WAN_3_TEXT_ENDPOINT_ID = "alibaba/wan-3.0-prime/text-to-video";
 const WAN_3_IMAGE_ENDPOINT_ID = "alibaba/wan-3.0-prime/image-to-video";
@@ -45,7 +46,7 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 export async function callWan3FalAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey)
         throw UpstreamError.fromProvider(500, {
@@ -200,7 +201,7 @@ export async function callWan3FalAPI(
         errorLabel: "Failed to download Wan 3.0 output",
     });
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        ...videoBody(videoResponse),
         mimeType:
             result.video.content_type ||
             videoResponse.headers.get("content-type") ||

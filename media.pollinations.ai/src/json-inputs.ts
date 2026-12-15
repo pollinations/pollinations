@@ -26,6 +26,18 @@ const invalidDataUrl = () =>
     multipartUploadError(400, "Invalid inline image data URL");
 const latin1 = new TextDecoder("latin1");
 
+// Property names may use JSON escapes such as "im\u0061ge". Decode the raw
+// collected string before comparing it to the watched keys.
+function decodeKey(raw: string): string {
+    if (!raw.includes("\\")) return raw;
+    try {
+        const decoded = JSON.parse(`"${raw}"`);
+        return typeof decoded === "string" ? decoded : raw;
+    } catch {
+        return raw;
+    }
+}
+
 /**
  * Splits a JSON body into the bytes it keeps and the decoded content of each
  * base64 data URL that is the value of one of `keys` (directly or in an
@@ -73,7 +85,7 @@ async function* scanJson(
                         mode = "string";
                         lastString = "";
                     }
-                } else if (byte === COLON) key = lastString;
+                } else if (byte === COLON) key = decodeKey(lastString);
                 continue;
             }
             if (mode === "string") {

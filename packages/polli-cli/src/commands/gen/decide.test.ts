@@ -107,6 +107,21 @@ describe("gen decide", () => {
         );
     });
 
+    it.each(["file", "stdin"] as const)(
+        "accepts a UTF-8 byte order mark from %s",
+        async (source) => {
+            const input = `\uFEFF${JSON.stringify(request)}`;
+            if (source === "file") {
+                await run(save(input));
+            } else {
+                pipeText(input);
+                await run();
+            }
+            expect(requests).toHaveLength(1);
+            expect(requests[0].body).toEqual(request);
+        },
+    );
+
     it("reads stdin, and --model overrides the model of the request", async () => {
         pipeText(JSON.stringify({ ...request, model: "jev" }));
         await run("--model", "microsoft/microsoft-decision-1.1");

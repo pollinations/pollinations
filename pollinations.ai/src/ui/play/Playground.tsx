@@ -18,8 +18,8 @@ import {
     ButtonGroup,
     ChevronIcon,
     Chip,
-    cn,
     CubeIcon,
+    cn,
     Dialog,
     DownloadIcon,
     Dropdown,
@@ -115,6 +115,12 @@ import {
     takesFileLinks,
 } from "./model-abilities";
 import {
+    model3dInput,
+    model3dPrompt,
+    model3dResolution,
+    model3dResult,
+} from "./playground-3d";
+import {
     audioConstraintError,
     audioFilesForModelSwitch,
     audioGroupForModel,
@@ -128,7 +134,6 @@ import {
     uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
-import { model3dInput, model3dPrompt, model3dResolution, model3dResult } from "./playground-3d";
 import { RunAnnouncement } from "./RunAnnouncement";
 import { RunStatBadge } from "./RunStatBadge";
 import {
@@ -1139,12 +1144,17 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
     }
     if (result.type === "3d") {
         return (
-            <Surface variant="card" className="flex items-center justify-between gap-3">
+            <Surface
+                variant="card"
+                className="flex items-center justify-between gap-3"
+            >
                 <div className="flex min-w-0 items-center gap-3">
                     <CubeIcon className="size-8 shrink-0" />
                     <div className="min-w-0">
                         <Text>Generated 3D model ({result.formatLabel})</Text>
-                        <Text size="xs" tone="muted">Download to open in a compatible 3D viewer.</Text>
+                        <Text size="xs" tone="muted">
+                            Download to open in a compatible 3D viewer.
+                        </Text>
                     </div>
                 </div>
                 <ResultDownloadButton result={result} />
@@ -1743,12 +1753,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const requiresImage =
         !!input3d?.requiresImage ||
         (format !== "gif" &&
-        currentModel?.category === "image" &&
-        ((inputs?.requiresImage && inputModalities?.includes("image")) ||
-            (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
-                !currentModel.supportedEndpoints.includes(
-                    "/v1/images/generations",
-                ))));
+            currentModel?.category === "image" &&
+            ((inputs?.requiresImage && inputModalities?.includes("image")) ||
+                (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
+                    !currentModel.supportedEndpoints.includes(
+                        "/v1/images/generations",
+                    ))));
     const mediaSettings = mediaModelSettings(currentModel, {
         resolution: selectedResolution,
         duration,
@@ -1863,7 +1873,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
         audioFiles.length === 0;
-    const resolution3d = is3d ? model3dResolution(mediaSettings.resolution) : undefined;
+    const resolution3d = is3d
+        ? model3dResolution(mediaSettings.resolution)
+        : undefined;
     const apiMethod = isVisualModel || is3d || audioGet ? "GET" : "POST";
     const apiFields: Record<string, unknown> | undefined =
         currentModel?.category === "audio" && !audioGet
@@ -1921,7 +1933,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             : currentAudioEndpoint;
     const routePrompt = is3d
         ? model3dPrompt(currentModel, prompt, referenceImages.length)
-        : videoWithoutPrompt ? "generate" : prompt.trim();
+        : videoWithoutPrompt
+          ? "generate"
+          : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
             ? `${API_BASE_URL}${postEndpoint}`
@@ -1935,45 +1949,49 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 resolution: resolution3d,
                                 seed: requestSeed,
                                 image: acceptsImageParam
-                                    ? exampleReferenceUrls("image", referenceImages.length || (requiresImage ? 1 : 0))
-                                    : undefined,
-                            }
-                          : isVisualModel
-                          ? {
-                                ...imageSize,
-                                output_format: outputOptions?.outputFormat,
-                                frame_count: outputOptions?.frameCount,
-                                frame_duration_ms:
-                                    outputOptions?.frameDurationMs,
-                                resolution: mediaSettings.resolution,
-                                aspectRatio: videoAspectRatio,
-                                duration: videoDuration?.value,
-                                seed: requestSeed,
-                                image: acceptsImageParam
                                     ? exampleReferenceUrls(
                                           "image",
                                           referenceImages.length ||
                                               (requiresImage ? 1 : 0),
                                       )
                                     : undefined,
-                                ...Object.fromEntries(
-                                    videoReferenceMedia.map((media) => [
-                                        REFERENCE_CAPABILITY[media],
-                                        exampleReferenceUrls(
-                                            media,
-                                            videoReferences[media].length,
-                                        ),
-                                    ]),
-                                ),
-                                ...(currentModel.category === "video" &&
-                                videoConfig.sound === "optional"
-                                    ? { audio: videoSound }
-                                    : {}),
                             }
-                          : {
-                                voice: selectedVoice || undefined,
-                                duration: audioDuration,
-                            }),
+                          : isVisualModel
+                            ? {
+                                  ...imageSize,
+                                  output_format: outputOptions?.outputFormat,
+                                  frame_count: outputOptions?.frameCount,
+                                  frame_duration_ms:
+                                      outputOptions?.frameDurationMs,
+                                  resolution: mediaSettings.resolution,
+                                  aspectRatio: videoAspectRatio,
+                                  duration: videoDuration?.value,
+                                  seed: requestSeed,
+                                  image: acceptsImageParam
+                                      ? exampleReferenceUrls(
+                                            "image",
+                                            referenceImages.length ||
+                                                (requiresImage ? 1 : 0),
+                                        )
+                                      : undefined,
+                                  ...Object.fromEntries(
+                                      videoReferenceMedia.map((media) => [
+                                          REFERENCE_CAPABILITY[media],
+                                          exampleReferenceUrls(
+                                              media,
+                                              videoReferences[media].length,
+                                          ),
+                                      ]),
+                                  ),
+                                  ...(currentModel.category === "video" &&
+                                  videoConfig.sound === "optional"
+                                      ? { audio: videoSound }
+                                      : {}),
+                              }
+                            : {
+                                  voice: selectedVoice || undefined,
+                                  duration: audioDuration,
+                              }),
                       key: "YOUR_API_KEY",
                   }).flatMap(([name, value]) =>
                       value !== undefined && value !== ""
@@ -2178,7 +2196,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 const response = await reconnecting(() =>
                     client.model3d(trimmedPrompt, {
                         model: currentModel.id,
-                        referenceImage: referenceUrls.length ? referenceUrls : undefined,
+                        referenceImage: referenceUrls.length
+                            ? referenceUrls
+                            : undefined,
                         resolution: resolution3d,
                         seed: requestSeed,
                     }),
@@ -2295,18 +2315,19 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : activeCategory === "3d"
             ? "Generate 3D model"
             : currentModel?.category === "video"
-            ? "Generate video"
-            : currentModel?.category === "audio"
-              ? isAudioTranscription
-                  ? "Transcribe audio"
-                  : currentAudioEndpoint === "/v1/audio/voice-changer"
-                    ? "Change voice"
-                    : currentAudioEndpoint === "/v1/audio/voice-isolator"
-                      ? "Isolate speech"
-                      : currentAudioEndpoint === "/alpha/audio/stem-separation"
-                        ? "Separate stems"
-                        : "Generate audio"
-              : imageActionLabel(editsImage, format);
+              ? "Generate video"
+              : currentModel?.category === "audio"
+                ? isAudioTranscription
+                    ? "Transcribe audio"
+                    : currentAudioEndpoint === "/v1/audio/voice-changer"
+                      ? "Change voice"
+                      : currentAudioEndpoint === "/v1/audio/voice-isolator"
+                        ? "Isolate speech"
+                        : currentAudioEndpoint ===
+                            "/alpha/audio/stem-separation"
+                          ? "Separate stems"
+                          : "Generate audio"
+                : imageActionLabel(editsImage, format);
     const GenerateIcon =
         isAgent && agentChat.busy ? XIcon : task.workspace.icon;
     const busyLabel = isDecide
@@ -2316,7 +2337,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : "Generating…";
     // The placeholder belongs to the tab whose run is in flight; audio has none.
     const busyVisual =
-        running === "image" || running === "video" || running === "3d" ? running : null;
+        running === "image" || running === "video" || running === "3d"
+            ? running
+            : null;
 
     const againLabel = generateLabel.startsWith("Generate ")
         ? "Generate again"
@@ -2364,7 +2387,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : inputError
             ? inputError
             : needsEditImage
-              ? is3d ? "Upload a reference image first" : "Add an image to edit"
+              ? is3d
+                  ? "Upload a reference image first"
+                  : "Add an image to edit"
               : missingInput
                 ? missingInput
                 : !selectedModelAllowed
@@ -3092,10 +3117,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                             label="Resolution"
                                             options={currentModel.resolutions}
                                             value={resolution3d}
-                                            onChange={(value) => setParam("size", value)}
+                                            onChange={(value) =>
+                                                setParam("size", value)
+                                            }
                                             format={capitalize}
                                         />
-                                        <FieldStack label="Seed" orientation="inline" className="min-w-0">
+                                        <FieldStack
+                                            label="Seed"
+                                            orientation="inline"
+                                            className="min-w-0"
+                                        >
                                             <Input
                                                 aria-label="Seed"
                                                 className="max-w-40"
@@ -3106,7 +3137,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                 step={1}
                                                 placeholder={String(autoSeed)}
                                                 value={seed}
-                                                onChange={(event) => setParam("seed", event.target.value)}
+                                                onChange={(event) =>
+                                                    setParam(
+                                                        "seed",
+                                                        event.target.value,
+                                                    )
+                                                }
                                             />
                                         </FieldStack>
                                     </>

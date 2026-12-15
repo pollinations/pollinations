@@ -82,6 +82,43 @@ test("generateImage and generateVideo send the requested resolution", async (t) 
     assert.equal(requests[1].url.searchParams.get("resolution"), "1080p");
 });
 
+test("generateVideo forwards separate reference media lists", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let requestUrl;
+    globalThis.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/video/models")
+            return Response.json([{ name: "veo" }]);
+        requestUrl = url;
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const references = {
+        reference_images: [
+            "https://example.com/one,a.png",
+            "https://example.com/two.png",
+        ],
+        reference_videos: ["https://example.com/motion.mp4"],
+        reference_audios: ["https://example.com/sound.mp3"],
+    };
+    const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
+    await run(
+        videoSchema.parse({ prompt: "a bee", async: true, ...references }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    for (const [key, value] of Object.entries(references)) {
+        assert.equal(requestUrl.searchParams.get(key), value.join("|"));
+    }
+    await run(videoSchema.parse({ prompt: "a bee", async: true }), {
+        http: { authInfo: { token: "sk_test" } },
+    });
+    for (const key of Object.keys(references)) {
+        assert.equal(requestUrl.searchParams.has(key), false);
+    }
+});
+
 test("generateImage forwards documented GIF and background controls", async (t) => {
     const originalFetch = globalThis.fetch;
     t.after(() => {

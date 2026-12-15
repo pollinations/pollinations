@@ -77,6 +77,9 @@ async function prepareVideoRequest(params, context) {
         resolution,
         audio,
         image,
+        reference_images,
+        reference_videos,
+        reference_audios,
         seed,
         safe,
     } = params;
@@ -98,6 +101,9 @@ async function prepareVideoRequest(params, context) {
             resolution,
             audio,
             image,
+            reference_images,
+            reference_videos,
+            reference_audios,
             seed,
             safe,
         },
@@ -224,7 +230,23 @@ const videoParamsSchema = {
     image: z
         .union([z.string(), z.array(z.string())])
         .optional()
-        .describe("Reference image URL or URLs for image-to-video generation"),
+        .describe("Reference image URL or URLs for first/last video frames"),
+    reference_images: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Public HTTP(S) image URLs for visual guidance where supported",
+        ),
+    reference_videos: z
+        .array(z.string())
+        .optional()
+        .describe("Public HTTP(S) video URLs for motion or style guidance"),
+    reference_audios: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Public HTTP(S) audio URLs for audio-driven video generation",
+        ),
     seed: z.number().int().optional().describe("Random seed"),
     safe: z
         .union([z.string(), z.boolean()])

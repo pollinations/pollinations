@@ -5,13 +5,13 @@ import {
 } from "cloudflare:test";
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { HOLD_TTL_SECONDS } from "@shared/billing/wallet-holds.ts";
+import { HOLD_TTL_SECONDS, heldFromKey } from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -208,9 +208,14 @@ async function getUserBalances(userId: string) {
     return user;
 }
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function getApiKeyBalance(apiKeyId: string) {
     const [row] = await drizzle(env.DB)
-        .select({ pollenBalance: apiKeyTable.pollenBalance })
+        .select({
+            pollenBalance: sql<
+                number | null
+            >`ROUND(${apiKeyTable.pollenBalance} - ${heldFromKey(apiKeyId)}, 8)`,
+        })
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, apiKeyId));
     return row?.pollenBalance;

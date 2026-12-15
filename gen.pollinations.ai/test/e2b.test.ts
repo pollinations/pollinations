@@ -7,10 +7,11 @@ import {
 } from "cloudflare:test";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { heldFromKey } from "@shared/billing/wallet-holds.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -324,9 +325,14 @@ const sandboxKey = (tierBalance = 10, pollenBudget?: number) =>
 const questPollen = async (userId: string) =>
     (await getUserBalance(drizzle(env.DB), userId)).tierBalance;
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function keyBudget(id: string) {
     const [key] = await drizzle(env.DB)
-        .select({ remaining: apikey.pollenBalance })
+        .select({
+            remaining: sql<
+                number | null
+            >`ROUND(${apikey.pollenBalance} - ${heldFromKey(id)}, 8)`,
+        })
         .from(apikey)
         .where(eq(apikey.id, id));
     return key.remaining;

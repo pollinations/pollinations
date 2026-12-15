@@ -1400,12 +1400,12 @@ test("returns 404 when API key permissions exclude the model", async ({
     expect(allowed.status).toBe(200);
 });
 
-test.each([
+test.for([
     ["krea", "krea/krea-2-medium"],
     ["gpt-5-nano", "openai/gpt-5-nano"],
-])(
+] as const)(
     "hides paid-only model %s from callers without paid balance",
-    async (alias, model, { apiKey, paidApiKey }) => {
+    async ([alias, model], { apiKey, paidApiKey }) => {
         const path = `/v1/models/${alias}`;
         const withoutBalance = await fetchWorker(path, {
             headers: { Authorization: `Bearer ${apiKey}` },

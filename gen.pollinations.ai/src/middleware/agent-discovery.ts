@@ -17,7 +17,11 @@ export const AGENT_DISCOVERY_LINKS = [
     '</.well-known/ai-catalog.json>; rel="describedby"',
 ].join(", ");
 
-export function acceptsMarkdown(accept: string): boolean {
+// `alternative` is the representation served when markdown loses.
+export function acceptsMarkdown(
+    accept: string,
+    alternative = "text/html",
+): boolean {
     // RFC 9110 §12.5.1: q is a 0..1 weight; a malformed q drops the range.
     const weights = new Map<string, number>();
     for (const range of accept.toLowerCase().split(",")) {
@@ -28,15 +32,16 @@ export function acceptsMarkdown(accept: string): boolean {
             weights.set(type, Math.max(weights.get(type) ?? 0, quality));
         }
     }
-    // Markdown must be listed explicitly. The most specific range sets HTML's
-    // weight, so a bare `*/*` or a heavier HTML range keeps the HTML page.
+    // Markdown must be listed explicitly. The most specific range sets the
+    // alternative's weight, so a bare `*/*` or a heavier range for it keeps
+    // the alternative.
     const markdown = weights.get("text/markdown") ?? 0;
-    const html =
-        weights.get("text/html") ??
-        weights.get("text/*") ??
+    const other =
+        weights.get(alternative) ??
+        weights.get(`${alternative.split("/")[0]}/*`) ??
         weights.get("*/*") ??
         0;
-    return markdown > 0 && markdown >= html;
+    return markdown > 0 && markdown >= other;
 }
 
 /**

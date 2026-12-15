@@ -25,15 +25,24 @@ const TAB_ICONS = { [TABS[0]]: TrendUpIcon, [TABS[1]]: ClockIcon };
  * remains visual without pretending generated art is the real app.
  */
 export function LiveApps() {
-    const [tab, setTab] = useState<(typeof TABS)[number]>(TABS[0]);
+    const [selectedTab, setSelectedTab] = useState<
+        (typeof TABS)[number] | null
+    >(null);
     const weekly = useWeeklyApps();
     const newest = useNewestApps();
-    const { data: apps, loading, failed } = tab === TABS[0] ? weekly : newest;
 
-    // Only disappears when the ranking loaded fine and genuinely had
-    // nothing to show — a failure gets a line, not a silent hole.
-    if (!weekly.loading && !weekly.failed && weekly.data.length === 0)
-        return null;
+    // Only disappears when both feeds loaded fine and genuinely had nothing
+    // to show — a failure gets a line, not a silent hole.
+    const weeklyEmpty =
+        !weekly.loading && !weekly.failed && weekly.data.length === 0;
+    const newestEmpty =
+        !newest.loading && !newest.failed && newest.data.length === 0;
+    if (weeklyEmpty && newestEmpty) return null;
+
+    // Fall back to Newest when the weekly ranking is genuinely empty, but an
+    // explicit click still wins so the weekly tab stays usable.
+    const tab = selectedTab ?? (weeklyEmpty ? TABS[1] : TABS[0]);
+    const { data: apps, loading, failed } = tab === TABS[0] ? weekly : newest;
 
     return (
         <section className="flex flex-col gap-5">
@@ -47,7 +56,7 @@ export function LiveApps() {
                             active={tab === label}
                             size="sm"
                             icon={<Icon />}
-                            onClick={() => setTab(label)}
+                            onClick={() => setSelectedTab(label)}
                         >
                             {label}
                         </TabButton>
@@ -80,6 +89,8 @@ export function LiveApps() {
                 </ScrollArea>
             ) : failed ? (
                 <EmptyState>Apps couldn’t be loaded right now.</EmptyState>
+            ) : apps.length === 0 ? (
+                <EmptyState>No apps to show yet.</EmptyState>
             ) : (
                 <AppCarousel key={tab} apps={apps} />
             )}

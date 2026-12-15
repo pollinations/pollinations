@@ -531,7 +531,10 @@ test("transcribeAudio preserves explicit sampling temperature", async (t) => {
         return Response.json({ text: "Hello" });
     };
     for (const temperature of [0, 0.5, 1, undefined]) {
-        await transcribe(schema.parse({ source: SOURCE, temperature }), CONTEXT);
+        await transcribe(
+            schema.parse({ source: SOURCE, temperature }),
+            CONTEXT,
+        );
     }
     assert.deepEqual(temperatures, ["0", "0.5", "1", null]);
     for (const temperature of [-0.1, 1.1]) {

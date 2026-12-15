@@ -14,6 +14,10 @@ const EXISTING_CHAT_BODY_LIMIT = 32 * 1024 * 1024;
 // Validation and caching each copy the compact body.
 const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
+const ALLOWED_FILE_MIME =
+    /^(?:application\/(?:json|pdf)|text\/(?:csv|markdown|plain))$/;
+const ALLOWED_MEDIA_DATA_URL =
+    /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/;
 const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
 const PARSE_CHUNK_SIZE = 64 * 1024;
 
@@ -24,6 +28,85 @@ type InlineMedia = {
     dataUrl: string;
     removeField?: string;
 };
+
+type UploadAuth = {
+    user?: {
+        tierBalance?: number | null;
+        packBalance?: number | null;
+        questPollenRestricted?: boolean | null;
+    } | null;
+    apiKey?: {
+        permissions?: Record<string, string[]>;
+        pollenBalance?: number | null;
+        questPollenOnly?: boolean;
+    } | null;
+    agentRun?: unknown;
+};
+
+/** Reject uploads the request could not pay for before reading the body. */
+export function assertLargeChatUploadAllowed(auth: UploadAuth): void {
+    if (auth.agentRun) {
+        throw new HTTPException(403, {
+            message: "Agent run tokens cannot upload large inline media",
+        });
+    }
+    const models = auth.apiKey?.permissions?.models;
+    if (Array.isArray(models) && models.length === 0) {
+        throw new HTTPException(403, {
+            message: "This API key allows no models",
+        });
+    }
+    const balance = auth.apiKey?.pollenBalance;
+    if (typeof balance === "number" && balance <= 0) {
+        throw new HTTPException(402, {
+            message: "This API key has no budget left for large inline media",
+        });
+    }
+    const user = auth.user;
+    if (!user) {
+        throw new HTTPException(401, { message: "Authentication required" });
+    }
+    const spendable =
+        (user.questPollenRestricted ? 0 : Math.max(0, user.tierBalance ?? 0)) +
+        (auth.apiKey?.questPollenOnly ? 0 : Math.max(0, user.packBalance ?? 0));
+    if (spendable <= 0) {
+        throw new HTTPException(402, {
+            message: "A positive balance is required for large inline media",
+        });
+    }
+}
+
+/** Validate and normalize an inline media data URL for offload. */
+export function parseInlineMediaDataUrl(
+    dataUrl: string,
+    type: InlineMedia["type"],
+): { contentType: string; bytes: Uint8Array<ArrayBuffer> } {
+    const match = ALLOWED_MEDIA_DATA_URL.exec(dataUrl);
+    if (!match) {
+        throw new HTTPException(400, {
+            message: "Invalid inline media data URL",
+        });
+    }
+    const contentType = match[1].toLowerCase();
+    const allowed =
+        type === "image_url"
+            ? /^image\/(?:jpeg|png|webp|gif)$/.test(contentType)
+            : type === "video_url"
+              ? contentType.startsWith("video/")
+              : ALLOWED_FILE_MIME.test(contentType);
+    if (!allowed) {
+        throw new HTTPException(400, {
+            message: "Invalid inline media data URL",
+        });
+    }
+    const bytes = new Uint8Array(Buffer.from(match[2], "base64"));
+    if (!bytes.byteLength) {
+        throw new HTTPException(400, {
+            message: "Invalid inline media data URL",
+        });
+    }
+    return { contentType, bytes };
+}
 
 function inlineMedia(value: unknown): InlineMedia | undefined {
     if (typeof value !== "object" || value === null || !("type" in value))
@@ -43,7 +126,8 @@ function inlineMedia(value: unknown): InlineMedia | undefined {
         ) {
             const dataUrl = data.startsWith("data:")
                 ? data
-                : file.mime_type === "application/pdf"
+                : typeof file.mime_type === "string" &&
+                    file.mime_type.toLowerCase() === "application/pdf"
                   ? `data:application/pdf;base64,${data}`
                   : undefined;
             if (dataUrl?.startsWith("data:application/pdf;base64,")) {
@@ -200,44 +284,27 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             message: "Request body exceeds the 100 MiB limit",
         });
     }
+    assertLargeChatUploadAllowed(c.var.auth);
     const stream = c.req.raw.body;
     if (!stream) return next();
 
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
         const user = c.var.auth.requireUser();
-        const match =
-            /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
-                dataUrl,
-            );
-        if (
-            !match ||
-            (type === "image_url" &&
-                !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
-            (type === "video_url" && !match[1].startsWith("video/"))
-        ) {
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
-        }
-        const bytes = Buffer.from(match[2], "base64");
-        if (!bytes.byteLength)
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
+        const { contentType, bytes } = parseInlineMediaDataUrl(dataUrl, type);
         const id = storedInputId(
             inputIdKey(
                 c.env.BETTER_AUTH_SECRET,
                 user.id,
                 c.var.auth.apiKey?.byopClientKeyId ?? null,
             ),
-            match[1],
+            contentType,
             createHash("sha256").update(bytes).digest("hex"),
         );
         return c.env.MEDIA.storeInput(
             id,
             new Blob([bytes]).stream(),
             bytes.byteLength,
-            match[1],
+            contentType,
         );
     });
 

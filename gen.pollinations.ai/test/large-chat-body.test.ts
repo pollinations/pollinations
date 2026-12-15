@@ -2,8 +2,16 @@ import { env, SELF } from "cloudflare:test";
 import { createHash } from "node:crypto";
 import { inputIdKey, storedInputId } from "@shared/stored-input.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it, vi } from "vitest";
-import { readLargeChatBody } from "../src/middleware/large-chat-body.ts";
+import type { Env } from "../src/env.ts";
+import {
+    assertLargeChatUploadAllowed,
+    largeChatBody,
+    parseInlineMediaDataUrl,
+    readLargeChatBody,
+} from "../src/middleware/large-chat-body.ts";
 
 // The id the chat offload gives an input stored without an app key.
 function chatInputId(
@@ -225,7 +233,7 @@ describe("large chat route", () => {
         expect(await env.MEDIA.has(id)).toBe(true);
         const forwardedParts = (
             forwarded as {
-                messages: { content: { file: Record<string, unknown> }[] }[];
+                messages: { file: Record<string, unknown>; file_data?: unknown }[];
             }
         ).messages[0].content;
         expect(forwardedParts).toHaveLength(2);
@@ -283,6 +291,47 @@ describe("large chat route", () => {
         expect(await env.MEDIA.has(id)).toBe(false);
     });
 
+    it("rejects over-limit uploads before reading the body", async () => {
+        const zeroBalance = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+            pollenBudget: 10,
+        });
+        let read = false;
+        const app = new Hono<Env>()
+            .use("*", async (c, next) => {
+                c.set("auth", {
+                    user: {
+                        id: zeroBalance.userId,
+                        tierBalance: 0,
+                        packBalance: 0,
+                    },
+                    apiKey: { id: zeroBalance.id, pollenBalance: 10 },
+                    requireUser: () => ({ id: zeroBalance.userId }) as never,
+                    requireModelAccess: () => undefined,
+                } as never);
+                await next();
+            })
+            .post("/v1/chat/completions", largeChatBody, async (c) => {
+                read = true;
+                return c.text("ok");
+            });
+        const response = await app.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Content-Length": String(33 * 1024 * 1024),
+                    "Content-Type": "application/json",
+                },
+                body: "{}",
+            }),
+            env,
+            {} as ExecutionContext,
+        );
+        expect(response.status).toBe(402);
+        expect(await response.text()).toContain("positive balance");
+        expect(read).toBe(false);
+    });
+
     it("accepts a 48 MiB mixed-media request through the real media service", async () => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
@@ -330,5 +379,134 @@ describe("large chat route", () => {
             const id = chatInputId(userId, contentType, imageBytes);
             expect(await env.MEDIA.has(id)).toBe(true);
         }
+    });
+});
+
+describe("large chat upload gate", () => {
+    const allowed = {
+        user: { tierBalance: 10, packBalance: 0 },
+        apiKey: { permissions: { models: ["text"] }, pollenBalance: 100 },
+    };
+
+    const refusal = (
+        auth: Parameters<typeof assertLargeChatUploadAllowed>[0],
+    ) => {
+        try {
+            assertLargeChatUploadAllowed(auth);
+            return null;
+        } catch (error) {
+            expect(error).toBeInstanceOf(HTTPException);
+            return error as HTTPException;
+        }
+    };
+
+    it("allows keys and accounts with usable credit", () => {
+        expect(refusal(allowed)).toBeNull();
+        expect(
+            refusal({
+                user: { tierBalance: 0, packBalance: 5 },
+                apiKey: { pollenBalance: null },
+            }),
+        ).toBeNull();
+        expect(
+            refusal({
+                user: { tierBalance: 10, packBalance: 5 },
+                apiKey: { questPollenOnly: true, pollenBalance: 0.01 },
+            }),
+        ).toBeNull();
+    });
+
+    it("rejects agent run tokens with 403", () => {
+        const error = refusal({
+            ...allowed,
+            agentRun: { parentApiKeyId: "k" },
+        });
+        expect(error?.status).toBe(403);
+        expect(error?.message).toContain("Agent run tokens");
+    });
+
+    it("rejects keys with no allowed models with 403", () => {
+        const error = refusal({
+            ...allowed,
+            apiKey: { ...allowed.apiKey, permissions: { models: [] } },
+        });
+        expect(error?.status).toBe(403);
+        expect(error?.message).toContain("allows no models");
+    });
+
+    it("rejects exhausted or negative key budgets with 402", () => {
+        for (const pollenBalance of [0, -1]) {
+            const error = refusal({
+                ...allowed,
+                apiKey: { ...allowed.apiKey, pollenBalance },
+            });
+            expect(error?.status).toBe(402);
+            expect(error?.message).toContain("no budget left");
+        }
+    });
+
+    it("rejects accounts without a positive spendable balance with 402", () => {
+        const cases = [
+            { user: { tierBalance: 0, packBalance: 0 } },
+            { user: { tierBalance: null, packBalance: null } },
+            {
+                user: {
+                    tierBalance: 10,
+                    packBalance: 0,
+                    questPollenRestricted: true,
+                },
+            },
+            {
+                user: { tierBalance: 0, packBalance: 100 },
+                apiKey: { ...allowed.apiKey, questPollenOnly: true },
+            },
+        ];
+        for (const auth of cases) {
+            const error = refusal({ ...allowed, ...auth });
+            expect(error?.status).toBe(402);
+            expect(error?.message).toContain("positive balance");
+        }
+    });
+
+    it("requires a signed-in user", () => {
+        const error = refusal({ apiKey: allowed.apiKey });
+        expect(error?.status).toBe(401);
+    });
+});
+
+describe("inline media data URL validation", () => {
+    it.each([
+        "application/pdf",
+        "text/plain",
+        "text/markdown",
+        "text/csv",
+        "application/json",
+    ])("allows %s file data URLs and normalizes the type", (mime) => {
+        const parsed = parseInlineMediaDataUrl(
+            `data:${mime.toUpperCase()};base64,AQID`,
+            "file",
+        );
+        expect(parsed.contentType).toBe(mime);
+        expect(parsed.bytes.byteLength).toBe(3);
+    });
+
+    it.each([
+        ["file", "application/octet-stream"],
+        ["file", "image/png"],
+        ["image_url", "image/svg+xml"],
+        ["video_url", "audio/ogg"],
+    ] as const)("rejects %s with %s", (type, mime) => {
+        expect(() =>
+            parseInlineMediaDataUrl(`data:${mime};base64,AQID`, type),
+        ).toThrow("Invalid inline media data URL");
+    });
+
+    it("rejects empty and malformed data URLs", () => {
+        expect(() =>
+            parseInlineMediaDataUrl("data:application/pdf;base64,", "file"),
+        ).toThrow("Invalid inline media data URL");
+        expect(() =>
+            parseInlineMediaDataUrl("https://example.com/a", "file"),
+        ).toThrow("Invalid inline media data URL");
     });
 });

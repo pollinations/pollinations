@@ -1178,6 +1178,8 @@ export interface UsageResponse {
 
 /** Options for fetching usage */
 export interface UsageOptions {
+    /** IANA time zone for calendar windows; defaults to UTC. */
+    timezone?: string;
     /** Response format (default: 'json') */
     format?: "json" | "csv";
     /** Number of days to include, max 90 (default: 30) */
@@ -1199,6 +1201,8 @@ export type KeyUsageOptions = Omit<UsageOptions, "format">;
 
 /** Options for fetching daily usage */
 export interface DailyUsageOptions {
+    /** IANA time zone for calendar windows and date buckets; defaults to UTC. */
+    timezone?: string;
     /** Response format (default: 'json') */
     format?: "json" | "csv";
     /** Number of days to include, max 90 (default: 90) */
@@ -1258,7 +1262,7 @@ export interface DeveloperEarningsResponse {
 /** Options for fetching developer earnings (time-window selection) */
 export type EarningsOptions = Pick<
     DailyUsageOptions,
-    "days" | "granularity" | "period"
+    "days" | "granularity" | "period" | "timezone"
 >;
 
 /** API key validation response */

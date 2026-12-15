@@ -2137,3 +2137,16 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("ISBN lookup rejects non-book EAN prefixes before fetching", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests++;
+        return Response.json({});
+    });
+    const c = await client(t);
+    const res = await call(c, "lookup_isbn", { isbn: "4006381333931" });
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /978 or 979/);
+    assert.equal(requests, 0);
+});

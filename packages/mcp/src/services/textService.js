@@ -78,6 +78,10 @@ async function generateText(params, context) {
 
     const result = await postChatCompletion(requestBody, context);
 
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+        throw new Error("Invalid chat completion response");
+    }
+
     if (result.error != null) {
         throw new Error(
             typeof result.error === "string"
@@ -86,7 +90,11 @@ async function generateText(params, context) {
         );
     }
 
-    const choice = result.choices?.[0];
+    if (!Array.isArray(result.choices)) {
+        throw new Error("Invalid chat completion response");
+    }
+
+    const choice = result.choices[0];
     const assistantMessage = choice?.message;
 
     // The gateway returns 200 with finish_reason "error" when generation

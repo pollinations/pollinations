@@ -39,7 +39,8 @@ export function VideoPlayer({ src }: { src: string }) {
                 ref={video}
                 src={src}
                 playsInline
-                preload="metadata"
+                // WebKit can leave paused clips blank with metadata alone. Blobs are already local.
+                preload={src.startsWith("blob:") ? "auto" : "metadata"}
                 onClick={toggle}
                 onPlay={() => setPlaying(true)}
                 onPause={() => setPlaying(false)}

@@ -44,42 +44,16 @@ const EMAIL_BRAND = {
 
 // Make the same answers and deep links available before the dashboard loads.
 async function staticHelp() {
-    const { Markdown } = await import("@pollinations/ui/markdown");
     const { renderToStaticMarkup } = await import("react-dom/server");
+    const { StaticHelp } = await import(
+        "./frontend/src/components/help/help-layout.tsx"
+    );
     const markdown = readFileSync(
         new URL("./HELP.md", import.meta.url),
         "utf8",
     );
-    const sections = parseHelp(markdown).map(({ id, title, questions }) =>
-        createElement(
-            "section",
-            { id, className: "mt-8" },
-            createElement("h2", null, title),
-            ...questions.map(
-                ({ question, anchors: [anchor, ...previous], answer }) =>
-                    createElement(
-                        "article",
-                        { id: anchor, className: "mt-5" },
-                        createElement(
-                            "h3",
-                            null,
-                            ...previous.map((id) =>
-                                createElement("span", { id }),
-                            ),
-                            question,
-                        ),
-                        createElement(Markdown, { children: answer }),
-                    ),
-            ),
-        ),
-    );
     return renderToStaticMarkup(
-        createElement(
-            "main",
-            { id: "faq" },
-            createElement("h1", null, PAGE_TITLES["/help"]),
-            ...sections,
-        ),
+        createElement(StaticHelp, { sections: parseHelp(markdown) }),
     );
 }
 

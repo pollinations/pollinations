@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { StaticHelp } from "../frontend/src/components/help/help-layout.tsx";
 import {
     findHelpQuestion,
     helpQuestions,
@@ -36,6 +39,18 @@ it("reads topics and questions from the Help file", () => {
 it("gives every question its own link targets", () => {
     const anchors = helpQuestions.flatMap((item) => item.anchors);
     expect(new Set(anchors).size).toBe(anchors.length);
+});
+
+it("renders closed, readable answers and working links before JavaScript loads", () => {
+    const html = renderToStaticMarkup(
+        createElement(StaticHelp, { sections: helpSections }),
+    );
+    expect(html.match(/<details\b/g)).toHaveLength(helpQuestions.length);
+    expect(html).not.toMatch(/<details\b[^>]*\sopen\b/);
+    expect(html).toContain('href="#start-here"');
+    expect(html).toContain('id="what-is-pollen"');
+    expect(html).toContain('href="https://pollinations.ai/play"');
+    expect(html).not.toContain("<!-- search:");
 });
 
 it("links inside answers point at a question", () => {

@@ -51,9 +51,14 @@ const App: FC<PropsWithChildren> = () => {
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing root element");
 
-// The first render replaces the static Help article with the dashboard.
-ReactDOM.createRoot(rootElement).render(
-    <StrictMode>
-        <App />
-    </StrictMode>,
-);
+// Help is the only prerendered page the dashboard should replace.
+if (
+    !rootElement.innerHTML ||
+    rootElement.firstElementChild?.hasAttribute("data-static-help")
+) {
+    ReactDOM.createRoot(rootElement).render(
+        <StrictMode>
+            <App />
+        </StrictMode>,
+    );
+}

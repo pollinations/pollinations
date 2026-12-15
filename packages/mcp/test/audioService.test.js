@@ -575,3 +575,35 @@ test("generateAudio forwards the video reference for sound effects", async (t) =
     await generateAudio(schema.parse(params), CONTEXT);
     assert.equal(urls[1].searchParams.has("reference_video"), false);
 });
+
+test("transcribeAudio preserves explicit sampling temperature", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const [, , shape, transcribe] = audioTools.find(
+        ([name]) => name === "transcribeAudio",
+    );
+    const schema = z.object(shape);
+    const temperatures = [];
+    globalThis.fetch = async (input, init) => {
+        if (String(input) === SOURCE) {
+            return new Response(new Uint8Array([1, 2, 3]));
+        }
+        temperatures.push(init.body.get("temperature"));
+        return Response.json({ text: "Hello" });
+    };
+    for (const temperature of [0, 0.5, 1, undefined]) {
+        await transcribe(
+            schema.parse({ source: SOURCE, temperature }),
+            CONTEXT,
+        );
+    }
+    assert.deepEqual(temperatures, ["0", "0.5", "1", null]);
+    for (const temperature of [-0.1, 1.1]) {
+        assert.equal(
+            schema.safeParse({ source: SOURCE, temperature }).success,
+            false,
+        );
+    }
+});

@@ -65,17 +65,6 @@ declare class HTMLRewriter {
     transform(response: Response): Response;
 }
 
-function varyOnAccept(headers: Headers) {
-    const varies = headers
-        .get("Vary")
-        ?.split(",")
-        .some((field) => {
-            const name = field.trim().toLowerCase();
-            return name === "accept" || name === "*";
-        });
-    if (!varies) headers.append("Vary", "Accept");
-}
-
 interface Env {
     ASSETS: { fetch: (request: Request) => Promise<Response> };
 }
@@ -171,7 +160,7 @@ export default {
         // same Vary field as the selected homepage representation's 200.
         if (page === "/" && response.status === 304) {
             const validated = new Response(null, response);
-            varyOnAccept(validated.headers);
+            validated.headers.append("Vary", "Accept");
             return validated;
         }
         const isHtml = response.headers
@@ -231,7 +220,7 @@ export default {
             });
         }
         htmlResponse.headers.set("Link", AGENT_LINKS);
-        if (page === "/") varyOnAccept(htmlResponse.headers);
+        if (page === "/") htmlResponse.headers.append("Vary", "Accept");
         return rewriter.transform(htmlResponse);
     },
 };

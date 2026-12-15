@@ -383,8 +383,6 @@ describe("markdown for agents", () => {
     test.each([
         ["GET", undefined, "Accept"],
         ["HEAD", "Accept-Encoding", "Accept-Encoding, Accept"],
-        ["GET", "accept", "accept"],
-        ["GET", "*", "*"],
     ] as const)(
         "preserves homepage content negotiation on %s revalidation (Vary: %s)",
         async (method, vary, expectedVary) => {

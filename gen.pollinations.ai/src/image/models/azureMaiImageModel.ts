@@ -1,4 +1,8 @@
-import { collectUpstreamHeaders, UpstreamError } from "@shared/error.ts";
+import {
+    collectUpstreamHeaders,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import debug from "debug";
 import type {
     AuthResult,
@@ -203,6 +207,7 @@ export async function callAzureMaiImage(
                 ...(promptImageTokens > 0 ? { promptImageTokens } : {}),
                 completionImageTokens,
             },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }

@@ -10,7 +10,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseLogLevel } from "@logtape/logtape";
 import { experimental_readRawConfig } from "wrangler";
-import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
+import {
+    STAGING_PLAY_CLIENT_ID,
+    STAGING_WORKERS,
+} from "../../../shared/public-urls.ts";
+import { dashboardPaths, enterPages } from "./staging-pages.mjs";
 
 // Keep isolated staging separate from the legacy account. Never deploy
 // Vite's original config here: it targets the account containing production.
@@ -18,6 +22,7 @@ const { values } = parseArgs({
     options: {
         generation: { type: "boolean" },
         media: { type: "boolean" },
+        composio: { type: "boolean" },
         publish: { type: "boolean" },
         website: { type: "boolean" },
     },
@@ -45,7 +50,17 @@ const databases = [
         database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
     },
 ];
-if (values.media) {
+if (values.composio) {
+    const dist = resolve(root, "apps/mcp/composio/dist");
+    mkdirSync(dist, { recursive: true });
+    deploy(dist, {
+        name: "composio-staging",
+        main: "../entrypoint.js",
+        compatibility_date: "2026-08-26",
+        compatibility_flags: ["nodejs_compat"],
+        keep_vars: true,
+    });
+} else if (values.media) {
     const dist = resolve(root, "media.pollinations.ai/dist");
     mkdirSync(dist, { recursive: true });
     const {
@@ -81,13 +96,17 @@ if (values.media) {
     execFileSync(
         resolve(cwd, "node_modules/.bin/vite"),
         ["build", "--mode", "staging", "--outDir", resolve(dist, "client")],
-        { cwd, env: { ...env, ISOLATED_STAGING: "1" }, stdio: "inherit" },
+        {
+            cwd,
+            env: { ...env, VITE_ISOLATED_STAGING: "1" },
+            stdio: "inherit",
+        },
     );
     appendFileSync(
         resolve(dist, "client/_headers"),
         `
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' ${STAGING_WORKERS.media} data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' ${STAGING_WORKERS.enter} ${STAGING_WORKERS.gen}; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' ${STAGING_WORKERS.media} ${STAGING_WORKERS.enter} data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; worker-src 'none'
 `,
     );
     deploy(dist, {
@@ -134,7 +153,8 @@ function deployApi(name) {
         ratelimits,
         ...(name === "enter" && {
             services: [
-                { binding: "STAGING_GATE", service: "staging-gate" },
+                { binding: "MEDIA", service: "media" },
+                { binding: "COMPOSIO_MCP", service: "composio-staging" },
                 {
                     binding: "MEDIA_LIBRARY",
                     service: "media",
@@ -147,16 +167,22 @@ function deployApi(name) {
                 run_worker_first: true,
             },
         }),
-        // Manage STAGING_ALLOWED_EMAILS on both preview Workers in Cloudflare.
-        // Missing or empty lists deny access. Keep invites across code deploys.
+        // Keep the Cloudflare STAGING_ALLOWED_EMAILS setting on Enter and Gen.
+        // Set the same list on both. Empty email and ID lists deny all accounts.
         keep_vars: true,
         vars: {
             ENVIRONMENT: "staging",
             LOG_LEVEL: parseLogLevel("warning"),
             LOG_FORMAT: "json",
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
-            GEN_BASE_URL: STAGING_WORKERS.gen,
-            ...(name === "enter" && { STRIPE_MODE: "sandbox" }),
+            ...(name === "enter" && {
+                GEN_BASE_URL: STAGING_WORKERS.gen,
+                PLAY_CLIENT_ID: STAGING_PLAY_CLIENT_ID,
+                STRIPE_MODE: "sandbox",
+                STRIPE_SUCCESS_URL: STAGING_WORKERS.enter,
+                STRIPE_PMC: vars.STRIPE_PMC,
+                STRIPE_AUTO_TOP_UP_PMC_ID: vars.STRIPE_AUTO_TOP_UP_PMC_ID,
+            }),
             PREVIEW_SERVICE: name,
             TINYBIRD_INGEST_URL: vars.TINYBIRD_INGEST_URL,
             ...(name === "gen" && {
@@ -171,6 +197,12 @@ function deployApi(name) {
                     vars.BEDROCK_SENSITIVE_GUARDRAIL_VERSION,
             }),
         },
+        triggers: {
+            crons:
+                name === "gen"
+                    ? ["* * * * *", "*/5 * * * *"]
+                    : ["*/15 * * * *"],
+        },
         d1_databases: databases,
         kv_namespaces: [
             { binding: "KV", id: kv },
@@ -181,6 +213,7 @@ function deployApi(name) {
         ...(name === "gen" && {
             services: [
                 { binding: "ENTER", service: "enter" },
+                { binding: "MEDIA_SCHEMA", service: "media" },
                 {
                     binding: "MEDIA",
                     service: "media",
@@ -197,24 +230,34 @@ function deployApi(name) {
             durable_objects: {
                 bindings: [
                     {
-                        name: "GENERATION_COORDINATOR",
-                        class_name: "GenerationCoordinatorV2",
+                        name: "SANDBOX_CAPACITY",
+                        class_name: "SandboxCapacity",
                     },
                     {
-                        name: "COMMUNITY_CATALOG",
-                        class_name: "CommunityCatalog",
+                        name: "GENERATION_COORDINATOR",
+                        class_name: "GenerationCoordinatorV2",
                     },
                 ],
             },
             migrations: [
                 { tag: "v1", new_sqlite_classes: ["CommunityCatalog"] },
                 { tag: "v2", new_sqlite_classes: ["GenerationCoordinatorV2"] },
+                // Gen now refreshes the community catalog directly into KV.
+                {
+                    tag: "v3",
+                    new_sqlite_classes: ["SandboxCapacity"],
+                    deleted_classes: ["CommunityCatalog"],
+                },
             ],
         }),
     };
     copyFileSync(
         resolve(import.meta.dirname, "preview.mjs"),
         resolve(dist, "preview.mjs"),
+    );
+    writeFileSync(
+        resolve(dist, "staging-pages.mjs"),
+        `export const { dashboardPaths, enterPages } = ${JSON.stringify({ dashboardPaths, enterPages })};`,
     );
     deploy(dist, config);
 }

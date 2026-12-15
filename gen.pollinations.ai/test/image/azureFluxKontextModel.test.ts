@@ -525,3 +525,40 @@ describe("callAzureFlux2", () => {
         });
     });
 });
+
+describe("Azure Flux malformed success bodies", () => {
+    it.each([
+        ["Kontext", () => callAzureFluxKontext("x", baseParams, USER_INFO)],
+        [
+            "FLUX 1.1 Pro",
+            () =>
+                callAzureFlux11Pro(
+                    "x",
+                    {
+                        ...baseParams,
+                        model: "black-forest-labs/flux.1.1-pro",
+                    },
+                    USER_INFO,
+                ),
+        ],
+        [
+            "FLUX.2",
+            () =>
+                callAzureFlux2(
+                    "x",
+                    {
+                        ...baseParams,
+                        model: "black-forest-labs/flux.2-pro",
+                    },
+                    USER_INFO,
+                ),
+        ],
+    ])("rejects a null %s body as a typed 502", async (_name, run) => {
+        mockImageProviderFetch().mockResolvedValue(Response.json(null));
+
+        await expect(run()).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+    });
+});

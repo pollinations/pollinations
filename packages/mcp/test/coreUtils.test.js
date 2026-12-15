@@ -236,7 +236,12 @@ test("requestMedia rejects malformed accepted-job envelopes", async (t) => {
     ]) {
         globalThis.fetch = async () => new Response(body, { status: 202 });
         await assert.rejects(
-            requestMedia("https://gen.pollinations.ai/video/x", {}, context, true),
+            requestMedia(
+                "https://gen.pollinations.ai/video/x",
+                {},
+                context,
+                true,
+            ),
             /Invalid media job response/,
         );
     }

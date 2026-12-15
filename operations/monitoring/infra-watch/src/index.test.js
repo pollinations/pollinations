@@ -380,8 +380,7 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
-    // Keep the incident timeline within one UTC day so no daily digest is due.
-    const start = Date.parse("2026-12-11T12:00:00Z");
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
     const time = vi.spyOn(Date, "now").mockReturnValue(start);
     world.rows = BAD;
     world.modelSample = [sample(25, 1), routeSample(40)];

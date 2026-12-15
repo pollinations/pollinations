@@ -1,0 +1,577 @@
+{
+  "date": "2026-12-14",
+  "period_start": "2026-12-14",
+  "period_end": "2026-12-14",
+  "title": "Play gets clearer video and audio controls",
+  "summary": "Video controls and builder tools grew, while media storage, usage accounting and model routing received a long day of repairs.\n\nPlay now builds video shape choices from the model catalog. Kling 3.0 Pro gets a square option, HappyWan gets four choices, and models whose source media sets the shape hide the picker. Catalog rules also separate guidance images from start and end frames, so Play can disable conflicting inputs and Gen can reject them before generation. Audio input metadata describes reference clips and transcription options. Smaller Play fixes preserve compatible uploads, draft prompts, zero seeds and the last successful result after a failed retry. DeepSeek V4 Flash names now resolve to `deepseek/deepseek-v4.1-flash-1017`, which accepts images; calls through those names use the replacement's pricing.\n\nPolli CLI gained an Antigravity MCP adapter and broader key editing. MCP clients can discover the published Agent Skills index with `listSkills`. The SDK gained local File and Blob image edits, diarized transcription options and a speech output-format option. The CLI can request video without a soundtrack when a model supports it. Eligible E2B sandboxes can be created with auto-resume, so a request to a paused port can resume the sandbox. Other contributions tighten tool validation, return stored media links and make CLI and SDK errors more predictable.\n\nSign in with Pollinations now gives each app separate Connectors accounts and a Computer workspace; apps must reconnect integrations previously made through them. Quest history links single-winner rewards to the merged PR, and the CLI lists older unclaimed rewards from repeatable Quests. The public app directory can show entries beyond its former 1,000-app request limit. Enter also gained start-dated Upcoming cards for announcements, including a notice that safety-check fees begin on 18 December 2026. The app catalog added Design Darbaar, Stretch and Asuragen.",
+  "pr_count": 111,
+  "prs": [
+    {
+      "number": 21170,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21444,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21445,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21795,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21797,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21801,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21938,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 21994,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22009,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22031,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22033,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22040,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22063,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22194,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22195,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22204,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22217,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22235,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22248,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22250,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22257,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22262,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22266,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22272,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22285,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22288,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22290,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22293,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22297,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22299,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22303,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22307,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22308,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22312,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22324,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22325,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22326,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22333,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22334,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22335,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22338,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22354,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22355,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22356,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22359,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22361,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22366,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22367,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22374,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22376,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22389,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22390,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22392,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22403,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22416,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22422,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22425,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22430,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22432,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22438,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22455,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22457,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22459,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22461,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22465,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22466,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22475,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22477,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22487,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22491,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22496,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22501,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22506,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22520,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22521,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22522,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22523,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22524,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22558,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22590,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22624,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22626,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22639,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22641,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22643,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22666,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22682,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22683,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22686,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22688,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22689,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22693,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22700,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22707,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22728,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22732,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22735,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22736,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22747,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22762,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22766,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22768,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22772,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22773,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22777,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22791,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22795,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22798,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22802,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22804,
+      "date": "2026-12-14"
+    },
+    {
+      "number": 22808,
+      "date": "2026-12-14"
+    }
+  ],
+  "generated_at": "2026-12-15T06:24:19.556911+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Video shapes from the catalog",
+      "text": "Play offers each model's published video shapes, including a square option for Kling 3.0 Pro and four choices for HappyWan. Models whose source media determines the shape hide the picker. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        22682,
+        22683,
+        22766
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Clearer video reference controls",
+      "text": "Play uses model rules to disable video inputs that conflict with start or end frames. Gen also checks guidance-image limits separately from frame controls before generation. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        22732
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Audio inputs in model metadata",
+      "text": "Model endpoints can describe reference-clip counts and lengths, required image or video inputs, and supported transcription options. Play reads the published values for verified models; unverified Voice Changer and Music v2 length previews remain local. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21797
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Antigravity joins Polli MCP",
+      "text": "Use `polli mcp install antigravity --all` to add Pollinations MCP servers to Antigravity. The CLI can also detect and remove installed servers. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21170
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Discover Agent Skills",
+      "text": "The MCP `listSkills` tool returns the published Agent Skills index with descriptions, artifact URLs and SHA-256 digests. It lists the files without downloading them. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        21994
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Edit local images with SDK",
+      "text": "Pass local `File` or `Blob` images to `imageEdit()`, including lists mixed with image URLs. The SDK sends local images as multipart form data; URL-only edits still use JSON. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22334
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Diarized transcription in SDK",
+      "text": "SDK transcription calls now accept `responseFormat: \"diarized_json\"` and an optional `speakersExpected` hint. An exported response type covers speaker-labeled segments and their times. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22356
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Choose SDK speech format",
+      "text": "Set `responseFormat` in `audioSpeech()` to request MP3, Opus, AAC, FLAC, WAV or PCM. Available formats and defaults depend on the model. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22326
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Optional silent CLI video",
+      "text": "Use `polli gen video --no-audio` to request video without a soundtrack on models that support disabling audio. Omit the flag to keep the model's default. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22288
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Edit more key settings",
+      "text": "`polli keys update` can change a key's budget, expiry, permissions, name, description and Quest-balance-only setting alongside model access. Only supplied options are changed. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22666
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🚀",
+      "title": "Sandboxes can auto-resume",
+      "text": "Create an eligible E2B sandbox with `polli sandbox create --auto-resume` or the SDK option. A request to a paused port resumes it with a new prepaid 300-second lease. This requires an auto-pause template that preserves memory, and requests with bodies over 1 MB or streamed bodies must be resent if they arrive during resume. [Explore sandboxes](https://gen.pollinations.ai/docs).",
+      "prs": [
+        22773
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "DeepSeek Flash names move",
+      "text": "Older DeepSeek V4 Flash names now resolve to `deepseek/deepseek-v4.1-flash-1017`, which accepts image input. Calls through those names use the replacement model's pricing. [View the model](https://enter.pollinations.ai/models?q=deepseek/deepseek-v4.1-flash-1017).",
+      "prs": [
+        22266
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "💡",
+      "title": "Upcoming notices in Enter",
+      "text": "Enter's Updates feed can show dated announcements as highlighted Upcoming cards before their start date. The first notice explains safety-check fees scheduled for 18 December 2026; nothing changes before that date. [Visit Enter](https://enter.pollinations.ai/keys).",
+      "prs": [
+        22736
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

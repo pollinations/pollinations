@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-14",
+  "period_start": "2026-12-14",
+  "period_end": "2026-12-14",
+  "generated_at": "2026-12-15T06:24:19.556911+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/ecacacf5100a0e3efff6c28056247f7152cd046152aad6cb358c5ff7850b1213"
+    }
+  ],
+  "text": "Play now reads video shapes from the model catalog. Kling 3.0 Pro gets a square option. Models whose source media sets the shape hide the picker. Conflicting guidance images and start/end frames are caught before generation. Geometry has enough problems."
+}

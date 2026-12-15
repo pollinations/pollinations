@@ -198,7 +198,8 @@ export const dataciteTools = [
                 typeof record !== "object" ||
                 Array.isArray(record) ||
                 !record.attributes ||
-                typeof (record.attributes.doi ?? record.id) !== "string"
+                typeof record.attributes !== "object" ||
+                Array.isArray(record.attributes)
             ) {
                 throw new Error("Invalid DataCite DOI response");
             }

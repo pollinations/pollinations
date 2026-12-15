@@ -84,6 +84,29 @@ describe("estimateMediaCost", () => {
         ).toBeCloseTo(0.024);
     });
 
+    it("uses the variant of a resolution that also depends on quality or input", () => {
+        const rates = (price: string) => ({ completionVideoSeconds: price });
+        const model: MediaModel = {
+            name: "tiers",
+            pricing: rates("0.1"),
+            pricing_variants: [
+                { name: "low_2k", label: "Low 2K", pricing: rates("0.2") },
+                { name: "medium_2k", label: "2K", pricing: rates("0.3") },
+                { name: "1080p", label: "1080p", pricing: rates("0.4") },
+                { name: "1080p_image", label: "I2V", pricing: rates("0.5") },
+            ],
+        };
+        const price = (resolution: string, references = 0) =>
+            estimateMediaCost(model, {
+                ...video(1, false, references),
+                resolution,
+            }).total;
+        expect(price("2k")).toBe(0.3);
+        expect(price("1080p")).toBe(0.4);
+        expect(price("1080p", 1)).toBe(0.5);
+        expect(price("720p")).toBe(0.1);
+    });
+
     it("reports no total for token-billed models", () => {
         const model: MediaModel = {
             name: "gpt-image-2",
@@ -114,6 +137,23 @@ describe("estimateMediaCost", () => {
         };
         expect(estimateMediaCost(model, video()).total).toBeCloseTo(0.32);
         expect(estimateMediaCost(model, video(8, true)).total).toBeCloseTo(0.8);
+    });
+
+    it("prices every reference frame a video request sends", () => {
+        const model: MediaModel = {
+            name: "x-ai/grok-imagine-video-1.5",
+            pricing: {
+                currency: "pollen",
+                promptImageTokens: "0.01",
+                completionVideoSeconds: "0.14",
+            },
+        };
+        const oneFrame = estimateMediaCost(model, video(4, false, 1));
+        const twoFrames = estimateMediaCost(model, video(4, false, 2));
+        const frameOf = (lines: { unit: string; quantity: number }[]) =>
+            lines.find((line) => line.unit === "input image")?.quantity;
+        expect(frameOf(oneFrame.lines)).toBe(1);
+        expect(frameOf(twoFrames.lines)).toBe(2);
     });
 
     it("adds per-generation fees and leaves other fees unpriced", () => {
@@ -176,10 +216,36 @@ describe("--estimate", () => {
             pricing: { currency: "pollen", completionImageTokens: "0.004" },
         },
         {
+            name: "bytedance-seed/seedream-5-5",
+            flat_rate: true,
+            resolutions: ["1k", "2k"],
+            pricing: { currency: "pollen", completionImageTokens: "0.02" },
+            pricing_variants: [
+                {
+                    name: "2k",
+                    label: "2K",
+                    pricing: {
+                        currency: "pollen",
+                        completionImageTokens: "0.035",
+                    },
+                },
+            ],
+        },
+        {
             name: "google/veo-3.1-fast",
             aliases: ["veo"],
             default_duration: 4,
             pricing: { currency: "pollen", completionVideoSeconds: "0.08" },
+        },
+        {
+            name: "x-ai/grok-imagine-video-1.5",
+            aliases: ["grok-video"],
+            default_duration: 4,
+            pricing: {
+                currency: "pollen",
+                promptImageTokens: "0.01",
+                completionVideoSeconds: "0.08",
+            },
         },
     ];
 
@@ -222,6 +288,31 @@ describe("--estimate", () => {
         expect(result.pollen).toBe(0.004);
     });
 
+    it("prices the requested resolution at its own rate", async () => {
+        const args = ["a cat", "--model", "bytedance-seed/seedream-5-5"];
+        for (const [resolution, price] of [
+            ["1k", 0.02],
+            ["2k", 0.035],
+        ]) {
+            const { result } = await run(createImageCommand(), [
+                ...args,
+                "--resolution",
+                String(resolution),
+                "--estimate",
+            ]);
+            expect(result.pollen).toBe(price);
+        }
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        await expect(
+            run(createImageCommand(), [
+                ...args,
+                "--resolution",
+                "4k",
+                "--estimate",
+            ]),
+        ).rejects.toThrow("exit 1");
+    });
+
     it("uses the API default video model and the requested duration", async () => {
         const { urls, result } = await run(createVideoCommand(), [
             "a waterfall",
@@ -232,6 +323,20 @@ describe("--estimate", () => {
         expect(urls.map((u) => new URL(u).pathname)).toEqual(["/image/models"]);
         expect(result.model).toBe("google/veo-3.1-fast");
         expect(result.pollen).toBeCloseTo(0.48);
+    });
+
+    it("estimates every reference frame of gen video --image", async () => {
+        const { result } = await run(createVideoCommand(), [
+            "--model",
+            "x-ai/grok-imagine-video-1.5",
+            "--image",
+            "https://example.com/start.png",
+            "https://example.com/end.png",
+            "--estimate",
+            "a waterfall",
+        ]);
+        // 4s × 0.08 + 2 frames × 0.01 = 0.34; the old code charged one frame.
+        expect(result.pollen).toBeCloseTo(0.34);
     });
 
     it("reads public pricing even when a key is configured", async () => {

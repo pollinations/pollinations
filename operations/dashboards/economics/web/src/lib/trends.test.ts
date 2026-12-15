@@ -402,7 +402,7 @@ it("uses completed rolling periods and never requests pre-2026 history", () => {
     });
 });
 
-describe("Pollen activity and Quest funding trends", () => {
+describe("Credit usage and Quest funding trends", () => {
     const usage = (overrides: Partial<OpPollenRow> = {}): OpPollenRow => ({
         month: "2026-09",
         vendor: "google",
@@ -420,7 +420,7 @@ describe("Pollen activity and Quest funding trends", () => {
         requests_quests: 4,
         ...overrides,
     });
-    it("counts all platform Pollen, allocates known Compute funding by meter, and keeps residual costs separate", () => {
+    it("counts all platform credits, allocates known Compute funding by meter, and keeps residual costs separate", () => {
         const input: Data = {
             opPollen: [
                 usage(),

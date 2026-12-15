@@ -1,9 +1,9 @@
-import { collectUpstreamHeaders } from "@shared/error.ts";
+import { collectUpstreamHeaders, upstreamRequestId } from "@shared/error.ts";
 import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.ts";
 import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
-import { apiErrorStatus } from "./errors.ts";
+import { classifyTextApiError, textProviderRejection } from "./errors.ts";
 import { prepareMessages } from "./textGenerationUtils.js";
 import type {
     ChatCompletion,
@@ -27,12 +27,16 @@ const DONE_EVENT_PATTERN = /data:\s*\[DONE\]/;
 export function withUpstreamRequestUrl(
     completion: ChatCompletion,
     requestUrl: URL,
+    requestId?: string,
 ): ChatCompletion {
+    const hidden = { enumerable: false, configurable: true, writable: true };
     Object.defineProperty(completion, "upstreamRequestUrl", {
         value: requestUrl,
-        enumerable: false,
-        configurable: true,
-        writable: true,
+        ...hidden,
+    });
+    Object.defineProperty(completion, "upstreamRequestId", {
+        value: requestId,
+        ...hidden,
     });
     return completion;
 }
@@ -211,7 +215,7 @@ function responseBodyError(
         if (
             embedded.code !== 429 &&
             embedded.status !== 429 &&
-            apiErrorStatus(details, 502) >= 500
+            classifyTextApiError(details, 502).status === 502
         )
             continue;
 
@@ -252,14 +256,17 @@ function assertCompletionOk(
                 details.code <= 599
               ? details.code
               : undefined;
-    error.status = apiErrorStatus(details, upstreamStatus ?? 502);
     error.upstreamStatus = upstreamStatus;
     error.details = details.details ?? details;
     error.responseBody = responseBody;
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    throw error;
+    throw Object.assign(
+        error,
+        textProviderRejection(details.details) ??
+            classifyTextApiError(details, upstreamStatus ?? 502),
+    );
 }
 
 /** Catch an opening error while fallback is still possible; replay every byte. */
@@ -351,14 +358,13 @@ function createApiError(
     const error = new Error(
         detailMessage ? `${statusMessage}: ${detailMessage}` : statusMessage,
     ) as ServiceError;
-    error.status = apiErrorStatus(details, response.status);
     error.upstreamStatus = response.status;
     error.details = details;
     error.responseBody = responseBody;
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    return error;
+    return Object.assign(error, classifyTextApiError(details, response.status));
 }
 
 function parseJsonSafe(text: string): unknown {
@@ -571,6 +577,7 @@ export async function genericOpenAIClient(
                     ],
                 },
                 requestUrl,
+                upstreamRequestId(response.headers),
             );
         }
 
@@ -632,6 +639,7 @@ export async function genericOpenAIClient(
                 choices,
             },
             requestUrl,
+            upstreamRequestId(response.headers),
         );
     } catch (thrown: unknown) {
         const error = toServiceError(thrown);

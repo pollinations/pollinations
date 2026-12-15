@@ -1,3 +1,4 @@
+import { defaultKeyHasher } from "@better-auth/api-key";
 import type { Logger } from "@logtape/logtape";
 import {
     hasAccountPermission,
@@ -5,8 +6,9 @@ import {
 } from "@shared/auth/account-permissions.ts";
 import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
 import {
+    API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
-    extractApiKey,
+    generateApiKey,
 } from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
@@ -14,20 +16,23 @@ import {
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import {
+    isPrepaidKey,
+    parseMetadata,
+    signInApp,
+} from "@shared/auth/api-key-metadata.ts";
 import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
 } from "@shared/auth/authorize-config.ts";
-import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
 import { getAvailableBalance } from "@shared/billing/balance.ts";
 import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
 import {
+    balanceFromAuthenticatedUser,
     getFundedUserBalance,
-    isInternalAutomationAccount,
 } from "@shared/billing/internal-automation.ts";
 import { claimReward } from "@shared/billing/rewards.ts";
 import {
@@ -42,13 +47,11 @@ import {
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
-import {
-    PermissionRequiredError,
-    permissionRequired,
-} from "@shared/http/permission-required-error.ts";
+import { PermissionRequiredError } from "@shared/http/permission-required-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { actionRateLimit } from "@shared/rate-limit.ts";
 import {
+    filterKnownModelPermissions,
     keyAllowsModelPermissions,
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
@@ -56,19 +59,25 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { accountRateLimit, auth } from "../middleware/auth.ts";
+import {
+    accountRateLimit,
+    auth,
+    sessionTokenRateLimit,
+} from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
 } from "../services/action-cooldown.ts";
 import { discordConfigFromEnv } from "../services/discord.ts";
 import { listedAppSchema, listListedApps } from "../services/listed-apps.ts";
-import { checkQuestsForUser } from "../services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../services/quest-checker.ts";
 import { QUEST_CATEGORIES } from "../services/quests/definitions.ts";
 import { attributeAppSignup } from "../services/quests/groups/referrals.ts";
 import {
@@ -255,6 +264,7 @@ async function grantFromCallerKey(
         pollenBudget: number | null;
     },
     budgetToReserve = grant.pollenBudget ?? 0,
+    { strictModels = true }: { strictModels?: boolean } = {},
 ): Promise<number> {
     if (!callerKey) return 0;
     const deny = (message: string): never => {
@@ -275,7 +285,9 @@ async function grantFromCallerKey(
         models &&
         !(
             grant.allowedModels &&
-            (await keyAllowsModelPermissions(db, models, grant.allowedModels))
+            (await keyAllowsModelPermissions(db, models, grant.allowedModels, {
+                strict: strictModels,
+            }))
         )
     ) {
         deny("An API key can only grant models it can use");
@@ -343,6 +355,9 @@ async function requireKeyWithinCallerKey(
                 pollenBudget: key.prefix === "pk" ? 0 : key.pollenBalance,
             },
             0,
+            // A model removed from the catalog cannot be called, so it must
+            // not stop another key from editing or revoking this key.
+            { strictModels: false },
         ).then(
             () => true,
             (error) => {
@@ -987,7 +1002,7 @@ async function respondDetailedUsage(
         return c.json({ usage, count: usage.length });
     } catch (error) {
         if (error instanceof HTTPException) throw error;
-        log.error("Error fetching usage: {error}", { error });
+        log.error("Error fetching usage");
         return c.json({ error: "Failed to fetch usage data" }, 500);
     }
 }
@@ -1094,6 +1109,12 @@ const accountQuestsResponseSchema = z.object({
 });
 
 const accountQuestRewardsResponseSchema = z.object({
+    previousClaims: z
+        .record(z.string(), z.enum(["claimed", "unclaimed"]))
+        .optional()
+        .describe(
+            "Dashboard only. One-time quests unavailable after account deletion.",
+        ),
     rewards: z.array(
         accountQuestRewardSchema.extend({ url: z.string().nullable() }),
     ),
@@ -1221,30 +1242,23 @@ const usageResponseSchema = z.object({
  * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
  * checks; the dashboard uses a session token minted from its cookie.
  */
+/**
+ * Reads that clients poll with a secret key. They may reuse a key lookup from
+ * the last 10 seconds at one location. Everything else stays live, including
+ * GET /key (media checks it before every upload and deletion) and GET /balance
+ * (it reads the wallet from the lookup, and must show changes at once).
+ */
+const CACHED_KEY_READS = new Set([
+    "/api/account/profile",
+    "/api/account/usage",
+    "/api/account/usage/daily",
+]);
+
 export const accountRoutes = new Hono<Env>()
-    .on(
-        "POST",
-        ["/keys", "/keys/"],
-        createMiddleware<Env>(async (c, next) => {
-            // Session-token auth below verifies the signature before its first D1 lookup.
-            if (
-                c.env.KEY_CREATION_SESSION_ONLY === "on" &&
-                !extractApiKey(c.req.raw)?.startsWith(SESSION_TOKEN_PREFIX)
-            ) {
-                return c.json(
-                    {
-                        error: "session_required",
-                        message:
-                            "Create keys in the dashboard or use polli auth login to sign in through your browser.",
-                    },
-                    403,
-                );
-            }
-            return next();
-        }),
-    )
+    .on("POST", "/keys", actionRateLimit("key-create"))
     .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
+    .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
     .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
@@ -1265,7 +1279,16 @@ export const accountRoutes = new Hono<Env>()
         ["/sites/:name", "/agents/:id", "/my-models/:id"],
         actionRateLimit("deployment-delete"),
     )
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+    .use(sessionTokenRateLimit)
+    .use(
+        auth({
+            allowSessionCookie: false,
+            allowApiKey: true,
+            rememberValidKey: (c) =>
+                (c.req.method === "GET" || c.req.method === "HEAD") &&
+                CACHED_KEY_READS.has(c.req.path),
+        }),
+    )
     .use(accountRateLimit)
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,
@@ -1473,12 +1496,18 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "usage");
 
             const db = drizzle(c.env.DB, { schema });
-            const rows = await db
-                .select()
-                .from(rewardsTable)
-                .where(eq(rewardsTable.userId, user.id))
-                .orderBy(desc(rewardsTable.earnedAt));
+            const [rows, previousClaims] = await Promise.all([
+                db
+                    .select()
+                    .from(rewardsTable)
+                    .where(eq(rewardsTable.userId, user.id))
+                    .orderBy(desc(rewardsTable.earnedAt)),
+                c.var.auth.apiKey
+                    ? undefined
+                    : previousQuestClaims({ db, env: c.env }, user.id),
+            ]);
             return c.json({
+                previousClaims,
                 rewards: rows.map((row) => ({
                     ...formatReward(row),
                     url: row.url,
@@ -1500,7 +1529,7 @@ export const accountRoutes = new Hono<Env>()
         await limitAccountAction(c, "quest-check", user.id);
         if (
             !(await claimActionCooldown(
-                c.env.DB,
+                c,
                 user.id,
                 "quest-check",
                 QUEST_CHECK_THROTTLE_SECONDS,
@@ -1576,32 +1605,25 @@ export const accountRoutes = new Hono<Env>()
             const canViewAccount = hasAccountPermission(apiKey, "usage");
 
             // Unbudgeted keys cannot see any balance without account:usage.
-            if (keyBudget == null && !canViewAccount) {
-                throw permissionRequired(
-                    c,
-                    { permission: "usage" },
-                    "API key does not have 'account:usage' permission and no budget of its own to show instead.",
-                );
+            // Agent runs never get it, but they see their parent key's budget.
+            if (keyBudget == null) {
+                if (c.var.auth.agentRun) {
+                    throw new HTTPException(403, {
+                        message:
+                            "Agent runs can't read the account balance. Call the agent with a key that has a Pollen budget to see what it can spend.",
+                    });
+                }
+                requireAccountPermission(c, "usage");
             }
 
             let accountBalance:
                 | z.infer<typeof accountBalanceSchema>
                 | undefined;
             if (canViewAccount) {
-                // A missing projection needs a fresh read. SQL NULL is a loaded, empty bucket.
                 const db = drizzle(c.env.DB);
                 const balances =
-                    isInternalAutomationAccount(user.id) ||
-                    user.tierBalance === undefined ||
-                    user.packBalance === undefined ||
-                    user.questPollenRestricted === undefined
-                        ? await getFundedUserBalance(db, c.env.DB, user.id)
-                        : {
-                              tierBalance: user.tierBalance ?? 0,
-                              packBalance: user.packBalance ?? 0,
-                              questPollenRestricted:
-                                  user.questPollenRestricted === true,
-                          };
+                    balanceFromAuthenticatedUser(user) ??
+                    (await getFundedUserBalance(db, c.env.DB, user.id));
                 const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),
@@ -1687,15 +1709,13 @@ export const accountRoutes = new Hono<Env>()
             );
 
             log.debug(
-                "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} before={before} beforeEventId={beforeEventId} days={days}",
+                "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} days={days}",
                 {
                     requesterUserId: user.id,
                     targetUserId: usageUserId,
                     override: usageUserOverridden,
                     format,
                     limit,
-                    before,
-                    beforeEventId,
                     days,
                 },
             );
@@ -1791,13 +1811,12 @@ export const accountRoutes = new Hono<Env>()
                 );
 
                 log.debug(
-                    "Fetched daily usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} days={days} apiKeyIds={apiKeyIds} count={count}",
+                    "Fetched daily usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} days={days} count={count}",
                     {
                         requesterUserId: user.id,
                         targetUserId: usageUserId,
                         override: usageUserOverridden,
                         days,
-                        apiKeyIds,
                         count: usage.length,
                     },
                 );
@@ -1819,7 +1838,7 @@ export const accountRoutes = new Hono<Env>()
                 });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching daily usage: {error}", { error });
+                log.error("Error fetching daily usage");
                 return c.json({ error: "Failed to fetch usage data" }, 500);
             }
         },
@@ -1908,9 +1927,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json({ transactions, count: transactions.length });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching earnings transactions: {error}", {
-                    error,
-                });
+                log.error("Error fetching earnings transactions");
                 return c.json(
                     { error: "Failed to fetch earnings transactions" },
                     500,
@@ -2008,7 +2025,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json({ daily, perEntity });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching earnings: {error}", { error });
+                log.error("Error fetching earnings");
                 return c.json({ error: "Failed to fetch earnings data" }, 500);
             }
         },
@@ -2045,7 +2062,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Create API Key",
             description:
-                'Create a new API key. Each account can create one key every 10 seconds across clients. Key creation currently requires a signed dashboard or browser consent session. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
+                'Create a new API key. Each account can create one key every 10 seconds across clients. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
             responses: {
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },
@@ -2063,7 +2080,7 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "keys");
             if (
                 !(await claimActionCooldown(
-                    c.env.DB,
+                    c,
                     user.id,
                     "key-create",
                     KEY_CREATION_COOLDOWN_SECONDS,
@@ -2111,24 +2128,32 @@ export const accountRoutes = new Hono<Env>()
             // The calling key's model and expiry limits carry over unless the
             // request sets narrower ones.
             const callerKey = c.var.auth.apiKey;
-            const keyModels =
+            const inheritedModels =
                 allowedModels === undefined
                     ? callerKey?.permissions?.models
-                    : allowedModels;
-            const keyExpiresIn =
-                expiresIn ??
-                (callerKey?.expiresAt
-                    ? Math.floor(
-                          (callerKey.expiresAt.getTime() - Date.now()) / 1000,
-                      )
-                    : undefined);
+                    : undefined;
+            // A caller may still carry a model ID that has since left the
+            // catalog. It cannot be called, so do not copy it into the child
+            // (which would also make the child impossible to create).
+            const keyModels =
+                inheritedModels === undefined
+                    ? allowedModels
+                    : inheritedModels === null
+                      ? null
+                      : await filterKnownModelPermissions(
+                            c.env.DB,
+                            inheritedModels,
+                        );
+            // The checked deadline is the one stored, so the time creation
+            // takes can't stretch it past the calling key's.
+            const keyExpiresAt =
+                expiresIn === undefined
+                    ? (callerKey?.expiresAt ?? null)
+                    : new Date(Date.now() + expiresIn * 1000);
             const budgetTaken = await grantFromCallerKey(c.env.DB, callerKey, {
                 accountPermissions,
                 allowedModels: keyModels ?? null,
-                expiresAt:
-                    keyExpiresIn === undefined
-                        ? null
-                        : new Date(Date.now() + keyExpiresIn * 1000),
+                expiresAt: keyExpiresAt,
                 // Publishable keys never have a budget.
                 pollenBudget:
                     type === "publishable" ? 0 : (pollenBudget ?? null),
@@ -2140,7 +2165,7 @@ export const accountRoutes = new Hono<Env>()
                 userId: user.id,
                 name,
                 type,
-                expiresIn: keyExpiresIn,
+                expiresAt: keyExpiresAt,
                 allowedModels: keyModels,
                 pollenBudget,
                 // A child key can't spend what its creator can't.
@@ -2156,6 +2181,7 @@ export const accountRoutes = new Hono<Env>()
                     (c.var.auth.apiKey?.metadata?.originAppKeyId as
                         | string
                         | undefined),
+                signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.
                 if (callerKey && budgetTaken) {
@@ -2172,22 +2198,14 @@ export const accountRoutes = new Hono<Env>()
                     drizzle(c.env.DB, { schema }),
                     user.id,
                     created.byopClientKeyId,
-                ).catch((error) =>
-                    c.get("log").warn("App sign-up referral failed: {error}", {
-                        error,
-                    }),
-                );
+                ).catch(() => c.get("log").warn("App sign-up referral failed"));
             }
 
             // Awarding the first-key quest is a few D1 queries; awaiting it
             // means the balance and quests the caller reads next include it.
             await checkQuestsForUser(c.env, user.id, [
                 ACCOUNT_SETUP_QUEST_GROUP,
-            ]).catch((error) =>
-                c.get("log").warn("API key quest check failed: {error}", {
-                    error,
-                }),
-            );
+            ]).catch(() => c.get("log").warn("API key quest check failed"));
             return c.json(created);
         },
     )
@@ -2258,6 +2276,17 @@ export const accountRoutes = new Hono<Env>()
                 throw new HTTPException(400, {
                     message:
                         "Developer earnings can only be enabled on App Keys",
+                });
+            }
+            // Same rule as creation: app keys can't spend, so a budget on one
+            // would only lock away credit reserved from a budgeted caller key.
+            if (
+                key.prefix === "pk" &&
+                pollenBudget != null &&
+                pollenBudget !== 0
+            ) {
+                throw new HTTPException(400, {
+                    message: "Publishable keys must have a budget of 0",
                 });
             }
             for (const uri of redirectUris ?? []) {
@@ -2345,6 +2374,9 @@ export const accountRoutes = new Hono<Env>()
                         pollenBudget: updatedBudget,
                     },
                     extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
+                    // Models the request leaves alone may have left the
+                    // catalog since; only newly granted ones must resolve.
+                    { strictModels: allowedModels !== undefined },
                 );
                 const unchangedSinceRead = and(
                     key.pollenBalance === null
@@ -2512,6 +2544,105 @@ export const accountRoutes = new Hono<Env>()
             return c.json({ success: true });
         },
     )
+    .post(
+        "/keys/:id/rotate",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "Rotate API Key",
+            description:
+                "Replace a secret key's value with a new one. The key keeps its ID, name, model access, budget, account permissions, expiry and usage history. The previous value stops working within a few seconds. Agent run tokens (`ag_`) issued with the previous value keep working until they expire, at most 30 minutes later. The new value is returned only once. Requires `account:keys` permission when using API keys, and an API key can only rotate itself.",
+            responses: {
+                200: { description: "Rotated API key with its new value" },
+                400: {
+                    description:
+                        "Not a secret key, or the key is disabled or expired",
+                },
+                401: { description: "Unauthorized" },
+                403: { description: "Permission denied" },
+                404: { description: "Key not found" },
+                409: { description: "The key was rotated concurrently" },
+                429: {
+                    description:
+                        "Too many key rotation requests. Retry after the indicated delay.",
+                },
+            },
+        }),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            const user = c.var.auth.requireUser();
+            const callerKey = c.var.auth.apiKey;
+            const { id } = c.req.param();
+            // Rotation hands out the key's new value, so another key's
+            // rotation would hand over its budget and permissions.
+            if (callerKey && callerKey.id !== id) {
+                const fixUrl = fixLink(c, "/keys", {});
+                throw new PermissionRequiredError(
+                    `An API key can only rotate itself. Sign in to rotate keys at ${fixUrl}`,
+                    fixUrl,
+                );
+            }
+            requireAccountPermission(c, "keys");
+            // Each rotation mints a new value, so the pre-auth per-key limit
+            // never repeats; count rotations per account as well.
+            await limitAccountAction(c, "key-rotate", user.id);
+            const db = drizzle(c.env.DB);
+            const key = await db
+                .select()
+                .from(apikeyTable)
+                .where(
+                    and(
+                        eq(apikeyTable.id, id),
+                        eq(apikeyTable.referenceId, user.id),
+                    ),
+                )
+                .get();
+            if (!key) {
+                throw new HTTPException(404, { message: "API key not found" });
+            }
+            // The stored type, not the prefix: older keys use plln_ prefixes.
+            if (parseMetadata(key.metadata).keyType === "publishable") {
+                throw new HTTPException(400, {
+                    message: "Only secret keys can be rotated",
+                });
+            }
+            if (
+                key.enabled === false ||
+                (key.expiresAt && key.expiresAt <= new Date())
+            ) {
+                throw new HTTPException(400, {
+                    message: "Disabled or expired keys can't be rotated",
+                });
+            }
+
+            // A new hash on the same row keeps every setting and the usage
+            // history. Matching the old hash makes a concurrent rotation fail
+            // instead of returning a value that was already replaced. A key
+            // rotating itself must still hold the value it sent.
+            const oldHash = callerKey
+                ? await defaultKeyHasher(callerKey.rawKey ?? "")
+                : key.key;
+            const secret = generateApiKey("sk");
+            const [rotated] = await db
+                .update(apikeyTable)
+                .set({
+                    key: await defaultKeyHasher(secret),
+                    prefix: "sk",
+                    start: secret.slice(0, API_KEY_START_LENGTH),
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(eq(apikeyTable.id, id), eq(apikeyTable.key, oldHash)),
+                )
+                .returning();
+            if (!rotated) {
+                throw new HTTPException(409, {
+                    message: "This key was just rotated. Reload and try again.",
+                });
+            }
+
+            return c.json({ ...formatKey(rotated), key: secret });
+        },
+    )
     .get(
         "/key",
         describeRoute({
@@ -2588,7 +2719,7 @@ export const accountRoutes = new Hono<Env>()
                                         .string()
                                         .nullable()
                                         .describe(
-                                            "Stable id of the user that owns this key — server-attested.",
+                                            "Stable id of the user that owns this key — server-attested. Null for x402 prepaid keys.",
                                         ),
                                     byopApp: z
                                         .object({
@@ -2680,7 +2811,11 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                userId: c.var.auth.user?.id ?? null,
+                // Prepaid keys share one holding account, so they have no
+                // owner here; media refuses keys without one.
+                userId: isPrepaidKey(apiKey)
+                    ? null
+                    : (c.var.auth.user?.id ?? null),
                 byopApp,
             });
         },
@@ -2715,6 +2850,12 @@ export const accountRoutes = new Hono<Env>()
                 throw new HTTPException(401, {
                     message:
                         "API key required. This endpoint is authenticated by API key only.",
+                });
+            }
+            // An agent run holds a token for the caller's key, not their history.
+            if (c.var.auth.agentRun) {
+                throw new HTTPException(403, {
+                    message: "Agent runs can't read key usage",
                 });
             }
             const user = c.var.auth.requireUser();

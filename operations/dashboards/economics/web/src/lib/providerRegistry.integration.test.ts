@@ -228,7 +228,7 @@ describe("provider registry", () => {
         );
     });
 
-    it("classifies every provider by how its bill should reconcile to Pollen", () => {
+    it("classifies every provider by how its bill should reconcile to credit usage", () => {
         const allowed = new Set([
             "direct",
             "capacity",
@@ -306,7 +306,7 @@ describe("provider registry", () => {
         });
     });
 
-    it("keeps every reviewed Pollen vendor override bounded and canonical", () => {
+    it("keeps every reviewed usage vendor override bounded and canonical", () => {
         expect(POLLEN_VENDOR_OVERRIDES.length).toBeGreaterThan(0);
         for (const override of POLLEN_VENDOR_OVERRIDES) {
             expect(resolveProvider(override.vendor)?.id).toBe(override.vendor);
@@ -500,7 +500,7 @@ describe("provider registry", () => {
         ).toEqual([]);
     });
 
-    it("keeps source-backed Pollen witness explanations unique and canonical", () => {
+    it("keeps source-backed usage evidence explanations unique and canonical", () => {
         const explanations =
             PRIVATE_CONFIG_FIXTURE.reviewNotes.pollenWitnessExplanations;
         const keys = explanations.map(

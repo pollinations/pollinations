@@ -4,7 +4,7 @@ Economics UI for `economics.myceli.ai` and `economics.pollinations.ai`, backed
 by Economics Tinybird pipe outputs in `enter.pollinations.ai/observability/`.
 The main drawer contains Trends, Runway, Balances, Providers, Inference, GPUs
 and Revenue Share. The account menu contains Reconciliation, the raw Bank,
-Vendor and Pollen ledgers, and the private Finance evidence link.
+Vendor and credit usage ledgers, and the private Finance evidence link.
 
 Reconciliation joins vendor accounts, journal notes and live checks on one page.
 The drawer badge shows recorded bank money to reconcile and all open checks for
@@ -22,7 +22,7 @@ npm run dev
 The dev server uses `http://localhost:4180`; run Enter on port 3000.
 KPI, Economics and Observability share the same sign-in page, provider button
 and admin-only OAuth session implementation. “Sign out” clears only the current
-app's session. No generation key or Pollen permission is requested.
+app's session. No generation key or permission to spend credits is requested.
 
 In local `.dev.vars`, use `POLLINATIONS_AUTH_BASE_URL=http://localhost:3000`
 and `TINYBIRD_POLLEN_PIPE=economics_pollen_usage_snapshot_api`.
@@ -96,17 +96,16 @@ Reads Economics pipes from `enter.pollinations.ai/observability/endpoints/`:
 materialization for the single Revenue Share insight. Creator usernames and current Paid/Quest balances come from
 the daily D1 user snapshot; only aggregate balances reach the Runway API.
 Stripe P&L revenue comes from reviewed account balance
-activity: separate Pollen/Ko-fi gross sales, fees, refunds, and reversals.
+activity: separate API credit and Ko-fi gross sales, fees, refunds, and reversals.
 Fees and refunds reduce revenue in the month recorded; Wise payouts remain
 cash movements only.
 Production reads live
 materializations; local development reads their verified staging copies.
-Inference model costs join provider ledger labels to Pollen models only by
-exact Pollen id or through the reviewed `modelLabels` table in
-`../provider-registry.json`; Pollen ids stay split as metered, today's registry
-aliases never merge them, Pollen ids that a provider bills on one line form
-one grouped row, and unjoined cost stays visible as needs mapping or missing
-breakdown rows rather than spread across models.
+Inference model costs join provider ledger labels to metered models only by
+exact metered model ID or through the reviewed `modelLabels` table in
+`../provider-registry.json`; each ID keeps its historical meaning even if its alias changes.
+IDs billed on one provider line form one group. Unmatched costs remain visible
+as rows that need mapping or a cost breakdown.
 Collection and correction conventions live in
 `.claude/skills/economics-provider-collection/SKILL.md` at the repository root.
 Vendor definitions, accounts and notes come from the private
@@ -183,7 +182,7 @@ Current Wise balance snapshots are retained as non-posting statement confirmatio
 in Bank; they verify reconstructed cash without becoming another opening balance. Revenue and Stripe fees use
 Stripe activity rather than Wise payout timing, while Cash change and Cash
 balance remain anchored to Wise; processor settlement timing bridges the two.
-Unspent Paid and Quest Pollen appear separately
+Unspent paid and quest credit appear separately
 as non-cashable future usage exposure and are not deducted from cash runway.
 
 ## Release checks

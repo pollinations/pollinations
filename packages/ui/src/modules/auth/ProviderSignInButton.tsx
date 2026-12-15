@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { cn } from "../../lib/cn.ts";
 import { Button, type ButtonProps } from "../../primitives/Button.tsx";
 
-/** Shared geometry for provider sign-in controls; busy shows Polli. */
+/** Shared geometry for provider sign-in controls; loading shows Polli in
+ * Button's icon slot in place of the provider logo. */
 export function ProviderSignInButton({
     icon,
     className,
@@ -16,18 +17,13 @@ export function ProviderSignInButton({
             type={type}
             intent="brand"
             data-theme="accent"
-            className={cn("polli:gap-2 polli:whitespace-nowrap", className)}
-        >
-            {props["aria-busy"] === true ? (
-                <span
-                    aria-hidden="true"
-                    className="polli:relative polli:h-5 polli:w-5 polli:shrink-0"
-                >
-                    <span className="polli-bee" />
-                </span>
-            ) : (
-                icon
+            className={cn(
+                "polli:whitespace-nowrap",
+                !props.loading && "polli:gap-2",
+                className,
             )}
+        >
+            {!props.loading && icon}
             <span>{children}</span>
         </Button>
     );

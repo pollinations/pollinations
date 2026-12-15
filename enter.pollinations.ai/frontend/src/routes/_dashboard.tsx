@@ -18,9 +18,7 @@ import { Suspense, useDeferredValue } from "react";
 import { accountClient, forgetSessionToken } from "../api.ts";
 import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
-import type { DeveloperEarningsRow } from "../components/activity/types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
-import { type ApiKey, SidebarKeys } from "../components/keys";
 import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
@@ -29,16 +27,12 @@ import {
     SIGNED_OUT_NAV_ITEMS,
 } from "../components/layout/dashboard-theme.ts";
 import { OutageBanner } from "../components/layout/outage-banner.tsx";
-import { SidebarBalance, SidebarEarnings } from "../components/pollen";
 import {
     isOutOfCredit,
     OutOfPollenBanner,
 } from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
-import {
-    forgetSandboxCount,
-    SidebarSandboxes,
-} from "../components/sandboxes.tsx";
+import { config } from "../config.ts";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -80,6 +74,12 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
+            // An invitation can be withdrawn while the dashboard is open.
+            if (config.isolatedStaging && result?.error?.status === 403) {
+                forgetSessionToken();
+                lastDashboardSession = null;
+                return { user: null };
+            }
             if (lastDashboardSession) return lastDashboardSession;
             // No response or a 5xx: keep the dashboard up through the outage.
             if (!result || isOutageStatus(result.error.status)) {
@@ -92,21 +92,12 @@ export const Route = createFileRoute("/_dashboard")({
         // with the previous account's token.
         if (user?.id !== lastDashboardSession?.user?.id) {
             forgetSessionToken();
-            forgetSandboxCount();
         }
         lastDashboardSession = { user };
         return lastDashboardSession;
     },
     loader: ({ context }) => {
         const user = context.user;
-        const apiKeys = user
-            ? accountClient.keys
-                  .$get()
-                  .then(async (r) =>
-                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
-                  )
-                  .catch(() => null)
-            : Promise.resolve([] as ApiKey[]);
         const balance = user
             ? fetchAccountBalance().catch(() => null)
             : Promise.resolve(null);
@@ -122,26 +113,6 @@ export const Route = createFileRoute("/_dashboard")({
                   .then(async (r) => (r.ok ? (await r.json()).apps : null))
                   .catch(() => null)
             : Promise.resolve([] as ListedApp[]);
-        // Developer earnings over the last 7 days, split by which balance
-        // the spending users paid from.
-        const earnings = user
-            ? accountClient.earnings
-                  .$get({ query: { days: "7" } })
-                  .then(async (r) => {
-                      if (!r.ok) return null;
-                      const { perEntity } = (await r.json()) as {
-                          perEntity: DeveloperEarningsRow[];
-                      };
-                      return perEntity.reduce(
-                          (week, row) => ({
-                              paidWeek: week.paidWeek + row.paid_earned,
-                              tierWeek: week.tierWeek + row.tier_earned,
-                          }),
-                          { paidWeek: 0, tierWeek: 0 },
-                      );
-                  })
-                  .catch(() => null)
-            : Promise.resolve(null);
         const sessionUser = user as typeof user & {
             githubUsername?: string | null;
         };
@@ -149,11 +120,9 @@ export const Route = createFileRoute("/_dashboard")({
             user,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
-            apiKeys,
             balance,
             profile,
             apps,
-            earnings,
         };
     },
     component: DashboardLayout,
@@ -209,7 +178,6 @@ function DashboardLayout() {
                     <SignedOutAccountArea />
                 )
             }
-            showQuestStatus={Boolean(data.user)}
             signInBanner={
                 data.user || data.sessionUnavailable ? undefined : (
                     <DashboardSignInBanner />
@@ -218,61 +186,10 @@ function DashboardLayout() {
             rowStatus={
                 user
                     ? {
-                          pollen: (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.balance}>
-                                      {(balance) =>
-                                          balance ? (
-                                              <SidebarBalance
-                                                  kind="paid"
-                                                  balance={balance.packBalance}
-                                              />
-                                          ) : (
-                                              <BalanceOutage />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
-                          ),
-                          quests: (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.balance}>
-                                      {(balance) =>
-                                          balance && (
-                                              <SidebarBalance
-                                                  kind="tier"
-                                                  balance={balance.tierBalance}
-                                                  restricted={
-                                                      balance.questPollenRestricted
-                                                  }
-                                              />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
-                          ),
-                          "my-models": (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.earnings}>
-                                      {(earnings) =>
-                                          earnings && (
-                                              <SidebarEarnings {...earnings} />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
-                          ),
-                          sandboxes: <SidebarSandboxes />,
-                          keys: (
-                              <Suspense fallback={null}>
-                                  <Await promise={data.apiKeys}>
-                                      {(apiKeys) =>
-                                          apiKeys && (
-                                              <SidebarKeys apiKeys={apiKeys} />
-                                          )
-                                      }
-                                  </Await>
-                              </Suspense>
+                          media: (
+                              <span className="text-xs font-medium text-theme-text-soft">
+                                  New!
+                              </span>
                           ),
                       }
                     : undefined
@@ -324,13 +241,8 @@ function DashboardLayout() {
     );
 }
 
-/** The Credits row's warning while the balance is down; the banner explains. */
-function BalanceOutage() {
-    return useOutage([BALANCE_PATH]) ? <SidebarBalance kind="paid" /> : null;
-}
-
-/** The usual balance error, or nothing during an outage: the Credits row
- * shows the warning then. */
+/** The usual balance error, or nothing during an outage: the outage banner
+ * explains then. */
 function WalletLoadError({ onRetry }: { onRetry: () => unknown }) {
     const outage = useOutage([BALANCE_PATH]);
     // The same resource as the Credits page's balance: one retry for both.
@@ -357,6 +269,7 @@ export function SignedOutAccountArea({
                 data-theme="accent"
                 onClick={() => void signIn("github")}
                 disabled={signingInWith !== null}
+                loading={signingInWith === "github"}
                 className="w-full justify-center gap-2 text-center"
             >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
@@ -370,6 +283,7 @@ export function SignedOutAccountArea({
                 data-theme="accent"
                 onClick={() => void signIn("google")}
                 disabled={signingInWith !== null}
+                loading={signingInWith === "google"}
                 className="w-full justify-center gap-2 text-center"
             >
                 <GoogleIcon className="h-4 w-4 shrink-0" />

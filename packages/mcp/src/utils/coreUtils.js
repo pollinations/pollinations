@@ -150,7 +150,8 @@ export async function readMediaLink(response) {
     const mediaUrl = response.headers
         .get("Link")
         ?.match(/^<([^>]+)>; rel="enclosure"$/)?.[1];
-    await response.body?.cancel();
+    // The stored URL remains useful even if the unused response body fails.
+    await response.body?.cancel().catch(() => undefined);
     if (!mediaUrl)
         throw new Error("Media generation returned no public file URL");
     return { contentType, mediaUrl };

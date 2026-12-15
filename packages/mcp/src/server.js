@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { accountTools } from "./services/accountService.js";
 import { audioTools } from "./services/audioService.js";
+import { decisionTools } from "./services/decisionService.js";
 import { discoveryTools } from "./services/discoveryService.js";
 import { embeddingTools } from "./services/embeddingService.js";
 import { imageTools } from "./services/imageService.js";
@@ -20,6 +21,7 @@ const tools = [
     ...imageTools,
     ...textTools,
     ...audioTools,
+    ...decisionTools,
     ...embeddingTools,
     ...model3dTools,
     ...jobTools,

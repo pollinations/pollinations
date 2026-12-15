@@ -155,7 +155,9 @@ export const accountTools = [
                 .min(1)
                 .max(50000)
                 .default(20)
-                .describe("Number of requests to return (history only, max 50000)"),
+                .describe(
+                    "Number of requests to return (history only, max 50000)",
+                ),
             model: z
                 .array(z.string())
                 .optional()

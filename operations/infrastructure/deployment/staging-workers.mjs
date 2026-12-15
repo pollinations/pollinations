@@ -8,6 +8,17 @@ import { MCP_SERVERS } from "../../../shared/registry/mcp.ts";
 import { readManifest } from "./discover.cjs";
 
 const root = resolve(import.meta.dirname, "../../..");
+export const account = "0f99c64825895fe4f322c34c6c9ca0a8";
+
+export function isolatedConfig(config) {
+    return {
+        ...config,
+        account_id: account,
+        workers_dev: false,
+        preview_urls: false,
+    };
+}
+
 export const mcpIds = [
     "pollinations",
     "pollinations-code",
@@ -26,38 +37,47 @@ export function stagingMcp(id) {
         `apps/mcp/${id === "pollinations-code" ? "code-mode" : id}`,
     );
     const cwd = resolve(root, app.path);
-    const {
-        main,
-        compatibility_date,
-        compatibility_flags,
-        rules,
-        env: { staging },
-    } = experimental_readRawConfig({
+    const { rawConfig: raw } = experimental_readRawConfig({
         config: resolve(cwd, "wrangler.jsonc"),
-    }).rawConfig;
-    // Take only the private Worker settings. The original targets the legacy account.
+    });
+    // Code Mode names its local Worker separately. Only reuse build settings
+    // and binding declarations, never the account, public routes or destinations.
+    const { name, observability } = raw.env?.production ?? raw;
     const config = {
-        name: staging.name,
-        main: `../${main}`,
-        compatibility_date,
-        compatibility_flags,
-        rules,
-        observability: staging.observability,
-        ratelimits: staging.ratelimits,
-        browser: staging.browser,
-        worker_loaders: staging.worker_loaders,
-        ai_search: staging.ai_search,
-        analytics_engine_datasets: staging.analytics_engine_datasets,
-        vars: staging.vars?.POLLINATIONS_BASE_URL && {
-            ...staging.vars,
-            POLLINATIONS_BASE_URL: STAGING_WORKERS.gen,
-        },
-        services: staging.services?.map((service) => {
-            if (service.binding !== "MEDIA")
-                throw new Error(`Unexpected service for ${id}`);
-            return { ...service, service: "media" };
-        }),
+        name: `${name}-staging`,
+        main: `../${raw.main}`,
+        compatibility_date: raw.compatibility_date,
+        compatibility_flags: raw.compatibility_flags,
+        rules: raw.rules,
+        observability,
+        browser: raw.browser,
+        worker_loaders: raw.worker_loaders,
+        ai_search: raw.ai_search,
     };
+    if (id === "pollinations" || id === "pollinations-code") {
+        config.vars = { POLLINATIONS_BASE_URL: STAGING_WORKERS.gen };
+    }
+    if (id === "pollinations") {
+        config.vars.REFUSAL_SERVICE = "mcp";
+        config.ratelimits = [
+            {
+                name: "IP_RATE_LIMITER",
+                namespace_id: "1046",
+                simple: raw.ratelimits[0].simple,
+            },
+        ];
+        config.analytics_engine_datasets = [
+            {
+                binding: "REFUSAL_METRICS",
+                dataset: "rate_limit_refusals_staging",
+            },
+        ];
+    }
+    if (id === "visuals") {
+        config.services = [
+            { binding: "MEDIA", service: "media", entrypoint: "MediaUpload" },
+        ];
+    }
     return { app, cwd, config, service: { binding, service: config.name } };
 }
 

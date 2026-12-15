@@ -6,8 +6,7 @@
   "scripts": {
     "test": "node --test worker.test.js",
     "check": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy",
-    "deploy:staging": "wrangler deploy --env staging"
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.3.1",

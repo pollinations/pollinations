@@ -158,15 +158,13 @@ test("nuget_package reports an unknown package and rejects an impossible id with
     assert.equal(requests, 1);
 });
 
-test("private Worker in both environments", () => {
+test("private Worker", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
     assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
     );

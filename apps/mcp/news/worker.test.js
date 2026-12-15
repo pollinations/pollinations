@@ -55,11 +55,9 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 
 test("modern MCP clients work without server-side sessions", async () => {

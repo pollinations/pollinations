@@ -4,8 +4,9 @@
 
 Use **Deploy / Isolated staging** on a trusted branch or run the same script
 from the repository root with the `myceli-staging-deploy` Wrangler profile.
-The GitHub `staging` environment needs `CLOUDFLARE_API_TOKEN_ISOLATED_STAGING`
-scoped to the isolated account. Neither path synchronizes secrets.
+Protect the GitHub `staging` environment with a required reviewer before adding
+`CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account. Review
+the selected branch before approving a deployment. Neither path synchronizes secrets.
 
 - Run `npm run deploy:isolated-staging -- --service api --generation` to dry-run
   Enter and Gen. Add `--publish` to apply changes and check the release.

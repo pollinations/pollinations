@@ -43,11 +43,9 @@ test("private deployment has no public routes or preview URLs", () => {
             "utf8",
         ).replace(/^\s*\/\/.*$/gm, ""),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 test("private Worker leaves other routes to Gen", async () => {
     assert.equal(

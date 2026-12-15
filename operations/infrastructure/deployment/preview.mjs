@@ -358,6 +358,13 @@ export default {
         const bearer = /^Bearer sk_\S+$/.test(authorization);
         const browser = origin === website || origin === env.BETTER_AUTH_URL;
         const noCookie = !request.headers.has("Cookie");
+        const headers = { "X-Robots-Tag": "noindex, nofollow" };
+        const canGenerate =
+            gen &&
+            env.PREVIEW_GENERATION === "on" &&
+            noCookie &&
+            (!origin || browser) &&
+            (bearer || (browser && preflight));
         // MCP tools use the model catalog from a Worker, without a browser Origin.
         if (
             gen &&
@@ -370,10 +377,7 @@ export default {
             ) &&
             ![...searchParams.keys()].some((k) => /^(key|api_key)$/i.test(k))
         ) {
-            const response = await worker.fetch(request, env, ctx);
-            const result = new Response(response.body, response);
-            result.headers.set("X-Robots-Tag", "noindex, nofollow");
-            return result;
+            return noIndex(await worker.fetch(request, env, ctx));
         }
         if (gen && noCookie && !search) {
             // Only advertise bound servers. Gen owns authentication, holds and billing.
@@ -384,26 +388,23 @@ export default {
             ) {
                 const response = await worker.fetch(request, env, ctx);
                 if (!response.ok) return response;
-                const { data } = await response.json();
+                const catalog = await response.json();
+                const data = catalog.data.filter(({ id }) =>
+                    mcpIds.includes(id),
+                );
                 return Response.json(
-                    {
-                        data: data.filter((server) =>
-                            mcpIds.includes(server.id),
-                        ),
-                    },
+                    { data },
                     {
                         headers: {
-                            "X-Robots-Tag": "noindex, nofollow",
+                            ...headers,
                             "Access-Control-Allow-Origin": "*",
                         },
                     },
                 );
             }
             if (
-                env.PREVIEW_GENERATION === "on" &&
+                canGenerate &&
                 method === "POST" &&
-                (!origin || browser) &&
-                (bearer || (browser && preflight)) &&
                 mcpIds.some((id) => pathname === `/mcp/${id}`)
             )
                 return worker.fetch(request, env, ctx);
@@ -440,14 +441,7 @@ export default {
                 ["/v1/chat/completions", "/v1/images/generations"].includes(
                     pathname,
                 ));
-        if (
-            gen &&
-            env.PREVIEW_GENERATION === "on" &&
-            noCookie &&
-            generation &&
-            (!origin || browser) &&
-            (bearer || (browser && preflight))
-        ) {
+        if (canGenerate && generation) {
             if (preflight) return worker.fetch(request, env, ctx);
             const check = await env.ENTER.fetch(
                 new URL("/api/account/key", env.BETTER_AUTH_URL),
@@ -458,7 +452,6 @@ export default {
             return worker.fetch(request, env, ctx);
         }
         const allowed = routes[env.PREVIEW_SERVICE];
-        const headers = { "X-Robots-Tag": "noindex, nofollow" };
         if (
             env.PREVIEW_SERVICE === "enter" &&
             env.BETTER_AUTH_SECRET &&
@@ -517,9 +510,12 @@ export default {
         if (!allowed.includes(pathname + search)) {
             return new Response(null, { status: 404, headers });
         }
-        const response = await worker.fetch(request, env, ctx);
-        const result = new Response(response.body, response);
-        result.headers.set("X-Robots-Tag", headers["X-Robots-Tag"]);
-        return result;
+        return noIndex(await worker.fetch(request, env, ctx));
     },
 };
+
+function noIndex(response) {
+    const result = new Response(response.body, response);
+    result.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return result;
+}

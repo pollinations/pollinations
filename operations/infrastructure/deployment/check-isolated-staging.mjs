@@ -24,7 +24,7 @@ const { enter, gen, media } = STAGING_WORKERS;
 const generation = process.argv.includes("--generation");
 const checkGeneration = !process.argv.includes("--skip-generation");
 if (process.argv.includes("--mcp")) {
-    const { mcpIds } = await import("./staging-mcp.mjs");
+    const { mcpIds } = await import("./staging-workers.mjs");
     const { data } = await (await check(`${gen}/mcp`)).json();
     assert.deepEqual(
         data.map((server) => server.id).sort(),

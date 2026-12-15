@@ -15,8 +15,14 @@ import {
     STAGING_PLAY_CLIENT_ID,
     STAGING_WORKERS,
 } from "../../../shared/public-urls.ts";
-import { mcpIds, mcpTag, stagingMcp } from "./staging-mcp.mjs";
 import { dashboardPaths, enterPages } from "./staging-pages.mjs";
+import {
+    account,
+    isolatedConfig,
+    mcpIds,
+    mcpTag,
+    stagingMcp,
+} from "./staging-workers.mjs";
 
 // Keep isolated staging separate from the legacy account. Never deploy
 // Vite's original config here: it targets the account containing production.
@@ -31,7 +37,6 @@ const { values } = parseArgs({
     },
 });
 const root = resolve(import.meta.dirname, "../../..");
-const account = "0f99c64825895fe4f322c34c6c9ca0a8";
 const kv = "fa9b7647c25b4b919c5bb92c58660040";
 const { HOME, PATH, TMPDIR, USER } = process.env;
 const env = {
@@ -352,19 +357,7 @@ function deployApi(name) {
 function queue(dist, config, tag) {
     mkdirSync(dist, { recursive: true });
     const path = resolve(dist, "wrangler.isolated-staging.json");
-    writeFileSync(
-        path,
-        JSON.stringify(
-            {
-                ...config,
-                account_id: account,
-                workers_dev: false,
-                preview_urls: false,
-            },
-            null,
-            2,
-        ),
-    );
+    writeFileSync(path, JSON.stringify(isolatedConfig(config), null, 2));
     deployments.push({ dist, path, config, tag });
 }
 

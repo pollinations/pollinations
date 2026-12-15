@@ -60,8 +60,9 @@ outgoing body. Ignore signatures inside earlier quoted messages.
   Reuse one sign-off and avoid duplicating a prefilled signature.
 - Check **Gmail → Compliance → Append footer** for the sender's organizational
   unit, inherited rules and recipient scope. Check Myceli separately from
-  Pollinations. The October 2026 setup used `Pollinations signature — shared
-  wordmark` at the root and disabled the Elliot pilot. Verify current coverage
+  Pollinations. On 15 December 2026 the Pollinations root rule
+  `Pollinations signature — shared wordmark` added the bee to outbound and
+  internal mail. The Elliot pilot was disabled. Verify current coverage
   from settings or a delivered copy. Another operator's settings or a Sent
   copy alone cannot establish delivery.
 - In the review page, show the confirmed footer separately, in its actual

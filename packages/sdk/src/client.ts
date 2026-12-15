@@ -1917,7 +1917,7 @@ export class Pollinations {
             );
         }
 
-        const code = (await response.json()) as DeviceCodeResponse;
+        const code = ((await response.json()) ?? {}) as DeviceCodeResponse;
         if (!Number.isFinite(code.expires_in) || code.expires_in <= 0) {
             throw new PollinationsError(
                 "Device code response missing or invalid expires_in",

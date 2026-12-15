@@ -17,6 +17,7 @@ import {
     restrictDomain,
     restrictionCandidatesSql,
     restrictionSql,
+    trackDomainHolds,
 } from "./quest-restrictions.js";
 import { CHECKING } from "./rules.js";
 
@@ -1083,14 +1084,30 @@ it("alerts on three consecutive release failures and resumes across a restart an
     try {
         await checks(stub, 2);
         expect(edits("m1").at(-1).text).toContain("DOMAIN RELEASE PENDING");
+        const isNotice = (w) =>
+            w.content?.includes("Signup release needs review");
+        expect(posts(INFRA).filter(isNotice)).toHaveLength(0);
         await evictDurableObject(stub);
-        await stub.check();
+        world.failStatus = 400;
+        world.fails = isNotice;
+        expect((await stub.check()).failed).toBe(1);
         expect(await remaining()).toBe(501);
         const alert = edits("m1").at(-1).text;
         expect(alert).toContain("RELEASE NEEDS REVIEW");
         expect(alert).toContain("D1 constraint failed");
         expect(alert).toContain("Retrying automatically");
         expect(alert).not.toContain("private-account-detail");
+        world.fails = () => false;
+        await stub.check();
+        await evictDurableObject(stub);
+        await stub.check();
+        const notices = posts(INFRA).filter(isNotice);
+        expect(notices).toHaveLength(1);
+        const notice = notices[0].content;
+        expect(notice).toContain(MAINTAINERS);
+        expect(notice).toContain("Signup release needs review for batch.test");
+        expect(notice).toContain("/c1/m1>");
+        expect(notice).not.toContain("private-account-detail");
     } finally {
         await env.DB.prepare("DROP TRIGGER pause_release").run();
     }
@@ -1100,6 +1117,16 @@ it("alerts on three consecutive release failures and resumes across a restart an
     const { info } = (await stored(stub, "state")).open["signup:batch.test"];
     expect(info.release.failures).toBeUndefined();
     expect(info.release.reason).toBeUndefined();
+    expect(info.release.notified).toBeUndefined();
+    await runInDurableObject(stub, (instance) => {
+        vi.spyOn(instance.env.SETUP_HOLDS, "get").mockRejectedValueOnce(
+            new Error("KV unavailable"),
+        );
+    });
+    await stub.check();
+    const saved = (await stored(stub, "state")).open["signup:batch.test"];
+    expect(saved.info.release).toEqual(info.release);
+    expect(await remaining()).toBe(1);
     await evictDurableObject(stub);
     await stub.check();
     expect(await remaining()).toBe(0);
@@ -1107,6 +1134,46 @@ it("alerts on three consecutive release failures and resumes across a restart an
         "DELETE FROM user WHERE email LIKE '%@batch.test'",
     ).run();
     expect(edits("m1").at(-1).text).toContain("DOMAIN HOLD RELEASED");
+});
+
+it("waits for the pending sweep and leaves signups after the release cutoff restricted", async () => {
+    const domain = "cutoff.test";
+    const since = SINCE + 2 * 86400;
+    await env.DB.prepare(
+        `INSERT INTO user (id, name, email, created_at, updated_at, quest_pollen_restricted)
+         VALUES ('at-cutoff', 'at', 'at@cutoff.test', ${since}, 1, 1),
+                ('after-cutoff', 'after', 'after@cutoff.test', ${since + 1}, 1, 1)`,
+    ).run();
+    const flags = () =>
+        env.DB.prepare(
+            "SELECT quest_pollen_restricted FROM user WHERE id IN ('at-cutoff', 'after-cutoff') ORDER BY created_at",
+        ).raw();
+    const key = `signup:${domain}`;
+    const info = { kind: "SIGNUP_BURST", domain, since, hold: "released" };
+    const open = {
+        [key]: {
+            kind: info.kind,
+            start: { domain, since },
+            info: {
+                ...info,
+                hold: "releasing",
+                release: { since, rowid: 0, until: since },
+            },
+        },
+    };
+    const found = { [key]: info };
+    await trackDomainHolds(
+        env,
+        open,
+        found,
+        {},
+        { [domain]: { since } },
+        Date.now(),
+    );
+    expect(await flags()).toEqual([[1], [1]]);
+    expect(found[key].hold).toBe("releasing");
+    await trackDomainHolds(env, open, { [key]: info }, {}, {}, Date.now());
+    expect(await flags()).toEqual([[0], [1]]);
 });
 
 it("cancels released-domain sweeps without overwriting account decisions", async () => {

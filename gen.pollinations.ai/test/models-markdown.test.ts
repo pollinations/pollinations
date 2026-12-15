@@ -172,7 +172,7 @@ it("answers /models with markdown when the agent asks for it", async () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/markdown");
     expect(response.headers.get("vary")).toContain("Accept");
-    expect(response.headers.get("cache-control")).toContain("private");
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.text();
     expect(body).toContain("# Pollinations models");
     expect(body).toContain(

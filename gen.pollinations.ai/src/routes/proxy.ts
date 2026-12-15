@@ -357,9 +357,9 @@ const modelsListHandler = (
             // Both bodies depend on Accept, so caches must key on it.
             c.header("Vary", "Accept", { append: true });
             if (acceptsMarkdown(c.req.header("accept") ?? "")) {
-                // Cloudflare ignores Vary on cached responses, so the markdown
-                // body stays out of the shared cache, like the docs page.
-                c.header("Cache-Control", "private, max-age=300");
+                // The list also depends on the key and the model-filter
+                // headers, and Cloudflare ignores Vary, so nothing may store it.
+                c.header("Cache-Control", "no-store");
                 return c.body(
                     modelListMarkdown(models, getPublicOrigin(c)),
                     200,

@@ -1,4 +1,3 @@
-// Adapted from tomdacatto's #17748; grouped under the shared private Worker.
 import * as z from "zod";
 import { readResponseText } from "../../../../shared/response-bytes.ts";
 
@@ -16,8 +15,6 @@ const day = z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .refine((value) => {
-        // An out-of-range month or day makes an Invalid Date, where
-        // toISOString() throws RangeError instead of failing the refinement.
         const parsed = new Date(`${value}T00:00:00Z`);
         return (
             !Number.isNaN(parsed.getTime()) &&
@@ -26,8 +23,6 @@ const day = z
     }, "not a calendar date")
     .describe("Date as YYYY-MM-DD");
 
-// Frankfurter answers 404 for an unknown currency or a date outside the ECB
-// history and 422 for a rejected pair; both are bad input, so return null.
 async function frankfurter(path, params = {}) {
     const query = new URLSearchParams(params);
     const response = await fetch(
@@ -53,7 +48,7 @@ async function frankfurter(path, params = {}) {
             ),
         );
     } finally {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
     }
 }
 
@@ -65,8 +60,6 @@ const daysBetween = (start, end) =>
     (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
     86_400_000;
 
-// Frankfurter answers a future date with the latest available rate, not 404.
-// A future day has no ECB rate yet, so reject it instead of returning a stale one.
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 const isFuture = (day) => day > todayUtc();
 

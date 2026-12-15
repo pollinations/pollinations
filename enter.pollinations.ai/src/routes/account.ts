@@ -17,7 +17,6 @@ import {
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import {
-    appKeyIdOf,
     isPrepaidKey,
     parseMetadata,
     signInApp,
@@ -2175,7 +2174,9 @@ export const accountRoutes = new Hono<Env>()
                 metadata,
                 defaultCreatedVia: createdVia,
                 createdByApiKeyId: callerKey?.id,
-                originAppKeyId: appKeyIdOf(callerKey),
+                originAppKeyId:
+                    callerKey?.byopClientKeyId ??
+                    (callerKey?.metadata?.originAppKeyId as string | undefined),
                 signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.

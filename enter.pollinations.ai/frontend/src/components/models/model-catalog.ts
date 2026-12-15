@@ -58,8 +58,13 @@ export function parseModelCatalogResponse(data: unknown): ApiModelInfo[] {
     if (!Array.isArray(data) || data.length === 0) {
         throw new Error("Model catalog response was empty or malformed");
     }
-    const models = data as ApiModelInfo[];
-    if (!models.some((model) => getCatalogModelId(model))) {
+    const models = data.filter(
+        (model): model is ApiModelInfo =>
+            typeof model === "object" &&
+            model !== null &&
+            Boolean(getCatalogModelId(model as ApiModelInfo)),
+    );
+    if (models.length === 0) {
         throw new Error("Model catalog response had no usable model entries");
     }
     return models;

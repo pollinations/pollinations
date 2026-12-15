@@ -132,6 +132,18 @@ describe("parseModelCatalogResponse", () => {
             parseModelCatalogResponse([{ title: "Mystery" }, {}]),
         ).toThrow();
     });
+
+    it("skips null and unusable rows in any order", () => {
+        const valid = { name: "example-model" };
+        expect(parseModelCatalogResponse([null, valid])).toEqual([valid]);
+        expect(parseModelCatalogResponse([valid, null])).toEqual([valid]);
+        expect(
+            parseModelCatalogResponse([valid, {}, { title: "Mystery" }]),
+        ).toEqual([valid]);
+        expect(() => parseModelCatalogResponse([null])).toThrow(
+            "no usable model entries",
+        );
+    });
 });
 
 it("carries arbitrary public pricing variants and adjustments into the UI", () => {

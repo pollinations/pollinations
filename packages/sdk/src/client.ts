@@ -1350,7 +1350,29 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                const result = (await response.json()) as ResponsesResult;
+                const result = (await response.json()) as
+                    | ResponsesResult
+                    | null;
+                if (
+                    !result ||
+                    result.object !== "response" ||
+                    typeof result.id !== "string" ||
+                    typeof result.model !== "string" ||
+                    !Array.isArray(result.output) ||
+                    ![
+                        "completed",
+                        "incomplete",
+                        "failed",
+                        "in_progress",
+                        "queued",
+                    ].includes(result.status)
+                ) {
+                    throw new PollinationsError(
+                        "Invalid Responses response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 if (result.status === "failed")
                     throw responsesError(result.error);
                 return result;

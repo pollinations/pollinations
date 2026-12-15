@@ -1466,8 +1466,10 @@ export class Pollinations {
         const formData = new FormData();
         formData.append("audio", audio);
         if (options.model) formData.append("model", options.model);
-        if (options.voice && options.operation === "voice-changer") {
-            formData.append("voice", options.voice);
+        if (options.operation === "voice-changer") {
+            if (options.voice) formData.append("voice", options.voice);
+            if (options.responseFormat)
+                formData.append("response_format", options.responseFormat);
         }
 
         return fetchWithTimeout(

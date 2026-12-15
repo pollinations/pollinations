@@ -23,7 +23,7 @@ describe("provider transform passthrough", () => {
         "kimi",
         "kimi-code",
         "glm",
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1017",
     ])("preserves cache_control for %s", async (modelName) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);
@@ -35,7 +35,7 @@ describe("provider transform passthrough", () => {
 
     it.each([
         "qwen/qwen3.8-2.4t-a95b",
-        "deepseek/deepseek-v4.1-flash:fireworks",
+        "deepseek/deepseek-v4.1-flash-1017:fireworks",
         "moonshotai/kimi-k3",
         "moonshotai/kimi-k3:azure:fireworks",
         "nvidia/nemotron-3-ultra",
@@ -81,6 +81,58 @@ describe("provider transform passthrough", () => {
         "does not transform %s requests",
         (modelName) => {
             expect(findModelByName(modelName)?.transform).toBeUndefined();
+        },
+    );
+});
+
+describe("stop parameter support", () => {
+    // GPT routes (Chat and Responses, including fallbacks) and Grok 4.6/4.7
+    // reject `stop` outright, so the request must not carry it (#22426).
+    it.each([
+        "openai",
+        "openai/gpt-5.4",
+        "openai/gpt-5.4-mini",
+        "openai/gpt-5.4-nano",
+        "openai/gpt-5-nano",
+        "openai/gpt-5.3-codex",
+        "openai/gpt-5.5",
+        "openai/gpt-5.6-sol",
+        "openai/gpt-5.6-terra",
+        "openai/gpt-5.6-luna",
+        "openai/gpt-6-luna",
+        "openai/gpt-6.3-astra",
+        "openai/gpt-5.4-nano:openai",
+        "openai/gpt-5.5:aws",
+        "pollinations/midijourney",
+        "pollinations/midijourney-large",
+        "x-ai/grok-4.6",
+        "x-ai/grok-4.7",
+        "x-ai/grok-4.7:azure:datazone",
+        "x-ai/grok-4.7:xai",
+    ])("drops stop for %s", async (modelName) => {
+        const transform = findModelByName(modelName)?.transform;
+        if (!transform) throw new Error(`${modelName} transform missing`);
+
+        const result = await transform([], {
+            stop: ["STOP"],
+            model: modelName,
+        });
+
+        expect(result.options.stop).toBeUndefined();
+    });
+
+    it.each(["x-ai/grok-4.3", "x-ai/grok-4.20"])(
+        "keeps stop for %s",
+        async (modelName) => {
+            const transform = findModelByName(modelName)?.transform;
+            if (!transform) throw new Error(`${modelName} transform missing`);
+
+            const result = await transform([], {
+                stop: ["STOP"],
+                model: modelName,
+            });
+
+            expect(result.options.stop).toEqual(["STOP"]);
         },
     );
 });

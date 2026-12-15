@@ -5,11 +5,46 @@ import {
     compareAppUsage,
     type DirectoryApp,
     isBuzz,
+    loadWeeklyApps,
     selectWeeklyApps,
     type WeeklyAppUsage,
 } from "./publicStats";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("finds a weekly app beyond the first 1000 directory entries", async () => {
+    const owner = "catalog-owner";
+    const app = {
+        name: "Beyond the first 1000",
+        web_url: "https://extra.example",
+        language: "en",
+        github_username: owner,
+    };
+    const rows = [
+        ...Array.from({ length: 1_000 }, (_, index) => ({
+            name: `App ${index}`,
+            web_url: `https://app-${index}.example`,
+        })),
+        app,
+    ];
+    const fetch = vi.fn(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        if (pathname.endsWith("/app_directory_public.json")) {
+            expect(searchParams.has("offset")).toBe(false);
+            return Response.json({
+                data: rows.slice(0, Number(searchParams.get("limit"))),
+            });
+        }
+        expect(pathname.endsWith("/app_top_weekly.json")).toBe(true);
+        return Response.json({
+            data: [{ app_name: app.name, app_url: app.web_url, owner }],
+        });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(loadWeeklyApps()).resolves.toEqual([app]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 describe("app identity", () => {
     it("keeps same-name apps at different URLs distinct", () => {

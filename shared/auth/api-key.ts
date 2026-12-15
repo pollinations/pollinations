@@ -24,7 +24,11 @@ import {
 import { parseMetadata } from "./api-key-metadata.ts";
 import { isUserBanned } from "./ban.ts";
 import { parseGithubIdList } from "./github-id-list.ts";
-import { SESSION_TOKEN_PREFIX, verifySessionToken } from "./session-token.ts";
+import {
+    SESSION_TOKEN_PREFIX,
+    type SessionTokenEnv,
+    verifySessionToken,
+} from "./session-token.ts";
 
 const PUBLISHABLE_KEY_PREFIX = "pk";
 const PUBLISHABLE_KEY_REFUSAL =
@@ -57,12 +61,10 @@ export interface ApiKeyAuthResult {
     agentRun?: AgentRunClaims;
 }
 
-export interface ApiKeyAuthBindings {
+export interface ApiKeyAuthBindings extends SessionTokenEnv {
     DB: D1Database;
-    ENVIRONMENT?: string;
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
-    BETTER_AUTH_SECRET?: string;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
     KEY_LOOKUP_BUDGET?: RateLimit;
 }
@@ -195,7 +197,8 @@ export function createApiKeyAuth(
 
 export function extractApiKey(request: Request): string | null {
     const auth = request.headers.get("authorization");
-    const match = auth?.match(/^Bearer (.+)$/);
+    // HTTP auth schemes are case-insensitive and allow one or more spaces.
+    const match = auth?.match(/^Bearer\s+(\S+)\s*$/i);
     if (match?.[1]) return match[1];
 
     // E2B's SDKs send the key in X-API-KEY.
@@ -482,6 +485,31 @@ export async function findUsableApiKey(
     return row;
 }
 
+export type ClientKey = {
+    key: typeof schema.apikey.$inferSelect;
+    owner: AuthUser;
+};
+
+/**
+ * Resolve a publishable app key (`pk_`) to its row and owner, rejecting keys
+ * that are unknown, unusable, not publishable, or owned by a banned user.
+ * Single source of truth for consent attribution, OAuth client binding and key
+ * minting.
+ */
+export async function findClientKey(
+    env: Pick<ApiKeyAuthBindings, "DB">,
+    clientId: string,
+): Promise<ClientKey | null> {
+    if (!clientId.startsWith(`${PUBLISHABLE_KEY_PREFIX}_`)) return null;
+    const key = await findUsableApiKey(env, clientId);
+    if (!key || key.prefix !== PUBLISHABLE_KEY_PREFIX) return null;
+    const owner = await drizzle(env.DB, { schema }).query.user.findFirst({
+        where: eq(schema.user.id, key.referenceId),
+    });
+    if (!owner || isUserBanned(owner)) return null;
+    return { key, owner };
+}
+
 function isUsable(key: {
     enabled: boolean | null;
     expiresAt: Date | null;
@@ -548,11 +576,9 @@ async function authenticateSessionToken(
     rawToken: string,
     env: ApiKeyAuthBindings,
 ): Promise<ApiKeyAuthResult | null> {
-    if (!env.BETTER_AUTH_SECRET) return null;
-
     let userId: string;
     try {
-        userId = await verifySessionToken(rawToken, env.BETTER_AUTH_SECRET);
+        userId = await verifySessionToken(rawToken, env);
     } catch {
         return null;
     }

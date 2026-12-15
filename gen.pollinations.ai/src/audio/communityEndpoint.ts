@@ -8,14 +8,20 @@ import {
     communityTranscriptionSeconds,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
     createAudioTokenUsage,
 } from "@shared/registry/usage-headers.ts";
+import {
+    limitResponseBytes,
+    readResponseText,
+} from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -90,6 +96,16 @@ export async function callCommunitySpeechEndpoint(
         });
     }
 
+    // The audio is relayed and written to the media cache, so bound it here.
+    response = limitResponseBytes(
+        response,
+        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+        () =>
+            new UpstreamError(502, {
+                message: "Community speech response is too large",
+                requestUrl: new URL(upstreamUrl),
+            }),
+    );
     return new Response(response.body, {
         status: 200,
         headers: {
@@ -100,6 +116,23 @@ export async function callCommunitySpeechEndpoint(
             ),
         },
     });
+}
+
+const MIN_AUDIO_BYTES_PER_SECOND = 250;
+const MAX_TRANSCRIPTION_SECONDS = 86_400;
+
+async function audioSeconds(file: Blob): Promise<number> {
+    const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BlobSource(file),
+    });
+    try {
+        return await input.computeDuration();
+    } catch {
+        return Number.NaN;
+    } finally {
+        input.dispose();
+    }
 }
 
 export type CommunityTranscriptionOptions = {
@@ -189,7 +222,31 @@ export async function callCommunityTranscriptionEndpoint(
     }
     response = await ensureUpstreamOk(response, upstreamUrl);
 
-    const transcript = parseCommunityTranscription(await response.text());
+    const text = await readResponseText(
+        response,
+        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+        () =>
+            new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Community transcription response is too large",
+                requestUrl: new URL(upstreamUrl),
+            }),
+    );
+    const transcript = parseCommunityTranscription(text);
+    // Never bill more than the upload's measured duration (or, when it cannot
+    // be read, what its size holds at 2 kbit/s), at most 24 hours, plus one
+    // 30-second whisper window.
+    const uploadSeconds =
+        (await audioSeconds(options.file)) ||
+        options.file.size / MIN_AUDIO_BYTES_PER_SECOND;
+    if (
+        transcript.duration >
+        Math.min(uploadSeconds, MAX_TRANSCRIPTION_SECONDS) + 30
+    ) {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message: `Community transcription endpoint reported ${transcript.duration} seconds, more than the uploaded audio holds`,
+            requestUrl: new URL(upstreamUrl),
+        });
+    }
     return buildTranscriptionResponse({
         normalized: {
             text: transcript.text,

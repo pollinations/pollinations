@@ -70,7 +70,7 @@ export async function createAndReturnVideo(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
-    logOps("Starting video generation:", { prompt, model: safeParams.model });
+    logOps("Starting video generation", safeParams.model);
 
     let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {

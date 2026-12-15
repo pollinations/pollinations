@@ -1,6 +1,5 @@
 import {
     CardIcon,
-    Chip,
     CopyButton,
     CopyStateIcon,
     cn,
@@ -13,9 +12,8 @@ import {
     SproutIcon,
     Surface,
     WalletIcon,
-    WarningIcon,
 } from "@pollinations/ui";
-import { WalletBalanceCard, WalletKindIcon } from "@pollinations/ui/wallet";
+import { WalletBalanceCard } from "@pollinations/ui/wallet";
 import { AUTO_TOP_UP_THRESHOLD_POLLEN } from "@shared/billing/auto-top-up.ts";
 import { type PollenPackKey, SERVICE_FEE_NAME } from "@shared/pollen-packs.ts";
 import { Link } from "@tanstack/react-router";
@@ -235,8 +233,8 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                 What you've purchased plus what you've earned.{" "}
                                 <InlineLink
                                     as={Link}
-                                    to="/news"
-                                    hash="how-does-my-pollen-wallet-work"
+                                    to="/help"
+                                    hash="how-do-i-pay"
                                     external={false}
                                 >
                                     How it works
@@ -249,77 +247,6 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
         </div>
     );
 };
-
-/**
- * What your listings earned in the last 7 days, paid and Quest together, on
- * the drawer's My listings row: the same chip as Quests' "claimable", only
- * when it is above zero.
- */
-export const SidebarEarnings: FC<{ paidWeek: number; tierWeek: number }> = ({
-    paidWeek,
-    tierWeek,
-}) => {
-    const earned = normalizeDisplayBalance(paidWeek + tierWeek);
-    if (earned <= 0) return null;
-    return (
-        <Chip
-            intent="neutral"
-            size="sm"
-            title="Earned in the last 7 days"
-            className="ml-auto bg-transparent text-theme-text-soft"
-        >
-            +{formatUsd(earned)}
-            <span className="sr-only"> earned in the last 7 days</span>
-        </Chip>
-    );
-};
-
-/**
- * One balance on its drawer row: Credits' paid, Quests' Quest balance. Without
- * a balance, Pollinations is down: a warning takes the amount's place and the
- * page's outage banner explains.
- */
-export const SidebarBalance: FC<{
-    kind: "paid" | "tier";
-    balance?: number;
-    restricted?: boolean;
-}> = ({ kind, balance, restricted = false }) => (
-    <Chip
-        intent="neutral"
-        size="sm"
-        // Paid is the honey orange, Quest the Quest green, as everywhere.
-        className={cn(
-            "ml-auto gap-1 bg-transparent tabular-nums",
-            kind === "paid" ? "text-paid-deep" : "text-tier-deep",
-        )}
-    >
-        <WalletKindIcon kind={kind} />
-        {balance === undefined ? (
-            <WarningIcon
-                role="img"
-                aria-hidden={false}
-                aria-label="Unavailable during the outage"
-                className="h-3.5 w-3.5 shrink-0 text-intent-warning-text"
-            />
-        ) : (
-            <>
-                {formatUsd(normalizeDisplayBalance(balance))}
-                <span className="sr-only">
-                    {kind === "paid" ? " paid" : " Quest"} balance
-                </span>
-            </>
-        )}
-        {/* Quest balance that waits on verification. */}
-        {restricted && (
-            <LockIcon
-                aria-hidden={false}
-                role="img"
-                aria-label="Quest balance needs verification"
-                className="h-3 w-3 shrink-0 text-theme-text-muted"
-            />
-        )}
-    </Chip>
-);
 
 type BuyPollenPanelProps = {
     initialBilling: BillingOverview | null;

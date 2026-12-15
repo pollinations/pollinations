@@ -1,7 +1,7 @@
 /**
  * Search-param contract for /play.
  *
- * The URL holds the visible tab's inputs, so a reload or the Connect
+ * Agent drafts stay in tab storage. The URL holds other inputs so a Connect
  * round-trip restores them and a link can open a model with a prompt.
  * ?model= also accepts a model alias and opens that model's tab.
  */

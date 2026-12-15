@@ -1,33 +1,42 @@
 import type {
     AudioBinaryResponse,
+    ModelInfo,
     Pollinations,
     StemSeparationOptions,
 } from "@pollinations/sdk";
-import {
-    type AudioCatalogMetadata,
-    playgroundModelOverride,
-} from "../../data/playground-model-overrides";
-import { audioEndpoint, audioRoute, audioTaskIds } from "./audio-endpoint";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
+import { playgroundModelOverride } from "../../data/playground-model-overrides";
+import { audioEndpoint, audioRoute, audioTaskGroups } from "./audio-endpoint";
 
 type AudioModel = {
     id: string;
     inputModalities: string[];
     supportedEndpoints: string[];
-    transcriptionOptions?: AudioCatalogMetadata["transcription_options"];
+    transcriptionOptions?: Readonly<ModelInfo["transcription_options"]>;
 };
 
-export function audioTaskForModel(
-    model: Pick<AudioModel, "id" | "supportedEndpoints">,
-) {
-    const route = audioRoute(model);
-    if (!route) return undefined;
-    const matches: readonly string[] = route[1];
-    // Several operations share the speech endpoint. Only use a model override
-    // when the operation also matches its current catalog endpoint.
-    const preferred = playgroundModelOverride(model.id)?.audioTask;
-    const selected =
-        preferred && matches.includes(preferred) ? preferred : matches[0];
-    return audioTaskIds.find((task) => task === selected);
+type AudioListing = Pick<AudioModel, "id" | "supportedEndpoints">;
+
+export function audioTaskForModel(model: AudioListing) {
+    const task = audioRoute(model)?.[1];
+    // Music and effects share the speech endpoint. Specialist routes take priority.
+    if (
+        task === "speech-generation" &&
+        playgroundModelOverride(model.id)?.audioTask
+    )
+        return "music-and-sound-effects";
+    return task;
+}
+
+export function audioGroupForModel(model: AudioListing) {
+    const task = audioTaskForModel(model);
+    if (!task) return undefined;
+    if (
+        task === "music-and-sound-effects" &&
+        playgroundModelOverride(model.id)?.audioTask === "sound-effects"
+    )
+        return "Tools";
+    return audioTaskGroups[task];
 }
 
 export function transcriptionControls(model: AudioModel) {
@@ -43,7 +52,7 @@ export function supportsAudioLength(model: {
     allowedDurations: number[];
 }) {
     if (model.allowedDurations.length) return model.allowedDurations.length > 1;
-    return !playgroundModelOverride(model.id)?.durationFromInput;
+    return !mediaInputs(model.id)?.duration;
 }
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];
@@ -200,9 +209,7 @@ export async function generatePlaygroundAudio(
     return { type: "audio", ...result };
 }
 
-type AudioConstraints = NonNullable<
-    AudioCatalogMetadata["audio_input_constraints"]
->;
+type AudioConstraints = NonNullable<ModelInfo["audio_input_constraints"]>;
 
 export function audioConstraintError(
     rules: AudioConstraints | undefined,

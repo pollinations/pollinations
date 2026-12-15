@@ -110,6 +110,11 @@ export default defineConfig(async ({ mode }) => {
         format: "esm",
         // node:async_hooks, for media's D1 call recording.
         external: ["cloudflare:workers", "node:*"],
+        // busboy require()s "stream"; give the ESM bundle a require for it.
+        platform: "node",
+        banner: {
+            js: 'import { createRequire } from "node:module"; const require = createRequire("/");',
+        },
         tsconfig: path.join(
             __dirname,
             "../media.pollinations.ai/tsconfig.json",

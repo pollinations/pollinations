@@ -1,6 +1,7 @@
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
+import { ENTER_URL } from "../lib/config.js";
 import {
     fail,
     getOutputMode,
@@ -25,6 +26,7 @@ interface KeyInfo {
     } | null;
     metadata: Record<string, unknown> | null;
     pollenBalance: number | null;
+    questPollenOnly: boolean;
     enabled: boolean;
 }
 
@@ -53,23 +55,26 @@ interface SingleKeyInfo {
 const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
-/** Key limits shared by `keys create` and `harness <id> on`. */
+const QUEST_ONLY_HELP =
+    "Never spend the paid balance; requests stop when the Quest balance runs out";
+
+/** Key limits shared by `keys create`, `keys update` and `harness <id> on`. */
 export const addKeyLimitOptions = (command: Command) =>
     command
         .option("--expires-in <seconds>", "Expiry in seconds")
         .option("--models <models...>", MODELS_HELP)
         .option("--budget <dollars>", "Budget cap in US dollars");
 
-/** Validate the key limit flags into key creation body fields. */
+/** Validate the key limit flags into key body fields. `--no-models` and `--no-budget` (false) allow no models and clear the budget. */
 export const keyLimits = (opts: {
     expiresIn?: string;
-    models?: string[];
-    budget?: string;
+    models?: string[] | false;
+    budget?: string | false;
 }) => {
     const limits: {
         expiresIn?: number;
         allowedModels?: string[];
-        pollenBudget?: number;
+        pollenBudget?: number | null;
     } = {};
     if (opts.expiresIn !== undefined) {
         const expiresIn = Number(opts.expiresIn);
@@ -78,8 +83,9 @@ export const keyLimits = (opts: {
         }
         limits.expiresIn = expiresIn;
     }
-    if (opts.models) limits.allowedModels = opts.models;
-    if (opts.budget !== undefined) {
+    if (opts.models !== undefined) limits.allowedModels = opts.models || [];
+    if (opts.budget === false) limits.pollenBudget = null;
+    else if (opts.budget !== undefined) {
         const budget = Number(opts.budget);
         if (!opts.budget.trim() || !Number.isFinite(budget) || budget < 0) {
             fail("--budget must be a non-negative number");
@@ -93,10 +99,11 @@ const formatPerms = (p: KeyInfo["permissions"]) => {
     if (!p) return "-";
     const parts: string[] = [];
     for (const [key, v] of Object.entries(p)) {
-        if (!v?.length) continue;
-        parts.push(
-            v.length <= 2 ? `${key}:${v.join("|")}` : `${key}:${v.length}`,
-        );
+        // An empty model list blocks generation; don't show it as unrestricted.
+        if (key === "models" && v?.length === 0) parts.push("models:none");
+        else if (v?.length) {
+            parts.push(`${key}:${v.length > 2 ? v.length : v.join("|")}`);
+        }
     }
     return parts.join(" ") || "-";
 };
@@ -205,10 +212,7 @@ const create = addKeyLimitOptions(
             "secret",
         ),
 )
-    .option(
-        "--quest-pollen-only",
-        "Never spend the paid balance; requests stop when the Quest balance runs out",
-    )
+    .option("--quest-pollen-only", QUEST_ONLY_HELP)
     .option(
         "--redirect-uri <uri...>",
         "Allowed BYOP redirect URI(s) for publishable app keys",
@@ -263,7 +267,7 @@ Examples:
             // app key made from a `polli auth login` session dies with that login.
             if (created.expiresAt && opts.expiresIn === undefined) {
                 printWarn(
-                    `This key expires ${created.expiresAt.slice(0, 10)}, like the key that created it. For a long-lived app key, create it at https://enter.pollinations.ai/keys.`,
+                    `This key expires ${created.expiresAt.slice(0, 10)}, like the key that created it. For a long-lived app key, create it at ${ENTER_URL}/keys.`,
                 );
             }
 
@@ -287,26 +291,72 @@ Examples:
         }
     });
 
-const update = new Command("update")
-    .description("Change which models an API key can use")
-    .argument("<id>", "Key ID to update (see `polli keys list`)")
-    .option("--models <models...>", MODELS_HELP)
+const update = addKeyLimitOptions(
+    new Command("update")
+        .description(
+            "Change an API key's name, budget, expiry, models or permissions. Options left out stay unchanged.",
+        )
+        .argument("<id>", "Key ID to update (see `polli keys list`)")
+        .option("--name <name>", "New key name")
+        .option("--description <text>", "Note shown with the key"),
+)
+    .option("--no-budget", "Remove the budget cap")
+    .option("--no-expiry", "Make the key never expire")
     .option(
         "--all-models",
         "Remove the model restriction and allow every model this key can otherwise access",
     )
+    .option("--no-models", "Allow no models, so the key can't generate")
+    .option(
+        "--permissions <perms...>",
+        'Account permissions (e.g. profile usage); replaces the current list. "keys" lets the key create keys.',
+    )
+    .option("--no-permissions", "Remove all account permissions")
+    .option("--quest-pollen-only", QUEST_ONLY_HELP)
+    .option("--no-quest-pollen-only", "Let the key spend paid credit again")
     .addHelpText(
         "after",
         `
 Examples:
-  polli keys update <id> --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo
+  polli keys update <id> --budget 5
+  polli keys update <id> --no-budget --no-expiry
+  polli keys update <id> --expires-in 86400 --name nightly-bot
   polli keys update <id> --models text black-forest-labs/flux.1-schnell
   polli keys update <id> --all-models
 `,
     )
     .action(async (id, opts) => {
-        if (Boolean(opts.models) === Boolean(opts.allModels)) {
-            fail("Pass exactly one of --models or --all-models");
+        if (opts.models !== undefined && opts.allModels) {
+            fail("--all-models conflicts with --models or --no-models");
+        }
+        if (opts.expiresIn !== undefined && opts.expiry === false) {
+            fail("Pass only one of --expires-in or --no-expiry");
+        }
+        const { expiresIn, ...limits } = keyLimits(opts);
+        // Fields left undefined are dropped from the JSON body, so they stay unchanged.
+        const body: Record<string, unknown> = {
+            ...limits,
+            name: opts.name,
+            description: opts.description,
+            questPollenOnly: opts.questPollenOnly,
+            accountPermissions:
+                opts.permissions === false ? null : opts.permissions,
+        };
+        if (opts.allModels) body.allowedModels = null;
+        // On update the API takes an expiry date (4-digit year), not a duration.
+        // Whole seconds, as stored, so an unchanged expiry doesn't count as extended.
+        if (expiresIn) {
+            const expiresAt = new Date(
+                (Math.floor(Date.now() / 1000) + expiresIn) * 1000,
+            );
+            if (!(expiresAt.getUTCFullYear() <= 9999)) {
+                fail("--expires-in is too far in the future");
+            }
+            body.expiresAt = expiresAt.toISOString();
+        }
+        if (opts.expiry === false) body.expiresAt = null;
+        if (Object.values(body).every((value) => value === undefined)) {
+            fail("Pass at least one option to change (see --help)");
         }
         const key = requireKey();
 
@@ -314,15 +364,16 @@ Examples:
             const updated = await gen<KeyInfo>(`/account/keys/${id}`, {
                 apiKey: key,
                 method: "PATCH",
-                body: {
-                    allowedModels: opts.allModels ? null : opts.models,
-                },
+                body,
             });
 
             printSuccess(`Key ${id} updated.`);
             printResult({
                 id: updated.id,
                 name: updated.name,
+                expires: updated.expiresAt ?? "never",
+                budget: updated.pollenBalance ?? "unlimited",
+                quest_pollen_only: updated.questPollenOnly,
                 permissions:
                     getOutputMode() === "human" && updated.permissions
                         ? formatPerms(updated.permissions)

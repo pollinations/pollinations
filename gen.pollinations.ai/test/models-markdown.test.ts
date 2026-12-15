@@ -104,6 +104,49 @@ it("keeps the table intact when a value holds a pipe or a newline", () => {
     );
 });
 
+it("says free only for models that bill nothing", () => {
+    const priceOf = (overrides: Partial<ModelInfo>) =>
+        modelListMarkdown([model(overrides)], ORIGIN)
+            .split("\n")
+            .find((line) => line.startsWith("| tongyi-mai/"))
+            ?.split(" | ")[4];
+
+    expect(priceOf({ pricing: { currency: "pollen" } })).toBe("free");
+    // No base rate, but the model still bills through its variants and fees,
+    // or through the calls an agent makes.
+    expect(
+        priceOf({
+            pricing: { currency: "pollen" },
+            pricing_adjustments: [
+                {
+                    name: "provider_units",
+                    label: "Provider cost",
+                    kind: "video",
+                    price: "1",
+                    currency: "pollen",
+                    quantity: 1,
+                    unit: "USD",
+                },
+            ],
+        }),
+    ).toBe("varies");
+    expect(priceOf({ pricing: { currency: "pollen" }, agent: true })).toBe(
+        "varies",
+    );
+    // A declared unit turns the raw field rate into the rate per that unit.
+    expect(
+        priceOf({
+            pricing: {
+                currency: "pollen",
+                completionImageTokens: "0.00000002",
+            },
+            pricing_units: {
+                completionImageTokens: { unit: "megapixel", quantity: 1000000 },
+            },
+        }),
+    ).toBe("completionImageTokens=0.02/megapixel");
+});
+
 it("labels community, paid-only and agent models", () => {
     const markdown = modelListMarkdown(
         [model({ community: true, paid_only: true, agent: true })],

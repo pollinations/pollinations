@@ -474,6 +474,33 @@ describe("openai/gpt-image-2 Azure routing", () => {
         ).rejects.toMatchObject({ upstreamStatus: 403 });
         expect(fetchMock).toHaveBeenCalledOnce();
     });
+
+    it("tries the other region when a 200 response has no image payload", async () => {
+        const hosts: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            hosts.push(new URL(String(input)).host);
+            return hosts.length === 1 ? Response.json(null) : successResponse();
+        });
+
+        await callGPTImage("test", params, userInfo, "openai/gpt-image-2");
+
+        expect(new Set(hosts).size).toBe(2);
+        expect(hosts.every((host) => EXPECTED_HOSTS.has(host))).toBe(true);
+    });
+
+    it("fails a 200 response without an image as a typed 502 once every region failed", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+
+        await expect(
+            callGPTImage("test", params, userInfo, "openai/gpt-image-2"),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(EXPECTED_HOSTS.size);
+    });
 });
 
 describe("GPT Image direct OpenAI routing", () => {
@@ -757,6 +784,22 @@ describe("GPT Image 2.6 fal fallback", () => {
             expect(billing.adjustments).toHaveLength(1);
         });
     }
+
+    it.each(["flare", "sunburst"] as const)(
+        "rejects a null %s fal response body as a typed 502",
+        async (variant) => {
+            const model = `openai/gpt-image-2.6-${variant}`;
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json(null, {
+                    headers: { "x-fal-billable-units": "1" },
+                }),
+            );
+
+            await expect(
+                callGPTImage("test", { ...params, model }, userInfo, model),
+            ).rejects.toMatchObject({ status: 502 });
+        },
+    );
 
     it("rejects a fal response without its billing receipt", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(

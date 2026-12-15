@@ -92,6 +92,7 @@ import {
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
 import { decisionForm, questionTypeLabel, URGENCY_EXAMPLE } from "./decision";
+import { imageDimensions } from "./image-dimensions";
 import {
     imageActionLabel,
     imageFormatLabel,
@@ -1207,6 +1208,7 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
 
 export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const dimensionsLabelId = useId();
+    const dimensionsErrorId = useId();
     const { apiKey, isLoggedIn, isHydrated, error: authError } = useAuthState();
     const { login } = useAuthActions();
     const session = useMemo(
@@ -1764,9 +1766,25 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                       0,
               )
             : null;
+    // Few image models declare resolutions, but /image accepts width and
+    // height for all of them. Blank keeps the model's default size.
+    const customSize =
+        format !== "gif" &&
+        currentModel?.category === "image" &&
+        currentModel.resolutions.length === 0;
+    const customDimensions = customSize
+        ? imageDimensions(width, height)
+        : undefined;
+    const imageSize = customDimensions
+        ? {
+              width: customDimensions.width,
+              height: customDimensions.height,
+          }
+        : {};
     const inputError =
         decision?.error ??
         clipError ??
+        customDimensions?.error ??
         audioRequestError ??
         (invalidReference
             ? mediaDisabled(invalidReference)
@@ -1806,18 +1824,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const isVisualModel =
         currentModel?.category === "image" ||
         currentModel?.category === "video";
-    // Few image models declare resolutions, but /image accepts width and
-    // height for all of them. Blank keeps the model's default size.
-    const customSize =
-        format !== "gif" &&
-        currentModel?.category === "image" &&
-        currentModel.resolutions.length === 0;
-    const imageSize = customSize
-        ? {
-              width: Number(width) || undefined,
-              height: Number(height) || undefined,
-          }
-        : {};
     // A blank field sends the shown random seed. It changes only after a
     // success for this media type, so retrying it reuses the same seed.
     const autoSeed =
@@ -3166,6 +3172,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                                 )}
                                                                 <Input
                                                                     aria-label={`${label} in pixels`}
+                                                                    aria-describedby={
+                                                                        customDimensions?.error
+                                                                            ? dimensionsErrorId
+                                                                            : undefined
+                                                                    }
                                                                     className="w-24 min-w-0 px-2"
                                                                     type="number"
                                                                     hideNumberSteppers
@@ -3175,6 +3186,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                                     value={
                                                                         value
                                                                     }
+                                                                    error={Boolean(
+                                                                        key ===
+                                                                            "width"
+                                                                            ? customDimensions?.widthError
+                                                                            : customDimensions?.heightError,
+                                                                    )}
                                                                     onChange={(
                                                                         event,
                                                                     ) =>
@@ -3196,6 +3213,18 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                         px
                                                     </span>
                                                 </div>
+                                                {customDimensions?.error && (
+                                                    <Text
+                                                        as="span"
+                                                        id={dimensionsErrorId}
+                                                        role="alert"
+                                                        size="xs"
+                                                        weight="medium"
+                                                        className="col-start-2 text-intent-danger-text"
+                                                    >
+                                                        {customDimensions.error}
+                                                    </Text>
+                                                )}
                                             </fieldset>
                                         )}
 

@@ -3318,5 +3318,7 @@ it("forwards max_completion_tokens through chat and simple text generation", asy
     expect(bodyOf(fetchMock.mock.calls[0]).max_completion_tokens).toBe(0);
     expect(bodyOf(fetchMock.mock.calls[1]).max_completion_tokens).toBe(128);
     await client.text("hello");
-    expect(bodyOf(fetchMock.mock.calls[2]).max_completion_tokens).toBeUndefined();
+    expect(
+        bodyOf(fetchMock.mock.calls[2]).max_completion_tokens,
+    ).toBeUndefined();
 });

@@ -114,8 +114,7 @@ export const openLibraryTools = [
             const data = await fetchJsonFn(url);
             const docs = Array.isArray(data.docs) ? data.docs : [];
             return {
-                num_found:
-                    data.num_found ?? data.numFound ?? docs.length,
+                num_found: data.num_found ?? data.numFound ?? docs.length,
                 books: docs.slice(0, limit).map((d) => {
                     const key = d.key ?? null;
                     const workPath = key
@@ -130,9 +129,7 @@ export const openLibraryTools = [
                             ? d.author_name
                             : [],
                         first_publish_year: d.first_publish_year ?? null,
-                        isbn: Array.isArray(d.isbn)
-                            ? d.isbn.slice(0, 3)
-                            : [],
+                        isbn: Array.isArray(d.isbn) ? d.isbn.slice(0, 3) : [],
                         subjects: Array.isArray(d.subject)
                             ? d.subject.slice(0, 5)
                             : [],

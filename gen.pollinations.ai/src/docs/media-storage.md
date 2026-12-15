@@ -17,13 +17,15 @@ Stored image, video, audio, and 3D files are linked through `Link: <https://medi
 | `POST /media/{id}/extend` | Extend a library item using its listed `storedAt` timestamp (secret `sk_` key) |
 | `DELETE /media/{id}` | Delete a tagged or custom-ID upload you own (secret `sk_` key) |
 
-Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it. Three upload formats are accepted:
+Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it.
+
+The three upload examples below read your secret key from `POLLINATIONS_API_KEY`.
 
 Raw file body (streams to storage and returns a random, unlisted ID). To upload a `.json` file, use the multipart `file` field. A request with `Content-Type: application/json` is parsed as the base64 JSON upload format.
 
 ```bash
 curl -X POST "https://media.pollinations.ai/upload" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H "Content-Type: video/mp4" \
   -H "X-File-Name: video.mp4" \
   --data-binary @path/to/video.mp4
@@ -33,7 +35,7 @@ Multipart form (browsers, files on disk):
 
 ```bash
 curl -X POST "https://media.pollinations.ai/upload" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -F file=@path/to/image.png
 ```
 
@@ -41,12 +43,14 @@ Base64 JSON (programmatic callers that already hold the bytes):
 
 ```bash
 curl -X POST "https://media.pollinations.ai/upload" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"data": "<base64-or-data-uri>", "contentType": "image/png", "name": "image.png"}'
 ```
 
 **Custom IDs.** Add `id` to a multipart or base64 JSON upload (for example, `-F id=cover.png` or `"id": "cover.png"`). IDs are case-sensitive, start with a letter or digit, and contain up to 128 letters, digits, dots, underscores, or hyphens. A user-owned API key is required. The returned id includes an opaque account prefix; use the returned URL for retrieval. The same ID works independently for different accounts. Existing files or gallery entries return `409` without replacement, including on retries.
+
+**Uploaded inputs.** Files uploaded to `POST /v1/images/edits` as multipart `image` fields or as base64 data URIs in JSON bodies over 1 MiB, and inline media in chat requests over 32 MiB, are stored before generation at an unlisted public URL, only for the request to read. They are deleted about two days after the latest upload of the same file; deletion usually follows within another day but can take longer. They are not listed in `GET /media/mine` and cannot be extended. A provider that reads an input after it is deleted fails the generation; that failure is charged only if the provider reports charging for it.
 
 **Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. Without it, files are stored byte for byte.
 

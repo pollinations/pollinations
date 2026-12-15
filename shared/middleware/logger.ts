@@ -5,10 +5,8 @@ import {
     withContext,
 } from "@logtape/logtape";
 import { createMiddleware } from "hono/factory";
-import { getRealClientIp } from "../client-ip.ts";
+import { routePath } from "hono/route";
 import { ensureConfigured, type LogFormat } from "../logger.ts";
-import { redactCredentialQueryParams } from "../observability/request-inputs.ts";
-import { getPublicUrl } from "../public-origin.ts";
 
 export type LoggerVariables = {
     log: Logger;
@@ -37,21 +35,21 @@ export const logger = createMiddleware<Env>(async (c, next) => {
     const shouldEmitRequestLogs =
         c.env.ENVIRONMENT === "local" || c.env.ENVIRONMENT === "test";
 
-    const publicUrl = redactCredentialQueryParams(getPublicUrl(c));
+    // Paths can contain prompts. Use the registered handler's pattern even
+    // before next(), when the current route is still the logger middleware.
+    const route = routePath(c, -1);
 
     await withContext(
         {
             requestId: c.var.requestId,
             method: c.req.method,
-            routePath: publicUrl,
-            userAgent: c.req.header("user-agent"),
-            ipAddress: getRealClientIp(c),
+            routePath: route,
         },
         async () => {
             if (shouldEmitRequestLogs) {
-                log.info("{method} {url}", {
+                log.info("{method} {routePath}", {
                     method: c.req.method,
-                    url: publicUrl,
+                    routePath: route,
                 });
             }
 

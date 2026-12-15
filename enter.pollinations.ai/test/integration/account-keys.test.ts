@@ -163,10 +163,7 @@ describe("Account Key Management API", () => {
             await drizzle(env.DB)
                 .insert(schema.user)
                 .values({ id, name: "Other", email: "other@example.test" });
-            const otherToken = await signSessionToken({
-                secret: env.BETTER_AUTH_SECRET,
-                userId: id,
-            });
+            const otherToken = await signSessionToken(env, id);
             for (const token of [accountToken, otherToken]) {
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",

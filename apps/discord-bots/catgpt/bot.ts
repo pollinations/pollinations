@@ -30,7 +30,7 @@ const ORIGINAL_CATGPT =
 // must be a durable URL — media.pollinations.ai uploads expire after 30 days (broke twice: #10826 + Jul 2026)
 const SELFIE_CATGPT =
     "https://catgpt.pollinations.app/images/selfie-catgpt.png";
-const IMAGE_MODEL = "openai/gpt-image-2.5-sunburst";
+const IMAGE_MODEL = "microsoft/mai-image-2.7-flash";
 const IMAGE_FILENAME = "catgpt.jpg";
 
 function log(...args: any[]) {
@@ -94,7 +94,7 @@ function createPrompt(
 }
 
 function buildImageUrl(prompt: string, avatarUrl: string | null): string {
-    let url = `${IMAGE_API}/${encodeURIComponent(prompt)}?height=1024&width=1024&model=${IMAGE_MODEL}&quality=medium&nologo=true`;
+    let url = `${IMAGE_API}/${encodeURIComponent(prompt)}?height=1024&width=1024&model=${IMAGE_MODEL}&nologo=true`;
 
     if (avatarUrl) {
         url += `&enhance=false&image=${encodeURIComponent(`${avatarUrl},${SELFIE_CATGPT}`)}`;
@@ -116,7 +116,7 @@ async function fetchImage(url: string): Promise<Buffer> {
 }
 
 async function publishImage(image: Buffer): Promise<void> {
-    if (!API_KEY || GEN_URL === "https://staging.gen.pollinations.ai") return;
+    if (!API_KEY || GEN_URL !== "https://gen.pollinations.ai") return;
     try {
         const form = new FormData();
         form.append(
@@ -174,13 +174,14 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             await (msg.channel as any).sendTyping();
     } catch {}
 
-    const avatarUrl = msg.author.displayAvatarURL({
+    // MAI rejects indexed PNGs such as Discord’s default avatars.
+    const avatarUrl = msg.author.avatarURL({
         size: 1024,
-        extension: "png",
+        extension: "jpg",
         forceStatic: true, // animated avatars ignore `extension` and return .gif, which the API rejects (400)
     });
     const catReply = await generateCatReply(question, avatarUrl);
-    const prompt = createPrompt(question, catReply, true);
+    const prompt = createPrompt(question, catReply, Boolean(avatarUrl));
     const imageUrl = buildImageUrl(prompt, avatarUrl);
 
     const maxRetries = 2;

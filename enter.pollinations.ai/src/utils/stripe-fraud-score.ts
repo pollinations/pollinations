@@ -76,36 +76,17 @@ export function hasConfirmedFraud(payments: Iterable<FraudPayment>): boolean {
 
 export type FraudUser = { id: string; stripe_customer_id: string | null };
 
-/** Fail the whole scan before any writes if a source cannot be fully read. */
-export async function collectStripeFraudScores(
+type StripePayment = FraudPayment & {
+    customerId: string | undefined;
+    metadataIds: string[];
+};
+
+/** Finish reading Stripe before looking up any accounts. */
+export async function collectStripePayments(
     stripe: Stripe,
-    users: FraudUser[],
     until = Math.floor(Date.now() / 1000),
 ) {
-    const userIds = new Set(users.map((user) => user.id));
-    const customerUsers = new Map<string, Set<string>>();
-    for (const user of users) {
-        if (!user.stripe_customer_id) continue;
-        const ids =
-            customerUsers.get(user.stripe_customer_id) ?? new Set<string>();
-        ids.add(user.id);
-        customerUsers.set(user.stripe_customer_id, ids);
-    }
-    const payments = new Map<
-        string,
-        { userId: string | null; payment: FraudPayment }
-    >();
-    const customers = new Map<string, Set<string>>();
-    for (const [customerId, ids] of customerUsers) {
-        if (ids.size === 1) {
-            const [id] = ids;
-            const linked = customers.get(id) ?? new Set<string>();
-            linked.add(customerId);
-            customers.set(id, linked);
-        }
-    }
-    let unmapped = 0;
-    let conflicting = 0;
+    const payments = new Map<string, StripePayment>();
     for await (const charge of stripe.charges.list({
         limit: 100,
         created: { gte: FRAUD_SCAN_START_SECONDS, lte: until },
@@ -116,33 +97,19 @@ export async function collectStripeFraudScores(
             typeof charge.customer === "string"
                 ? charge.customer
                 : charge.customer?.id;
-        const ids = new Set(customerId ? customerUsers.get(customerId) : []);
         // Billing/receipt email is buyer-controlled, not proof of account identity.
-        for (const id of [
-            charge.metadata?.userId,
-            charge.metadata?.pollinations_user_id,
-        ])
-            if (id) ids.add(id);
-        const [candidate] = ids;
-        const userId =
-            ids.size === 1 && userIds.has(candidate) ? candidate : null;
-        if (!userId) unmapped++;
-        if (ids.size > 1) conflicting++;
-        if (userId && customerId) {
-            const linked = customers.get(userId) ?? new Set<string>();
-            linked.add(customerId);
-            customers.set(userId, linked);
-        }
         payments.set(charge.id, {
-            userId,
-            payment: {
-                chargeId: charge.id,
-                fraud:
-                    charge.fraud_details?.stripe_report === "fraudulent" ||
-                    charge.fraud_details?.user_report === "fraudulent",
-                hr: charge.outcome?.risk_level === "highest",
-                rb: charge.outcome?.type === "blocked",
-            },
+            customerId,
+            metadataIds: [
+                charge.metadata?.userId,
+                charge.metadata?.pollinations_user_id,
+            ].filter(Boolean),
+            chargeId: charge.id,
+            fraud:
+                charge.fraud_details?.stripe_report === "fraudulent" ||
+                charge.fraud_details?.user_report === "fraudulent",
+            hr: charge.outcome?.risk_level === "highest",
+            rb: charge.outcome?.type === "blocked",
         });
     }
     /**
@@ -154,7 +121,7 @@ export async function collectStripeFraudScores(
     async function paymentFor(value: string | Stripe.Charge) {
         const id = typeof value === "string" ? value : value.id;
         const known = payments.get(id);
-        if (known) return known.payment;
+        if (known) return known;
         const charge =
             typeof value === "string"
                 ? await stripe.charges.retrieve(id).catch(() => null)
@@ -187,6 +154,55 @@ export async function collectStripeFraudScores(
         const payment = await paymentFor(warning.charge);
         if (payment) payment.ew = true;
     }
+    return [...payments.values()];
+}
+
+export function scoreStripePayments(
+    payments: StripePayment[],
+    users: FraudUser[],
+) {
+    const userIds = new Set(users.map((user) => user.id));
+    const customerUsers = new Map<string, Set<string>>();
+    for (const user of users) {
+        if (!user.stripe_customer_id) continue;
+        const ids =
+            customerUsers.get(user.stripe_customer_id) ?? new Set<string>();
+        ids.add(user.id);
+        customerUsers.set(user.stripe_customer_id, ids);
+    }
+    const customers = new Map<string, Set<string>>();
+    for (const [customerId, ids] of customerUsers) {
+        if (ids.size === 1) {
+            const [id] = ids;
+            const linked = customers.get(id) ?? new Set<string>();
+            linked.add(customerId);
+            customers.set(id, linked);
+        }
+    }
+    let unmapped = 0;
+    let conflicting = 0;
+    const byUser = new Map<string, FraudPayment[]>();
+    for (const payment of payments) {
+        const { customerId, metadataIds } = payment;
+        const ids = new Set(customerId ? customerUsers.get(customerId) : []);
+        for (const id of metadataIds) ids.add(id);
+        const [candidate] = ids;
+        const userId =
+            ids.size === 1 && userIds.has(candidate) ? candidate : null;
+        if (!userId) {
+            unmapped++;
+            if (ids.size > 1) conflicting++;
+            continue;
+        }
+        if (customerId) {
+            const linked = customers.get(userId) ?? new Set<string>();
+            linked.add(customerId);
+            customers.set(userId, linked);
+        }
+        const list = byUser.get(userId) ?? [];
+        list.push(payment);
+        byUser.set(userId, list);
+    }
     // Never expire another account's checkout on an ambiguously shared customer.
     const customerOwners = new Map<string, Set<string>>();
     for (const [id, linked] of customers) {
@@ -200,13 +216,6 @@ export async function collectStripeFraudScores(
         if (owners.size > 1)
             for (const id of owners) customers.get(id)?.delete(customerId);
     }
-    const byUser = new Map<string, FraudPayment[]>();
-    for (const { userId, payment } of payments.values()) {
-        if (!userId) continue;
-        const list = byUser.get(userId) ?? [];
-        list.push(payment);
-        byUser.set(userId, list);
-    }
     return {
         scores: new Map(
             [...byUser].map(([id, list]) => [id, cappedFraudScore(list)]),
@@ -217,7 +226,7 @@ export async function collectStripeFraudScores(
                 .map(([id]) => id),
         ),
         customers,
-        charges: payments.size,
+        charges: payments.length,
         unmapped,
         conflicting,
     };

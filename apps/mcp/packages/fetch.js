@@ -1,7 +1,7 @@
 import { readResponseText } from "../../../shared/response-bytes.ts";
 
 // Only tool-owned fixed endpoints reach this helper, never caller URLs/headers.
-export async function fetchText(url, body) {
+export async function fetchText(url, body, maxMiB = 8) {
     const response = await fetch(url, {
         method: body === undefined ? "GET" : "POST",
         headers: {
@@ -23,16 +23,16 @@ export async function fetchText(url, body) {
             );
         return await readResponseText(
             response,
-            8 * 1024 * 1024,
+            maxMiB * 1024 * 1024,
             () =>
                 new Error(
-                    "Upstream response exceeds 8 MiB; request a specific version or narrower query",
+                    `Upstream response exceeds ${maxMiB} MiB; request a specific version or narrower query`,
                 ),
         );
     } finally {
         await response.body?.cancel();
     }
 }
-export async function fetchJson(url, body) {
-    return JSON.parse(await fetchText(url, body));
+export async function fetchJson(url, body, maxMiB) {
+    return JSON.parse(await fetchText(url, body, maxMiB));
 }

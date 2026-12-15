@@ -77,7 +77,6 @@ const statements = new WeakMap<
 // Shared by every request the isolate serves.
 const buffered = new Map<string, D1Calls>();
 const queryIds = new Map<string, string>();
-const sentQueryIds = new Set<string>();
 let newQueries: { query_id: string; service: string; sql: string }[] = [];
 // While a flush is on its way. A time, not a flag, so a timer that died with
 // its request cannot stop later ones.
@@ -200,11 +199,43 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
     };
 }
 
+// D1's documented failure messages, reduced to fixed labels that carry no
+// query text: https://developers.cloudflare.com/d1/observability/debug-d1/
+// "Too many resources consumed" also says "overloaded", so it comes first.
+const D1_ERROR_KINDS: [string, RegExp][] = [
+    ["reset", /was reset|be reset|DB reset because|CPU time limit/i],
+    ["resource_limit", /too many resources consumed/i],
+    ["overloaded", /DB is overloaded|requests queued/i],
+    [
+        "network",
+        /network connection lost|replica disconnected|transient issue on remote node/i,
+    ],
+];
+
+/**
+ * The kind of D1 failure in `error` or its causes, if D1 names one. Reads
+ * only D1's own message, never a wrapper such as Drizzle's "Failed query:",
+ * whose bound params could contain any of these words.
+ */
+export function d1ErrorKind(error: unknown): string | undefined {
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (/^(D1_ERROR|D1 DB)\b/.test(e.message)) {
+            const message = e.message;
+            return D1_ERROR_KINDS.find(([, pattern]) =>
+                pattern.test(message),
+            )?.[0];
+        }
+        e = e.cause;
+    }
+    return undefined;
+}
+
 function errorCode(error: unknown): string {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
-    if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
-    return "D1_FAILED";
+    const kind = d1ErrorKind(error);
+    // Infra Watch counts resource limits with the other overloads.
+    if (kind === "resource_limit") return "D1_OVERLOADED";
+    return kind ? `D1_${kind.toUpperCase()}` : "D1_FAILED";
 }
 
 /** D1 refused the query as overloaded; callers may wrap it. */
@@ -244,19 +275,16 @@ export function asD1Retry<T>(call: () => Promise<T>): Promise<T> {
 // (to d1_query) instead of with every call. Placeholder lists of any length
 // count as one query.
 function queryId(service: string, sql: string): string {
-    let id = queryIds.get(sql);
-    if (id) return id;
     const shape = sql.replace(/\?(?:\s*,\s*\?)+/g, "?, ...").slice(0, 2000);
+    let id = queryIds.get(shape);
+    if (id) return id;
     let hash = 0x811c9dc5;
     for (let i = 0; i < shape.length; i++) {
         hash = Math.imul(hash ^ shape.charCodeAt(i), 0x01000193);
     }
     id = (hash >>> 0).toString(16).padStart(8, "0");
-    queryIds.set(sql, id);
-    if (!sentQueryIds.has(id)) {
-        sentQueryIds.add(id);
-        newQueries.push({ query_id: id, service, sql: shape });
-    }
+    queryIds.set(shape, id);
+    newQueries.push({ query_id: id, service, sql: shape });
     return id;
 }
 

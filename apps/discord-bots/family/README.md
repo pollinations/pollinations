@@ -24,21 +24,29 @@ each bot gets the shared channels plus any bot-specific ones.
 
 ## deployment (production)
 
-CatGPT and Opposite Prompt run on the production Pollinations Azure sandbox
-`discord-bots-azure` (2 vCPU, 2 GiB). Keep the sandbox in Fixed mode and renew
-the lease before it expires so the Discord Gateway connections stay up.
+Polli, CatGPT and Opposite Prompt share the production Azure sandbox
+`discord-bots-azure` (2 vCPU, 2 GiB). Keep it running for Polli's Discord
+Gateway connection. The `Deploy / Polli` workflow targets Polli only.
 
-[Polli](../polli/) shares the sandbox in
-`/home/user/discord-bots/polli/`. `Deploy / Polli` deploys it on
-every change and keeps the sandbox running (`polli sandbox timeout <id> 0`), paid
-by the workflow's `POLLI_BETA_SANDBOX_KEY`. As of 2026-11-29 CatGPT and Opposite
-Prompt run from `/home/user/discord-bots-prep.c9jeZgvx/`, not the directories
-below.
+For a manual deployment, use an existing Pollinations CLI login with sandbox
+access and SSH configured. From a clean checkout of the intended release, run
+`bash operations/infrastructure/deployment/deploy-discord-bot.sh <bot>`.
+
+- `polli` uses the existing Polli deployment script and requires SOPS access.
+  It updates `/home/user/discord-bots/polli/` and checks Discord startup.
+- `catgpt` and `opposite-prompt` update one slash command handler under
+  `/home/user/discord-bots-prep.c9jeZgvx/`. The launcher runs `slash-bot.ts`
+  on port 8090 or 8091 respectively. The script deploys the committed entry
+  point and its shared imports together, keeps the current launcher, dependencies
+  and environment, and restores the previous entry point if startup fails.
+  A changed package manifest requires a separate dependency installation.
+
+### Fresh Gateway installation
 
 | App source | Sandbox directory under `/home/user/discord-bots/` | Discord token variable | Text model | Image model |
 | --- | --- | --- | --- | --- |
-| [CatGPT](../catgpt/) | `catgpt-bot/` | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | GPT Image 2.5 Sunburst, medium |
-| [Opposite Prompt](../opposite-prompt/) | `opposite-prompt-bot/` | `BOT_TOKEN_OPPOSITE_PROMPT` | GPT-6 Luna | GPT Image 2.5 Sunburst, medium |
+| [CatGPT](../catgpt/) | `catgpt-bot/` | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | MAI Image 2.7 Flash |
+| [Opposite Prompt](../opposite-prompt/) | `opposite-prompt-bot/` | `BOT_TOKEN_OPPOSITE_PROMPT` | GPT-6 Luna | MOSS Image |
 
 Before copying either bot's entry point, stage the shared
 [`interactions.ts`](azure/interactions.ts) at
@@ -74,7 +82,7 @@ to that app. For rollback, restore the previous Azure source and restart the app
 Set `DISCORD_INTERACTION_PORT` to a different port for each app to start its
 HTTP handler. Keep the generation API key in the app's
 private environment. For staging, set `POLLINATIONS_BASE_URL` to
-`https://staging.gen.pollinations.ai`.
+`https://gen.pollinations.dev` and use a staging key. Only production publishes images to the public feed.
 
 On a running Azure sandbox, share each app's port using
 `PUT /alpha/e2b/sandboxes/{id}/ports/{port}` with

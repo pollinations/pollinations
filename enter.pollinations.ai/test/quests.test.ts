@@ -10,7 +10,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
 import issueRewardMigration from "../drizzle/0058_rekey_issue_rewards.sql?raw";
-import { checkQuestsForUser } from "../src/services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../src/services/quest-checker.ts";
 import * as agentUsage from "../src/services/quests/groups/agent-usage.ts";
 import * as discordCommunity from "../src/services/quests/groups/discord-community.ts";
 import * as referrals from "../src/services/quests/groups/referrals.ts";
@@ -1343,6 +1346,81 @@ test("a Google user earns basic quests once, before and after connecting GitHub"
     expect(await firstKeyRewards()).toHaveLength(1);
 });
 
+test("a returning Google identity cannot earn the first-key reward again after linking GitHub", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [old] = await seedSetupAccounts("original", 1, "example.com");
+    await earnFirstKey(env, old);
+    expect(await tierBalanceOf(old)).toBe(0.25);
+    await db.delete(schema.user).where(eq(schema.user.id, old));
+
+    const [replacement] = await seedSetupAccounts(
+        "replacement",
+        1,
+        "example.org",
+    );
+    await db
+        .update(schema.account)
+        .set({ accountId: `google-${old}` })
+        .where(eq(schema.account.userId, replacement));
+    await db
+        .update(schema.user)
+        .set({ githubId: hashGithubId(replacement) })
+        .where(eq(schema.user.id, replacement));
+    expect((await earnFirstKey(env, replacement)).recorded).toBe(0);
+    expect(await tierBalanceOf(replacement)).toBe(0);
+    expect(await previousQuestClaims({ db, env }, replacement)).toEqual({
+        first_api_key: "claimed",
+    });
+
+    // Reusing the deleted account's email alone establishes no link.
+    const [other] = await seedSetupAccounts("other", 1, "example.com");
+    await db
+        .update(schema.user)
+        .set({ email: `${old}@example.com` })
+        .where(eq(schema.user.id, other));
+    await earnFirstKey(env, other);
+    expect(await tierBalanceOf(other)).toBe(0.25);
+    expect(await previousQuestClaims({ db, env }, other)).toEqual({});
+});
+
+test("a pending Google reward blocks only that quest on a linked replacement", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [userId] = await seedSetupAccounts("pending", 1, "example.com");
+    await db
+        .update(schema.user)
+        .set({ githubId: hashGithubId(userId) })
+        .where(eq(schema.user.id, userId));
+    await db.insert(schema.rewards).values({
+        id: "previous-top-up",
+        idempotencyKey: rewardKey(TOP_UP_SINCE_LAUNCH_QUEST_ID, {
+            googleId: `google-${userId}`,
+        }),
+        questId: TOP_UP_SINCE_LAUNCH_QUEST_ID,
+        title: "Top up",
+        pollenAmount: 5,
+        balanceBucket: "tier",
+    });
+    await db.insert(schema.stripeCheckoutCredits).values({
+        sessionId: "replacement-checkout",
+        eventId: "replacement-event",
+        eventType: "checkout.session.completed",
+        userId,
+        pollenCredited: 10,
+        createdAt: AFTER_QUEST_REWARDS_LAUNCH_DATE,
+    });
+
+    await earnFirstKey(env, userId);
+    const current = await db
+        .select({ questId: schema.rewards.questId })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.userId, userId));
+    expect(current).toEqual([{ questId: "first_api_key" }]);
+    expect(await previousQuestClaims({ db, env }, userId)).toEqual({
+        [TOP_UP_SINCE_LAUNCH_QUEST_ID]: "unclaimed",
+    });
+    expect(await tierBalanceOf(userId)).toBe(0.25);
+});
+
 test("nine-month Early Adopter quest is coming_soon and never records", async ({
     mocks,
     sessionToken: _sessionToken,
@@ -2590,7 +2668,7 @@ test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or be
 });
 
 // The user's PR and quest bounty rewards after a quest check.
-async function checkPrRewards(userId: string) {
+async function checkPrRewards(userId: string, prefix?: string) {
     await checkQuestsForUser(env, userId);
     const rewards = await drizzle(env.DB, { schema })
         .select({
@@ -2600,10 +2678,11 @@ async function checkPrRewards(userId: string) {
         .from(schema.rewards)
         .where(eq(schema.rewards.userId, userId));
     return rewards
-        .filter(
-            (reward) =>
-                reward.questId.includes("merged_pr") ||
-                reward.questId.startsWith("github:issue:"),
+        .filter((reward) =>
+            prefix
+                ? reward.questId.startsWith(prefix)
+                : reward.questId.includes("merged_pr") ||
+                  reward.questId.startsWith("github:issue:"),
         )
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
@@ -2752,6 +2831,76 @@ test("a maintainer's merged PR pays the contributors it credits as co-authors", 
     expect(await checkPrRewards(user.id)).toEqual(paid);
 });
 
+test("a published security advisory pays each credited finder by its severity, once", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    const githubId = user.githubId;
+    if (githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const advisory = (
+        ghsa_id: string,
+        severity: string | null,
+        rest: object = {},
+    ) => ({
+        ghsa_id,
+        state: "published" as const,
+        severity,
+        credits: [{ id: githubId, type: "finder", state: "accepted" }],
+        ...rest,
+    });
+    mocks.github.state.advisories.push(
+        advisory("GHSA-aaaa-aaaa-aaaa", "medium"),
+        advisory("GHSA-dddd-dddd-dddd", "low"),
+        advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
+            credits: [{ id: githubId, type: "reporter", state: "accepted" }],
+        }),
+        // Unpublished, unrated, someone else's, a pending credit,
+        // or a credit for fixing it: nothing.
+        advisory("GHSA-cccc-cccc-cccc", "high", { state: "triage" }),
+        advisory("GHSA-ffff-ffff-ffff", null),
+        advisory("GHSA-gggg-gggg-gggg", "high", {
+            credits: [{ id: 888, type: "finder", state: "accepted" }],
+        }),
+        advisory("GHSA-hhhh-hhhh-hhhh", "high", {
+            credits: [{ id: githubId, type: "finder", state: "pending" }],
+        }),
+        advisory("GHSA-iiii-iiii-iiii", "high", {
+            credits: [
+                {
+                    id: githubId,
+                    type: "remediation_developer",
+                    state: "accepted",
+                },
+            ],
+        }),
+    );
+
+    const advisoryRewards = () => checkPrRewards(user.id, "github:advisory:");
+    const paid = [
+        { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 10 },
+        { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 25 },
+        { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
+    ];
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A severity changed after payout pays nothing more.
+    const first = mocks.github.state.advisories[0];
+    if (first) first.severity = "critical";
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A credit accepted after publication pays on the next check.
+    const pending = mocks.github.state.advisories.find(
+        (advisory) => advisory.ghsa_id === "GHSA-hhhh-hhhh-hhhh",
+    );
+    if (pending) pending.credits[0].state = "accepted";
+    expect(await advisoryRewards()).toEqual([
+        ...paid,
+        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 25 },
+    ]);
+});
+
 test("a merged PR pays once, whatever changes after it paid", async ({
     mocks,
     sessionToken: _sessionToken,
@@ -2820,11 +2969,22 @@ test("a merged PR pays once, whatever changes after it paid", async ({
         reward: 10,
     });
     await env.KV.delete("quests:github-issues:v3");
-    expect(await checkPrRewards(user.id)).toEqual([
+    const repaid = [
         paid[0],
         { questId: "github:merged_pr:9799", pollenAmount: 5 },
         ...paid.slice(1),
-    ]);
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(repaid);
+
+    // The quest-paid PR later closes another open quest, then none at all.
+    const questPr = mocks.github.state.mergedPullRequests.find(
+        (merged) => merged.number === 9801,
+    );
+    expect(questPr).toBeDefined();
+    for (const closingIssues of [[9700], []]) {
+        if (questPr) questPr.closingIssues = closingIssues;
+        expect(await checkPrRewards(user.id)).toEqual(repaid);
+    }
 });
 
 test("per-PR quest bounties backfill only unpaid merges and preserve manual credits", async ({
@@ -3320,6 +3480,7 @@ test("account quest history accepts account usage permission", async ({
     );
 
     expect(response.status).toBe(200);
+    expect(await response.clone().json()).not.toHaveProperty("previousClaims");
     await expect(response.json()).resolves.toMatchObject({
         rewards: [{ questId: "first_api_key" }],
     });
@@ -3392,10 +3553,7 @@ test("restricted accounts can earn and claim Setup rewards into their frozen Que
         .set({ questPollenRestricted: true })
         .where(eq(schema.user.id, userId));
     await earnFirstKey(env, userId);
-    const token = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    });
+    const token = await signSessionToken(env, userId);
     const headers = { Authorization: `Bearer ${token}` };
     const history = await SELF.fetch(
         "http://localhost:3000/api/account/quests/rewards",

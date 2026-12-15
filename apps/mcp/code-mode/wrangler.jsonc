@@ -27,24 +27,6 @@
           "binding": "LOADER"
         }
       ]
-    },
-    "staging": {
-      "name": "pollinations-mcp-code-staging",
-      "workers_dev": false,
-      "preview_urls": false,
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": { "enabled": true, "invocation_logs": false }
-      },
-      "vars": {
-        "POLLINATIONS_BASE_URL": "https://staging.gen.pollinations.ai"
-      },
-      "worker_loaders": [
-        {
-          "binding": "LOADER"
-        }
-      ]
     }
   },
   "worker_loaders": [

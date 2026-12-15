@@ -342,6 +342,10 @@ class NotesAndIndexTest(unittest.TestCase):
         self.assertEqual(len(daily_entries(summaries, "2026-09-11")), 10)
         self.assertEqual(daily_entries(summaries, "2026-09-11")[0]["title"], "Item 12")
         self.assertEqual(len(daily_entries(summaries, "2026-09-01")), 12)
+        # An announced change leads from the day it starts; a same-day item keeps its place after the daily's.
+        upcoming = [{"date": "2026-09-20", "title": "Fee"}, {"date": "2026-09-12", "title": "Same day"}]
+        self.assertEqual([item["title"] for item in daily_entries(summaries, "2026-09-11", upcoming)][:3],
+                         ["Fee", "Item 12", "Same day"])
         with tempfile.TemporaryDirectory() as directory:
             news = Path(directory)
             (news / "data/summaries/daily").mkdir(parents=True)
@@ -424,6 +428,11 @@ class ReadmeTest(unittest.TestCase):
             "<br>Use [the store](https://example.com/s) now.",
             f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://example.com/5) <sub>Oct 6</sub><br>Try it."])
         self.assertTrue(text.startswith("intro\n") and text.endswith("outro\n") and "- old" not in text)
+        # Bullets in an item's text stay inside its README list item.
+        self.assertEqual(readme.news_lines({"daily": [{"date": "2026-12-18", "title": "Fee", "kind": "product",
+                                                      "text": "A fee.\n\n- **$1** each\n\n[Read the docs](https://example.com/d)."}]}),
+                         [f"- [{badge('Feature-f59e0b', 'Feature')} **Fee**](https://example.com/d) <sub>Dec 18</sub>"
+                          "<br>A fee.\n  \n  - **$1** each"])
 
 
 class TextCallTest(unittest.TestCase):
@@ -1390,6 +1399,7 @@ class DeliverTest(unittest.TestCase):
     def test_deploy_posts_hold_failures_until_their_service_deploys_and_never_send_twice(self):
         def pr(number, merged_at="2026-10-21T10:00:00Z", base="main"):
             return {"number": number, "title": f"PR {number}", "body": "", "merged_at": merged_at,
+                    "additions": 122, "deletions": 28, "changed_files": 5,
                     "merge_commit_sha": f"pr{number}", "base": {"ref": base},
                     "head": {"ref": "feature"}, "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"},
                     "labels": [],
@@ -1488,7 +1498,7 @@ class DeliverTest(unittest.TestCase):
         payload = json.loads(sent[0][2]["payload_json"][1])
         (embed,) = payload["embeds"]
         self.assertEqual((embed["description"], embed["footer"]["text"], embed["image"]["url"]),
-                         ("`Models` `PR #1`", "bee · Team", "attachment://image.jpg"))
+                         ("`Models` `PR #1` 🟢 `+122` 🔴 `−28` `5 files`", "bee", "attachment://image.jpg"))
         self.assertEqual((payload["allowed_mentions"], sent[0][2]["files[0]"][1]), ({"parse": []}, b"jpeg"))
         deploy_posts.includes.cache_clear()
 
@@ -1503,9 +1513,9 @@ class DeploymentReadinessTest(unittest.TestCase):
         app = {"app_name": "Snap", "app_url": "https://snap.test"}
         text = ("## Keys moved\n- 🔑 Make one on [your keys page](https://enter.pollinations.ai/keys)\n"
                 "- 🧩 See [the guide](https://made.up/guide) or [Snap](https://snap.test)")
-        embed = deploy_posts.message(pr, text, app, {"area": "Accounts & keys", "source": "Team"})["embeds"][0]
+        embed = deploy_posts.message(pr, text, app, {"area": "Accounts & keys", "source": "Community"})["embeds"][0]
         self.assertEqual((embed["title"], embed["url"], embed["footer"]["text"]),
-                         ("Keys moved", "https://github.com/p/7", "bee · Team"))
+                         ("Keys moved", "https://github.com/p/7", "bee"))
         self.assertEqual(embed["description"],
                          "- 🔑 Make one on [your keys page](https://enter.pollinations.ai/keys)\n"
                          "- 🧩 See the guide or [Snap](https://snap.test)\n\n`Accounts & keys` `PR #7`")
@@ -1519,6 +1529,9 @@ class DeploymentReadinessTest(unittest.TestCase):
         # Off the Dev project, the card has no labels rather than guessed ones.
         bare = deploy_posts.message(pr, "Keys moved", {}, {"area": None, "type": None, "source": None})["embeds"][0]
         self.assertEqual((bare["description"], bare["footer"]["text"]), ("`PR #7`", "bee"))
+        single = deploy_posts.message({**pr, "additions": 0, "deletions": 12, "changed_files": 1},
+                                      "Keys moved", {}, {})["embeds"][0]
+        self.assertEqual(single["description"], "`PR #7` 🟢 `+0` 🔴 `−12` `1 file`")
 
     def test_requirements_come_from_the_scanned_production_checkout(self):
         source = Path(deploy_posts.get_repo_root())

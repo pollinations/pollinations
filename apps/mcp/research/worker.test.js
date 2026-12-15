@@ -125,6 +125,8 @@ test("RFC tools distinguish Datatracker modification time from publication and e
                         title: "HTTP Semantics",
                         time: "2026-01-01",
                         abstract: "HTTP",
+                        std_level: "/api/v1/name/stdlevelname/std/",
+                        stream: "/api/v1/name/streamname/ietf/",
                     },
                 ],
             });
@@ -146,6 +148,8 @@ test("RFC tools distinguish Datatracker modification time from publication and e
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).rfcs[0].modifiedAt, "2026-01-01");
     assert.equal(value(result).rfcs[0].rfc, 9110);
+    assert.equal(value(result).rfcs[0].stdLevel, "Internet Standard");
+    assert.equal(value(result).rfcs[0].stream, "ietf");
     result = await call(c, "rfc_metadata", { rfc: 9110 });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).pubDate, "June 2022");
@@ -250,6 +254,78 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
         "http://www.wikidata.org/entity/Q1985727",
     );
     assert.equal(actions.length, 3);
+});
+
+test("Wikidata reads claims from the canonical entity after a merge", async (t) => {
+    const seen = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const q = new URL(input).searchParams;
+        const action = q.get("action");
+        if (action === "wbgetentities") {
+            seen.push([action, q.get("ids")]);
+            return Response.json({
+                entities: {
+                    Q123: {
+                        id: "Q456",
+                        type: "item",
+                        labels: { en: { value: "Canonical item" } },
+                    },
+                },
+            });
+        }
+
+        assert.equal(action, "wbgetclaims");
+        seen.push([action, q.get("entity")]);
+        assert.equal(q.get("property"), "P31");
+        if (q.get("entity") === "Q123") {
+            return Response.json({
+                error: {
+                    code: "unresolved-redirect",
+                    info: "The given entity ID refers to a redirect, which is not supported in this context.",
+                },
+            });
+        }
+        return Response.json({
+            claims: {
+                P31: [
+                    {
+                        rank: "normal",
+                        mainsnak: { datavalue: { value: { id: "Q5" } } },
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q123",
+        properties: ["P31"],
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const entity = value(result);
+    assert.equal(entity.id, "Q456");
+    assert.equal(entity.url, "https://www.wikidata.org/wiki/Q456");
+    assert.equal(entity.label, "Canonical item");
+    assert.equal(entity.claims.P31[0].value.id, "Q5");
+    assert.deepEqual(seen, [
+        ["wbgetentities", "Q123"],
+        ["wbgetclaims", "Q456"],
+    ]);
+});
+
+test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
+    const info = 'Unrecognized value for parameter "language": jp.';
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ error: { code: "badvalue", info } }),
+    );
+    const c = await client(t);
+    const result = await call(c, "search_entities", {
+        query: "cat",
+        language: "jp",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Unrecognized value.*jp/);
 });
 
 test("Wikidata counts only valued statements toward the per-property cap", async (t) => {
@@ -742,6 +818,52 @@ test("ClinicalTrials.gov search maps study fields and does not forward caller cr
     });
 });
 
+test("ClinicalTrials.gov search accepts expanded-access status filters", async (t) => {
+    const statuses = [
+        "AVAILABLE",
+        "NO_LONGER_AVAILABLE",
+        "TEMPORARILY_NOT_AVAILABLE",
+        "APPROVED_FOR_MARKETING",
+        "WITHHELD",
+    ];
+    const filters = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        const status = url.searchParams.get("filter.overallStatus");
+        filters.push(status);
+        return Response.json({
+            studies: [
+                {
+                    protocolSection: {
+                        statusModule: { overallStatus: status },
+                        designModule: { studyType: "EXPANDED_ACCESS" },
+                    },
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    for (const status of statuses) {
+        const result = await call(c, "clinicaltrials_search", {
+            query: "expanded access",
+            status,
+        });
+        assert.notEqual(result.isError, true, status);
+        assert.equal(value(result).studies[0].status, status);
+        assert.equal(value(result).studies[0].studyType, "EXPANDED_ACCESS");
+    }
+    const unfiltered = await call(c, "clinicaltrials_search", {
+        query: "expanded access",
+    });
+    assert.notEqual(unfiltered.isError, true);
+    const invalid = await call(c, "clinicaltrials_search", {
+        query: "expanded access",
+        status: "OPEN",
+    });
+    assert.equal(invalid.isError, true);
+    assert.deepEqual(filters, [...statuses, null]);
+});
+
 for (const modern of [false, true]) {
     test(`stateless ${modern ? "modern" : "legacy"} discovery`, async (t) => {
         const c = await client(t, modern);
@@ -992,6 +1114,10 @@ test("missing full page and action API errors are not successful empty responses
     const c = await client(t);
     for (const [body, message] of [
         [{ query: { pages: [{ missing: true }] } }, /page not found/],
+        [
+            { query: { pages: [{ title: "Wikipedia:", invalid: true }] } },
+            /Invalid Wikipedia page title/,
+        ],
         [{ error: { info: "Please wait." } }, /Please wait/],
     ]) {
         mock.method(globalThis, "fetch", async () => Response.json(body));
@@ -1315,6 +1441,13 @@ test("UniProt search scopes organism and review status and keeps curated functio
                             { fullName: { value: "p53 fragment" } },
                         ],
                     },
+                    genes: [
+                        {
+                            orderedLocusNames: [{ value: "Rv0001" }],
+                            orfNames: [{ value: "MTCY10H4.01" }],
+                        },
+                        { orfNames: [{ value: "PF3D7_0523000" }] },
+                    ],
                 },
             ],
         });
@@ -1340,6 +1473,7 @@ test("UniProt search scopes organism and review status and keeps curated functio
     });
     assert.equal(fragment.name, "p53 fragment");
     assert.equal(fragment.reviewed, false);
+    assert.deepEqual(fragment.genes, ["Rv0001", "PF3D7_0523000"]);
     assert.equal(fragment.function, null);
     result = await call(c, "uniprot_search", {
         query: "insulin",
@@ -1804,6 +1938,11 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
             published: { "date-parts": [[2020, 1, 2]] },
             created: { "date-parts": [[2026]] },
         },
+        {
+            DOI: "10.1000/null-issued",
+            issued: { "date-parts": [[null]] },
+            created: { "date-parts": [[2026]] },
+        },
     ];
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);
@@ -1817,7 +1956,7 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.notEqual(search.isError, true, JSON.stringify(search));
     assert.deepEqual(
         value(search).works.map((work) => work.published),
-        [null, "1984", "2020-01-02"],
+        [null, "1984", "2020-01-02", null],
     );
     const detail = await call(c, "crossref_work", {
         doi: "10.1000/unknown",
@@ -1925,4 +2064,76 @@ test("RFC section truncation distinguishes exact boundaries from omitted lines",
         assert.equal(result.content, section);
         assert.equal(result.truncated, true);
     }
+});
+
+test("rfc_section finds the indented subsection headings of older RFCs", () => {
+    const text = [
+        "1.  INTRODUCTION",
+        "",
+        "   1.1  The Internet Architecture ............. 6",
+        "",
+        "   1.1  The Internet Architecture",
+        "      This is described in Section",
+        "      1.2.  It has more.",
+        "",
+        "      1.1.1  Internet Hosts",
+        "",
+        '   1.2  "QUOTE" Command',
+        "",
+        "2.  LINK LAYER",
+        "",
+        "C. Constants",
+        "",
+        "    C.1 Global parameters",
+        "",
+        "    C.2 Area parameters",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1.1"), [5, 10]);
+    assert.deepEqual(read("1.1.1"), [9, 10]);
+    assert.deepEqual(read("1.2"), [11, 12]);
+    assert.deepEqual(read("1"), [1, 12]);
+    assert.deepEqual(read("C.1"), [17, 18]);
+    assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {
+    const text = [
+        "Appendix A.  Example Messages",
+        "Appendix A.1.  Addressing Examples",
+        "Appendix A.1.1.  Simple Addressing",
+        "First example.",
+        "Appendix A.1.2.  Mailboxes",
+        "Second example.",
+        "Appendix A.2.  Reply Messages",
+        "Reply example.",
+        "Appendix B.  Differences",
+    ].join("\n");
+    const parent = extractSection(text, { section: "A" });
+    assert.match(parent.content, /Reply example/);
+    assert.doesNotMatch(parent.content, /Appendix B/);
+    const subsection = extractSection(text, { section: "A.1" });
+    assert.match(subsection.content, /Second example/);
+    assert.doesNotMatch(subsection.content, /Appendix A\.2/);
+    assert.equal(subsection.truncated, false);
+    assert.equal(
+        extractSection(text, { section: "A.1", maxLines: 1 }).truncated,
+        true,
+    );
+});
+
+test("RFC sections recognize colon-delimited appendix titles", () => {
+    const text = [
+        "Appendix A: Example",
+        "A.1.  First example",
+        "Example text.",
+        "Appendix B: Another example",
+    ].join("\n");
+    const result = extractSection(text, { section: "A" });
+    assert.match(result.content, /Example text/);
+    assert.doesNotMatch(result.content, /Appendix B/);
+    assert.equal(result.truncated, false);
 });

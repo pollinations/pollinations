@@ -24,32 +24,13 @@ test("createEmbeddings rejects empty inputs before contacting Gen", () => {
     );
 });
 
-test("createEmbeddings accepts only supported audio container names", () => {
-    for (const format of [
-        "mp3",
-        "mpeg",
-        "wav",
-        "x-wav",
-        "aiff",
-        "aac",
-        "ogg",
-        "oga",
-        "flac",
-        "mp4",
-        "m4a",
-        "webm",
-        "opus",
-        "unknown",
-        "",
-    ]) {
+test("createEmbeddings leaves audio format validation to Gen", () => {
+    for (const format of ["mp3", "wav", "future-format"]) {
         const input = {
             type: "input_audio",
             input_audio: { data: "AA==", format },
         };
-        assert.equal(
-            schema.safeParse({ input }).success,
-            format !== "unknown" && format !== "",
-        );
+        assert.equal(schema.safeParse({ input }).success, true);
     }
 });
 

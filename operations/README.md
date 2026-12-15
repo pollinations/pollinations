@@ -33,6 +33,21 @@ degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
 can share an address, so that count also includes other callers. The probe
 status and refusal counts together help interpret the alert.
 
+Memory kills of the Gen and Enter production Workers come from Cloudflare's
+Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
+Read). The first kill in 30 minutes opens an orange alert, red at three
+within 10 minutes. An account refused at the paid request limit in the last 30
+minutes that now has five wallet holds 10 to 20 minutes old (holds stop
+counting at 20 minutes; the refusal and the holds can belong to different
+requests) opens a lockout alert, red at three accounts. Release the `infra_watch_request_limit` endpoint before
+the monitoring Worker. Both cards retain peak impact and a timeline of
+changes after recovery. Infra Watch rechecks unresolved holds even when
+refusals leave the 30-minute window. Three consecutive failed reads open
+an alert for the affected check. During a shared Tinybird outage, the
+analytics card covers lockout checks. If only the lockout endpoint stays
+down, its warning opens as soon as analytics recovers. A failed read
+cannot clear an existing incident.
+
 ### Rate-limit refusals
 
 In Cloudflare Workers Analytics Engine, run this query to see which route and

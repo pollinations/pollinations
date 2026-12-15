@@ -27,8 +27,8 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vitest";
-import { reserveApiKeyBudget } from "../src/utils/generation-access.ts";
 import { requireFunds } from "../src/utils/refusals.ts";
+import { reserveKeyBudget } from "../src/utils/wallet-hold.ts";
 
 const db = drizzle(env.DB);
 
@@ -213,6 +213,19 @@ describe("billing deduction", () => {
         await expect(
             requireFunds(c, 0, funded, { free: true }),
         ).resolves.toEqual(await funded());
+        const paidOnly = { free: true, paidOnly: true, reservesFunds: true };
+        await expect(
+            requireFunds(c, 0, funded, paidOnly),
+        ).rejects.toMatchObject({
+            errorCode: "INSUFFICIENT_BALANCE",
+            message: expect.stringContaining(
+                "Free requests need a positive paid balance.",
+            ),
+        });
+        const paid = { tierBalance: 0, packBalance: 0.001 };
+        await expect(
+            requireFunds(c, 0, async () => paid, paidOnly),
+        ).resolves.toEqual(paid);
         await expect(
             requireFunds(
                 c,
@@ -598,11 +611,12 @@ describe("billing deduction", () => {
         );
 
         expect(results.filter((result) => result.ok)).toHaveLength(3);
-        const vars = {
-            auth: { apiKey: { id: apiKeyId } },
-            balance: { apiKeyBudgetEstimate: 3 },
-        } as Parameters<typeof reserveApiKeyBudget>[0];
-        await expect(reserveApiKeyBudget(vars, env)).rejects.toMatchObject({
+        const c = {
+            env,
+            var: { auth: { apiKey: { id: apiKeyId, pollenBalance: 10 } } },
+        } as unknown as Parameters<typeof reserveKeyBudget>[0];
+        const hold = { id: "hold", bucket: "tier" as const, amount: 3 };
+        await expect(reserveKeyBudget(c, hold, 3)).rejects.toMatchObject({
             errorCode: "KEY_BUDGET_EXHAUSTED",
             message: expect.stringContaining(
                 "Your other requests in progress on this key are using the rest of its budget.",

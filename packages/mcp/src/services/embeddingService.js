@@ -16,24 +16,7 @@ const contentPartSchema = z.union([
     }),
     z.object({
         type: z.literal("input_audio"),
-        input_audio: z.object({
-            data: z.string(),
-            format: z.enum([
-                "mp3",
-                "mpeg",
-                "wav",
-                "x-wav",
-                "aiff",
-                "aac",
-                "ogg",
-                "oga",
-                "flac",
-                "mp4",
-                "m4a",
-                "webm",
-                "opus",
-            ]),
-        }),
+        input_audio: z.object({ data: z.string(), format: z.string() }),
     }),
     z.object({
         type: z.literal("video_url"),

@@ -38,7 +38,10 @@ export const harnessKeyIds = (ctx: HarnessContext, harnessId: string) =>
 /**
  * Revoke keys polli minted for the harness (all of them by default). Best
  * effort: a key that fails to revoke stays recorded so a later `off` can
- * retry, and a failure never blocks disconnecting the harness.
+ * retry, and a failure never blocks disconnecting the harness. A 404 means
+ * the current account cannot see the key — already revoked or expired, or
+ * minted under a different account, where it may still be live — so it is
+ * reported, never counted as revoked.
  */
 export const revokeHarnessKeys = async (
     ctx: HarnessContext,
@@ -47,12 +50,20 @@ export const revokeHarnessKeys = async (
 ): Promise<number> => {
     if (ids.length === 0) return 0;
     const failed: string[] = [];
+    const absent: string[] = [];
     for (const id of ids) {
         try {
             await gen(`/account/keys/${id}`, { method: "DELETE" });
         } catch (error) {
-            // 404: already expired or revoked.
-            if ((error as { status?: number }).status !== 404) failed.push(id);
+            // 404: the key is not visible to the current account. The server
+            // scopes key lookups to the caller, so this covers "already
+            // revoked/expired" and "minted under a different account (and
+            // possibly still live there)" — only the first is safe to assume.
+            if ((error as { status?: number }).status === 404) {
+                absent.push(id);
+            } else {
+                failed.push(id);
+            }
         }
     }
     setHarnessKeyIds(
@@ -62,12 +73,17 @@ export const revokeHarnessKeys = async (
             (id) => !ids.includes(id) || failed.includes(id),
         ),
     );
+    if (absent.length > 0) {
+        printWarn(
+            `API key ${absent.join(", ")} was not found under the current account. It may already be revoked or expired — or it was minted under a different account and may still be live there; run \`polli keys revoke <id>\` from that account (or the dashboard) to be sure.`,
+        );
+    }
     if (failed.length > 0) {
         printWarn(
             `Could not revoke API key ${failed.join(", ")}; \`off\` retries, or run \`polli keys revoke <id>\`.`,
         );
     }
-    return ids.length - failed.length;
+    return ids.length - failed.length - absent.length;
 };
 
 /**

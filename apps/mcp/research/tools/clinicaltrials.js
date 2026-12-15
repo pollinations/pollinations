@@ -10,8 +10,11 @@ const FIELDS = [
     "Condition",
     "LeadSponsorName",
     "EnrollmentCount",
+    "EnrollmentType",
     "StartDate",
+    "StartDateType",
     "CompletionDate",
+    "CompletionDateType",
 ].join(",");
 
 function formatStudy(entry) {
@@ -28,8 +31,17 @@ function formatStudy(entry) {
         conditions: section.conditionsModule?.conditions ?? [],
         sponsor: section.sponsorCollaboratorsModule?.leadSponsor?.name ?? null,
         enrollment: design.enrollmentInfo?.count ?? null,
+        ...(design.enrollmentInfo?.type !== undefined && {
+            enrollmentType: design.enrollmentInfo.type,
+        }),
         startDate: status.startDateStruct?.date ?? null,
+        ...(status.startDateStruct?.type !== undefined && {
+            startDateType: status.startDateStruct.type,
+        }),
         completionDate: status.completionDateStruct?.date ?? null,
+        ...(status.completionDateStruct?.type !== undefined && {
+            completionDateType: status.completionDateStruct.type,
+        }),
         url: id.nctId ? `https://clinicaltrials.gov/study/${id.nctId}` : null,
     };
 }

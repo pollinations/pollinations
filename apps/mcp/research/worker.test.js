@@ -2137,3 +2137,42 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
 });
+
+test("ClinicalTrials keeps estimated enrollment and date status", async () => {
+    const { clinicalTrialsTools } = await import("./tools/clinicaltrials.js");
+    const run = clinicalTrialsTools[0][3];
+    const result = await run({ query: "example", limit: 1 }, async (url) => {
+        const fields = url.searchParams.get("fields").split(",");
+        for (const field of [
+            "EnrollmentType",
+            "StartDateType",
+            "CompletionDateType",
+        ]) {
+            assert.ok(fields.includes(field), field);
+        }
+        return {
+            studies: [
+                {
+                    protocolSection: {
+                        designModule: {
+                            enrollmentInfo: { count: 100, type: "ESTIMATED" },
+                        },
+                        statusModule: {
+                            startDateStruct: {
+                                date: "2025-01",
+                                type: "ACTUAL",
+                            },
+                            completionDateStruct: {
+                                date: "2027-01",
+                                type: "ESTIMATED",
+                            },
+                        },
+                    },
+                },
+            ],
+        };
+    });
+    assert.equal(result.studies[0].enrollmentType, "ESTIMATED");
+    assert.equal(result.studies[0].startDateType, "ACTUAL");
+    assert.equal(result.studies[0].completionDateType, "ESTIMATED");
+});

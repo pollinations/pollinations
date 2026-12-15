@@ -807,6 +807,20 @@ describe("Pollinations server-owned defaults", () => {
         },
     );
 
+    it.each([null, [], "text", 42])(
+        "rejects a non-object transcription body: %j",
+        async (payload) => {
+            fetchMock.mockResolvedValue(makeResponse(payload));
+
+            await expect(
+                newClient().transcribe(new ArrayBuffer(8)),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("omits an unset transcription model", async () => {
         const client = newClient();
         fetchMock.mockResolvedValue(makeResponse({ text: "hello" }));

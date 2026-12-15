@@ -2,6 +2,14 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.57] - 2026-12-15
+
+### Fixed
+
+- `transcribe()` rejects a JSON response body that is not an object with the
+  typed invalid-response error instead of returning it (#22588 by
+  @kreggscode).
+
 ## [5.1.0-alpha.56] - 2026-12-15
 
 ### Added

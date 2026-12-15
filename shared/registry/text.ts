@@ -961,6 +961,9 @@ const TEXT_BASE_SERVICES = {
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         hidden: true,
+        // Off: the Legacy Text API is switched off while Azure reviews this
+        // deployment's traffic. Remove to serve the Classic API again.
+        fallbackOnly: true,
         // polli@pollinations.ai, which owns the Classic API's key
         ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
         provider: "azure",
@@ -2568,14 +2571,13 @@ const TEXT_BASE_SERVICES = {
     "anthropic/claude-haiku-4.5": {
         supportedParameters: CHAT_PARAMETERS.bedrockClaudeSampling,
         aliases: ["claude-haiku-4.5", "claude-haiku", "claude-fast"],
-        provider: "aws",
+        provider: "anthropic",
         publisher: "Anthropic",
         category: "text",
         addedDate: new Date("2025-12-01").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Bedrock global.anthropic.claude-haiku-4-5 global standard rates.
             promptTextTokens: perMillion(1),
             promptCachedTokens: perMillion(0.1),
             promptCacheWriteTokens: perMillion(1.25),
@@ -2733,14 +2735,13 @@ const TEXT_BASE_SERVICES = {
     "anthropic/claude-opus-4.6": {
         supportedParameters: CHAT_PARAMETERS.bedrockClaudeSampling,
         aliases: ["claude-opus-4.5", "claude-opus-4.6"],
-        provider: "aws",
+        provider: "anthropic",
         publisher: "Anthropic",
         category: "text",
         addedDate: new Date("2025-11-10").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Bedrock global.anthropic.claude-opus-4-6 global standard rates.
             promptTextTokens: perMillion(5),
             promptCachedTokens: perMillion(0.5),
             promptCacheWriteTokens: perMillion(6.25),
@@ -2753,20 +2754,19 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         maxReferenceImages: 20, // Bedrock Converse image limit.
         tools: true,
-        contextLength: 1000000, // Bedrock global Claude Opus 4.6 context window.
+        contextLength: 1000000,
         isSpecialized: false,
     },
     "anthropic/claude-opus-4.7": {
         supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoSampling,
         aliases: ["claude-opus-4.7"],
-        provider: "aws",
+        provider: "anthropic",
         publisher: "Anthropic",
         category: "text",
         addedDate: new Date("2026-04-22").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Bedrock global.anthropic.claude-opus-4-7 global standard rates.
             promptTextTokens: perMillion(5),
             promptCachedTokens: perMillion(0.5),
             promptCacheWriteTokens: perMillion(6.25),
@@ -2779,7 +2779,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         maxReferenceImages: 20, // Bedrock Converse image limit.
         tools: true,
-        contextLength: 1000000, // Bedrock global Claude Opus 4.7 context window.
+        contextLength: 1000000,
         isSpecialized: false,
     },
     "anthropic/claude-opus-5": {

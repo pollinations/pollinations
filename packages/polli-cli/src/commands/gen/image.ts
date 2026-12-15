@@ -110,12 +110,12 @@ export function createImageCommand() {
                 if (opts.output === undefined) {
                     try {
                         if (
-                            statSync(output, { throwIfNoEntry: false })?.isDirectory()
+                            statSync(output, {
+                                throwIfNoEntry: false,
+                            })?.isDirectory()
                         ) {
                             let index = 1;
-                            while (
-                                existsSync(`image-${index}.${extension}`)
-                            ) {
+                            while (existsSync(`image-${index}.${extension}`)) {
                                 index += 1;
                             }
                             output = `image-${index}.${extension}`;

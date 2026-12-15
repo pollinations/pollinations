@@ -23,6 +23,8 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
 
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
+
 For agent-assisted login, use `polli --json auth login --no-browser`. Read stderr while the command runs and show the user the verification URL and user code so they can review access. On approval, stdout contains one JSON result: `{"authenticated":true}`. Tokens are stored locally and never included in that result.
 
 ## Quick reference
@@ -53,7 +55,6 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Discover voices | `polli models --type audio --voices` (one line per model) |
 | Filter models by type | `polli models --type image` (text, decision, image, audio, video, 3d, embedding, realtime) |
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
-| List the published Agent Skills | `polli skills` (add a name, e.g. `polli skills polli`, to print that skill's markdown) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |
 | List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |

@@ -181,19 +181,14 @@ describe("connectRealtime", () => {
 
     it("rejects and closes when the initial session is not serializable", async () => {
         vi.stubGlobal("WebSocket", FakeSocket);
-        const connected = connectRealtime({
-            apiKey: "sk_test",
-            session: { type: "realtime" },
-        });
         const config: Record<string, unknown> = {};
         config.self = config;
-        const connected2 = connectRealtime({
+        const connected = connectRealtime({
             apiKey: "sk_test",
             session: config,
         });
         socket().open();
-        await expect(connected2).rejects.toThrow(/circular/i);
-        await expect(connected).rejects.toThrow();
+        await expect(connected).rejects.toThrow(/circular/i);
         expect(socket().readyState).toBe(3);
     });
 

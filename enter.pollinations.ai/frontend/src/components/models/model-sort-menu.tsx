@@ -23,6 +23,7 @@ export function ModelSortMenu({
 }) {
     return (
         <SortMenu
+            compact
             label="Sort models"
             labels={MODEL_SORT_LABELS}
             value={sort}

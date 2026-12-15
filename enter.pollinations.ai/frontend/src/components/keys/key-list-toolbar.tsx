@@ -22,6 +22,7 @@ export const KeyListToolbar: FC<{
             onChange={onQueryChange}
         />
         <SortMenu
+            compact
             label="Sort keys"
             labels={KEY_SORT_LABELS}
             value={sort}

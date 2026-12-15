@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import { cn } from "../lib/cn.ts";
 import { Button } from "../primitives/Button.tsx";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../primitives/Dropdown.tsx";
@@ -22,7 +23,7 @@ function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     );
     if (items.length === 0) return;
 
-    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    const currentIndex = items.indexOf(event.target as HTMLElement);
     const nextIndex =
         event.key === "Home"
             ? 0
@@ -41,6 +42,8 @@ export type SortMenuProps<T extends string> = {
     labels: Partial<Record<T, string>>;
     value: NoInfer<T>;
     onChange: (sort: T) => void;
+    /** Reserve a fixed width for icon-only triggers. */
+    compact?: boolean;
     children: ReactNode;
 };
 
@@ -49,6 +52,7 @@ export function SortMenu<T extends string>({
     labels,
     value,
     onChange,
+    compact,
     children,
 }: SortMenuProps<T>) {
     const selectedLabel = labels[value] ?? value.replaceAll("-", " ");
@@ -63,11 +67,19 @@ export function SortMenu<T extends string>({
                     intent="neutral"
                     aria-label={`${label} by ${selectedLabel}`}
                     title={`Sort: ${selectedLabel}`}
-                    className="polli:min-w-20 polli:min-h-10 polli:shrink-0 polli:gap-2 polli:px-3"
+                    className={cn(
+                        "polli:min-h-10 polli:shrink-0",
+                        compact
+                            ? "polli:w-20 polli:gap-1 polli:px-2"
+                            : "polli:gap-2 polli:px-3",
+                    )}
                 >
                     <span
                         aria-hidden="true"
-                        className="polli:inline-flex polli:items-center polli:justify-center polli:gap-1"
+                        className={cn(
+                            "polli:inline-flex polli:items-center polli:justify-center polli:gap-1",
+                            compact && "polli:w-11",
+                        )}
                     >
                         {children}
                     </span>

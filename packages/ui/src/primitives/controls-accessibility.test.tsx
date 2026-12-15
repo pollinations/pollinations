@@ -137,6 +137,45 @@ describe("shared control accessibility", () => {
         expect(html).toContain('aria-label="Sort vendors by Date added"');
     });
 
+    it("moves focus through sort options without intercepting selection or dismissal", () => {
+        const onChange = vi.fn();
+        const dropdown = SortMenu({
+            label: "Sort keys",
+            labels: { name: "Name", added: "Date added", budget: "Budget" },
+            value: "added",
+            onChange,
+            children: "Sort",
+        });
+        const close = vi.fn();
+        const menu = dropdown.props.children(close);
+        const focus = vi.fn();
+        const items = [0, 1, 2].map((index) => ({ focus: () => focus(index) }));
+        for (const [key, from, to] of [
+            ["ArrowDown", 0, 1],
+            ["ArrowDown", 2, 0],
+            ["ArrowUp", 0, 2],
+            ["Home", 1, 0],
+            ["End", 1, 2],
+            ["Enter", 1, null],
+            ["Escape", 1, null],
+        ] as const) {
+            const preventDefault = vi.fn();
+            menu.props.onKeyDown({
+                key,
+                target: items[from],
+                currentTarget: { querySelectorAll: () => items },
+                preventDefault,
+            });
+            expect(preventDefault).toHaveBeenCalledTimes(to === null ? 0 : 1);
+            expect(focus.mock.calls).toEqual(to === null ? [] : [[to]]);
+            focus.mockClear();
+        }
+        expect(onChange).not.toHaveBeenCalled();
+        menu.props.children[2].props.onClick();
+        expect(onChange).toHaveBeenCalledWith("budget");
+        expect(close).toHaveBeenCalledOnce();
+    });
+
     it("names dropdown dialogs from their own triggers", () => {
         const markup = renderToStaticMarkup(
             <div>

@@ -91,6 +91,15 @@ test("listMcpServers returns the hosted catalog unchanged", async (t) => {
     assert.deepEqual(JSON.parse(result.content[0].text), catalog);
 });
 
+test("listModels forwards the documented free-model filter", async (t) => {
+    const { z } = await import("zod");
+    const shape = discoveryTools.find(([name]) => name === "listModels")[2];
+    const schema = z.object(shape);
+    const { calls } = await call(t, schema.parse({ free: true, limit: 5 }));
+    assert.equal(calls[0].url.searchParams.get("free"), "true");
+    assert.equal(calls[0].url.searchParams.get("limit"), "5");
+});
+
 test("listModels discovers realtime and decision categories via the catalog", async (t) => {
     const { z } = await import("zod");
     const shape = discoveryTools.find(([name]) => name === "listModels")[2];

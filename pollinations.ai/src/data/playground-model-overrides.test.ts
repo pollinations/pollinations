@@ -7,10 +7,7 @@ import {
 import { decisionForm } from "../ui/play/decision";
 import type { ImageFormats } from "../ui/play/image-output";
 import { previewImageFormats } from "../ui/play/image-output";
-import {
-    type AudioCatalogMetadata,
-    playgroundModelOverride,
-} from "./playground-model-overrides";
+import { playgroundModelOverride } from "./playground-model-overrides";
 import inventory from "./playground-model-overrides.json";
 
 it("keeps model overrides aligned with public registry entries", () => {
@@ -23,8 +20,9 @@ it("keeps model overrides aligned with public registry entries", () => {
     );
     for (const id of Object.keys(inventory)) {
         const model = models.get(id) as
-            | (ReturnType<typeof getAudioModelsInfo>[number] &
-                  AudioCatalogMetadata & { output_formats?: ImageFormats })
+            | (ReturnType<typeof getAudioModelsInfo>[number] & {
+                  output_formats?: ImageFormats;
+              })
             | undefined;
         const override = playgroundModelOverride(id);
         expect(model, id).toBeDefined();
@@ -36,6 +34,7 @@ it("keeps model overrides aligned with public registry entries", () => {
             expect(override, id).not.toHaveProperty("exclusiveReferences");
         }
         for (const key of [
+            "audioCatalog",
             "ratioPreset",
             "requiresImage",
             "durationFromInput",
@@ -51,24 +50,6 @@ it("keeps model overrides aligned with public registry entries", () => {
             expect(decisionForm(id, {}).types, id).toEqual(
                 override.decisionQuestionTypes,
             );
-        }
-
-        if (override.audioCatalog?.max_reference_audios) {
-            expect(model.input_modalities, id).toContain("audio");
-        }
-        if (override.audioCatalog?.transcription_options) {
-            expect(model.supported_endpoints, id).toContain(
-                "/v1/audio/transcriptions",
-            );
-        }
-        for (const key of [
-            "max_reference_audios",
-            "audio_input_constraints",
-            "transcription_options",
-        ] as const) {
-            const preview = override.audioCatalog?.[key];
-            if (preview !== undefined)
-                expect(model[key], `${id} ${key}`).toBeUndefined();
         }
 
         if (override.imageFormats) {

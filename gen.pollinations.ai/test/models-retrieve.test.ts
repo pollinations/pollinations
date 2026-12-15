@@ -1042,7 +1042,16 @@ test("lists and retrieves the same audio input contracts", async () => {
         audio_input_constraints: model?.audio_input_constraints,
         transcription_options: model?.transcription_options,
     });
-    const expected = [
+    const musicFields = {
+        ...audioFields(),
+        max_reference_audios: 1,
+        audio_input_constraints: { min_seconds: 10, max_seconds: 600 },
+    };
+    const audioModels = [
+        ["elevenlabs/music-v2", musicFields],
+        ["elevenlabs/music-v2.5", musicFields],
+        // The Voice Changer API accepted a clip over the documented five minutes.
+        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
         // Rejects language and prompt.
         [
             "microsoft/mai-transcribe-2",
@@ -1057,6 +1066,9 @@ test("lists and retrieves the same audio input contracts", async () => {
             { ...audioFields(), transcription_options: ["language"] },
         ],
         ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+    ] as const;
+    const expected = [
+        ...audioModels,
         [
             "bytedance/seedance-2.0",
             {
@@ -1080,17 +1092,16 @@ test("lists and retrieves the same audio input contracts", async () => {
                 },
             },
         ],
-        // Unverified limits stay unspecified.
-        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
     ] as const;
-    for (const path of ["/models", "/v1/models"]) {
+    for (const path of ["/models", "/v1/models", "/audio/models"]) {
         const response = await fetchWorker(path);
         expect(response.status).toBe(200);
         const body = (await response.json()) as
             | ModelInfo[]
             | { data: (ModelInfo & { id: string })[] };
         const entries = Array.isArray(body) ? body : body.data;
-        for (const [id, fields] of expected) {
+        const listed = path === "/audio/models" ? audioModels : expected;
+        for (const [id, fields] of listed) {
             const entry = entries.find(
                 (m) => ("id" in m ? m.id : m.name) === id,
             );

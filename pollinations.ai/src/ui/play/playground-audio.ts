@@ -1,20 +1,18 @@
 import type {
     AudioBinaryResponse,
+    ModelInfo,
     Pollinations,
     StemSeparationOptions,
 } from "@pollinations/sdk";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
-import {
-    type AudioCatalogMetadata,
-    playgroundModelOverride,
-} from "../../data/playground-model-overrides";
+import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { audioEndpoint, audioRoute, audioTaskIds } from "./audio-endpoint";
 
 type AudioModel = {
     id: string;
     inputModalities: string[];
     supportedEndpoints: string[];
-    transcriptionOptions?: AudioCatalogMetadata["transcription_options"];
+    transcriptionOptions?: Readonly<ModelInfo["transcription_options"]>;
 };
 
 export function audioTaskForModel(
@@ -201,9 +199,7 @@ export async function generatePlaygroundAudio(
     return { type: "audio", ...result };
 }
 
-type AudioConstraints = NonNullable<
-    AudioCatalogMetadata["audio_input_constraints"]
->;
+type AudioConstraints = NonNullable<ModelInfo["audio_input_constraints"]>;
 
 export function audioConstraintError(
     rules: AudioConstraints | undefined,

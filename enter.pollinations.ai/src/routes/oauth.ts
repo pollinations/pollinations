@@ -102,8 +102,8 @@ export const oauthRoutes = new Hono<Env>()
             // Re-validate the client/redirect binding server-side; the same
             // check runs at sk_ minting, but the code is the artifact that
             // leaves our origin, so it must never bind an unregistered
-            // redirect (RFC 6749 §3.1.2). verifyApiKey returns the key row
-            // with metadata already parsed. A metadata-document client has
+            // redirect (RFC 6749 §3.1.2). findClientKey also refuses a
+            // banned owner's App Key. A metadata-document client has
             // no pk_ to check at minting, so this is its only binding check;
             // its allowlist is the document's redirect_uris. A keyless
             // client registers nothing: as in the fragment flow, the user

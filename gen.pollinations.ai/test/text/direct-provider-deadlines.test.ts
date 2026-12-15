@@ -78,7 +78,9 @@ describe("direct provider text leg deadlines", () => {
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
                 seenInits.push(init);
-                if (String(input).includes("oauth2.googleapis.com")) {
+                if (
+                    new URL(String(input)).hostname === "oauth2.googleapis.com"
+                ) {
                     // expires_in 0 leaves the module cache immediately stale, so a
                     // later test's getAccessToken() performs its own exchange.
                     return Response.json({

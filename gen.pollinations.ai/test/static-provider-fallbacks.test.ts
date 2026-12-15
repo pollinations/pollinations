@@ -366,7 +366,8 @@ function expectInheritedRoute(
         inputModalities: parent.inputModalities,
         outputModalities: parent.outputModalities,
     });
-    expect(route.paidOnly).toBe(parent.paidOnly);
+    // A route may require paid credit under a Quest model, never the reverse.
+    if (parent.paidOnly) expect(route.paidOnly).toBe(true);
     expect(route.fallbacks).toBeUndefined();
     for (const usageType of Object.keys(route.cost ?? {})) {
         expect(
@@ -871,7 +872,8 @@ describe("static provider fallbacks", () => {
         ).toBe("long_context");
         expect(fallback.priceMultiplier).toBe(1);
         expect(primary.paidOnly).toBe(false);
-        expect(fallback.paidOnly).toBe(false);
+        // AWS bills cash, so only callers with paid credit reach it.
+        expect(fallback.paidOnly).toBe(true);
         const billing = calculateUsageBilling({
             model: "openai/gpt-6-astra",
             usage: { promptTextTokens: 11, completionTextTokens: 5 },
@@ -892,13 +894,13 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
-        ["openai/gpt-6.2-astra", false],
+        ["openai/gpt-6.2-astra", true],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
-        "keeps the same credit eligibility when %s falls back to AWS",
-        (model, paidOnly) => {
-            expect(TEXT_SERVICES[model].paidOnly).toBe(paidOnly);
-            expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(paidOnly);
+        "keeps %s open to Quest credit while its AWS route needs paid credit: %s",
+        (model, awsPaidOnly) => {
+            expect(TEXT_SERVICES[model].paidOnly).toBe(false);
+            expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(awsPaidOnly);
         },
     );
 
@@ -1263,7 +1265,7 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: false,
+            paidOnly: true,
             hidden: true,
             fallbackOnly: true,
             aliases: [],

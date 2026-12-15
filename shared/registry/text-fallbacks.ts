@@ -172,10 +172,14 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6-luna-decisions": {
-        "openai/gpt-6-luna-decisions:openai": { provider: "openai" },
+        "openai/gpt-6-luna-decisions:openai": {
+            provider: "openai",
+            paidOnly: true,
+        },
         // Same OpenAI backend; covers direct-route failures, not OpenAI outages.
         "openai/gpt-6-luna-decisions:openrouter": {
             provider: "openrouter",
+            paidOnly: true,
             cost: {
                 promptTextTokens: perMillion(0.1) * 1.055,
                 completionTextTokens: perMillion(0),
@@ -444,9 +448,14 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-6-astra": {
         "openai/gpt-6-astra:aws": {
             provider: "aws",
+            paidOnly: true,
             priceMultiplier: 1,
         },
-        "openai/gpt-6-astra:openai": { provider: "openai", priceMultiplier: 1 },
+        "openai/gpt-6-astra:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            paidOnly: true,
+        },
     },
     "openai/gpt-6-sol": {
         "openai/gpt-6-sol:aws": { provider: "aws", priceMultiplier: 1 },
@@ -476,9 +485,13 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-6.1-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6.2-astra": {
-        "openai/gpt-6.2-astra:aws": { provider: "aws" },
+        "openai/gpt-6.2-astra:aws": {
+            provider: "aws",
+            paidOnly: true,
+        },
         "openai/gpt-6.2-astra:openai": {
             provider: "openai",
+            paidOnly: true,
             priceMultiplier: 1,
         },
     },

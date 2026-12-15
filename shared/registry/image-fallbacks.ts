@@ -163,6 +163,7 @@ export const IMAGE_FALLBACKS = {
     "openai/gpt-image-1-mini": {
         "openai/gpt-image-1-mini:openai": {
             provider: "openai",
+            paidOnly: true,
             addedDate: new Date("2026-09-03").getTime(),
             // OpenAI shutdown_date.
             // Provider retires this route on 2026-12-01.
@@ -171,6 +172,7 @@ export const IMAGE_FALLBACKS = {
     "openai/gpt-image-1.5": {
         "openai/gpt-image-1.5:openai": {
             provider: "openai",
+            paidOnly: true,
             addedDate: new Date("2026-09-03").getTime(),
             // OpenAI shutdown_date.
             // Provider retires this route on 2026-12-01.
@@ -179,18 +181,21 @@ export const IMAGE_FALLBACKS = {
     "openai/gpt-image-2": {
         "openai/gpt-image-2:openai": {
             provider: "openai",
+            paidOnly: true,
             addedDate: new Date("2026-09-03").getTime(),
         },
     },
     "openai/gpt-image-2.5-flare": {
         "openai/gpt-image-2.5-flare:openai": {
             provider: "openai",
+            paidOnly: true,
             addedDate: new Date("2026-09-14").getTime(),
         },
     },
     "openai/gpt-image-2.5-sunburst": {
         "openai/gpt-image-2.5-sunburst:openai": {
             provider: "openai",
+            paidOnly: true,
             addedDate: new Date("2026-09-14").getTime(),
         },
     },
@@ -230,6 +235,7 @@ export const IMAGE_FALLBACKS = {
     "black-forest-labs/flux.2-pro": {
         "black-forest-labs/flux.2-pro:replicate": {
             provider: "replicate",
+            paidOnly: true,
             addedDate: new Date("2026-09-01").getTime(),
             billing: {
                 adjustments: [

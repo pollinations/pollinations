@@ -4270,6 +4270,30 @@ test("gpt-image-2 tries its fallback when the reference image host is over capac
     });
 });
 
+test("gpt-image-2 skips its paid-only OpenAI fallback without paid credit", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gptImage");
+    mocks.gptImage.state.azureStatus = 429;
+    const { key, userId } = await createTestApiKey({
+        allowedModels: ["openai/gpt-image-2"],
+        user: { tierBalance: 100, packBalance: 0 },
+    });
+    const { response, wait } = await fetchWorker(
+        "/image/quest%20only%20fallback?model=gpt-image-2&quality=low&seed=9352",
+        { headers: { authorization: `Bearer ${key}` } },
+    );
+    // The caller gets Azure's own error, not a payment refusal.
+    expect(response.status).toBe(remapUpstreamStatus(429));
+    await response.arrayBuffer();
+    await wait();
+    expect(mocks.gptImage.state.openAIRequests).toHaveLength(0);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        tierBalance: 100,
+        packBalance: 0,
+    });
+});
+
 test("gpt-image-2 does not retry a dead reference image link on OpenAI", async ({
     mocks,
 }) => {

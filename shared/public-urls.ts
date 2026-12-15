@@ -1,4 +1,6 @@
 // Keep isolated staging separate from the legacy staging profiles below.
+// Public OAuth app identifier registered only for https://pollinations.dev/play.
+export const STAGING_PLAY_CLIENT_ID = "pk_vGY90KLHGjXsVq7z";
 export const STAGING_WORKERS = {
     enter: "https://enter.pollinations.dev",
     gen: "https://gen.pollinations.dev",

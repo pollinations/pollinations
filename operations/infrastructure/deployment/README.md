@@ -18,6 +18,10 @@ Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
 `STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
 Cloudflare account. An email or GitHub ID match grants access. Empty lists
 deny all accounts. Signed-in invitees can open any staging image by ID.
+Play uses a staging App Key with only `https://pollinations.dev/play` as its
+redirect. The public client ID lives in `shared/public-urls.ts`.
+The private `composio-staging` Worker uses its own `pollinations_staging`
+project. Keep its credential separate from the shared integration.
 Use only Stripe sandbox settings and a sandbox webhook for
 `https://enter.pollinations.dev/api/webhooks/stripe`.
 

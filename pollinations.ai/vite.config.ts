@@ -66,7 +66,7 @@ export default defineConfig({
         react(),
         tailwindcss(),
         !process.env.VITEST &&
-            (process.env.ISOLATED_STAGING
+            (process.env.VITE_ISOLATED_STAGING === "1"
                 ? {
                       name: "isolated-staging",
                       renderChunk: previewLinks,

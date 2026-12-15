@@ -511,11 +511,7 @@ const DocGuides: FC = () => (
 const DashboardFooter: FC = () => (
     <div className="flex items-center gap-3 pl-1">
         <a
-            href={
-                config.isolatedStaging
-                    ? "https://pollinations.dev"
-                    : "https://pollinations.ai"
-            }
+            href={config.websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex shrink-0 text-theme-text-strong"

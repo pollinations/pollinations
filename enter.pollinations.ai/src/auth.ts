@@ -46,7 +46,6 @@ import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
 import { removeUserSites } from "./services/sites.ts";
-import { STAGING_GATE } from "./staging-client.ts";
 import {
     captureProductEvent,
     referringSource,
@@ -67,22 +66,6 @@ const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
 
 function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
     return session?.googleVerified === true && !session.impersonatedBy;
-}
-
-function oauthRole(
-    user: {
-        id: string;
-        role?: string | null;
-        banned?: boolean | null;
-    },
-    clientId: unknown,
-) {
-    if (user.banned) return "user";
-    const roles = user.role?.split(",").map((role) => role.trim());
-    if (roles?.includes("admin")) return "admin";
-    if (clientId === STAGING_GATE.clientId && roles?.includes("team"))
-        return "team";
-    return "user";
 }
 
 export function createAuth(
@@ -206,8 +189,10 @@ export function createAuth(
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
         customUserInfoClaims: async ({ user, jwt }) => {
-            const role = oauthRole(user, jwt.client_id);
-            if (role === "user" || typeof jwt.sid !== "string")
+            const admin =
+                typeof user.role === "string" &&
+                user.role.split(",").some((role) => role.trim() === "admin");
+            if (user.banned || !admin || typeof jwt.sid !== "string")
                 return { role: "user" };
             // Also covers access tokens issued before the Google requirement.
             // Check the session that issued this token, never the user's other logins.
@@ -224,13 +209,24 @@ export function createAuth(
                     ),
                 )
                 .get();
-            return { role: isVerifiedGoogleSession(session) ? role : "user" };
+            return {
+                role: isVerifiedGoogleSession(session) ? "admin" : "user",
+            };
         },
     });
 
     const openAPIPlugin = openAPI({
         disableDefaultReference: true,
     });
+
+    function recordGithubProfile(
+        profile: { id: string | number; login: string },
+        email?: string | null,
+    ) {
+        const id = Number(profile.id);
+        assertStagingSignIn({ githubId: id, email }, isolatedStaging);
+        githubProfile = { id, username: profile.login };
+    }
 
     const githubOptions = {
         clientId: env.GITHUB_CLIENT_ID,
@@ -588,29 +584,15 @@ export function createAuth(
                           const info =
                               await github(githubOptions).getUserInfo(tokens);
                           if (!info) return null;
-                          const id = Number(info.data.id);
-                          assertStagingSignIn(
-                              {
-                                  githubId: id,
-                                  email: info.user.emailVerified
-                                      ? info.user.email
-                                      : null,
-                              },
-                              true,
+                          recordGithubProfile(
+                              info.data,
+                              info.user.emailVerified ? info.user.email : null,
                           );
-                          githubProfile = { id, username: info.data.login };
                           return info;
                       }
                     : undefined,
                 mapProfileToUser: (profile) => {
-                    assertStagingSignIn({
-                        githubId: Number(profile.id),
-                        email: profile.email,
-                    });
-                    githubProfile = {
-                        id: Number(profile.id),
-                        username: profile.login,
-                    };
+                    recordGithubProfile(profile, profile.email);
                     return {};
                 },
             },

@@ -23,34 +23,25 @@ const routes = {
 const website = "https://pollinations.dev";
 const play = `${website}/play`;
 
-// The SDK supports first-party Play without a registered App Key. Keep
-// its exact PKCE request intact through the Google or GitHub round trip.
-function playRequest(url) {
+// Enter validates the registered redirect, key ownership and PKCE. Limit
+// the public consent page to Play, including the router's normalized aliases.
+function playRequest(url, clientId) {
     const p = url.searchParams;
+    // The SDK sends seven fields. TanStack mirrors the app and redirect on reload.
+    const expected =
+        7 + Number(p.has("app_key")) + Number(p.has("redirect_url"));
     return (
         url.pathname === "/authorize" &&
+        p.size === expected &&
+        p.get("client_id") === clientId &&
         p.get("redirect_uri") === play &&
+        (!p.has("app_key") || p.get("app_key") === clientId) &&
+        (!p.has("redirect_url") || p.get("redirect_url") === play) &&
         p.get("response_type") === "code" &&
+        !!p.get("state") &&
         p.get("code_challenge_method") === "S256" &&
         /^[\w-]{43}$/.test(p.get("code_challenge") ?? "") &&
-        !p.get("client_id") &&
-        // TanStack reserializes the scope array and mirrors redirect_uri
-        // into redirect_url on sign-in. Both URLs must still target Play.
-        (!p.has("redirect_url") || p.get("redirect_url") === play) &&
-        ["profile usage", '["profile","usage"]'].includes(p.get("scope")) &&
-        [...p.keys()].every(
-            (k) =>
-                [
-                    "client_id",
-                    "redirect_uri",
-                    "redirect_url",
-                    "response_type",
-                    "scope",
-                    "state",
-                    "code_challenge",
-                    "code_challenge_method",
-                ].includes(k) && p.getAll(k).length === 1,
-        )
+        ["profile usage", '["profile","usage"]'].includes(p.get("scope"))
     );
 }
 
@@ -64,10 +55,9 @@ function sandbox(env) {
     );
 }
 
-async function dashboard(request, env, ctx) {
-    const url = new URL(request.url);
+async function dashboard(request, url, env, ctx) {
     if (url.origin !== env.BETTER_AUTH_URL) return;
-    const { pathname, search } = url;
+    const { pathname, search, searchParams } = url;
     if (request.method === "GET" && pathname === "/sign-in") {
         const next = url.searchParams.get("next");
         const target = dashboardPaths.includes(next) ? next : "/account";
@@ -120,9 +110,18 @@ async function dashboard(request, env, ctx) {
 
     const origin = request.headers.get("Origin");
     const sameOrigin = origin === url.origin;
+    const route = `${request.method} ${pathname}`;
     const post = request.method === "POST";
     const read = request.method === "GET";
     const denied = () => new Response(null, { status: 403, headers });
+    if (
+        read &&
+        pathname === "/api/app-lookup" &&
+        searchParams.size === 2 &&
+        searchParams.get("client_id") === env.PLAY_CLIENT_ID &&
+        searchParams.get("redirect_uri") === play
+    )
+        return worker.fetch(request, env, ctx);
     if (post && pathname === "/api/oauth/token") {
         if (
             origin !== website ||
@@ -132,15 +131,15 @@ async function dashboard(request, env, ctx) {
                 ?.startsWith("application/x-www-form-urlencoded")
         )
             return denied();
-        const body = new URLSearchParams(await request.text());
+        const body = new URLSearchParams(await request.clone().text());
         if (
             body.get("grant_type") !== "authorization_code" ||
+            body.get("client_id") !== env.PLAY_CLIENT_ID ||
             body.get("redirect_uri") !== play ||
-            body.get("client_id")
+            new Set(body.keys()).size !== body.size
         )
             return denied();
-        if (new Set(body.keys()).size !== body.size) return denied();
-        return worker.fetch(new Request(request, { body }), env, ctx);
+        return worker.fetch(request, env, ctx);
     }
     if (post && pathname === "/api/oauth/code") {
         if (!sameOrigin) return denied();
@@ -148,46 +147,42 @@ async function dashboard(request, env, ctx) {
             .clone()
             .json()
             .catch(() => null);
-        if (body?.redirectUri !== play || body.clientId !== undefined)
+        if (body?.clientId !== env.PLAY_CLIENT_ID || body?.redirectUri !== play)
             return denied();
         return worker.fetch(request, env, ctx);
     }
-    if (pathname === "/api/webhooks/stripe" && post && sandbox(env))
+    if (pathname.startsWith("/api/stripe/") && sandbox(env)) {
+        // Never expose the internal automatic top-up trigger.
+        if (read) return worker.fetch(request, env, ctx);
+        if (!sameOrigin || !request.headers.has("Cookie")) return denied();
+        if (
+            route === "POST /api/stripe/billing/portal" ||
+            route === "PATCH /api/stripe/auto-top-up" ||
+            /^POST \/api\/stripe\/checkout\/[\w-]+\/session$/.test(route)
+        )
+            return worker.fetch(request, env, ctx);
+        return denied();
+    }
+    if (route === "POST /api/webhooks/stripe" && sandbox(env))
         return worker.fetch(request, env, ctx);
     if (
-        pathname.startsWith("/api/stripe/") &&
-        sandbox(env) &&
-        ((read &&
-            /^\/api\/stripe\/(products|billing|checkout\/(sessions\/[\w-]+|[\w-]+))$/.test(
-                pathname,
-            )) ||
-            (sameOrigin &&
-                request.headers.has("Cookie") &&
-                ((post &&
-                    /^\/api\/stripe\/(billing\/portal|checkout\/[\w-]+\/session)$/.test(
-                        pathname,
-                    )) ||
-                    (request.method === "PATCH" &&
-                        pathname === "/api/stripe/auto-top-up"))))
-    )
-        return worker.fetch(request, env, ctx);
-    if (
-        read &&
-        ["/api/quests/catalog", "/api/quests/standings"].includes(pathname)
+        route === "GET /api/quests/catalog" ||
+        route === "GET /api/quests/standings"
     )
         return worker.fetch(request, env, ctx);
     if (
         sameOrigin &&
         !search &&
-        ((post &&
-            /^\/api\/account\/media\/[a-f0-9]{64}\/(remove|extend)$/.test(
-                pathname,
-            )) ||
+        (/^POST \/api\/account\/media\/[a-f0-9]{64}\/(remove|extend)$/.test(
+            route,
+        ) ||
             (request.method === "DELETE" && image))
     )
         return worker.fetch(request, env, ctx);
-    const page = enterPages.includes(pathname) || playRequest(url);
-    if (request.method === "GET") {
+    const page =
+        read &&
+        (enterPages.includes(pathname) || playRequest(url, env.PLAY_CLIENT_ID));
+    if (read) {
         if (
             pathname.startsWith("/assets/") ||
             /^\/(?:payment-icons|brand-logos)\/[\w.-]+\.svg$/.test(pathname) ||
@@ -217,7 +212,7 @@ async function dashboard(request, env, ctx) {
         if (!page && !browserApi) return;
     } else {
         if (
-            request.method !== "POST" ||
+            !post ||
             search ||
             ![
                 "/api/session-token",
@@ -226,8 +221,7 @@ async function dashboard(request, env, ctx) {
             ].includes(pathname)
         )
             return;
-        if (request.headers.get("Origin") !== url.origin)
-            return new Response(null, { status: 403, headers });
+        if (!sameOrigin) return denied();
     }
 
     if (page) {
@@ -247,7 +241,7 @@ async function dashboard(request, env, ctx) {
     // Rebuild Better Auth's input. No arbitrary callbacks, linking or providers.
     const input = await request.json().catch(() => null);
     if (input?.provider !== "google" && input?.provider !== "github")
-        return new Response(null, { status: 403, headers });
+        return denied();
     // Only return to a known dashboard page on this Enter origin.
     const target = URL.parse(input.callbackURL);
     const next =
@@ -256,7 +250,7 @@ async function dashboard(request, env, ctx) {
             : target?.pathname;
     const callbackURL =
         target?.origin === url.origin &&
-        (playRequest(target) ||
+        (playRequest(target, env.PLAY_CLIENT_ID) ||
             ["/edit-key", "/top-up"].includes(target.pathname))
             ? target.href
             : url.origin +
@@ -272,53 +266,23 @@ async function dashboard(request, env, ctx) {
 
 // Gen forwards these calls through the ENTER binding, adding /api to the path.
 // Both layers keep their usual authentication, permissions and rate limits.
-function accountRoute(request, env, pathname) {
-    const path =
-        env.PREVIEW_SERVICE === "gen"
-            ? pathname
-            : pathname.replace(/^\/api\//, "/");
-    const origin = request.headers.get("Origin");
-
-    const method =
-        request.method === "OPTIONS"
-            ? request.headers.get("Access-Control-Request-Method")
-            : request.method;
+function accountRoute(path, method, origin, enter) {
     if (origin === website)
         return (
             method === "GET" &&
-            [
-                "/account/profile",
-                "/account/balance",
-                "/account/key",
-                "/account/key/usage",
-            ].includes(path)
+            /^\/account\/(profile|balance|key(?:\/usage)?)$/.test(path)
         );
-    if (origin && origin !== env.BETTER_AUTH_URL) return false;
+    if (origin && origin !== enter) return false;
+    // Leave read-only account operations to Enter. Media requires a browser
+    // session and is handled separately above. Writes stay opt-in.
     if (method === "GET")
-        return [
-            "/account/earnings",
-            "/account/usage",
-            "/account/usage/daily",
-            "/account/earnings/transactions",
-            "/account/quests",
-            "/account/quests/rewards",
-            "/account/my-models",
-            "/account/agents",
-            "/account/integrations",
-            "/account/integrations/toolkits",
-            "/account/profile",
-            "/account/balance",
-            "/account/apps",
-            "/account/keys",
-            "/account/key",
-        ].includes(path);
+        return /^\/account\/(?!media(?:\/|$))[\w-]+(?:\/[\w-]+)*$/.test(path);
     if (method === "POST")
         return (
             path === "/account/integrations" ||
             path === "/account/quests/check" ||
             /^\/account\/quests\/rewards\/[\w-]+\/claim$/.test(path) ||
-            path === "/account/keys" ||
-            /^\/account\/keys\/[\w-]+\/rotate$/.test(path)
+            /^\/account\/keys(?:\/[\w-]+\/rotate)?$/.test(path)
         );
     if (method === "DELETE" && /^\/account\/integrations\/[\w-]+$/.test(path))
         return true;
@@ -343,47 +307,29 @@ export default {
         const bearer = /^Bearer sk_\S+$/.test(authorization);
         const browser = origin === website || origin === env.BETTER_AUTH_URL;
         const noCookie = !request.headers.has("Cookie");
-        if (
-            gen &&
-            browser &&
-            noCookie &&
-            method === "GET" &&
-            !search &&
-            pathname === "/models" &&
-            (preflight || bearer || authorization.startsWith("Bearer sess_"))
-        )
-            return worker.fetch(request, env, ctx);
-        if (
-            gen &&
-            noCookie &&
-            origin === env.BETTER_AUTH_URL &&
-            (preflight || authorization.startsWith("Bearer sess_")) &&
-            method === "GET" &&
-            ["/alpha/e2b/v2/sandboxes", "/alpha/e2b/pricing"].includes(pathname)
-        )
-            return worker.fetch(request, env, ctx);
+        if (gen && noCookie && browser && method === "GET" && !search) {
+            const session =
+                preflight || authorization.startsWith("Bearer sess_");
+            if (pathname === "/models" && (session || bearer))
+                return worker.fetch(request, env, ctx);
+            if (
+                origin === env.BETTER_AUTH_URL &&
+                session &&
+                ["/alpha/e2b/v2/sandboxes", "/alpha/e2b/pricing"].includes(
+                    pathname,
+                )
+            )
+                return worker.fetch(request, env, ctx);
+        }
 
         // Play sends an Authorization header, including for image GETs.
         // Never allow a URL key or skip Enter on a generation cache hit.
+        // Gen validates scalar image options. Reference media stays disabled.
         const image =
             method === "GET" &&
             /^\/image\/[^/]+$/.test(pathname) &&
-            [...searchParams.keys()].every((k) =>
-                [
-                    "model",
-                    "width",
-                    "height",
-                    "resolution",
-                    "seed",
-                    "safe",
-                    "quality",
-                    "transparent",
-                    "guidance_scale",
-                    "output_format",
-                    "frame_count",
-                    "frame_duration_ms",
-                    "reasoning",
-                ].includes(k),
+            ![...searchParams.keys()].some((k) =>
+                /^(?:image$|reference_|key$)/i.test(k),
             );
         const generation =
             image ||
@@ -418,20 +364,22 @@ export default {
             env.GOOGLE_CLIENT_SECRET &&
             !request.headers.has("Authorization")
         ) {
-            const response = await dashboard(request, env, ctx);
+            const response = await dashboard(request, url, env, ctx);
             if (response) return response;
         }
+        const path = gen ? pathname : pathname.replace(/^\/api\//, "/");
+        const queryAllowed =
+            method === "GET" &&
+            /^\/account\/(usage|earnings|integrations\/toolkits)(\/|$)/.test(
+                path,
+            );
         if (
-            (!search ||
-                (["GET", "OPTIONS"].includes(request.method) &&
-                    /^\/(api\/)?account\/(usage|earnings|integrations\/toolkits)/.test(
-                        pathname,
-                    ))) &&
-            !request.headers.has("Cookie") &&
-            accountRoute(request, env, pathname)
-        ) {
+            noCookie &&
+            (gen || pathname.startsWith("/api/")) &&
+            (!search || (queryAllowed && !searchParams.has("key"))) &&
+            accountRoute(path, method, origin, env.BETTER_AUTH_URL)
+        )
             return worker.fetch(request, env, ctx);
-        }
         if (
             request.method !== "GET" ||
             request.headers.has("Authorization") ||

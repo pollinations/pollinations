@@ -35,7 +35,7 @@ import {
 } from "@shared/registry/sandbox.ts";
 import { useCallback, useEffect, useState } from "react";
 import { genFetch } from "../api.ts";
-import { config, genDocsUrl } from "../config.ts";
+import { genDocsUrl } from "../config.ts";
 import { cliCommand } from "../lib/cli-command.ts";
 import { generateFunName } from "../lib/fun-name.ts";
 import { ModelFormRow } from "./community-endpoints/model-form-row.tsx";
@@ -94,9 +94,7 @@ const UNITS = [
 // Installs polli, logs in and adds the `*.polli` ssh hosts.
 const SSH_SETUP =
     "npm i -g @pollinations/cli && " +
-    (config.isolatedStaging
-        ? cliCommand("polli sandbox ssh-config")
-        : "polli auth login && polli sandbox ssh-config");
+    cliCommand("polli sandbox ssh-config", true);
 
 // What E2B accepts: `name`, `name:tag` or `team/name:tag`.
 const TEMPLATE_NAME = /^([a-z0-9_-]+\/)?[a-z0-9_-]+(:[a-z0-9._-]+)?$/;

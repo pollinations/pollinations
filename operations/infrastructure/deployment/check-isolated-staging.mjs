@@ -1,19 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
-import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
-import { dashboardPaths, enterPages } from "./staging-pages.mjs";
-
-const routeFiles = readdirSync(
-    new URL(
-        "../../../enter.pollinations.ai/frontend/src/routes/",
-        import.meta.url,
-    ),
-);
-const dashboards = routeFiles.flatMap((file) => {
-    const route = /^_dashboard\.(.+)\.tsx$/.exec(file)?.[1];
-    return route && route !== "sign-in" ? [`/${route}`] : [];
-});
-assert.deepEqual([...dashboardPaths].sort(), dashboards.sort());
+import {
+    STAGING_PLAY_CLIENT_ID,
+    STAGING_WORKERS,
+} from "../../../shared/public-urls.ts";
+import { enterPages } from "./staging-pages.mjs";
 
 // Never follow redirects automatically or forward cookies between accounts.
 async function check(url, status = 200, options = {}) {
@@ -22,10 +12,11 @@ async function check(url, status = 200, options = {}) {
         redirect: "manual",
         signal: AbortSignal.timeout(15000),
     });
-    assert.equal(response.status, status, url);
+    const path = new URL(url).pathname;
+    assert.equal(response.status, status, path);
     if (status === 200 && !options.method && !options.headers)
         assert.match(response.headers.get("x-robots-tag") ?? "", /noindex/);
-    console.log(response.status, url);
+    console.log(response.status, path);
     return response;
 }
 
@@ -164,22 +155,37 @@ const play = "https://pollinations.dev/play";
 const pkce = new URLSearchParams({
     response_type: "code",
     redirect_uri: play,
-    client_id: "",
+    client_id: STAGING_PLAY_CLIENT_ID,
     scope: "profile usage",
     code_challenge: "a".repeat(43),
     code_challenge_method: "S256",
     state: "check",
 });
+const lookupParams = new URLSearchParams({
+    client_id: STAGING_PLAY_CLIENT_ID,
+    redirect_uri: play,
+});
+const app = await check(`${enter}/api/app-lookup?${lookupParams}`);
+const registration = await app.json();
+assert.equal(registration.appName, "Pollinations Play");
+assert.deepEqual(registration.redirectUris, [play]);
+for (const client_id of ["", "pk_other"]) {
+    const other = new URLSearchParams(pkce);
+    other.set("client_id", client_id);
+    await check(`${enter}/authorize?${other}`, 404);
+}
 const consent = await check(`${enter}/authorize?${pkce}`);
 assert.match(consent.headers.get("content-type") ?? "", /text\/html/);
 const routerQuery = new URLSearchParams(pkce);
 routerQuery.set("scope", JSON.stringify(["profile", "usage"]));
 routerQuery.set("redirect_url", play);
+routerQuery.set("app_key", STAGING_PLAY_CLIENT_ID);
 await check(`${enter}/authorize?${routerQuery}`);
 for (const extra of [
     "&client_id=other",
     "&redirect_url=https://example.org",
     "&redirect_uri=https://example.org",
+    "&app_key=other",
     "&user_code=123",
 ])
     await check(`${enter}/authorize?${pkce}${extra}`, 404);
@@ -192,6 +198,19 @@ await check(`${enter}/api/oauth/token`, 403, {
     method: "POST",
     headers: { Origin: "https://example.org" },
 });
+for (const grant of [
+    { client_id: "", grant_type: "authorization_code" },
+    {
+        client_id: STAGING_PLAY_CLIENT_ID,
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+    },
+]) {
+    await check(`${enter}/api/oauth/token`, 403, {
+        method: "POST",
+        headers: { Origin: new URL(play).origin },
+        body: new URLSearchParams({ ...grant, redirect_uri: play }),
+    });
+}
 const playHeaders = {
     Origin: "https://pollinations.dev",
     "Access-Control-Request-Method": "GET",
@@ -212,9 +231,16 @@ for (const url of [
         ),
     );
 }
-await check(`${gen}/image/test?key=invalid`, 403, {
-    headers: { Authorization: "Bearer sk_invalid" },
-});
+for (const path of [
+    "/image/test?key=invalid",
+    "/image/test?image=invalid",
+    "/image/test?reference_images=invalid",
+    "/account/usage?key=invalid",
+]) {
+    await check(gen + path, 403, {
+        headers: { Authorization: "Bearer sk_invalid" },
+    });
+}
 await check(`${gen}/account/integrations`, 401);
 await check(`${gen}/account/earnings?days=7`, 401);
 
@@ -242,6 +268,8 @@ for (const path of [
     "/api/auth/link-social",
     "/api/auth/delete-user",
     "/api/stripe/checkout/test/session",
+    "/api/stripe/auto-top-up/trigger",
+    "/api/account/polli/harness-on",
 ]) {
     await check(enter + path, 403, {
         method: "POST",

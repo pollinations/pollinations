@@ -103,10 +103,7 @@ function RootLayout() {
                 </main>
             </div>
             <SiteFooter />
-            {import.meta.env.MODE === "staging" &&
-                window.location.origin === "https://pollinations.dev" && (
-                    <StagingBar />
-                )}
+            {import.meta.env.VITE_ISOLATED_STAGING === "1" && <StagingBar />}
         </div>
     );
 }

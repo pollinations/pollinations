@@ -393,7 +393,7 @@ export function createWorker({ fetchImpl }) {
             let payload;
             let response;
             try {
-                userId = (env.USER_PREFIX ?? "") + requireUserId(request);
+                userId = requireUserId(request);
                 const url = new URL(request.url);
                 if (url.pathname !== "/") {
                     return await handleManagement(

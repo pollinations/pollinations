@@ -10,7 +10,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseLogLevel } from "@logtape/logtape";
 import { experimental_readRawConfig } from "wrangler";
-import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
+import {
+    STAGING_PLAY_CLIENT_ID,
+    STAGING_WORKERS,
+} from "../../../shared/public-urls.ts";
+import { dashboardPaths, enterPages } from "./staging-pages.mjs";
 
 // Keep isolated staging separate from the legacy account. Never deploy
 // Vite's original config here: it targets the account containing production.
@@ -50,11 +54,10 @@ if (values.composio) {
     const dist = resolve(root, "apps/mcp/composio/dist");
     mkdirSync(dist, { recursive: true });
     deploy(dist, {
-        name: "composio",
+        name: "composio-staging",
         main: "../entrypoint.js",
         compatibility_date: "2026-08-26",
         compatibility_flags: ["nodejs_compat"],
-        vars: { USER_PREFIX: "isolated-staging:" },
         keep_vars: true,
     });
 } else if (values.media) {
@@ -95,7 +98,7 @@ if (values.composio) {
         ["build", "--mode", "staging", "--outDir", resolve(dist, "client")],
         {
             cwd,
-            env: { ...env, ISOLATED_STAGING: "1", VITE_ISOLATED_STAGING: "1" },
+            env: { ...env, VITE_ISOLATED_STAGING: "1" },
             stdio: "inherit",
         },
     );
@@ -151,7 +154,7 @@ function deployApi(name) {
         ...(name === "enter" && {
             services: [
                 { binding: "MEDIA", service: "media" },
-                { binding: "COMPOSIO_MCP", service: "composio" },
+                { binding: "COMPOSIO_MCP", service: "composio-staging" },
                 {
                     binding: "MEDIA_LIBRARY",
                     service: "media",
@@ -174,6 +177,7 @@ function deployApi(name) {
             BETTER_AUTH_URL: STAGING_WORKERS.enter,
             ...(name === "enter" && {
                 GEN_BASE_URL: STAGING_WORKERS.gen,
+                PLAY_CLIENT_ID: STAGING_PLAY_CLIENT_ID,
                 STRIPE_MODE: "sandbox",
                 STRIPE_SUCCESS_URL: STAGING_WORKERS.enter,
                 STRIPE_PMC: vars.STRIPE_PMC,
@@ -235,9 +239,14 @@ function deployApi(name) {
             ],
         }),
     };
-    for (const file of ["preview.mjs", "staging-pages.mjs"]) {
-        copyFileSync(resolve(import.meta.dirname, file), resolve(dist, file));
-    }
+    copyFileSync(
+        resolve(import.meta.dirname, "preview.mjs"),
+        resolve(dist, "preview.mjs"),
+    );
+    writeFileSync(
+        resolve(dist, "staging-pages.mjs"),
+        `export const { dashboardPaths, enterPages } = ${JSON.stringify({ dashboardPaths, enterPages })};`,
+    );
     deploy(dist, config);
 }
 

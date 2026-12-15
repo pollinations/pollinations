@@ -32,6 +32,7 @@ import {
     OutOfPollenBanner,
 } from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
+import { config } from "../config.ts";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -73,6 +74,12 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
+            // An invitation can be withdrawn while the dashboard is open.
+            if (config.isolatedStaging && result?.error?.status === 403) {
+                forgetSessionToken();
+                lastDashboardSession = null;
+                return { user: null };
+            }
             if (lastDashboardSession) return lastDashboardSession;
             // No response or a 5xx: keep the dashboard up through the outage.
             if (!result || isOutageStatus(result.error.status)) {

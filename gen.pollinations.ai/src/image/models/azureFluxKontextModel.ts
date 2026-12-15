@@ -2,6 +2,7 @@ import {
     collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
+    upstreamRequestId,
 } from "@shared/error.ts";
 import debug from "debug";
 import type {
@@ -295,6 +296,7 @@ export async function callAzureFluxKontext(
                 completionImageTokens: 1,
                 totalTokenCount: 1,
             },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }
@@ -388,6 +390,7 @@ export async function callAzureFlux11Pro(
         trackingData: {
             actualModel: model,
             usage: { completionImageTokens: 1, totalTokenCount: 1 },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }
@@ -532,6 +535,7 @@ export async function callAzureFlux2(
                 ...(promptImageTokens > 0 ? { promptImageTokens } : {}),
                 completionImageTokens: Math.max(1, completionImageTokens),
             },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }

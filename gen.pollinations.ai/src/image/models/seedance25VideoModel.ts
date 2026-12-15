@@ -1,6 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -9,6 +9,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:seedance-2.5:ops");
 const logError = debug("pollinations:seedance-2.5:error");
@@ -48,7 +49,7 @@ function resolveAspectRatio(safeParams: ImageParams): string {
 export async function callSeedance25API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     // params.ts limits resolution to the registry's list (480p, 720p).
     const resolution = (safeParams.resolution ??
         "480p") as Seedance25Input["resolution"];
@@ -113,12 +114,10 @@ export async function callSeedance25API(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: "Failed to download Seedance 2.5 output video",
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
     const billedDuration = actualDurationSeconds ?? DURATION;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: "bytedance/seedance-2.5",

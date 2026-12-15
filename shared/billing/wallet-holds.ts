@@ -12,11 +12,11 @@ const walletHold = sqliteTable("wallet_hold", {
 export type HoldBucket = "tier" | "pack";
 
 /**
- * A hold outlives its request only when the Worker or the database fails
- * mid-request. After this long it stops counting, so that money is not locked
- * forever.
+ * A hold its request never releases stops counting after this long, so that
+ * money and request slots come back on their own. A request that runs longer
+ * still settles its hold.
  */
-export const HOLD_TTL_SECONDS = 3600;
+export const HOLD_TTL_SECONDS = 1200;
 
 /**
  * Requests an account that has never bought a pack can run at once, across
@@ -79,7 +79,7 @@ export async function reserveWalletHold(
 /**
  * Raises a running hold to `amount` if its bucket still has that much after
  * every other hold, for a session that spends as it goes. Raising restarts the
- * hold's hour, so a long session keeps counting.
+ * hold's HOLD_TTL_SECONDS, so a long session keeps counting.
  */
 export async function raiseWalletHold(
     db: DrizzleD1Database,

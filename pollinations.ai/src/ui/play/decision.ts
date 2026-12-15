@@ -16,15 +16,11 @@ export function questionTypeLabel(type: string) {
     return labels[type as QuestionType];
 }
 
-function decisionQuestionTypes(model: string) {
-    const verified = playgroundModelOverride(model)?.decisionQuestionTypes;
-    return verified
-        ? questionTypes.filter((type) => verified.includes(type))
-        : ["noul" as const];
-}
-
 export function decisionForm(model: string, params: PlaySearch) {
-    const types = decisionQuestionTypes(model);
+    const allowed = playgroundModelOverride(model)?.decisionQuestionTypes;
+    const types = allowed
+        ? questionTypes.filter((type) => allowed.includes(type))
+        : questionTypes;
     const type = types.find((type) => type === params.questionType) ?? types[0];
     const instructions =
         params.question ??

@@ -40,6 +40,8 @@ type CreateApiKeyForUserInput = {
     defaultCreatedVia: string;
     createdByApiKeyId?: string;
     originAppKeyId?: string;
+    /** The app of the sign-in key creating this key, which it keeps. */
+    signInApp?: string;
 };
 
 type CreateApiKeyAuthClient = {
@@ -245,6 +247,7 @@ export async function createApiKeyForUser({
     defaultCreatedVia,
     createdByApiKeyId,
     originAppKeyId,
+    signInApp,
 }: CreateApiKeyForUserInput) {
     const db = drizzle(dbBinding, { schema });
     const attribution = await validateClientRedirectBinding(
@@ -294,6 +297,7 @@ export async function createApiKeyForUser({
         createdVia: defaultCreatedVia,
         ...(createdByApiKeyId && { createdByApiKeyId }),
         ...(originAppKeyId && { originAppKeyId }),
+        ...(signInApp && { signInApp }),
     };
 
     const created = await authClient.api.createApiKey({

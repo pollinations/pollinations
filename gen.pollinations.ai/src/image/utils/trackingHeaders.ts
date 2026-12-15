@@ -14,6 +14,8 @@ export interface TrackingData {
     providerBilling?: PricingInput["providerBilling"];
     /** Provider-reported pricing facts that replace the request's estimate. */
     pricingInput?: PricingInput;
+    /** The provider's own ID for the call, recorded on the generation event. */
+    upstreamRequestId?: string;
 }
 
 /**

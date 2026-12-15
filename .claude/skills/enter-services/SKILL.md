@@ -43,12 +43,13 @@ production`, dispatched from the `production` branch) — never
 From the repository root, run `npm run deploy:isolated-staging` for a dry run of Enter and Gen.
 Verify the generated configs target the isolated account (`0f99c648…`) and the intended .dev domains.
 Add `-- --publish` to deploy when requested. Include `--generation` on both runs to keep generation enabled.
-Without that flag the deployment disables generation. The script does not apply migrations or upload secrets.
+Without that flag a Gen deploy disables generation and MCP calls. Publishing Enter, Gen or Media applies pending migrations once to isolated D1. No secrets are synchronized.
+The manual GitHub workflow **Deploy / Isolated staging** runs the same script on a trusted branch with generation enabled.
 The original Wrangler staging configs supply build inputs and target the account containing production. Never deploy them directly.
 
 ## Testing on Staging
 
-- Run `npm run check:isolated-staging` from the repository root.
+- Run `npm run check:isolated-staging -- --generation --mcp` from the repository root. Omit `--generation` if disabled.
 - Use CLI 0.1.116 or newer in a separate shell. Set `export POLLINATIONS_ENV=isolated-staging` and verify both .dev hosts with `polli auth status` before signing in.
 
 ---

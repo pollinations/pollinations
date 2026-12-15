@@ -1,5 +1,5 @@
 import worker from "./index.js";
-import { dashboardPaths, enterPages } from "./staging-pages.mjs";
+import { dashboardPaths, enterPages, mcpIds } from "./staging-pages.mjs";
 
 export * from "./index.js";
 
@@ -358,7 +358,55 @@ export default {
         const bearer = /^Bearer sk_\S+$/.test(authorization);
         const browser = origin === website || origin === env.BETTER_AUTH_URL;
         const noCookie = !request.headers.has("Cookie");
+        // MCP tools use the model catalog from a Worker, without a browser Origin.
+        if (
+            gen &&
+            noCookie &&
+            !origin &&
+            request.method === "GET" &&
+            (bearer || (!search && !request.headers.has("Authorization"))) &&
+            /^\/(?:(?:text|image|audio|video|embeddings|3d)\/)?models$/.test(
+                pathname,
+            ) &&
+            ![...searchParams.keys()].some((k) => /^(key|api_key)$/i.test(k))
+        ) {
+            const response = await worker.fetch(request, env, ctx);
+            const result = new Response(response.body, response);
+            result.headers.set("X-Robots-Tag", "noindex, nofollow");
+            return result;
+        }
         if (gen && noCookie && !search) {
+            // Only advertise bound servers. Gen owns authentication, holds and billing.
+            if (
+                pathname === "/mcp" &&
+                request.method === "GET" &&
+                (!request.headers.has("Authorization") || bearer)
+            ) {
+                const response = await worker.fetch(request, env, ctx);
+                if (!response.ok) return response;
+                const { data } = await response.json();
+                return Response.json(
+                    {
+                        data: data.filter((server) =>
+                            mcpIds.includes(server.id),
+                        ),
+                    },
+                    {
+                        headers: {
+                            "X-Robots-Tag": "noindex, nofollow",
+                            "Access-Control-Allow-Origin": "*",
+                        },
+                    },
+                );
+            }
+            if (
+                env.PREVIEW_GENERATION === "on" &&
+                method === "POST" &&
+                (!origin || browser) &&
+                (bearer || (browser && preflight)) &&
+                mcpIds.some((id) => pathname === `/mcp/${id}`)
+            )
+                return worker.fetch(request, env, ctx);
             const session =
                 preflight || authorization.startsWith("Bearer sess_");
             if (

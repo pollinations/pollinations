@@ -21,6 +21,29 @@ async function check(url, status = 200, options = {}) {
 }
 
 const { enter, gen, media } = STAGING_WORKERS;
+const generation = process.argv.includes("--generation");
+const checkGeneration = !process.argv.includes("--skip-generation");
+if (process.argv.includes("--mcp")) {
+    const { mcpIds } = await import("./staging-mcp.mjs");
+    const { data } = await (await check(`${gen}/mcp`)).json();
+    assert.deepEqual(
+        data.map((server) => server.id).sort(),
+        [...mcpIds].sort(),
+    );
+    for (const server of data)
+        assert.equal(server.url, `${gen}/mcp/${server.id}`);
+    const url = `${gen}/mcp/calculators`;
+    const headers = { Authorization: "Bearer sk_invalid" };
+    const post = { method: "POST", headers };
+    if (checkGeneration) await check(url, generation ? 401 : 403, post);
+    await check(url, 403, { method: "POST" });
+    await check(url, 403, {
+        ...post,
+        headers: { ...headers, Cookie: "test=1" },
+    });
+    await check(`${url}?key=invalid`, 403, post);
+    await check(`${gen}/mcp/computer`, 403, post);
+}
 for (const path of enterPages) {
     // Enter's static redirects send legal pages to the canonical policies.
     if (["/privacy", "/terms", "/refunds"].includes(path)) {
@@ -339,11 +362,8 @@ for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
         method: "POST",
         headers: { Authorization: "Bearer sk_invalid" },
     };
-    await check(
-        gen + path,
-        process.argv.includes("--generation") ? 401 : 403,
-        options,
-    );
+    if (checkGeneration)
+        await check(gen + path, generation ? 401 : 403, options);
     await check(`${gen + path}?key=invalid`, 403, options);
     await check(gen + path, 403, {
         ...options,

@@ -118,6 +118,38 @@ describe("parseModelCatalogResponse", () => {
         expect(parseModelCatalogResponse(data)).toEqual(data);
     });
 
+    it.each([true, false])(
+        "keeps usable catalog entries around malformed entries (malformed first: %s)",
+        (malformedFirst) => {
+            const models = [
+                { name: "openai/gpt-5.4-nano", category: "text" as const },
+                {
+                    id: "black-forest-labs/flux.1-schnell",
+                    category: "image" as const,
+                },
+            ];
+            const malformed = [
+                null,
+                "unexpected",
+                [],
+                {},
+                { name: 123 },
+                { id: " " },
+            ];
+            const data = malformedFirst
+                ? [...malformed, ...models]
+                : [...models, ...malformed];
+
+            expect(parseModelCatalogResponse(data)).toEqual(models);
+        },
+    );
+
+    it("reports a catalog with only malformed entries as unusable", () => {
+        expect(() =>
+            parseModelCatalogResponse([null, [], { name: 123 }]),
+        ).toThrow("Model catalog response had no usable model entries");
+    });
+
     it("throws on a non-array response", () => {
         expect(() => parseModelCatalogResponse({ models: [] })).toThrow();
         expect(() => parseModelCatalogResponse(null)).toThrow();

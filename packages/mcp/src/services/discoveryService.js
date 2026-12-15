@@ -10,11 +10,15 @@ import { getModels } from "../utils/models.js";
 async function listModels(params, context) {
     const { type, capabilities, ...filters } = params;
     const catalogCategory = type === "realtime" || type === "decision";
-    const models = await getModels(catalogCategory ? "all" : type || "all", context, {
-        ...filters,
-        ...(catalogCategory ? { category: type } : {}),
-        capabilities: capabilities?.join(","),
-    });
+    const models = await getModels(
+        catalogCategory ? "all" : type || "all",
+        context,
+        {
+            ...filters,
+            ...(catalogCategory ? { category: type } : {}),
+            capabilities: capabilities?.join(","),
+        },
+    );
     return createMCPResponse([createTextContent(models, true)]);
 }
 

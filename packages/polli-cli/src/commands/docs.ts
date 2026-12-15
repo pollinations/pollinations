@@ -93,6 +93,21 @@ export const docsCommand = new Command("docs")
                         sections[sections.length - 1] += line;
                     }
                     const needle = endpoint.replace(/^\//, "").toLowerCase();
+                    const isPath = endpoint.startsWith("/");
+                    // An exact endpoint path must not match a longer path that
+                    // merely starts with it (e.g. /v1/audio/speech vs
+                    // /v1/audio/speech/with-timestamps). Keyword and shorthand
+                    // searches keep the broader substring behaviour.
+                    const pathBoundary = (text: string) => {
+                        if (!isPath) return text.toLowerCase().includes(needle);
+                        const escaped = needle.replace(
+                            /[.*+?^${}()|[\]\\]/g,
+                            "\\$&",
+                        );
+                        return new RegExp(`${escaped}($|[^\\w/-])`, "i").test(
+                            text,
+                        );
+                    };
                     // The preamble before the first heading is not a section title.
                     const headingMatches: string[] = [];
                     let selectedLevel = 0;
@@ -103,12 +118,7 @@ export const docsCommand = new Command("docs")
                         if (selectedLevel && level > selectedLevel) {
                             headingMatches[headingMatches.length - 1] +=
                                 section;
-                        } else if (
-                            section
-                                .split("\n")[0]
-                                .toLowerCase()
-                                .includes(needle)
-                        ) {
+                        } else if (pathBoundary(section.split("\n")[0])) {
                             selectedLevel = level;
                             headingMatches.push(section);
                         } else {
@@ -117,9 +127,7 @@ export const docsCommand = new Command("docs")
                     }
                     const matches = headingMatches.length
                         ? headingMatches
-                        : sections.filter((s) =>
-                              s.toLowerCase().includes(needle),
-                          );
+                        : sections.filter((s) => pathBoundary(s));
 
                     if (matches.length === 0) {
                         printError(`No docs found matching "${endpoint}"`);

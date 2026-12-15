@@ -273,10 +273,10 @@ def save_state(state: dict, sha: str | None) -> str:
 def dev_project(number: int) -> dict:
     """The PR's Area and Source, as set on the Dev project."""
     owner, name = get_env("GITHUB_REPOSITORY").split("/")
-    response = github_api_request(
+    response = retry_transient(lambda: github_api_request(
         "POST", f"{GITHUB_API_BASE}/graphql", headers=_github_headers(get_env("DEV_PROJECT_TOKEN")),
         json={"query": PROJECT_QUERY, "variables": {"owner": owner, "name": name, "number": number}},
-    )
+    ))
     payload = response.json()
     if response.status_code != 200 or payload.get("errors"):
         raise RuntimeError(f"Dev project fields of #{number}: {response.status_code} {payload.get('errors')}")

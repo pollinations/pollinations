@@ -20,6 +20,7 @@ from common import (
     github_api_request,
     load_prompt,
     parse_json_response,
+    retry_transient,
 )
 from contributors import MERGED_BASES, search_prs
 
@@ -230,7 +231,7 @@ def fetch_pr_files(repo: str, pr_number: str, token: str) -> tuple:
     page = 1
     while True:
         url = f"{GITHUB_API_BASE}/repos/{repo}/pulls/{pr_number}/files?per_page=100&page={page}"
-        resp = github_api_request("GET", url, headers=headers)
+        resp = retry_transient(lambda: github_api_request("GET", url, headers=headers))
         resp.raise_for_status()
         files = resp.json()
         if not files:

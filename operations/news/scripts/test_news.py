@@ -1943,6 +1943,30 @@ class GithubRetryTest(unittest.TestCase):
         self.assertEqual(write.call_count, 1)
         sleep.assert_not_called()
 
+    def test_dev_project_retries_a_transient_github_error(self):
+        body = {"data": {"repository": {"pullRequest": {"projectItems": {"nodes": [
+            {"project": {"id": prs.DEV_PROJECT_ID}, "area": {"name": "Models"}, "source": {"name": "Team"}},
+        ]}}}}}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "DEV_PROJECT_TOKEN": "test"}), \
+             patch("deploy_posts.github_api_request",
+                   side_effect=[self.Response(502), self.Response(200, body)]) as api, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.dev_project(7), {"area": "Models", "source": "Team"})
+        self.assertEqual(api.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+    def test_fetch_pr_files_retries_a_transient_github_error(self):
+        files = [{"filename": "apps/mcp/pollinations/worker.js", "status": "modified",
+                  "additions": 1, "deletions": 0}]
+        with patch("prs.github_api_request",
+                   side_effect=[self.Response(502), self.Response(200, files)]) as api, \
+             patch("common.time.sleep") as sleep:
+            _, names = prs.fetch_pr_files("pollinations/pollinations", "9", "test")
+        self.assertEqual(api.call_count, 2)
+        self.assertEqual(names, ["apps/mcp/pollinations/worker.js"])
+        sleep.assert_called_once_with(1)
+
 
 class DeployPostFailureIsolationTest(unittest.TestCase):
     def test_one_pr_that_cannot_prepare_does_not_stop_later_ready_posts(self):

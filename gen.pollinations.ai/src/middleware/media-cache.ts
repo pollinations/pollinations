@@ -39,6 +39,8 @@ const CACHED_HEADERS = new Set([
     "x-voice-changer-voice",
 ]);
 
+const MAX_RPC_BYTES = 16 * 1024 * 1024;
+
 function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
     return {
         storage: "media",
@@ -137,22 +139,40 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                     headers.delete(name);
                 }
             }
-            const stream = c.var.generationMediaStream;
+            // Bytes cross RPC as one value: Media reading a streamed body in
+            // JavaScript sometimes got the call killed as hung. RPC caps a call
+            // at 32 MiB, so larger outputs still go as a known-length stream.
+            const bytes = c.var.generationMediaBytes;
+            const stream =
+                bytes && bytes.byteLength > MAX_RPC_BYTES
+                    ? {
+                          body: new Response(bytes)
+                              .body as ReadableStream<Uint8Array>,
+                          length: bytes.byteLength,
+                      }
+                    : c.var.generationMediaStream;
             const write =
-                stream?.length !== undefined
-                    ? c.env.MEDIA.putStream(
+                bytes && bytes.byteLength <= MAX_RPC_BYTES
+                    ? c.env.MEDIA.putBytes(
                           cacheKey,
-                          stream.body,
-                          stream.length,
+                          bytes,
                           headers,
-                      )
-                    : c.env.MEDIA.put(
-                          cacheKey,
-                          new Response(stream?.body ?? response.body, {
-                              headers,
-                          }),
                           c.var.requestId,
-                      );
+                      )
+                    : stream?.length !== undefined
+                      ? c.env.MEDIA.putStream(
+                            cacheKey,
+                            stream.body,
+                            stream.length,
+                            headers,
+                        )
+                      : c.env.MEDIA.put(
+                            cacheKey,
+                            new Response(stream?.body ?? response.body, {
+                                headers,
+                            }),
+                            c.var.requestId,
+                        );
             return { response: captured, write };
         },
     };

@@ -527,7 +527,12 @@ export async function generateImageOrVideoResponse(
             });
             return new Response(null, { headers });
         }
-        return new Response(bufferToUint8Array(result.buffer), { headers });
+        const bytes = bufferToUint8Array(result.buffer);
+        if (c.var.generationExecution) {
+            c.set("generationMediaBytes", bytes);
+            return new Response(null, { headers });
+        }
+        return new Response(bytes, { headers });
     } catch (error) {
         throwImageError(error);
     }

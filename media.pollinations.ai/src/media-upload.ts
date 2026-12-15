@@ -714,7 +714,31 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         );
     }
 
-    /** Trusted generation write; the caller selects headers safe for public replay. */
+    /**
+     * Trusted write of an output Gen already holds in memory. The bytes cross
+     * RPC as one value: reading a streamed RPC body here sometimes got the
+     * call killed as hung.
+     */
+    async putBytes(
+        id: string,
+        bytes: Uint8Array,
+        headers: Headers,
+        requestId?: string,
+    ): Promise<void> {
+        const options = generationMediaOptions(id, headers);
+        if (!bytes.byteLength)
+            throw new Error("Refusing to store empty generated media");
+        await putGenerationResult(
+            this.env.MEDIA_BUCKET,
+            id,
+            bytes,
+            options,
+            "MEDIA_BUCKET",
+            requestId,
+        );
+    }
+
+    /** Trusted write of a provider stream of unknown length; the caller selects headers safe for public replay. */
     async put(
         id: string,
         response: Response,

@@ -46,7 +46,7 @@ async function fetchPublicAudio(source, maxMb) {
         response.type === "opaqueredirect" ||
         (response.status >= 300 && response.status < 400)
     ) {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(
             "Source audio URL redirects. Use the final, directly accessible HTTPS URL.",
         );
@@ -161,7 +161,7 @@ export async function changeVoice(params, context) {
 
 export async function separateStems(params, context) {
     return transformSpeech(params, context, {
-        endpoint: "/alpha/audio/stem-separation",
+        endpoint: "/v1/audio/stem-separation",
         name: "Separated stems",
     });
 }
@@ -235,7 +235,7 @@ export const audioTools = [
             instrumental: z
                 .boolean()
                 .optional()
-                .describe("Generate instrumental music where supported"),
+                .describe("Instrumental music where supported"),
             instructions: z
                 .string()
                 .optional()
@@ -336,14 +336,15 @@ export const audioTools = [
         "Transform the speaker identity in a public audio file while preserving its words, timing, emotion, and delivery; accepts preset voice names or custom voice IDs, and returns the audio as a resource link.",
         {
             source: z
-                .url()
+                .string()
+                .optional()
                 .describe(
                     "Direct public HTTPS URL of an audio file, up to 50 MB",
                 ),
             voice: z
                 .string()
                 .describe(
-                    "Target voice name or voice ID. Use listModels with type=audio for voice metadata",
+                    "Target voice name or voice ID. Use listModels with type=audio for the live list",
                 ),
             model: z
                 .string()

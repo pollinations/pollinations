@@ -6,8 +6,8 @@
 <title>Support reply style example</title>
 </head>
 <!-- Design C. Read current colors from packages/ui/src/theme-palette.json.
-     Copy useful elements; replace all example text. Workspace adds the footer. -->
-<body style="margin:0;background:#fff;color:#110518;font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.6;">
+     Copy useful elements; replace all example text. Check references/local-access.md before including the logo. -->
+<body style="margin:0;background:#fff;color:#110518;font-family:'Uncut Sans',Arial,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.6;">
 <p style="margin:0 0 18px;">Hi Alex,</p>
 <p style="margin:0 0 18px;">Thanks for flagging this. Could you share a little more detail so we can understand what happened?</p>
 <ul style="margin:12px 0;padding-left:24px;">
@@ -29,6 +29,10 @@
 <pre style="margin:12px 0;font:13px/1.6 Menlo,Consolas,monospace;white-space:pre;overflow-x:auto;">example-command --option &lt;value&gt;</pre>
 <div style="border-left:4px solid #ffd76d;padding:12px 16px;margin:12px 0;">Please leave out API keys and other credentials.</div>
 <p style="margin:12px 0;"><a href="https://github.com/pollinations/pollinations" style="color:#110518;text-decoration:underline;">Example link — replace with relevant documentation</a></p>
-<div style="margin-top:20px;">Best,<br>Your name</div>
+<div style="margin-top:20px;">Best,<br>{{first_name}}</div>
+<!-- Optional. Omit when branding is already present or footer coverage is unknown. -->
+<a href="https://pollinations.ai" style="display:inline-block;margin-top:4px;">
+  <img src="https://raw.githubusercontent.com/pollinations/pollinations/2fde6b6c6a9059910f6baee94ed71079c88724ba/.claude/skills/pollinations-support-triage/assets/signature.png" alt="Pollinations" width="138" height="32" style="display:block;border:0;">
+</a>
 </body>
 </html>

@@ -76,9 +76,10 @@ Read current colors from `packages/ui/src/theme-palette.json`; the example's
 inline styles illustrate them. Brand assets belong to `packages/ui/src/brand/`
 and `packages/ui/README.md`; voice guidance is in the Voice & Identity section
 of `operations/news/prompts/brand/about.md`. Do not create another brand kit.
-Sign with the actual operator's name. For Workspace-covered senders, omit the
-wordmark from submitted HTML and plain text: Google adds it. Follow the access
-reference for uncovered senders and unknown coverage.
+Use the [reply identity](references/local-access.md#reply-identity) rules for
+the original receiving address and the operator's first name. Check
+[footer delivery](references/local-access.md#footer-delivery) before copying
+the optional bee signature. Keep the name above the quoted thread.
 
 ## Local review page
 
@@ -99,8 +100,9 @@ The session page must show:
 - One selected case: From/To/subject, full relevant inbound text, summarized
   prior replies, impact, confirmed facts, uncertainty and proposed response.
   Remove only duplicate quotes, tracking and boilerplate from the source text.
-- The exact saved outgoing HTML, embedded from the case file. Include a clearly
-  labelled preview of the footer Google will append, outside the submitted body.
+- The exact saved HTML embedded from the case file, including the sign-off.
+  Identify who adds branding. Show a confirmed Workspace footer separately
+  from the body and flag unknown coverage. Check for duplicate names and logos.
 - A **Recipient / English** switch for non-English cases. Translate all
   substantive inbound text and reply content, including headings, table cells,
   list items, callouts, link labels and closing. Preserve commands and URLs
@@ -120,12 +122,14 @@ never send mail. Send the exact reviewed files, not a regenerated copy.
 
 ## Draft and send
 
-Draft only when requested. With the verified gog client/account, use
+Draft only when requested. In connected Gmail, select the verified mailbox,
+set `from_address` explicitly and supply both MIME alternatives. For `gog`, use
 `gmail drafts create` or `gmail drafts update <draft-id>` with explicit `--from`,
 `--to`, `--subject`, `--reply-to-message-id`, `--body-file` and `--body-html`.
 Use the envelope shown in the preview; pass HTML through an argument array,
 not shell interpolation. Verify both MIME alternatives and threading after
-saving. After approval, send by draft ID and verify again.
+saving. After approval, send an existing draft by ID or send the exact reviewed
+reply directly. Verify the Sent copy in the original thread.
 
 No refunds, rewards, wallet writes, account changes or mailbox mutations from
 triage alone; hand financial actions to an approved workflow or the operator.

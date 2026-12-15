@@ -54,6 +54,20 @@ export const discoveryTools = [
                 ])
                 .optional()
                 .describe("Model type (default: all)"),
+            reliability: z
+                .enum(["reliable", "all"])
+                .optional()
+                .describe(
+                    "Discovery reliability filter; all keeps accessible models",
+                ),
+            min_success_rate: z
+                .number()
+                .min(0)
+                .max(100)
+                .optional()
+                .describe(
+                    "Minimum measured community model success rate (0-100)",
+                ),
             community: z
                 .boolean()
                 .optional()

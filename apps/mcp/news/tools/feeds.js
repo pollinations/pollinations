@@ -97,8 +97,13 @@ export function parseFeed(xml, base, limit) {
                 entry["media:title"],
             ),
             link: link(entry.link, xmlBase(entry, rootBase)),
-            published: text(
-                entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
+            // An empty <published/> is absent, not a date, so a later candidate
+            // such as <updated> still applies.
+            published: firstText(
+                entry.pubDate,
+                entry.date,
+                entry.published,
+                entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
             summary: cutCharacters(

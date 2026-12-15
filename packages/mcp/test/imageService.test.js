@@ -56,6 +56,44 @@ test("generateVideo rejects durations outside Gen's integer 1–120 range", () =
     }
 });
 
+test("generateImage and generateVideo accept Gen's INT32 seed bounds", () => {
+    const imageSchema = z.object(shape);
+    for (const schema of [imageSchema, videoSchema]) {
+        const omitted = schema.safeParse({ prompt: "a bee" });
+        assert.equal(omitted.success, true);
+        assert.equal(omitted.data.seed, undefined);
+
+        for (const seed of [-1, 0, 2147483647]) {
+            const parsed = schema.safeParse({ prompt: "a bee", seed });
+            assert.equal(parsed.success, true, `expected seed ${seed}`);
+            assert.equal(parsed.data.seed, seed);
+        }
+    }
+});
+
+test("generateImage and generateVideo reject seeds outside Gen's INT32 range", () => {
+    const imageSchema = z.object(shape);
+    for (const schema of [imageSchema, videoSchema]) {
+        for (const seed of [
+            -2,
+            2147483648,
+            1.5,
+            Number.NaN,
+            Number.POSITIVE_INFINITY,
+            null,
+            "42",
+            true,
+        ]) {
+            const parsed = schema.safeParse({ prompt: "a bee", seed });
+            assert.equal(
+                parsed.success,
+                false,
+                `expected reject for ${String(seed)}`,
+            );
+        }
+    }
+});
+
 test("generateImage and generateVideo send the requested resolution", async (t) => {
     const originalFetch = globalThis.fetch;
     t.after(() => {

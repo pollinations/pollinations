@@ -146,6 +146,14 @@ const resolutionSchema = z
         "Output resolution, one of the model's resolutions in listModels. The first is the default; higher ones can cost more",
     );
 
+const seedSchema = z
+    .number()
+    .int()
+    .min(-1)
+    .max(2147483647)
+    .optional()
+    .describe("Random seed");
+
 const imageParamsSchema = {
     prompt: z.string().min(1).max(32000).describe("Image prompt"),
     model: z
@@ -176,7 +184,7 @@ const imageParamsSchema = {
         .union([z.string(), z.boolean()])
         .optional()
         .describe("Pollinations safety options"),
-    seed: z.number().int().optional().describe("Random seed"),
+    seed: seedSchema,
     transparent: z
         .boolean()
         .optional()
@@ -235,7 +243,7 @@ const videoParamsSchema = {
         .describe(
             "Public HTTP(S) audio URLs for audio-driven video generation",
         ),
-    seed: z.number().int().optional().describe("Random seed"),
+    seed: seedSchema,
     safe: z
         .union([z.string(), z.boolean()])
         .optional()

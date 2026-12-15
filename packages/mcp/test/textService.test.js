@@ -41,6 +41,34 @@ test("generateText accepts the API's seed -1 and max reasoning effort", () => {
     assert.equal(parsed.reasoning_effort, "max");
 });
 
+test("generateText matches Gen's seed and stop bounds", () => {
+    const shape = textTools.find(([name]) => name === "generateText")[2];
+    const schema = z.object(shape);
+    const messages = [{ role: "user", content: "Hi" }];
+    for (const seed of [-1, 0, 2147483647])
+        assert.equal(
+            schema.safeParse({ messages, seed }).success,
+            true,
+            `seed ${seed} should be accepted`,
+        );
+    for (const seed of [-2, 2147483648])
+        assert.equal(
+            schema.safeParse({ messages, seed }).success,
+            false,
+            `seed ${seed} should be rejected`,
+        );
+    for (const stop of ["END", ["END"], ["END", "STOP"]]) {
+        const parsed = schema.parse({ messages, stop });
+        assert.deepEqual(parsed.stop, stop);
+    }
+    for (const stop of [[], ["a", "b", "c", "d", "e"]])
+        assert.equal(
+            schema.safeParse({ messages, stop }).success,
+            false,
+            `stop ${JSON.stringify(stop)} should be rejected`,
+        );
+});
+
 test("generateText returns requested token log probabilities", async (t) => {
     const original = globalThis.fetch;
     t.after(() => {

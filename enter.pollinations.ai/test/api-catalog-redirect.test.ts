@@ -14,15 +14,15 @@ describe("enter /.well-known/api-catalog cross-service redirect", () => {
         );
     });
 
-    test("maps staging.enter to staging.gen (no self-redirect)", async () => {
+    test("maps enter.pollinations.dev to gen.pollinations.dev (no self-redirect)", async () => {
         const response = await SELF.fetch(
-            "https://staging.enter.pollinations.ai/.well-known/api-catalog",
+            "https://enter.pollinations.dev/.well-known/api-catalog",
             { redirect: "manual" },
         );
 
         expect(response.status).toBe(308);
         expect(response.headers.get("Location")).toBe(
-            "https://staging.gen.pollinations.ai/.well-known/api-catalog",
+            "https://gen.pollinations.dev/.well-known/api-catalog",
         );
     });
 

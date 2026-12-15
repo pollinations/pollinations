@@ -5,8 +5,8 @@
 # so every harness shares it.
 
 if [ ! -f ~/.pollinations/credentials.json ] &&
-    [ -f ~/.pollinations/credentials.staging.json ]; then
-    export POLLINATIONS_ENV=staging
+    [ -f ~/.pollinations/credentials.isolated-staging.json ]; then
+    export POLLINATIONS_ENV=isolated-staging
 fi
 
 case $- in

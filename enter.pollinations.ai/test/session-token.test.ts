@@ -10,7 +10,7 @@ import {
     signSessionToken,
     verifySessionToken,
 } from "@shared/auth/session-token.ts";
-import { PUBLIC_URLS, STAGING_WORKERS } from "@shared/public-urls.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { expect, vi } from "vitest";
 import { createAuth } from "../src/auth.ts";
 import worker from "../src/index.ts";
@@ -60,7 +60,7 @@ test("session tokens stay in the issuing deployment even with one signing secret
     const staging = {
         ...env,
         ENVIRONMENT: "staging",
-        BETTER_AUTH_URL: PUBLIC_URLS.enter.staging,
+        BETTER_AUTH_URL: "https://staging.enter.pollinations.ai",
         STAGING_ALLOWED_EMAILS: "test@example.com",
     };
     const preview = { ...staging, BETTER_AUTH_URL: STAGING_WORKERS.enter };

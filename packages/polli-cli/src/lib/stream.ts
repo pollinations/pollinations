@@ -20,6 +20,43 @@ export function throwIfFailed(completion: {
 }
 
 /**
+ * Reads a buffered chat completion and returns its assistant text. Rejects a
+ * malformed envelope instead of treating it as an empty answer.
+ */
+export async function readCompletion(response: Response): Promise<{
+    content: string;
+    model?: string;
+    tokens?: number;
+    finishReason?: string | null;
+}> {
+    const data = (await response.json()) as {
+        choices?: {
+            message?: { content?: string | null; refusal?: string | null };
+            finish_reason?: string | null;
+        }[];
+        model?: string;
+        usage?: { total_tokens?: number };
+    } | null;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new Error("Malformed completion response");
+    }
+    throwIfFailed(data);
+    const choice = Array.isArray(data.choices) ? data.choices[0] : undefined;
+    const message = choice?.message;
+    if (!message || typeof message !== "object") {
+        throw new Error(
+            "Malformed completion response: missing choices[0].message",
+        );
+    }
+    return {
+        content: message.content || message.refusal || "",
+        model: data.model,
+        tokens: data.usage?.total_tokens,
+        finishReason: choice.finish_reason,
+    };
+}
+
+/**
  * Zero-dependency SSE stream parser for OpenAI-compatible chat completions.
  * Yields content (or refusal) delta strings as they arrive.
  */

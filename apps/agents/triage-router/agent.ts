@@ -71,7 +71,7 @@ type Decision = {
 const POOLS: Record<Tier, string[]> = {
     fast: ["amazon/nova-micro-v1", "openai/gpt-oss-20b", "openai/gpt-5-nano"],
     balanced: [
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1017",
         "openai/gpt-5.6-luna",
         "z-ai/glm-5.3-flash",
         "openai/gpt-5.4-nano",

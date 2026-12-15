@@ -47,7 +47,9 @@ $env:POLLINATIONS_API_KEY | polli auth login --with-token
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
-Set `POLLINATIONS_ENV=staging` to use the staging API, with a separate login stored in `~/.pollinations/credentials.staging.json`. `polli upload` has no staging.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
+
+`POLLINATIONS_ENV=staging` still selects legacy staging (staging.*.pollinations.ai).
 
 ```bash
 polli update    # npm install -g @pollinations/cli@latest, if installed globally
@@ -172,7 +174,6 @@ polli harness bloom on            # creates a dedicated key for Bloom CLI
 polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
 polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
-polli harness crumb on            # dedicated key for Crumb's default models and connectors
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration
 polli harness hermes on           # adds the Pollinations provider + Polli skill to Hermes Agent
@@ -194,8 +195,6 @@ Messages API; launch with `claude --settings` so native Claude login stays
 untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
 provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
-Crumb reads its dedicated key from `~/.crumb/pollinations.key` (Crumb 1.7.1+); its
-`agent.json` and model packs are left as they are.
 The DSH adapter configures the Pollinations provider, hosted Pollinations MCP,
 and Polli CLI skill globally under `$DSH_HOME` (default `~/.dsh`). Hermes Agent
 stores its provider and skill under `$HERMES_HOME` (default `~/.hermes`, or

@@ -52,3 +52,62 @@ it("ignores invalid credential file shapes without throwing", async () => {
         vi.resetModules();
     }
 });
+
+it("reports custom hosts without echoing URL credentials or failing on a bad override", async () => {
+    vi.stubEnv("POLLINATIONS_ENV", "");
+    vi.stubEnv(
+        "POLLINATIONS_BASE_URL",
+        "https://example:fixture@localhost:8788",
+    );
+    vi.stubEnv("POLLINATIONS_ENTER_URL", "bad URL");
+    vi.resetModules();
+    try {
+        const { authTarget } = await import("./config.js");
+        expect(authTarget).toEqual({
+            environment: "custom",
+            host: "localhost:8788",
+            login_host: "invalid",
+        });
+    } finally {
+        vi.resetModules();
+    }
+});
+
+it("keeps isolated staging on .dev with its own login", async () => {
+    const home = mkdtempSync(join(tmpdir(), "polli-isolated-"));
+    try {
+        vi.stubEnv("HOME", home);
+        vi.stubEnv("USERPROFILE", home);
+        vi.stubEnv("POLLINATIONS_ENV", "isolated-staging");
+        vi.stubEnv("POLLINATIONS_API_KEY", "inherited");
+        for (const service of ["BASE", "ENTER", "MEDIA"]) {
+            vi.stubEnv(
+                `POLLINATIONS_${service}_URL`,
+                "https://override.invalid",
+            );
+        }
+        const dir = join(home, ".pollinations");
+        mkdirSync(dir);
+        for (const file of ["credentials.json", "credentials.staging.json"]) {
+            writeFileSync(join(dir, file), '{"apiKey":"other"}');
+        }
+        vi.resetModules();
+        const config = await import("./config.js");
+        expect(config.BASE_URL).toBe("https://gen.pollinations.dev");
+        expect(config.ENTER_URL).toBe("https://enter.pollinations.dev");
+        expect(config.MEDIA_URL).toBe("https://media.pollinations.dev");
+        expect(config.authTarget).toEqual({
+            environment: "isolated-staging",
+            host: "gen.pollinations.dev",
+            login_host: "enter.pollinations.dev",
+        });
+        expect(config.LOGIN_CLIENT_ID).toBeUndefined();
+        expect(config.resolveApiKey()).toBeUndefined();
+        config.saveCredentials({ apiKey: "isolated" });
+        expect(config.resolveApiKey()).toBe("isolated");
+        expect(config.resolveApiKey("explicit")).toBe("explicit");
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+        vi.resetModules();
+    }
+});

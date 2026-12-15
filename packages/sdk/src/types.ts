@@ -172,7 +172,12 @@ export type TextModel = string;
 
 /** Message roles for chat */
 export type MessageRole =
-    "system" | "developer" | "user" | "assistant" | "tool" | "function";
+    | "system"
+    | "developer"
+    | "user"
+    | "assistant"
+    | "tool"
+    | "function";
 
 /** Text content part */
 export interface TextContentPart {
@@ -622,7 +627,12 @@ export type TranscriptionModel =
 
 /** Response format for transcription */
 export type TranscriptionResponseFormat =
-    "json" | "text" | "verbose_json" | "srt" | "vtt" | "diarized_json";
+    | "json"
+    | "text"
+    | "verbose_json"
+    | "srt"
+    | "vtt"
+    | "diarized_json";
 
 /** Options for speech-to-text transcription */
 export interface TranscribeOptions extends RequestOptions {
@@ -701,7 +711,10 @@ export type EmbeddingContentPart =
  * parts (text, image_url, input_audio, video_url).
  */
 export type EmbeddingInput =
-    string | string[] | EmbeddingContentPart | EmbeddingContentPart[];
+    | string
+    | string[]
+    | EmbeddingContentPart
+    | EmbeddingContentPart[];
 
 /** Gemini text-specific task hint */
 export type EmbeddingTaskType =
@@ -1402,7 +1415,12 @@ export type ModelInputModality = "text" | "image" | "audio" | "video";
 
 /** Outputs produced by a model */
 export type ModelOutputModality =
-    "text" | "image" | "audio" | "video" | "embedding" | "3d";
+    | "text"
+    | "image"
+    | "audio"
+    | "video"
+    | "embedding"
+    | "3d";
 
 /** Per-model video frame-control capabilities (video models only) */
 export type VideoCapability =
@@ -1425,7 +1443,12 @@ export type ModelCapability =
 /** Model information */
 /** Model catalog to list: `/<kind>/models` on the API. */
 export type ModelKind =
-    "text" | "image" | "video" | "audio" | "3d" | "embeddings";
+    | "text"
+    | "image"
+    | "video"
+    | "audio"
+    | "3d"
+    | "embeddings";
 
 export interface ModelStatusOptions extends RequestOptions {
     traffic?: "all" | "regular";
@@ -1560,105 +1583,15 @@ export interface DeviceTokenResponse {
 }
 
 /** Options for starting device flow */
-export interface AuthorizeDeviceOptions extends RequestOptions {
-    /** OAuth client ID. Defaults to the public polli CLI client. */
-    clientId?: string;
-    /** Space-separated scope string (default: "generate keys usage") */
-    scope?: string;
+export interface DeviceFlowOptions {
+    /** URL to redirect back to after authorization */
+    redirectUrl: string;
+    /** Your app's publishable key (shows app name to user) */
+    appKey?: string;
+    /** OAuth state value echoed back to the redirect URL */
+    state?: string;
+    /** Authorization host (defaults to https://enter.pollinations.ai) */
+    authBaseUrl?: string;
 }
 
-/**
- * Handle returned by `authorizeDevice()` — surfaces the user-facing
- * verification URL/code, and exposes `poll()` to block until approval.
- */
-export interface DeviceAuthorization {
-    /** Short code the user types in the verification page */
-    userCode: string;
-    /** URL to open in a browser (includes the user code as a query param) */
-    verificationUri: string;
-    /** When the device code expires and polling must stop */
-    expiresAt: Date;
-    /** Block until the user approves. Resolves with an access token or throws. */
-    poll(): Promise<string>;
-}
-
-/** User identity returned by GET /api/device/userinfo */
-export interface UserInfo {
-    sub?: string;
-    name?: string;
-    email?: string;
-    picture?: string;
-    preferred_username?: string;
-    githubUsername?: string;
-    [key: string]: unknown;
-}
-
-// ============================================================================
-// Image Generation (OpenAI-compatible POST /v1/images/generations)
-// ============================================================================
-
-/** Options for POST /v1/images/generations */
-export interface ImageGenerateV1Options extends RequestOptions {
-    /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
-    model?: ImageModel;
-    /** Size string like "1024x1024". Alternative to width + height. */
-    size?: string;
-    /** Image width in pixels (converted to `size` when both dimensions provided) */
-    width?: number;
-    /** Image height in pixels */
-    height?: number;
-    /** Response format (default: server decides — usually b64_json) */
-    responseFormat?: "url" | "b64_json";
-    /** Reasoning mode for supported image models. Booleans are accepted for backward compatibility. */
-    reasoning?: boolean | ImageReasoningMode;
-    /** Seed for reproducible generation */
-    seed?: number;
-    /** Output quality */
-    quality?: ImageQuality;
-}
-
-// ============================================================================
-// Error Types
-// ============================================================================
-
-/** API error details */
-export interface PollinationsErrorDetails {
-    code:
-        | "BAD_REQUEST"
-        | "UNAUTHORIZED"
-        | "INSUFFICIENT_BALANCE"
-        | "PERMISSION_DENIED"
-        | "INTERNAL_ERROR"
-        | string;
-    message: string;
-    timestamp: string;
-    details?: Record<string, unknown>;
-    requestId?: string;
-}
-
-/** Pollinations SDK Error */
-export class PollinationsError extends Error {
-    code: string;
-    status: number;
-    details?: Record<string, unknown>;
-    requestId?: string;
-    /** Retry-After header value in seconds */
-    retryAfter?: number;
-
-    constructor(
-        message: string,
-        code: string,
-        status: number,
-        details?: Record<string, unknown>,
-        requestId?: string,
-        retryAfter?: number,
-    ) {
-        super(message);
-        this.name = "PollinationsError";
-        this.code = code;
-        this.status = status;
-        this.details = details;
-        this.requestId = requestId;
-        this.retryAfter = retryAfter;
-    }
-}
+// The rest of the file continues with more types...

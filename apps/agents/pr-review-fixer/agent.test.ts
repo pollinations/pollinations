@@ -437,3 +437,85 @@ test("answers in the caller's API shape and asks for a link when none is given",
         "output_text",
     );
 });
+
+test("binary files and pure renames with zero changed lines allow a clean verdict", async () => {
+    const github = githubDouble([]);
+    const { report } = await review(
+        "https://github.com/acme/app/pull/42",
+        modelDouble([], { verdict: "ok", findings: [], edits: [] }),
+        async (url) => {
+            if (url.endsWith("/files?per_page=100"))
+                return Response.json([
+                    { filename: "image.png", status: "added", changes: 0 },
+                    { filename: "src/add.js", status: "renamed", changes: 0 },
+                ]);
+            if (url.endsWith("/image.png"))
+                return new Response(new Uint8Array([0, 1]));
+            return github(url);
+        },
+    );
+    assert.match(report, /nothing wrong found/);
+    assert.doesNotMatch(report, /incomplete review/);
+});
+
+test("an incomplete review never reports a clean PR", async () => {
+    const github = githubDouble([]);
+    for (const gap of ["page", "patch", "prompt"]) {
+        const { report } = await review(
+            "https://github.com/acme/app/pull/42",
+            modelDouble([], { verdict: "ok", findings: [], edits: [] }),
+            async (url) => {
+                const response = await github(url);
+                if (gap === "page" && url.endsWith("/pulls/42"))
+                    return Response.json({
+                        ...(await response.json()),
+                        changed_files: 101,
+                    });
+                if (url.endsWith("/files?per_page=100") && gap !== "page")
+                    return Response.json([
+                        {
+                            filename: "src/add.js",
+                            status: "modified",
+                            changes: 1,
+                            patch:
+                                gap === "prompt"
+                                    ? "x".repeat(160001)
+                                    : undefined,
+                        },
+                    ]);
+                return response;
+            },
+        );
+        assert.match(report, /no verdict: incomplete review/);
+        assert.doesNotMatch(report, /nothing wrong found/);
+    }
+});
+
+test("stops a large file download and reviews its patch", async () => {
+    const github = githubDouble([]);
+    let cancelled = false;
+    const { report } = await review(
+        "https://github.com/acme/app/pull/42",
+        modelDouble([], { verdict: "ok", findings: [], edits: [] }),
+        async (url) =>
+            url.endsWith("/src/add.js")
+                ? new Response(
+                      new ReadableStream({
+                          start(controller) {
+                              controller.enqueue(
+                                  new Uint8Array(250000).fill(65),
+                              );
+                              controller.enqueue(
+                                  new Uint8Array(250000).fill(65),
+                              );
+                          },
+                          cancel() {
+                              cancelled = true;
+                          },
+                      }),
+                  )
+                : github(url),
+    );
+    assert.equal(cancelled, true);
+    assert.match(report, /Full files unavailable: src\/add.js/);
+});

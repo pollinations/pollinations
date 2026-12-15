@@ -97,7 +97,7 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             )
                 unpriced.push(field);
             else
-                add((req.width * req.height) / 1_000_000, "megapixel");
+                add(((req.width as number) * (req.height as number)) / 1_000_000, "megapixel");
         }
         else if (field === "completionImageTokens" && perImage) add(1, "image");
         else if (field === "promptImageTokens" && req.references === 0)

@@ -45,6 +45,26 @@ function playRequest(url, clientId) {
     );
 }
 
+// Device consent never accepts an OAuth redirect. The router can add an empty alias.
+function deviceConsent({ pathname, searchParams: p }) {
+    return (
+        pathname === "/authorize" &&
+        /^[A-Z0-9]{8}$/.test(p.get("user_code") ?? "") &&
+        !p.get("redirect_url") &&
+        [...p.keys()].every(
+            (k) =>
+                [
+                    "user_code",
+                    "scope",
+                    "models",
+                    "budget",
+                    "expiry",
+                    "redirect_url",
+                ].includes(k) && p.getAll(k).length === 1,
+        )
+    );
+}
+
 function sandbox(env) {
     return (
         env.STRIPE_MODE === "sandbox" &&
@@ -122,6 +142,13 @@ async function dashboard(request, url, env, ctx) {
         searchParams.get("redirect_uri") === play
     )
         return worker.fetch(request, env, ctx);
+    if (
+        route === "POST /api/device/code" ||
+        route === "POST /api/device/token"
+    ) {
+        if (origin || search || request.headers.has("Cookie")) return denied();
+        return worker.fetch(request, env, ctx);
+    }
     if (post && pathname === "/api/oauth/token") {
         if (
             origin !== website ||
@@ -181,7 +208,9 @@ async function dashboard(request, url, env, ctx) {
         return worker.fetch(request, env, ctx);
     const page =
         read &&
-        (enterPages.includes(pathname) || playRequest(url, env.PLAY_CLIENT_ID));
+        (enterPages.includes(pathname) ||
+            deviceConsent(url) ||
+            playRequest(url, env.PLAY_CLIENT_ID));
     if (read) {
         if (
             pathname.startsWith("/assets/") ||
@@ -205,7 +234,8 @@ async function dashboard(request, url, env, ctx) {
             });
         }
         const browserApi =
-            (pathname === "/api/auth/get-session" ||
+            (pathname === "/api/device/info" ||
+                pathname === "/api/auth/get-session" ||
                 pathname === "/api/auth/list-accounts" ||
                 pathname === "/api/account/media") &&
             request.headers.get("Sec-Fetch-Site") === "same-origin";
@@ -215,6 +245,8 @@ async function dashboard(request, url, env, ctx) {
             !post ||
             search ||
             ![
+                "/api/device/approve",
+                "/api/device/deny",
                 "/api/session-token",
                 "/api/auth/sign-out",
                 "/api/auth/sign-in/social",
@@ -250,7 +282,9 @@ async function dashboard(request, url, env, ctx) {
             : target?.pathname;
     const callbackURL =
         target?.origin === url.origin &&
-        (playRequest(target, env.PLAY_CLIENT_ID) ||
+        (deviceConsent(target) ||
+            target.pathname === "/device" ||
+            playRequest(target, env.PLAY_CLIENT_ID) ||
             ["/edit-key", "/top-up"].includes(target.pathname))
             ? target.href
             : url.origin +
@@ -292,6 +326,22 @@ function accountRoute(path, method, origin, enter) {
     );
 }
 
+// Only the dashboard and polli lifecycle. Gen owns authentication, capacity and billing.
+function sandboxRoute(path, method) {
+    if (method === "GET")
+        return /^\/alpha\/e2b\/(pricing|v2\/sandboxes|sandboxes\/[a-z0-9-]+(?:\/logs)?)$/.test(
+            path,
+        );
+    if (method === "POST")
+        return /^\/alpha\/e2b\/sandboxes(?:\/[a-z0-9-]+\/(connect|pause|timeout))?$/.test(
+            path,
+        );
+    return (
+        method === "DELETE" &&
+        /^\/alpha\/e2b\/sandboxes\/[a-z0-9-]+$/.test(path)
+    );
+}
+
 export default {
     ...worker,
     async fetch(request, env, ctx) {
@@ -307,17 +357,20 @@ export default {
         const bearer = /^Bearer sk_\S+$/.test(authorization);
         const browser = origin === website || origin === env.BETTER_AUTH_URL;
         const noCookie = !request.headers.has("Cookie");
-        if (gen && noCookie && browser && method === "GET" && !search) {
+        if (gen && noCookie && !search) {
             const session =
                 preflight || authorization.startsWith("Bearer sess_");
-            if (pathname === "/models" && (session || bearer))
+            if (
+                browser &&
+                method === "GET" &&
+                pathname === "/models" &&
+                (session || bearer)
+            )
                 return worker.fetch(request, env, ctx);
             if (
-                origin === env.BETTER_AUTH_URL &&
-                session &&
-                ["/alpha/e2b/v2/sandboxes", "/alpha/e2b/pricing"].includes(
-                    pathname,
-                )
+                ((origin === env.BETTER_AUTH_URL && session) ||
+                    (!origin && bearer)) &&
+                sandboxRoute(pathname, method)
             )
                 return worker.fetch(request, env, ctx);
         }

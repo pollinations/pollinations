@@ -47,7 +47,7 @@ $env:POLLINATIONS_API_KEY | polli auth login --with-token
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
-For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Use `polli auth login --with-token` with a staging key on stdin. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 `POLLINATIONS_ENV=staging` still selects legacy staging (staging.*.pollinations.ai).
 

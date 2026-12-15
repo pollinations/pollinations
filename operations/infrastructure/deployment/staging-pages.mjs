@@ -13,6 +13,7 @@ export const dashboardPaths = readdirSync(routes).flatMap((file) => {
 export const enterPages = [
     "/",
     ...dashboardPaths,
+    "/device",
     "/error",
     "/top-up",
     "/edit-key",

@@ -96,3 +96,15 @@ export const LOGIN_CLIENT_ID =
 
 export const MEDIA_URL =
     env.POLLINATIONS_MEDIA_URL ?? "https://media.pollinations.ai";
+
+export const authTarget = {
+    environment: ISOLATED
+        ? "isolated-staging"
+        : env.POLLINATIONS_BASE_URL || env.POLLINATIONS_ENTER_URL
+          ? "custom"
+          : STAGING
+            ? "staging"
+            : "production",
+    host: URL.canParse(BASE_URL) ? new URL(BASE_URL).host : "invalid",
+    login_host: URL.canParse(ENTER_URL) ? new URL(ENTER_URL).host : "invalid",
+};

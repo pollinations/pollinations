@@ -21,6 +21,7 @@ import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
+import { isIsolatedStaging } from "@shared/public-urls.ts";
 import { recordDenial } from "@shared/rate-limit.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
@@ -434,6 +435,7 @@ async function runScheduled(
         });
         return;
     }
+    if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.
     ctx.waitUntil(

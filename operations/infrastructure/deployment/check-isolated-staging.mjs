@@ -93,6 +93,36 @@ if (process.argv.includes("--login")) {
     const session = await check(`${enter}/api/auth/get-session`, 200, browser);
     assert.equal(await session.json(), null);
     await check(`${enter}/api/account/media`, 401, browser);
+    await check(
+        `${enter}/authorize?user_code=ABCDEFGH&scope=profile&redirect_url=`,
+    );
+    await check(
+        enter +
+            "/authorize?user_code=ABCDEFGH&redirect_uri=https://example.org",
+        404,
+    );
+    await check(`${enter}/api/device/info?user_code=ABCDEFGH`, 404);
+    for (const action of ["code", "token", "approve", "deny"]) {
+        await check(`${enter}/api/device/${action}`, 403, {
+            method: "POST",
+            headers: { Origin: "https://example.org" },
+        });
+    }
+    const machines = `${gen}/alpha/e2b/sandboxes`;
+    await check(machines, 204, {
+        method: "OPTIONS",
+        headers: {
+            Origin: enter,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    });
+    await check(machines, 403, {
+        method: "POST",
+        headers: { Origin: "https://pollinations.dev" },
+    });
+    await check(`${machines}/example/ports/80`, 403, { method: "POST" });
+    await check(`${machines}?key=invalid`, 403, { method: "POST" });
     await check(`${gen}/account/keys`, 401);
     const preflight = await check(`${gen}/account/keys`, 204, {
         method: "OPTIONS",

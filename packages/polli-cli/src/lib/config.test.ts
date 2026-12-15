@@ -53,6 +53,26 @@ it("ignores invalid credential file shapes without throwing", async () => {
     }
 });
 
+it("reports custom hosts without echoing URL credentials or failing on a bad override", async () => {
+    vi.stubEnv("POLLINATIONS_ENV", "");
+    vi.stubEnv(
+        "POLLINATIONS_BASE_URL",
+        "https://example:fixture@localhost:8788",
+    );
+    vi.stubEnv("POLLINATIONS_ENTER_URL", "bad URL");
+    vi.resetModules();
+    try {
+        const { authTarget } = await import("./config.js");
+        expect(authTarget).toEqual({
+            environment: "custom",
+            host: "localhost:8788",
+            login_host: "invalid",
+        });
+    } finally {
+        vi.resetModules();
+    }
+});
+
 it("keeps isolated staging on .dev with its own login", async () => {
     const home = mkdtempSync(join(tmpdir(), "polli-isolated-"));
     try {
@@ -76,6 +96,11 @@ it("keeps isolated staging on .dev with its own login", async () => {
         expect(config.BASE_URL).toBe("https://gen.pollinations.dev");
         expect(config.ENTER_URL).toBe("https://enter.pollinations.dev");
         expect(config.MEDIA_URL).toBe("https://media.pollinations.dev");
+        expect(config.authTarget).toEqual({
+            environment: "isolated-staging",
+            host: "gen.pollinations.dev",
+            login_host: "enter.pollinations.dev",
+        });
         expect(config.LOGIN_CLIENT_ID).toBeUndefined();
         expect(config.resolveApiKey()).toBeUndefined();
         config.saveCredentials({ apiKey: "isolated" });

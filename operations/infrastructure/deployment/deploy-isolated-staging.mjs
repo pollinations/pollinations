@@ -197,6 +197,12 @@ function deployApi(name) {
                     vars.BEDROCK_SENSITIVE_GUARDRAIL_VERSION,
             }),
         },
+        triggers: {
+            crons:
+                name === "gen"
+                    ? ["* * * * *", "*/5 * * * *"]
+                    : ["*/15 * * * *"],
+        },
         d1_databases: databases,
         kv_namespaces: [
             { binding: "KV", id: kv },
@@ -224,18 +230,24 @@ function deployApi(name) {
             durable_objects: {
                 bindings: [
                     {
-                        name: "GENERATION_COORDINATOR",
-                        class_name: "GenerationCoordinatorV2",
+                        name: "SANDBOX_CAPACITY",
+                        class_name: "SandboxCapacity",
                     },
                     {
-                        name: "COMMUNITY_CATALOG",
-                        class_name: "CommunityCatalog",
+                        name: "GENERATION_COORDINATOR",
+                        class_name: "GenerationCoordinatorV2",
                     },
                 ],
             },
             migrations: [
                 { tag: "v1", new_sqlite_classes: ["CommunityCatalog"] },
                 { tag: "v2", new_sqlite_classes: ["GenerationCoordinatorV2"] },
+                // Gen now refreshes the community catalog directly into KV.
+                {
+                    tag: "v3",
+                    new_sqlite_classes: ["SandboxCapacity"],
+                    deleted_classes: ["CommunityCatalog"],
+                },
             ],
         }),
     };

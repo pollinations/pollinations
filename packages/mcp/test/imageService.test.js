@@ -130,7 +130,10 @@ test("generate3D forwards explicit effort without changing its default", async (
     const urls = [];
     globalThis.fetch = async (input) => {
         urls.push(new URL(input));
-        return Response.json({ id: "job_1" }, { status: 202 });
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
     };
     const context = { http: { authInfo: { token: "sk_test" } } };
     await generate3D(

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import comfy_kitchen as ck
+from comfy_kitchen.backends.eager.quantization import DTYPE_TO_CODE
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -35,11 +36,6 @@ LORA_REVISION = "a4d7d0e0fdb301ff373ef5db0dc3a51294d6a18c"
 LORA_WEIGHTS = "moss_sft_4step_rank_64_lora.safetensors"
 
 SUPPORTED_TE_QUANTS = ("int8_convrot", "w4a8_gptq")
-_DTYPE_CODES = {
-    torch.float16: 0,
-    torch.float32: 1,
-    torch.bfloat16: 2,
-}
 
 
 class _WeightProxy:
@@ -88,7 +84,7 @@ class ConvRotInt8Linear(nn.Module):
             self.qdata,
             self.scale,
             self.bias,
-            _DTYPE_CODES[self.out_dtype],
+            DTYPE_TO_CODE[self.out_dtype],
             self.convrot,
             self.group_size,
         )
@@ -173,7 +169,7 @@ class ConvRotInt8Embedding(nn.Module):
             self.scale,
             input_ids,
             group_size,
-            _DTYPE_CODES[self.out_dtype],
+            DTYPE_TO_CODE[self.out_dtype],
             False,
         )
 

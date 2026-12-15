@@ -33,6 +33,24 @@ degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
 can share an address, so that count also includes other callers. The probe
 status and refusal counts together help interpret the alert.
 
+### Direct production D1 access
+
+Infra Watch checks [Cloudflare Audit Logs v2](https://developers.cloudflare.com/api/accounts/logs/audit/methods/list/)
+every five minutes. It pings the maintainers in Discord for direct queries
+(including raw queries) outside the three approved account tokens, and for
+imports, exports and restores. Worker binding calls are outside this log.
+Review the linked events in Cloudflare, including failed attempts. Compare
+the UTC times with the existing D1 alerts. Never replay a query.
+
+To enable, provision `CLOUDFLARE_AUDIT_TOKEN` with only **Audit Logs Read**
+on the production account and set `D1_AUDIT_TOKEN_IDS` to the three
+comma-separated Cloudflare token IDs for migrations, fraud and username sync.
+Use IDs, never token values or names. Update these IDs on rotation.
+On first start it checks the preceding hour. After three failed checks it
+pings once and retries from the last successful window.
+
+### Memory and request limits
+
 Memory kills of the Gen and Enter production Workers come from Cloudflare's
 Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
 Read). The first kill in 30 minutes opens an orange alert, red at three

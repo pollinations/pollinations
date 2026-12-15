@@ -2,9 +2,8 @@ name: Monitor / community leaderboards
 
 on:
   schedule:
-    # The day's community text and image leaderboards in
-    # #dev-community-models, as the EC2 community monitor posted them.
-    - cron: "0 12 * * *"
+    # Previous Monday through Sunday (UTC), posted to #dev-community-models.
+    - cron: "0 12 * * 1"
   workflow_dispatch:
     inputs:
       boards:

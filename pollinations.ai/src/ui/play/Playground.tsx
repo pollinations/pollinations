@@ -116,6 +116,7 @@ import {
     takesFileLinks,
 } from "./model-abilities";
 import {
+    model3dImageError,
     model3dInput,
     model3dPrompt,
     model3dResolution,
@@ -1631,7 +1632,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         currentModel?.category === "video" &&
         currentModel.videoCapabilities.includes("start_frame");
     const is3d = currentModel?.category === "3d";
-    const input3d = is3d ? model3dInput(currentModel) : undefined;
+    const input3d = is3d
+        ? model3dInput(currentModel, referenceImages.length)
+        : undefined;
     const isReferenceImageListMode =
         maxReferenceImages > 0 && (currentModel?.category === "image" || is3d);
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
@@ -1684,7 +1687,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const showPromptInput =
         !isAgent &&
         !videoWithoutPrompt &&
-        (!input3d || input3d.text) &&
+        (!input3d || input3d.usesPrompt) &&
         (formatInfo
             ? formatInfo.input_modalities.includes("text")
             : currentModel?.category !== "audio" ||
@@ -1820,6 +1823,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         decision?.error ??
         clipError ??
         audioRequestError ??
+        (is3d && acceptsImageParam
+            ? model3dImageError(referenceImages)
+            : null) ??
         (invalidReference
             ? mediaDisabled(invalidReference)
                 ? `Remove ${invalidReference} references to use frames.`
@@ -2981,6 +2987,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     </Text>
                                                 )}
                                         </div>
+                                        {input3d?.imageReplacesPrompt && (
+                                            <Text size="xs" tone="muted">
+                                                This model builds from the image
+                                                alone. Remove it to describe the
+                                                object instead.
+                                            </Text>
+                                        )}
                                         {referenceImages.length > 0 && (
                                             <UploadPrivacyNote />
                                         )}

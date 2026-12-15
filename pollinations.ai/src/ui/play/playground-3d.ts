@@ -3,23 +3,42 @@ import type {
     Model3dResponse,
 } from "@pollinations/sdk";
 
-type Model3dInput = { inputModalities: readonly string[] };
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
 
-export function model3dInput(model: Model3dInput) {
+type Model3dInput = { id: string; inputModalities: readonly string[] };
+
+/** Sandflow accepts only these; other 3D providers take them too. */
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+export function model3dInput(model: Model3dInput, imageCount: number) {
     const text = model.inputModalities.includes("text");
     const image = model.inputModalities.includes("image");
-    return { text, image, requiresImage: image && !text };
+    const imageReplacesPrompt =
+        image && imageCount > 0 && !!mediaInputs(model.id)?.imageReplacesPrompt;
+    return {
+        requiresImage: image && !text,
+        imageReplacesPrompt,
+        usesPrompt: text && !imageReplacesPrompt,
+    };
 }
 
+/**
+ * /3d needs a path prompt. A placeholder stands in only where the model
+ * ignores text, so typed words are never invented for a model that reads them.
+ */
 export function model3dPrompt(
     model: Model3dInput,
     prompt: string,
     imageCount: number,
 ): string {
-    const input = model3dInput(model);
-    if (input.requiresImage && !imageCount) return "";
-    if (input.text && prompt.trim()) return prompt.trim();
-    return input.image && imageCount ? "generate" : "";
+    if (model3dInput(model, imageCount).usesPrompt) return prompt.trim();
+    return imageCount ? "generate" : "";
+}
+
+export function model3dImageError(images: readonly { type: string }[]) {
+    return images.every((image) => IMAGE_TYPES.includes(image.type))
+        ? null
+        : "Use PNG, JPEG or WebP images.";
 }
 
 export function model3dResolution(

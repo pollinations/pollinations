@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    model3dImageError,
     model3dInput,
     model3dPrompt,
     model3dResolution,
@@ -7,31 +8,59 @@ import {
 } from "./playground-3d";
 
 describe("3D playground input", () => {
-    const image = { inputModalities: ["image"] };
-    const text = { inputModalities: ["text"] };
-    const both = { inputModalities: ["text", "image"] };
+    const image = { id: "stability-ai/sf3d", inputModalities: ["image"] };
+    const text = { id: "tripo3d/p2", inputModalities: ["text"] };
+    const both = {
+        id: "sandflow/sand3d-instant-v1:paid",
+        inputModalities: ["text", "image"],
+    };
+    const imageFirst = {
+        id: "sandflow/dust-v1-9b",
+        inputModalities: ["text", "image"],
+    };
 
     it("requires an image for image-only models and ignores a stale prompt", () => {
-        expect(model3dInput(image)).toEqual({
-            text: false,
-            image: true,
+        expect(model3dInput(image, 0)).toMatchObject({
             requiresImage: true,
+            usesPrompt: false,
         });
         expect(model3dPrompt(image, "old prompt", 0)).toBe("");
         expect(model3dPrompt(image, "old prompt", 1)).toBe("generate");
     });
 
     it("requires text for text-only models and does not use stale images", () => {
-        expect(model3dInput(text).image).toBe(false);
         expect(model3dPrompt(text, "", 1)).toBe("");
         expect(model3dPrompt(text, "  a chair  ", 0)).toBe("a chair");
     });
 
-    it("accepts either input", () => {
-        expect(model3dInput(both).requiresImage).toBe(false);
+    it("never invents a prompt for a model that reads text", () => {
+        expect(model3dInput(both, 1).usesPrompt).toBe(true);
         expect(model3dPrompt(both, "", 0)).toBe("");
-        expect(model3dPrompt(both, "", 1)).toBe("generate");
+        expect(model3dPrompt(both, "", 1)).toBe("");
         expect(model3dPrompt(both, "a chair", 2)).toBe("a chair");
+    });
+
+    it("drops the prompt where an attached image replaces it", () => {
+        expect(model3dInput(imageFirst, 0).usesPrompt).toBe(true);
+        expect(model3dPrompt(imageFirst, "a chair", 0)).toBe("a chair");
+        expect(model3dInput(imageFirst, 1)).toMatchObject({
+            imageReplacesPrompt: true,
+            usesPrompt: false,
+        });
+        expect(model3dPrompt(imageFirst, "a chair", 1)).toBe("generate");
+    });
+
+    it("accepts only PNG, JPEG and WebP reference images", () => {
+        expect(
+            model3dImageError([
+                { type: "image/png" },
+                { type: "image/jpeg" },
+                { type: "image/webp" },
+            ]),
+        ).toBeNull();
+        expect(model3dImageError([{ type: "image/gif" }])).toBe(
+            "Use PNG, JPEG or WebP images.",
+        );
     });
 
     it("only forwards supported resolution values", () => {

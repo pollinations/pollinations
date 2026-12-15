@@ -249,6 +249,20 @@ function chatCompletionError(chunk: unknown): PollinationsError | null {
     return new PollinationsError(message, code, status);
 }
 
+function isMediaJobStatus(value: unknown, id: string): value is MediaJobStatus {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return false;
+    }
+    const job = value as Record<string, unknown>;
+    return (
+        job.id === id &&
+        (job.status === "pending" ||
+            job.status === "succeeded" ||
+            job.status === "failed") &&
+        typeof job.created_at === "number"
+    );
+}
+
 function parseChatStreamData(data: string): ChatStreamChunk {
     let parsed: unknown;
     try {
@@ -1038,7 +1052,30 @@ export class Pollinations {
         id: string,
         options: RequestOptions = {},
     ): Promise<MediaJobStatus> {
-        return this.getJson<MediaJobStatus>(this.jobPath(id), options.signal);
+        return this.getJson<MediaJobStatus>(
+            this.jobPath(id),
+            options.signal,
+            async (response) => {
+                let data: unknown;
+                try {
+                    data = await response.json();
+                } catch {
+                    throw new PollinationsError(
+                        "Invalid media job status response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                if (!isMediaJobStatus(data, id)) {
+                    throw new PollinationsError(
+                        "Invalid media job status response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
+            },
+        );
     }
 
     /** Download the completed result; rejects with 409 while still pending. */
@@ -1310,7 +1347,7 @@ export class Pollinations {
                 throw new PollinationsError(
                     "Request was cancelled",
                     "CANCELLED",
-                    499,
+                    499, // Client Closed Request
                 );
             }
             throw error;

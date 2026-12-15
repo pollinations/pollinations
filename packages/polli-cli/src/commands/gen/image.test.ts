@@ -113,4 +113,30 @@ describe("gen image output", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it("sends --aspect-ratio as aspectRatio", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const urls: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+            urls.push(url);
+            return new Response(new Uint8Array([1]), {
+                headers: { "content-type": "image/png" },
+            });
+        });
+        try {
+            await createImageCommand().parseAsync(
+                ["a fox", "--aspect-ratio", "16:9"],
+                { from: "user" },
+            );
+            const params = new URL(urls[0]).searchParams;
+            expect(params.get("aspectRatio")).toBe("16:9");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

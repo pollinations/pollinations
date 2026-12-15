@@ -45,7 +45,9 @@ export const worldBankTools = [
                 .min(1960)
                 .max(2100)
                 .optional()
-                .describe("First year to include. Defaults to ten years before end_year, no earlier than 1960."),
+                .describe(
+                    "First year to include. Defaults to ten years before end_year, no earlier than 1960.",
+                ),
             end_year: z
                 .number()
                 .int()

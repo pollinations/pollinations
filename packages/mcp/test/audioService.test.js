@@ -552,7 +552,10 @@ test("generateAudio forwards the video reference for sound effects", async (t) =
     const urls = [];
     globalThis.fetch = async (input) => {
         urls.push(new URL(String(input)));
-        return Response.json({ id: "job_1" }, { status: 202 });
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
     };
     const [, , shape, generateAudio] = audioTools.find(
         ([name]) => name === "generateAudio",

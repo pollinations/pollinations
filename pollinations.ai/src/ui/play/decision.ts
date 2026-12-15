@@ -17,9 +17,10 @@ export function questionTypeLabel(type: string) {
 }
 
 export function decisionForm(model: string, params: PlaySearch) {
-    const types = playgroundModelOverride(model)?.allQuestionTypes
-        ? questionTypes
-        : (["noul"] as const);
+    const allowed = playgroundModelOverride(model)?.decisionQuestionTypes;
+    const types = allowed
+        ? questionTypes.filter((type) => allowed.includes(type))
+        : questionTypes;
     const type = types.find((type) => type === params.questionType) ?? types[0];
     const instructions =
         params.question ??
@@ -36,7 +37,8 @@ export function decisionForm(model: string, params: PlaySearch) {
     const options = criteria.map((s) => s.trim()).filter(Boolean);
     let question: (DecisionQuestion & { instructions: string }) | undefined;
     let error: string | undefined;
-    if (!instructions.trim()) error = "Enter a question.";
+    if (!type) error = "No verified question types for this model.";
+    else if (!instructions.trim()) error = "Enter a question.";
     else if (type === "noul")
         question = { type, instructions: instructions.trim() };
     else if (new Set(options).size !== options.length || options.length < 2)

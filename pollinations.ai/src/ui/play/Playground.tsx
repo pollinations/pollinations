@@ -78,10 +78,7 @@ import { isNewModel } from "../../../../shared/model-recency";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
-import {
-    audioInputConstraints,
-    playgroundModelOverride,
-} from "../../data/playground-model-overrides";
+import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
@@ -304,10 +301,7 @@ function playgroundModel(
                 ? model.brand_icon_url
                 : undefined,
         referenceOptions: videoReferenceOptions(model),
-        audioInputConstraints: audioInputConstraints(
-            id,
-            model.audio_input_constraints,
-        ),
+        audioInputConstraints: model.audio_input_constraints,
         transcriptionOptions: model.transcription_options,
     };
 }

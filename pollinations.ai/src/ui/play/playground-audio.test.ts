@@ -1,7 +1,6 @@
 import { Pollinations } from "@pollinations/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAudioModelsInfo } from "../../../../shared/registry/model-info";
-import { audioInputConstraints } from "../../data/playground-model-overrides";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
@@ -249,14 +248,40 @@ describe("catalog-driven audio requests", () => {
         }
     });
 
-    it("uses local clip limits only when the catalog omits them", () => {
-        expect(audioInputConstraints("elevenlabs/music-v2", undefined)).toEqual(
-            { min_seconds: 10, max_seconds: 600 },
+    it.each(["elevenlabs/music-v2", "elevenlabs/music-v2.5"])(
+        "checks reference length independently of output length for %s",
+        (id) => {
+            const model = getAudioModelsInfo().find(
+                (entry) => entry.name === id,
+            );
+            const rules = model?.audio_input_constraints;
+            const error = (seconds: number) =>
+                audioConstraintError(
+                    rules,
+                    [file],
+                    new Map([[file, seconds]]),
+                    false,
+                );
+            expect(error(9)).toContain("at least 10 seconds");
+            expect(error(10)).toBeNull();
+            expect(error(600)).toBeNull();
+            expect(error(601)).toContain("at most 600 seconds");
+        },
+    );
+
+    it("allows a 400-second Voice Changer clip when the catalog has no limit", () => {
+        const model = getAudioModelsInfo().find(
+            (entry) => entry.name === "elevenlabs/eleven-multilingual-sts-v2",
         );
+        expect(model).toBeDefined();
         expect(
-            audioInputConstraints("elevenlabs/music-v2", { max_seconds: 8 }),
-        ).toEqual({ max_seconds: 8 });
-        expect(audioInputConstraints("elevenlabs/music-v2", {})).toEqual({});
+            audioConstraintError(
+                model?.audio_input_constraints,
+                [file],
+                new Map([[file, 400]]),
+                false,
+            ),
+        ).toBeNull();
     });
 
     it("keeps music and sound effects in separate groups on the shared speech route", () => {

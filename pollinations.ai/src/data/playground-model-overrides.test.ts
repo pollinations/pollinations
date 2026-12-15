@@ -28,6 +28,7 @@ it("keeps model overrides aligned with public registry entries", () => {
         for (const key of [
             "imageFormats",
             "audioCatalog",
+            "audioInputConstraints",
             "exclusiveReferences",
             "ratioPreset",
             "requiresImage",
@@ -38,22 +39,17 @@ it("keeps model overrides aligned with public registry entries", () => {
             expect(override, id).not.toHaveProperty(key);
         }
 
-        if (override.allQuestionTypes) {
+        if (override.decisionQuestionTypes) {
             expect(model.category, id).toBe("decision");
             expect(model.supported_endpoints, id).toContain("/alpha/decisions");
-            expect(decisionForm(id, {}).types, id).toEqual([
-                "noul",
-                "choice",
-                "score",
-            ]);
+            expect(decisionForm(id, {}).types, id).toEqual(
+                override.decisionQuestionTypes,
+            );
         }
+
         if (override.audioTask) {
             expect(model.category, id).toBe("audio");
             expect(["music", "sound-effects"]).toContain(override.audioTask);
-        }
-        if (override.audioInputConstraints) {
-            expect(model.input_modalities, id).toContain("audio");
-            expect(model.audio_input_constraints, id).toBeUndefined();
         }
     }
 });

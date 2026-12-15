@@ -116,6 +116,32 @@ export function collectUpstreamHeaders(
 
 const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
 
+/**
+ * The provider's own ID for one call (Azure: `apim-request-id`), as its support
+ * and abuse notices quote it. Capped: the value is third-party input.
+ */
+export function upstreamRequestId(
+    headers: Headers | UpstreamHeaders | undefined,
+): string | undefined {
+    // Collected headers are keyed by the lowercase names Headers yields.
+    const get = (name: string) =>
+        headers instanceof Headers ? headers.get(name) : headers?.[name];
+    return (get("apim-request-id") ?? get("x-request-id"))?.slice(0, 128);
+}
+
+/**
+ * Carries that ID from a handler that only returns a Response to tracking,
+ * which removes it before the response leaves.
+ */
+export const UPSTREAM_REQUEST_ID_HEADER = "x-upstream-request-id";
+
+export function upstreamRequestIdHeader(
+    headers: Headers,
+): Record<string, string> {
+    const id = upstreamRequestId(headers);
+    return id ? { [UPSTREAM_REQUEST_ID_HEADER]: id } : {};
+}
+
 export async function ensureUpstreamOk(
     response: Response,
     requestUrl: string | URL,

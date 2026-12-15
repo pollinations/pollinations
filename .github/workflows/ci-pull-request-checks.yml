@@ -492,12 +492,16 @@ jobs:
           cache: 'npm'
           cache-dependency-path: packages/polli-cli/package-lock.json
 
+      # Separate steps: pwsh only fails a step on the last command's exit code.
+      - name: Install polli-cli dependencies
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm ci
+
       - name: Test polli-cli
         if: steps.changes.outputs.changed == 'true'
         working-directory: packages/polli-cli
-        run: |
-          npm ci
-          npm test
+        run: npm test
 
   # Carries the status-check name required by the main branch ruleset so the
   # jobs above gate merges without a ruleset change.

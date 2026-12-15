@@ -11,9 +11,13 @@ const MODEL_PATHS = {
     "3d": "/3d/models",
 };
 
-async function fetchModels(url, context) {
+async function fetchModels(url, context, options = {}) {
+    const headers = getAuthHeaders(context);
+    if (options?.reliability) {
+        headers["Pollinations-Model-Reliability"] = options.reliability;
+    }
     const response = await fetch(url, {
-        headers: getAuthHeaders(context),
+        headers,
     });
 
     if (!response.ok) {
@@ -22,23 +26,28 @@ async function fetchModels(url, context) {
     return response.json();
 }
 
-export function getModels(type = "all", context, filters) {
+export function getModels(type = "all", context, filters, options) {
     const path = MODEL_PATHS[type];
     if (!path) throw new Error(`Unknown model type: ${type}`);
-    return fetchModels(buildUrl(path, filters), context);
+    return fetchModels(buildUrl(path, filters), context, options);
 }
 
-export const getImageModels = (context) => getModels("image", context);
-export const getTextModels = (context) => getModels("text", context);
-export const getVideoModels = (context) => getModels("video", context);
-export const getEmbeddingModels = (context) => getModels("embedding", context);
-export const getModel3dModels = (context) => getModels("3d", context);
+export const getImageModels = (context, options) =>
+    getModels("image", context, undefined, options);
+export const getTextModels = (context, options) =>
+    getModels("text", context, undefined, options);
+export const getVideoModels = (context, options) =>
+    getModels("video", context, undefined, options);
+export const getEmbeddingModels = (context, options) =>
+    getModels("embedding", context, undefined, options);
+export const getModel3dModels = (context, options) =>
+    getModels("3d", context, undefined, options);
 
 async function validateAgainstRegistry(modelName, fetcher, kind, context) {
     if (!modelName) return { valid: true };
     const find = (list, name) =>
         list.find((m) => m.name === name || m.aliases?.includes(name));
-    const models = await fetcher(context);
+    const models = await fetcher(context, { reliability: "all" });
     // Gen tries a comma-separated list of models in order.
     const names = modelName.includes(",")
         ? modelName
@@ -50,7 +59,10 @@ async function validateAgainstRegistry(modelName, fetcher, kind, context) {
 
     // The keyed list leaves out models the key can't pay for, such as paid-only
     // models for Quest balance. If the public list has it, let Gen give the reason.
-    const publicModels = unknown.length && context ? await fetcher() : [];
+    const publicModels =
+        unknown.length && context
+            ? await fetcher(undefined, { reliability: "all" })
+            : [];
     unknown = unknown.filter((name) => !find(publicModels, name));
     if (unknown.length === 0)
         return {

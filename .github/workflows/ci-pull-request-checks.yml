@@ -463,13 +463,49 @@ jobs:
         if: steps.website-files.outputs.any_changed == 'true'
         run: npm test --prefix pollinations.ai
 
+  # The only Windows job: the Ubuntu jobs cannot see polli-cli's platform
+  # assumptions (paths, /dev/null, chmod, symlinks).
+  windows:
+    name: Test polli-cli on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for polli-cli or workflow changes
+        id: changes
+        shell: bash
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- packages/polli-cli .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: packages/polli-cli/package-lock.json
+
+      - name: Test polli-cli
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: |
+          npm ci
+          npm test
+
   # Carries the status-check name required by the main branch ruleset so the
   # jobs above gate merges without a ruleset change.
   gate:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, mcp, website, windows]
     if: always()
 
     steps:
@@ -478,31 +514,3 @@ jobs:
         run: |
           echo "A job did not succeed: ${{ toJSON(needs) }}"
           exit 1
-
-  # The only job that runs on Windows. Every other job is Ubuntu, so the
-  # POSIX assumptions in polli-cli (temp dirs, /dev/null, chmod, symlinks) have
-  # no CI signal today. Not in the gate job's `needs`: it reports the result
-  # without blocking merges on checks that never ran on Windows before.
-  windows:
-    name: Test polli-cli on Windows
-    runs-on: windows-latest
-    timeout-minutes: 20
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: packages/polli-cli/package-lock.json
-
-      - name: Install polli-cli dependencies
-        working-directory: packages/polli-cli
-        run: npm ci
-
-      - name: Run polli-cli tests
-        working-directory: packages/polli-cli
-        run: npm test

@@ -3,19 +3,12 @@ import type {
     Model3dResponse,
 } from "@pollinations/sdk";
 
-type Model3dInput = {
-    inputModalities: readonly string[];
-    maxReferenceImages?: number;
-};
+type Model3dInput = { inputModalities: readonly string[] };
 
 export function model3dInput(model: Model3dInput) {
     const text = model.inputModalities.includes("text");
     const image = model.inputModalities.includes("image");
-    return {
-        text,
-        maxImages: image ? (model.maxReferenceImages ?? 1) : 0,
-        requiresImage: image && !text,
-    };
+    return { text, image, requiresImage: image && !text };
 }
 
 export function model3dPrompt(
@@ -26,7 +19,7 @@ export function model3dPrompt(
     const input = model3dInput(model);
     if (input.requiresImage && !imageCount) return "";
     if (input.text && prompt.trim()) return prompt.trim();
-    return input.maxImages && imageCount ? "generate" : "";
+    return input.image && imageCount ? "generate" : "";
 }
 
 export function model3dResolution(

@@ -7,14 +7,14 @@ import {
 } from "./playground-3d";
 
 describe("3D playground input", () => {
-    const image = { inputModalities: ["image"], maxReferenceImages: 1 };
+    const image = { inputModalities: ["image"] };
     const text = { inputModalities: ["text"] };
-    const both = { inputModalities: ["text", "image"], maxReferenceImages: 4 };
+    const both = { inputModalities: ["text", "image"] };
 
     it("requires an image for image-only models and ignores a stale prompt", () => {
         expect(model3dInput(image)).toEqual({
             text: false,
-            maxImages: 1,
+            image: true,
             requiresImage: true,
         });
         expect(model3dPrompt(image, "old prompt", 0)).toBe("");
@@ -22,13 +22,13 @@ describe("3D playground input", () => {
     });
 
     it("requires text for text-only models and does not use stale images", () => {
-        expect(model3dInput(text).maxImages).toBe(0);
+        expect(model3dInput(text).image).toBe(false);
         expect(model3dPrompt(text, "", 1)).toBe("");
         expect(model3dPrompt(text, "  a chair  ", 0)).toBe("a chair");
     });
 
-    it("accepts either input and respects catalog image limits", () => {
-        expect(model3dInput(both).maxImages).toBe(4);
+    it("accepts either input", () => {
+        expect(model3dInput(both).requiresImage).toBe(false);
         expect(model3dPrompt(both, "", 0)).toBe("");
         expect(model3dPrompt(both, "", 1)).toBe("generate");
         expect(model3dPrompt(both, "a chair", 2)).toBe("a chair");

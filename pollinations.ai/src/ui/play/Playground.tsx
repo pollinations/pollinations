@@ -101,6 +101,7 @@ import {
     imageResult,
 } from "./image-output";
 import { MediaModelOption } from "./MediaModelOption";
+import { Model3dViewer } from "./Model3dViewer";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
@@ -297,14 +298,9 @@ function playgroundModel(
         durationStep: model.duration_step,
         maxReferenceImages: model.agent
             ? (model.max_reference_images ?? AGENT_MAX_IMAGES)
-            : model.category === "3d"
-              ? model3dInput({
-                    inputModalities: model.input_modalities ?? [],
-                    maxReferenceImages: model.max_reference_images,
-                }).maxImages
-              : model.category === "image"
-                ? model.max_reference_images
-                : undefined,
+            : model.category === "image" || model.category === "3d"
+              ? model.max_reference_images
+              : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
@@ -1035,7 +1031,7 @@ function ResultDownloadButton({
     result: MediaResult;
     className?: string;
 }) {
-    const label = `Download ${result.type === "image" ? (result.formatLabel ?? "image") : result.type}`;
+    const label = `Download ${result.type === "image" ? (result.formatLabel ?? "image") : result.type === "3d" ? result.formatLabel : result.type}`;
     return (
         <Button
             as="a"
@@ -1143,6 +1139,17 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
         );
     }
     if (result.type === "3d") {
+        if (result.formatLabel === "GLB")
+            return (
+                <div className="relative w-full max-w-3xl overflow-hidden rounded-card bg-surface-opaque max-md:mx-auto">
+                    <ResultDownloadButton
+                        result={result}
+                        className="absolute top-3 right-3 z-10"
+                    />
+                    <Model3dViewer key={result.url} url={result.url} />
+                </div>
+            );
+        // model-viewer reads glTF only, so a PLY result is a download.
         return (
             <Surface
                 variant="card"
@@ -1944,9 +1951,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
               )}?${new URLSearchParams(
                   Object.entries({
                       model: currentModel.id,
-                      ...(is3d
+                      ...(isVisualModel || is3d
                           ? {
-                                resolution: resolution3d,
+                                ...imageSize,
+                                output_format: outputOptions?.outputFormat,
+                                frame_count: outputOptions?.frameCount,
+                                frame_duration_ms:
+                                    outputOptions?.frameDurationMs,
+                                resolution: mediaSettings.resolution,
+                                aspectRatio: videoAspectRatio,
+                                duration: videoDuration?.value,
                                 seed: requestSeed,
                                 image: acceptsImageParam
                                     ? exampleReferenceUrls(
@@ -1955,43 +1969,24 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                               (requiresImage ? 1 : 0),
                                       )
                                     : undefined,
+                                ...Object.fromEntries(
+                                    videoReferenceMedia.map((media) => [
+                                        REFERENCE_CAPABILITY[media],
+                                        exampleReferenceUrls(
+                                            media,
+                                            videoReferences[media].length,
+                                        ),
+                                    ]),
+                                ),
+                                ...(currentModel.category === "video" &&
+                                videoConfig.sound === "optional"
+                                    ? { audio: videoSound }
+                                    : {}),
                             }
-                          : isVisualModel
-                            ? {
-                                  ...imageSize,
-                                  output_format: outputOptions?.outputFormat,
-                                  frame_count: outputOptions?.frameCount,
-                                  frame_duration_ms:
-                                      outputOptions?.frameDurationMs,
-                                  resolution: mediaSettings.resolution,
-                                  aspectRatio: videoAspectRatio,
-                                  duration: videoDuration?.value,
-                                  seed: requestSeed,
-                                  image: acceptsImageParam
-                                      ? exampleReferenceUrls(
-                                            "image",
-                                            referenceImages.length ||
-                                                (requiresImage ? 1 : 0),
-                                        )
-                                      : undefined,
-                                  ...Object.fromEntries(
-                                      videoReferenceMedia.map((media) => [
-                                          REFERENCE_CAPABILITY[media],
-                                          exampleReferenceUrls(
-                                              media,
-                                              videoReferences[media].length,
-                                          ),
-                                      ]),
-                                  ),
-                                  ...(currentModel.category === "video" &&
-                                  videoConfig.sound === "optional"
-                                      ? { audio: videoSound }
-                                      : {}),
-                              }
-                            : {
-                                  voice: selectedVoice || undefined,
-                                  duration: audioDuration,
-                              }),
+                          : {
+                                voice: selectedVoice || undefined,
+                                duration: audioDuration,
+                            }),
                       key: "YOUR_API_KEY",
                   }).flatMap(([name, value]) =>
                       value !== undefined && value !== ""
@@ -2147,7 +2142,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     )
                         throw err;
                     runStore.set({
-                        notice: `Connection dropped, reconnecting to your ${currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
+                        notice: `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
                     });
                     await new Promise((resolve) =>
                         setTimeout(resolve, attempt * 2000),
@@ -3111,43 +3106,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                         </div>
                                     </FieldStack>
                                 )}
-                                {is3d && (
-                                    <>
-                                        <OptionField
-                                            label="Resolution"
-                                            options={currentModel.resolutions}
-                                            value={resolution3d}
-                                            onChange={(value) =>
-                                                setParam("size", value)
-                                            }
-                                            format={capitalize}
-                                        />
-                                        <FieldStack
-                                            label="Seed"
-                                            orientation="inline"
-                                            className="min-w-0"
-                                        >
-                                            <Input
-                                                aria-label="Seed"
-                                                className="max-w-40"
-                                                type="number"
-                                                hideNumberSteppers
-                                                min={0}
-                                                max={2147483647}
-                                                step={1}
-                                                placeholder={String(autoSeed)}
-                                                value={seed}
-                                                onChange={(event) =>
-                                                    setParam(
-                                                        "seed",
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                        </FieldStack>
-                                    </>
-                                )}
-                                {isVisualModel && (
+                                {(isVisualModel || is3d) && (
                                     <>
                                         <OptionField
                                             label="Output format"
@@ -3170,8 +3129,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                             onChange={(value) =>
                                                 setParam("size", value)
                                             }
-                                            format={(resolution) =>
-                                                resolution.toUpperCase()
+                                            format={
+                                                is3d
+                                                    ? capitalize
+                                                    : (resolution) =>
+                                                          resolution.toUpperCase()
                                             }
                                         />
 

@@ -80,9 +80,21 @@ export const mostReadTools = [
                 attempt++
             ) {
                 const [year, month, day] = feedDate.split("-");
-                data = await getJson(
-                    `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
-                );
+                try {
+                    data = await getJson(
+                        `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
+                    );
+                } catch (error) {
+                    // For the default call an unpublished day can be a 404;
+                    // keep walking back like an empty feed. Explicit dates
+                    // and upstream failures still report the error.
+                    if (date === undefined && error?.status === 404) {
+                        data = undefined;
+                        feedDate = dayText(dayMs(feedDate) - DAY_MS);
+                        continue;
+                    }
+                    throw error;
+                }
                 if (
                     Array.isArray(data?.mostread?.articles) ||
                     date !== undefined

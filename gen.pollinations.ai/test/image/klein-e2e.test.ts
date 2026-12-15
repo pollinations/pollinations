@@ -300,3 +300,90 @@ test("Klein is served by fal and charged once when the Vast tunnel is down", asy
     const after = await getUserBalance(drizzle(env.DB), userId);
     expect(before.packBalance - after.packBalance).toBeCloseTo(0.005, 8);
 }, 20_000);
+
+test("Klein skips the fal fallback when the request exceeds its reference cap", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    const falRequests: unknown[] = [];
+    const reference =
+        "https://res.cloudinary.com/demo/image/upload/w_512,h_512/sample.jpg";
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        reference: {
+            state: null,
+            handlerMap: {
+                "res.cloudinary.com": async () =>
+                    new Response(Buffer.from(png, "base64"), {
+                        headers: { "content-type": "image/png" },
+                    }),
+            },
+            reset: () => {},
+        },
+        fal: {
+            state: falRequests,
+            handlerMap: {
+                "queue.fal.run": async (request: Request) => {
+                    if (request.method === "POST") {
+                        falRequests.push(await request.clone().json());
+                        return Response.json({
+                            request_id: "klein",
+                            status_url:
+                                "https://queue.fal.run/requests/klein/status",
+                            response_url:
+                                "https://queue.fal.run/requests/klein",
+                        });
+                    }
+                    return request.url.endsWith("/status")
+                        ? Response.json({ status: "COMPLETED" })
+                        : Response.json({
+                              images: [{ url: "https://fal.media/klein.png" }],
+                              has_nsfw_concepts: [false],
+                          });
+                },
+                "fal.media": async () =>
+                    new Response(Buffer.from(png, "base64"), {
+                        headers: { "content-type": "image/png" },
+                    }),
+            },
+            reset: () => {
+                falRequests.length = 0;
+            },
+        },
+    });
+    await mocks.enable("tinybird", "reference", "fal");
+    const backend = vi.fn(
+        async () =>
+            new Response("ProxyError: destination_unavailable", {
+                status: 502,
+            }),
+    );
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        FAL_KEY: "test-fal-key",
+        KLEIN_VPC: { fetch: backend } as unknown as Fetcher,
+    });
+    const before = await getUserBalance(drizzle(env.DB), userId);
+    const query = new URLSearchParams({
+        model,
+        image: Array(5).fill(reference).join("|"),
+    });
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(
+            `https://gen.pollinations.ai/image/klein-${crypto.randomUUID()}?${query}`,
+            { headers: { authorization: `Bearer ${key}` } },
+        ),
+        bindings,
+        ctx,
+    );
+    const body = await response.text();
+    await waitOnExecutionContext(ctx);
+    // The primary accepts up to ten references and failed with 502; the fal
+    // route caps references at four, so it must be skipped instead of being
+    // called with five and answering with a misleading provider 400.
+    expect(response.status, body).toBe(502);
+    expect(backend).toHaveBeenCalledTimes(1);
+    expect(falRequests).toEqual([]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+}, 20_000);

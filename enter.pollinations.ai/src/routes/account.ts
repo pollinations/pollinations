@@ -2095,8 +2095,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json(
                     {
                         error: "rate_limited",
-                        message:
-                            "You can create one key every 10 seconds. Please retry.",
+                        message: `You can create one key every ${KEY_CREATION_COOLDOWN_SECONDS} seconds. Please retry.`,
                     },
                     429,
                     { "Retry-After": String(KEY_CREATION_COOLDOWN_SECONDS) },
@@ -2183,17 +2182,14 @@ export const accountRoutes = new Hono<Env>()
                 pollenBudget,
                 // A child key can't spend what its creator can't.
                 questPollenOnly:
-                    questPollenOnly ||
-                    (c.var.auth.apiKey?.questPollenOnly ?? false),
+                    questPollenOnly || (callerKey?.questPollenOnly ?? false),
                 accountPermissions,
                 metadata,
                 defaultCreatedVia: createdVia,
-                createdByApiKeyId: c.var.auth.apiKey?.id,
+                createdByApiKeyId: callerKey?.id,
                 originAppKeyId:
-                    c.var.auth.apiKey?.byopClientKeyId ??
-                    (c.var.auth.apiKey?.metadata?.originAppKeyId as
-                        | string
-                        | undefined),
+                    callerKey?.byopClientKeyId ??
+                    (callerKey?.metadata?.originAppKeyId as string | undefined),
                 signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.

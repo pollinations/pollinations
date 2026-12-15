@@ -15,8 +15,6 @@ import { z } from "zod";
 import type { Env } from "../env.ts";
 import type { AuthEnv } from "../middleware/auth.ts";
 
-// Event codes are short-lived, so they live in KV and expire with it.
-const PROMO_CODE_PREFIX = "promo-code:";
 const MAX_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 // Crockford base32 without I, L, O and U, so codes read aloud stay unambiguous.
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -29,15 +27,15 @@ type PromoCode = {
     expiresAt: string;
 };
 
-/** Uppercases and strips separators, so "abcd-efgh" matches "ABCDEFGH". */
-function normalizeCode(code: string): string {
-    return code.toUpperCase().replace(/[^0-9A-Z]/g, "");
-}
+// Event codes are short-lived, so they live in KV and expire with it. The key
+// ignores case and separators, so "abcd-efgh" matches "ABCDEFGH".
+const promoKey = (code: string) =>
+    `promo-code:${code.toUpperCase().replace(/[^0-9A-Z]/g, "")}`;
 
 /** Eight random characters (40 bits), shown as XXXX-XXXX. */
 function generateCode(): string {
     const bytes = crypto.getRandomValues(new Uint8Array(8));
-    const chars = [...bytes].map((byte) => CODE_ALPHABET[byte % 32]);
+    const chars = Array.from(bytes, (byte) => CODE_ALPHABET[byte % 32]);
     return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
 }
 
@@ -70,15 +68,9 @@ export const promoCodeAdminRoutes = new Hono<Env>().post(
             maxRedemptions: input.maxRedemptions,
             expiresAt: new Date(input.expiresAt).toISOString(),
         };
-        await c.env.KV.put(
-            `${PROMO_CODE_PREFIX}${normalizeCode(code)}`,
-            JSON.stringify(promo),
-            {
-                expiration: Math.floor(
-                    new Date(promo.expiresAt).getTime() / 1000,
-                ),
-            },
-        );
+        await c.env.KV.put(promoKey(code), JSON.stringify(promo), {
+            expiration: Math.floor(new Date(promo.expiresAt).getTime() / 1000),
+        });
         return c.json({ code, ...promo });
     },
 );
@@ -113,10 +105,7 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
         }
 
         const { code } = c.req.valid("json");
-        const promo = await c.env.KV.get<PromoCode>(
-            `${PROMO_CODE_PREFIX}${normalizeCode(code)}`,
-            "json",
-        );
+        const promo = await c.env.KV.get<PromoCode>(promoKey(code), "json");
         // One message for unknown and expired codes, so codes can't be probed.
         if (!promo || new Date(promo.expiresAt).getTime() <= Date.now()) {
             throw new HTTPException(404, {

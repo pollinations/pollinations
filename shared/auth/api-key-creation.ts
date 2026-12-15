@@ -239,16 +239,20 @@ export async function createApiKeyForUser({
 
     // An App Key (pk_) never authenticates requests, so it holds no scopes.
     const permissions: Record<string, string[]> = {};
-    if (allowedModels && !isPublishable) {
-        permissions.models = await toModelPermissions(
-            dbBinding,
-            allowedModels,
-            userId,
-        );
+    if (!isPublishable) {
+        if (allowedModels) {
+            permissions.models = await toModelPermissions(
+                dbBinding,
+                allowedModels,
+                userId,
+            );
+        }
+        if (safeAccountPerms?.length) permissions.account = safeAccountPerms;
     }
-    if (safeAccountPerms && safeAccountPerms.length > 0 && !isPublishable) {
-        permissions.account = safeAccountPerms;
-    }
+    const hasPermissions = Object.keys(permissions).length > 0;
+    const byopClientKeyId = !isPublishable
+        ? (attribution?.clientId ?? null)
+        : null;
 
     const prefix = isPublishable ? "pk" : "sk";
     // Better Auth counts a lifetime from its own clock, so a fixed deadline
@@ -275,8 +279,7 @@ export async function createApiKeyForUser({
             userId,
             ...(expiresIn != null && { expiresIn }),
             metadata: baseMetadata,
-            permissions:
-                Object.keys(permissions).length > 0 ? permissions : undefined,
+            permissions: hasPermissions ? permissions : undefined,
         },
     });
 
@@ -299,9 +302,7 @@ export async function createApiKeyForUser({
     }
     if (expiresAt) d1Updates.expiresAt = expiresAt;
     if (questPollenOnly) d1Updates.questPollenOnly = true;
-    if (!isPublishable && attribution) {
-        d1Updates.byopClientKeyId = attribution.clientId;
-    }
+    if (byopClientKeyId) d1Updates.byopClientKeyId = byopClientKeyId;
 
     await db
         .update(schema.apikey)
@@ -317,11 +318,10 @@ export async function createApiKeyForUser({
         start: created.start,
         expiresAt: expiresAt ?? created.expiresAt,
         expiresIn,
-        permissions: Object.keys(permissions).length > 0 ? permissions : null,
+        permissions: hasPermissions ? permissions : null,
         pollenBudget: effectivePollenBudget ?? null,
         questPollenOnly,
-        byopClientKeyId:
-            !isPublishable && attribution ? attribution.clientId : null,
+        byopClientKeyId,
         metadata: finalMetadata,
     };
 }

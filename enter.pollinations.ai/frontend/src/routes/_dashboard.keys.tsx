@@ -21,7 +21,6 @@ import {
     LoadError,
     PageLoading,
 } from "../components/layout/dashboard-loading.tsx";
-import { config } from "../config.ts";
 import { createKeyWithPermissions } from "../lib/create-api-key.ts";
 import { updateApiKey } from "../lib/update-api-key.ts";
 
@@ -32,8 +31,6 @@ export const Route = createFileRoute("/_dashboard/keys")({
     }),
     beforeLoad: ({ context, location }) => {
         if (!context.user && !context.sessionUnavailable) {
-            // Staging renders sign-in in the layout, keeping /keys as the callback.
-            if (config.isolatedStaging) return;
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },

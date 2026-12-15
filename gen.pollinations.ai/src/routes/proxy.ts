@@ -21,10 +21,16 @@ import {
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
+import {
+    ingestInputs,
+    raiseInputError,
+} from "../middleware/multipart-inputs.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
+import { MAX_IMAGE_SIZE } from "../userImage.ts";
 import {
     formatOpenAIImageResponse,
     handleImageGeneration,
+    MAX_EDIT_IMAGES,
     mediaRequestPrice,
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
@@ -100,10 +106,7 @@ import { RealtimeRequestQueryParamsSchema } from "@/schemas/realtime.ts";
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import {
-    apiKeyBudgetReservation,
-    generationAccess,
-} from "@/utils/generation-access.ts";
+import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
@@ -234,7 +237,6 @@ const imageVideoHandlers = factory.createHandlers(
     imageCache,
     every(mediaRequestPrice, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateImageVideo,
 );
 
@@ -245,7 +247,6 @@ const model3dHandlers = factory.createHandlers(
     model3dCache,
     every(model3dRequestCost, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateModel3d,
 );
 
@@ -260,7 +261,6 @@ const chatCompletionHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateChatCompletion,
 );
 
@@ -274,7 +274,6 @@ const decisionHandlers = factory.createHandlers(
     track("generate.text"),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateDecision,
 );
 
@@ -299,7 +298,6 @@ const responsesHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateCreateResponse,
 );
 
@@ -468,6 +466,9 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         voices: entry.info.voices,
         max_reference_images: entry.info.max_reference_images,
         max_reference_videos: entry.info.max_reference_videos,
+        max_reference_audios: entry.info.max_reference_audios,
+        audio_input_constraints: entry.info.audio_input_constraints,
+        transcription_options: entry.info.transcription_options,
         ...(entry.info.health && { health: entry.info.health }),
     };
 }
@@ -978,7 +979,7 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateEmbeddingsResponse),
+        generateEmbeddingsResponse,
     )
     .post(
         "/text",
@@ -1007,7 +1008,6 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateTextContent,
     )
     .get(
@@ -1049,7 +1049,6 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateSimpleText,
     )
     .get(
@@ -1265,7 +1264,7 @@ export const proxyRoutes = new Hono<Env>()
         every(prepareGenerationRequest, model3dCache),
         every(model3dRequestCost, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateModel3d),
+        generateModel3d,
     )
     .get(
         "/audio/:text",
@@ -1318,7 +1317,6 @@ export const proxyRoutes = new Hono<Env>()
         speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSimpleAudio,
     )
     .post(
@@ -1346,18 +1344,28 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
+        // Validation errors on this route are not tracked, so Media's refusal
+        // is raised before validation replaces it.
+        every(
+            ingestInputs({
+                fileFields: [],
+                jsonFields: ["image"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            raiseInputError,
+        ),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
         every(prepareOpenAIImageGeneration, formatOpenAIImageResponse),
-        prepareGenerationRequest,
         imageCache,
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, handleImageGeneration),
+        handleImageGeneration,
     )
     .post(
         "/v1/images/edits",
@@ -1386,6 +1394,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Edit images using a text prompt and one or more source images.",
                 "Accepts JSON with image URLs or multipart/form-data with file uploads.",
+                "Uploaded files, and base64 data URIs in JSON bodies over 1 MiB, (up to 20 MiB each) are stored at an unlisted media URL for about two days, as described under Media Storage.",
                 "Video models that advertise this endpoint in `/models` use the images as frame inputs. The Pollinations extensions `duration` (seconds) and `audio` (boolean) are forwarded in both JSON and multipart requests; supported values depend on the model.",
                 'Set response_format to "url" for a stored media URL, or "b64_json" for base64 image data (default).',
                 "Community image models forward edits to the registrant's OpenAI-compatible endpoint as multipart form data.",
@@ -1402,20 +1411,31 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
-        // Editing defaults to a cheap model that reads the source image; the
-        // generation default (schnell) is text-only and would drop it.
-        resolveModel("generate.image", {
-            defaultModel: "openai/gpt-image-1-mini",
-        }),
+        every(
+            ingestInputs({
+                fileFields: ["image", "image[]"],
+                jsonFields: ["image", "image_url"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            // Editing defaults to a cheap model that reads the source image; the
+            // generation default (schnell) is text-only and would drop it.
+            resolveModel("generate.image", {
+                defaultModel: "openai/gpt-image-1-mini",
+            }),
+        ),
         track("generate.image"),
-        every(prepareOpenAIImageEdit, formatOpenAIImageResponse),
-        prepareGenerationRequest,
+        // Raised after tracking starts, so a refusal counts for the model.
+        every(
+            raiseInputError,
+            prepareOpenAIImageEdit,
+            formatOpenAIImageResponse,
+        ),
         imageCache,
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleImageGeneration,
     );

@@ -880,10 +880,11 @@ describe("gen worker routing", () => {
         );
         expect(flatRateModel?.flat_rate).toBe(true);
         // Token-billed models omit the flag entirely.
-        expect(
-            models.data.find((model) => model.id === "openai/gpt-5-nano")
-                ?.flat_rate,
-        ).toBeUndefined();
+        const tokenModel = models.data.find(
+            (model) => model.id === "openai/gpt-5-nano",
+        );
+        expect(tokenModel).toBeDefined();
+        expect(tokenModel).not.toHaveProperty("flat_rate");
 
         const retrieved = await fetchWorker(
             "/v1/models/google/lyria-3.5",

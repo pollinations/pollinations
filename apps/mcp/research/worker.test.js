@@ -252,6 +252,64 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     assert.equal(actions.length, 3);
 });
 
+test("Wikidata reads claims from the canonical entity after a merge", async (t) => {
+    const seen = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const q = new URL(input).searchParams;
+        const action = q.get("action");
+        if (action === "wbgetentities") {
+            seen.push([action, q.get("ids")]);
+            return Response.json({
+                entities: {
+                    Q123: {
+                        id: "Q456",
+                        type: "item",
+                        labels: { en: { value: "Canonical item" } },
+                    },
+                },
+            });
+        }
+
+        assert.equal(action, "wbgetclaims");
+        seen.push([action, q.get("entity")]);
+        assert.equal(q.get("property"), "P31");
+        if (q.get("entity") === "Q123") {
+            return Response.json({
+                error: {
+                    code: "unresolved-redirect",
+                    info: "The given entity ID refers to a redirect, which is not supported in this context.",
+                },
+            });
+        }
+        return Response.json({
+            claims: {
+                P31: [
+                    {
+                        rank: "normal",
+                        mainsnak: { datavalue: { value: { id: "Q5" } } },
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q123",
+        properties: ["P31"],
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const entity = value(result);
+    assert.equal(entity.id, "Q456");
+    assert.equal(entity.url, "https://www.wikidata.org/wiki/Q456");
+    assert.equal(entity.label, "Canonical item");
+    assert.equal(entity.claims.P31[0].value.id, "Q5");
+    assert.deepEqual(seen, [
+        ["wbgetentities", "Q123"],
+        ["wbgetclaims", "Q456"],
+    ]);
+});
+
 test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
     const info = 'Unrecognized value for parameter "language": jp.';
     mock.method(globalThis, "fetch", async () =>

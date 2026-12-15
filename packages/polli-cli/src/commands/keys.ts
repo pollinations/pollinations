@@ -1,6 +1,7 @@
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
+import { ENTER_URL } from "../lib/config.js";
 import {
     fail,
     getOutputMode,
@@ -266,7 +267,7 @@ Examples:
             // app key made from a `polli auth login` session dies with that login.
             if (created.expiresAt && opts.expiresIn === undefined) {
                 printWarn(
-                    `This key expires ${created.expiresAt.slice(0, 10)}, like the key that created it. For a long-lived app key, create it at https://enter.pollinations.ai/keys.`,
+                    `This key expires ${created.expiresAt.slice(0, 10)}, like the key that created it. For a long-lived app key, create it at ${ENTER_URL}/keys.`,
                 );
             }
 

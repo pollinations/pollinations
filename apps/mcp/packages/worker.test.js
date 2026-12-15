@@ -132,6 +132,55 @@ test("nuget_package confirms a requested version and rejects one that is not lis
     assert.match(missing.content[0].text, /lists 3 versions/);
 });
 
+test("nuget_package confirms an exact unlisted version from the flat container", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.startsWith("https://azuresearch-usnc.nuget.org/query"))
+            return Response.json({
+                totalHits: 1,
+                data: [
+                    {
+                        id: "Example",
+                        version: "2.0.0",
+                        versions: [
+                            { version: "2.0.0", downloads: 42 },
+                            { version: "1.0.0", downloads: 7 },
+                        ],
+                    },
+                ],
+            });
+        assert.equal(
+            url,
+            "https://api.nuget.org/v3-flatcontainer/example/index.json",
+        );
+        return Response.json({
+            versions: ["0.9.0-beta1", "1.0.0", "2.0.0"],
+        });
+    });
+    const c = await clientFor(t);
+    const unlisted = await call(c, "nuget_package", {
+        id: "Example",
+        version: "0.9.0-beta1",
+    });
+    assert.deepEqual(unlisted.requestedVersion, {
+        version: "0.9.0-beta1",
+        downloads: null,
+        isPrerelease: true,
+    });
+    const listed = await call(c, "nuget_package", {
+        id: "Example",
+        version: "1.0.0",
+    });
+    assert.deepEqual(listed.requestedVersion, {
+        version: "1.0.0",
+        downloads: 7,
+        isPrerelease: false,
+    });
+    assert.equal(urls.length, 3);
+});
+
 test("nuget_package reports an unknown package and rejects an impossible id without asking", async (t) => {
     let requests = 0;
     t.mock.method(globalThis, "fetch", async () => {

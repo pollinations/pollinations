@@ -70,13 +70,29 @@ export const nugetTools = [
             const stable = versions.filter(
                 (item) => !isPrerelease(String(item.version ?? "")),
             );
-            const resolved = version
+            let resolved = version
                 ? versions.find(
                       (item) =>
                           String(item.version).toLowerCase() ===
                           version.toLowerCase(),
                   )
                 : undefined;
+            // The search index omits unlisted versions, but NuGet still
+            // restores them when a project pins the exact version. Confirm a
+            // missing version against the flat container before refusing it.
+            if (version && !resolved) {
+                const flat = await fetchJson(
+                    `https://api.nuget.org/v3-flatcontainer/${encodeURIComponent(id.toLowerCase())}/index.json`,
+                );
+                const unlisted = Array.isArray(flat?.versions)
+                    ? flat.versions.find(
+                          (candidate) =>
+                              typeof candidate === "string" &&
+                              candidate.toLowerCase() === version.toLowerCase(),
+                      )
+                    : undefined;
+                if (unlisted) resolved = { version: unlisted };
+            }
             if (version && !resolved)
                 throw new Error(
                     `NuGet lists ${versions.length} versions of ${entry.id} and none is ${version}.`,

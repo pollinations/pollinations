@@ -44,6 +44,7 @@ import {
     type AppSort,
     CATEGORY_LABELS,
     PLATFORM_LABELS,
+    parseAppFilterInput,
     validateAppSearch,
 } from "./-app-search";
 
@@ -209,6 +210,19 @@ function AppSearchInput({
         setPendingRemoval(undefined);
         if (draft) {
             if (!commitFilter(draft, next)) setDraft({ ...draft, value: next });
+            return;
+        }
+
+        const filter = parseAppFilterInput(next);
+        if (filter) {
+            onQueryChange(filter.query);
+            if (filter.key === "platform") {
+                if (!platforms.includes(filter.platform)) {
+                    onPlatformsChange([...platforms, filter.platform]);
+                }
+            } else {
+                onPollenPayChange(filter.pollenPay);
+            }
             return;
         }
 

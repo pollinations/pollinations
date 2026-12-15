@@ -14,6 +14,8 @@ import {
     APP_CATEGORIES,
     APP_PLATFORMS,
     type AppCategory,
+    type AppPlatform,
+    PLATFORM_LABELS,
 } from "../../../shared/app-catalog.ts";
 
 export {
@@ -85,4 +87,43 @@ export function validateAppSearch(search: Record<string, unknown>): AppSearch {
         sort: sort === "fresh" ? undefined : sort,
         q: q === "" ? undefined : q,
     };
+}
+
+export type AppFilterMatch =
+    | { query: string; key: "platform"; platform: AppPlatform }
+    | { query: string; key: "pollinations-pay"; pollenPay: boolean };
+
+const APP_FILTER_PATTERN = /(^|\s)(platform|pollinations-pay):/gi;
+
+/**
+ * Splits a complete filter token from the end of the search input, including
+ * platform labels with spaces such as "Browser extension". Partial values
+ * return null so the input can stay in draft/dropdown mode.
+ */
+export function parseAppFilterInput(input: string): AppFilterMatch | null {
+    const matches = [...input.matchAll(APP_FILTER_PATTERN)];
+    for (let index = matches.length - 1; index >= 0; index--) {
+        const match = matches[index];
+        const key = match[2].toLowerCase() as "platform" | "pollinations-pay";
+        const keyStart = (match.index ?? 0) + match[1].length;
+        const value = input.slice(keyStart + key.length + 1).trim();
+        if (!value) continue;
+        const query = input.slice(0, match.index).trim();
+        const normalized = value.toLowerCase();
+        if (key === "platform") {
+            const platform = APP_PLATFORMS.find(
+                (item) =>
+                    item === normalized ||
+                    PLATFORM_LABELS[item].toLowerCase() === normalized,
+            );
+            if (platform) return { query, key, platform };
+        } else if (["yes", "no", "true", "false"].includes(normalized)) {
+            return {
+                query,
+                key,
+                pollenPay: normalized === "yes" || normalized === "true",
+            };
+        }
+    }
+    return null;
 }

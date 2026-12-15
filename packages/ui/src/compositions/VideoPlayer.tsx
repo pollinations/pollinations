@@ -79,11 +79,13 @@ export function VideoPlayer({ src }: { src: string }) {
                             value={position}
                             disabled={!duration}
                             onChange={(event) => {
+                                const seconds =
+                                    event.currentTarget.valueAsNumber;
+                                setPosition(seconds);
                                 if (video.current)
-                                    video.current.currentTime =
-                                        event.currentTarget.valueAsNumber;
+                                    video.current.currentTime = seconds;
                             }}
-                            className="polli:min-w-0 polli:flex-1"
+                            className="polli:min-w-0 polli:flex-1 polli:[&::-webkit-slider-thumb]:scale-65 polli:[&::-moz-range-thumb]:scale-65"
                         />
                         <span className="polli:shrink-0 polli:text-sm polli:tabular-nums">
                             {audioTime(position)} / {audioTime(duration)}

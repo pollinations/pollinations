@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-14T06:13:39.088678+00:00",
+  "generated_at": "2026-12-15T06:25:31.502588+00:00",
   "models": [
     {
       "id": "2026-11-17:deepseek/deepseek-v4.1-flash-1017",
@@ -5139,6 +5139,642 @@
           "after": 20
         }
       }
+    },
+    {
+      "id": "2026-12-14:black-forest-labs/flux-3-max",
+      "model_id": "black-forest-labs/flux-3-max",
+      "title": "FLUX 3 Max",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:black-forest-labs/flux-3.1-video",
+      "model_id": "black-forest-labs/flux-3.1-video",
+      "title": "FLUX 3.1 Video",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:google/gemini-omni-1.2-flash",
+      "model_id": "google/gemini-omni-1.2-flash",
+      "title": "Gemini Omni 1.2 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:x-ai/grok-imagine-video-1.5",
+      "model_id": "x-ai/grok-imagine-video-1.5",
+      "title": "Grok Imagine Video 1.5",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:x-ai/grok-imagine-video-1.5-lite",
+      "model_id": "x-ai/grok-imagine-video-1.5-lite",
+      "title": "Grok Imagine Video 1.5 Lite",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:x-ai/grok-imagine-video",
+      "model_id": "x-ai/grok-imagine-video",
+      "title": "Grok Video Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/happyhorse-1.1",
+      "model_id": "alibaba/happyhorse-1.1",
+      "title": "HappyHorse 1.1",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/happywan",
+      "model_id": "alibaba/happywan",
+      "title": "HappyWan",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/happywan-prime",
+      "model_id": "alibaba/happywan-prime",
+      "title": "HappyWan Prime",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:heygen/heygen-video-1",
+      "model_id": "heygen/heygen-video-1",
+      "title": "HeyGen Video 1",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:kandinskylab/kandinsky-6.0-lite",
+      "model_id": "kandinskylab/kandinsky-6.0-lite",
+      "title": "Kandinsky 6.0 Lite",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:kwaivgi/kling-v3.0-pro",
+      "model_id": "kwaivgi/kling-v3.0-pro",
+      "title": "Kling 3.0 Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:kwaivgi/kling-v3.0-std",
+      "model_id": "kwaivgi/kling-v3.0-std",
+      "title": "Kling 3.0 Standard",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:kwaivgi/kling-v4.0-flash",
+      "model_id": "kwaivgi/kling-v4.0-flash",
+      "title": "Kling 4.0 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:lightricks/ltx-2.5-fast",
+      "model_id": "lightricks/ltx-2.5-fast",
+      "title": "LTX 2.5 Fast",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:lightricks/ltx-2.5-pro",
+      "model_id": "lightricks/ltx-2.5-pro",
+      "title": "LTX 2.5 Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:minimax/minimax-h3-max",
+      "model_id": "minimax/minimax-h3-max",
+      "title": "MiniMax H3 Max",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:minimax/minimax-h3-max-turbo",
+      "model_id": "minimax/minimax-h3-max-turbo",
+      "title": "MiniMax H3 Max Turbo",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:prunaai/p-video",
+      "model_id": "prunaai/p-video",
+      "title": "P-Video",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:prunaai/p-video-2-pro-lipsync",
+      "model_id": "prunaai/p-video-2-pro-lipsync",
+      "title": "P-Video-2-Pro-Lipsync",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 0,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:bytedance/seedance-1-pro-fast",
+      "model_id": "bytedance/seedance-1-pro-fast",
+      "title": "Seedance 1.0 Pro Fast",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:bytedance/seedance-2.0",
+      "model_id": "bytedance/seedance-2.0",
+      "title": "Seedance 2.0",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": 9
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:bytedance/seedance-2.0-fast",
+      "model_id": "bytedance/seedance-2.0-fast",
+      "title": "Seedance 2.0 Fast",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:bytedance/seedance-2.0-mini",
+      "model_id": "bytedance/seedance-2.0-mini",
+      "title": "Seedance 2.0 Mini",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:bytedance/seedance-2.5",
+      "model_id": "bytedance/seedance-2.5",
+      "title": "Seedance 2.5",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": 30
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:bytedance/seedance-2.5-flash",
+      "model_id": "bytedance/seedance-2.5-flash",
+      "title": "Seedance 2.5 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:subquadratic/subq-snap-1.2",
+      "model_id": "subquadratic/subq-snap-1.2",
+      "title": "SubQ Snap 1.2",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "decision",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [],
+          "after": null
+        },
+        "context_length": {
+          "before": 393216,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000004"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:google/veo-3.1-fast",
+      "model_id": "google/veo-3.1-fast",
+      "title": "Veo 3.1 Fast",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/wan-2.2-fast",
+      "model_id": "alibaba/wan-2.2-fast",
+      "title": "Wan 2.2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/wan-2.6",
+      "model_id": "alibaba/wan-2.6",
+      "title": "Wan 2.6",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 1,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/wan-2.7",
+      "model_id": "alibaba/wan-2.7",
+      "title": "Wan 2.7",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-14:alibaba/wan-3.0",
+      "model_id": "alibaba/wan-3.0",
+      "title": "Wan 3.0",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-14",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        }
+      }
     }
   ],
   "api": [
@@ -5240,6 +5876,144 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-18",
+      "title": "Safety checks get a small fee",
+      "text": "Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.\n\n- `privacy`, `secrets`: hide personal data, keys and passwords, **$0.10 per million characters**\n- `sexual`, `violence`: block sexual, violent or hateful prompts, **$0.15 per million characters**\n- `shield`: blocks jailbreaks and prompt injection, **$0.15 per million characters**\n\n[Read the safety docs](https://gen.pollinations.ai/docs/tag/safety).",
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎨",
+      "title": "Video shapes from the catalog",
+      "text": "Play offers each model's published video shapes, including a square option for Kling 3.0 Pro and four choices for HappyWan. Models whose source media determines the shape hide the picker. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        22682,
+        22683,
+        22766
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎯",
+      "title": "Clearer video reference controls",
+      "text": "Play uses model rules to disable video inputs that conflict with start or end frames. Gen also checks guidance-image limits separately from frame controls before generation. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        22732
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎵",
+      "title": "Audio inputs in model metadata",
+      "text": "Model endpoints can describe reference-clip counts and lengths, required image or video inputs, and supported transcription options. Play reads the published values for verified models; unverified Voice Changer and Music v2 length previews remain local. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21797
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🤖",
+      "title": "Antigravity joins Polli MCP",
+      "text": "Use `polli mcp install antigravity --all` to add Pollinations MCP servers to Antigravity. The CLI can also detect and remove installed servers. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21170
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🔗",
+      "title": "Discover Agent Skills",
+      "text": "The MCP `listSkills` tool returns the published Agent Skills index with descriptions, artifact URLs and SHA-256 digests. It lists the files without downloading them. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        21994
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎨",
+      "title": "Edit local images with SDK",
+      "text": "Pass local `File` or `Blob` images to `imageEdit()`, including lists mixed with image URLs. The SDK sends local images as multipart form data; URL-only edits still use JSON. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22334
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎵",
+      "title": "Diarized transcription in SDK",
+      "text": "SDK transcription calls now accept `responseFormat: \"diarized_json\"` and an optional `speakersExpected` hint. An exported response type covers speaker-labeled segments and their times. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22356
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎵",
+      "title": "Choose SDK speech format",
+      "text": "Set `responseFormat` in `audioSpeech()` to request MP3, Opus, AAC, FLAC, WAV or PCM. Available formats and defaults depend on the model. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22326
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🎨",
+      "title": "Optional silent CLI video",
+      "text": "Use `polli gen video --no-audio` to request video without a soundtrack on models that support disabling audio. Omit the flag to keep the model's default. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22288
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🔗",
+      "title": "Edit more key settings",
+      "text": "`polli keys update` can change a key's budget, expiry, permissions, name, description and Quest-balance-only setting alongside model access. Only supplied options are changed. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22666
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🚀",
+      "title": "Sandboxes can auto-resume",
+      "text": "Create an eligible E2B sandbox with `polli sandbox create --auto-resume` or the SDK option. A request to a paused port resumes it with a new prepaid 300-second lease. This requires an auto-pause template that preserves memory, and requests with bodies over 1 MB or streamed bodies must be resent if they arrive during resume. [Explore sandboxes](https://gen.pollinations.ai/docs).",
+      "prs": [
+        22773
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "🤖",
+      "title": "DeepSeek Flash names move",
+      "text": "Older DeepSeek V4 Flash names now resolve to `deepseek/deepseek-v4.1-flash-1017`, which accepts image input. Calls through those names use the replacement model's pricing. [View the model](https://enter.pollinations.ai/models?q=deepseek/deepseek-v4.1-flash-1017).",
+      "prs": [
+        22266
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-14",
+      "emoji": "💡",
+      "title": "Upcoming notices in Enter",
+      "text": "Enter's Updates feed can show dated announcements as highlighted Upcoming cards before their start date. The first notice explains safety-check fees scheduled for 18 December 2026; nothing changes before that date. [Visit Enter](https://enter.pollinations.ai/keys).",
+      "prs": [
+        22736
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-13",
       "emoji": "🎨",
@@ -6689,16 +7463,6 @@
         19698
       ],
       "kind": "api"
-    },
-    {
-      "date": "2026-11-14",
-      "emoji": "💡",
-      "title": "Copy docs from dashboard cards",
-      "text": "Open the relevant guide from a dashboard card, or copy its text into an AI chat. The Keys card picks docs for your key type.",
-      "prs": [
-        19674
-      ],
-      "kind": "product"
     }
   ]
 }

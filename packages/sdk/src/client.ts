@@ -249,6 +249,18 @@ function chatCompletionError(chunk: unknown): PollinationsError | null {
     return new PollinationsError(message, code, status);
 }
 
+function hasValidChatChoices(choices: unknown): boolean {
+    return (
+        Array.isArray(choices) &&
+        choices.every(
+            (choice) =>
+                choice !== null &&
+                typeof choice === "object" &&
+                !Array.isArray(choice),
+        )
+    );
+}
+
 function parseChatStreamData(data: string): ChatStreamChunk {
     let parsed: unknown;
     try {
@@ -266,14 +278,7 @@ function parseChatStreamData(data: string): ChatStreamChunk {
     if (
         !parsed ||
         typeof parsed !== "object" ||
-        !("choices" in parsed) ||
-        !Array.isArray(parsed.choices) ||
-        parsed.choices.some(
-            (choice: unknown) =>
-                choice === null ||
-                typeof choice !== "object" ||
-                Array.isArray(choice),
-        )
+        !hasValidChatChoices((parsed as { choices?: unknown }).choices)
     ) {
         throw new PollinationsError(
             "Invalid chat completion stream event",
@@ -1202,6 +1207,13 @@ export class Pollinations {
                 }
                 const error = chatCompletionError(data);
                 if (error) throw error;
+                if (!hasValidChatChoices(data.choices)) {
+                    throw new PollinationsError(
+                        "Invalid chat completion response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 return data;
             },
         );
@@ -1945,7 +1957,7 @@ export class Pollinations {
      * const result = await pollinations.upload(imageBuffer, {
      *   contentType: 'image/jpeg',
      *   tags: ['cats'],
-     * });
+     *   });
      * console.log(result.url); // https://media.pollinations.ai/abc123...
      *
      * // Upload from Blob (browser)

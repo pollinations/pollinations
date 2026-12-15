@@ -52,6 +52,7 @@ async function fetchPublicAudio(source, maxMb) {
         );
     }
     if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(`Source returned HTTP ${response.status}`);
     }
     const bytes = await readResponseBytes(

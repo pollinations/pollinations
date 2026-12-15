@@ -42,6 +42,7 @@ import {
     Textarea,
     UploadedFileTile,
     VideoIcon,
+    VideoPlayer,
     VideoRecorder,
     XIcon,
 } from "@pollinations/ui";
@@ -922,7 +923,7 @@ function Lightbox({
     open: boolean;
     onClose: () => void;
 }) {
-    if (result.type !== "image" && result.type !== "video") return null;
+    if (result.type !== "image") return null;
 
     return (
         <Dialog
@@ -930,7 +931,7 @@ function Lightbox({
             onOpenChange={(nextOpen) => {
                 if (!nextOpen) onClose();
             }}
-            ariaLabel={`Enlarged ${result.type}`}
+            ariaLabel="Enlarged image"
             size="xl"
             contentClassName="play-media-lightbox relative border-0 p-0"
         >
@@ -943,25 +944,13 @@ function Lightbox({
             >
                 <XIcon className="size-5" />
             </Button>
-            {open &&
-                (result.type === "image" ? (
-                    <img
-                        src={result.url}
-                        alt="Generated, enlarged"
-                        className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg object-contain"
-                    />
-                ) : (
-                    <video
-                        src={result.url}
-                        controls
-                        autoPlay
-                        loop
-                        playsInline
-                        className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg"
-                    >
-                        <track kind="captions" />
-                    </video>
-                ))}
+            {open && (
+                <img
+                    src={result.url}
+                    alt="Generated, enlarged"
+                    className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg object-contain"
+                />
+            )}
         </Dialog>
     );
 }
@@ -1057,7 +1046,10 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                 <div className="relative w-fit max-w-full overflow-hidden rounded-card bg-surface-opaque text-theme-text-strong max-md:mx-auto">
                     <ResultDownloadButton
                         result={result}
-                        className="absolute bottom-3 right-3 z-10"
+                        className={cn(
+                            "absolute right-3 z-10",
+                            result.type === "video" ? "top-3" : "bottom-3",
+                        )}
                     />
                     {result.type === "image" && (
                         <button
@@ -1075,28 +1067,7 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     )}
 
                     {result.type === "video" && (
-                        // The inline preview drops its native controls so the
-                        // whole frame is one click target for the lightbox —
-                        // nesting controls inside a button would fight it.
-                        // It already autoplays muted; the lightbox has the
-                        // controls.
-                        <button
-                            type="button"
-                            aria-label="Enlarge video"
-                            className={zoomButtonClass}
-                            onClick={() => setExpanded(true)}
-                        >
-                            <video
-                                src={result.url}
-                                autoPlay
-                                loop
-                                muted
-                                playsInline
-                                className="pointer-events-none block h-auto max-h-[min(70dvh,640px)] w-auto max-w-full"
-                            >
-                                <track kind="captions" />
-                            </video>
-                        </button>
+                        <VideoPlayer key={result.url} src={result.url} />
                     )}
                 </div>
             )}

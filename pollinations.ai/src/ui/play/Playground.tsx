@@ -19,6 +19,7 @@ import {
     ChevronIcon,
     Chip,
     cn,
+    CubeIcon,
     Dialog,
     DownloadIcon,
     Dropdown,
@@ -127,6 +128,7 @@ import {
     uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
+import { model3dInput, model3dPrompt, model3dResolution, model3dResult } from "./playground-3d";
 import { RunAnnouncement } from "./RunAnnouncement";
 import { RunStatBadge } from "./RunStatBadge";
 import {
@@ -230,6 +232,12 @@ const WORKSPACES = [
         operations: audioTaskIds,
     },
     {
+        label: "3D",
+        icon: CubeIcon,
+        category: "3d",
+        operations: ["3d"],
+    },
+    {
         label: "Decide",
         icon: GitBranchIcon,
         category: "decision",
@@ -284,9 +292,14 @@ function playgroundModel(
         durationStep: model.duration_step,
         maxReferenceImages: model.agent
             ? (model.max_reference_images ?? AGENT_MAX_IMAGES)
-            : model.category === "image"
-              ? model.max_reference_images
-              : undefined,
+            : model.category === "3d"
+              ? model3dInput({
+                    inputModalities: model.input_modalities ?? [],
+                    maxReferenceImages: model.max_reference_images,
+                }).maxImages
+              : model.category === "image"
+                ? model.max_reference_images
+                : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
@@ -310,6 +323,7 @@ const CATEGORY_ICON = {
     image: ImageIcon,
     video: VideoIcon,
     audio: AudioIcon,
+    "3d": CubeIcon,
 } as const;
 const UPLOAD_MEDIA_ORDER = ["image", "video", "audio"] as const;
 const REFERENCE_CAPABILITY = {
@@ -326,6 +340,7 @@ const UPLOAD_ACCEPT: Record<UploadMedia, string> = {
 
 type MediaResult =
     | ReturnType<typeof imageResult>
+    | ReturnType<typeof model3dResult>
     | {
           type: "video" | "audio" | "stems";
           url: string;
@@ -356,6 +371,7 @@ function promptPlaceholder(
     if (editsImage) return "Describe the changes you want…";
     if (category === "image") return "Describe the image you want…";
     if (category === "video") return "Describe the video you want…";
+    if (category === "3d") return "Describe the 3D object you want…";
     if (id === "transcription")
         return "Optional vocabulary, names, or context for the transcript…";
     if (id === "speech-generation") return "Enter the words you want spoken…";
@@ -1080,7 +1096,7 @@ function Lightbox({
 }
 
 /** The result slot while an image or video is generating, in its modality's tint. */
-function BusyPlaceholder({ category }: { category: "image" | "video" }) {
+function BusyPlaceholder({ category }: { category: "image" | "video" | "3d" }) {
     const Icon = CATEGORY_ICON[category];
     return (
         <MediaPlaceholder
@@ -1119,6 +1135,20 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     Download original file
                 </InlineLink>
             </Alert>
+        );
+    }
+    if (result.type === "3d") {
+        return (
+            <Surface variant="card" className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                    <CubeIcon className="size-8 shrink-0" />
+                    <div className="min-w-0">
+                        <Text>Generated 3D model ({result.formatLabel})</Text>
+                        <Text size="xs" tone="muted">Download to open in a compatible 3D viewer.</Text>
+                    </div>
+                </div>
+                <ResultDownloadButton result={result} />
+            </Surface>
         );
     }
     if (result.type === "stems") {
@@ -1273,6 +1303,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         image: randomGenerationSeed(),
         video: randomGenerationSeed(),
     }));
+    const [model3dSeed, setModel3dSeed] = useState(randomGenerationSeed);
     function advanceVisualSeed(category: "image" | "video") {
         const next = randomGenerationSeed();
         setVisualSeeds((previous) =>
@@ -1582,8 +1613,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const supportsFrames =
         currentModel?.category === "video" &&
         currentModel.videoCapabilities.includes("start_frame");
+    const is3d = currentModel?.category === "3d";
+    const input3d = is3d ? model3dInput(currentModel) : undefined;
     const isReferenceImageListMode =
-        maxReferenceImages > 0 && currentModel?.category === "image";
+        maxReferenceImages > 0 && (currentModel?.category === "image" || is3d);
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
         currentModel?.category === "video" && acceptsFramePair(currentModel);
@@ -1634,6 +1667,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const showPromptInput =
         !isAgent &&
         !videoWithoutPrompt &&
+        (!input3d || input3d.text) &&
         (formatInfo
             ? formatInfo.input_modalities.includes("text")
             : currentModel?.category !== "audio" ||
@@ -1707,13 +1741,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     );
     const inputs = mediaInputs(currentModel?.id ?? "");
     const requiresImage =
-        format !== "gif" &&
+        !!input3d?.requiresImage ||
+        (format !== "gif" &&
         currentModel?.category === "image" &&
         ((inputs?.requiresImage && inputModalities?.includes("image")) ||
             (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
                 !currentModel.supportedEndpoints.includes(
                     "/v1/images/generations",
-                )));
+                ))));
     const mediaSettings = mediaModelSettings(currentModel, {
         resolution: selectedResolution,
         duration,
@@ -1820,14 +1855,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         : {};
     // A blank field sends the shown random seed. It changes only after a
     // success for this media type, so retrying it reuses the same seed.
-    const autoSeed =
-        visualSeeds[currentModel?.category === "video" ? "video" : "image"];
+    const autoSeed = is3d
+        ? model3dSeed
+        : visualSeeds[currentModel?.category === "video" ? "video" : "image"];
     const requestSeed = resolveVisualSeed(seed, autoSeed);
     // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
         audioFiles.length === 0;
-    const apiMethod = isVisualModel || audioGet ? "GET" : "POST";
+    const resolution3d = is3d ? model3dResolution(mediaSettings.resolution) : undefined;
+    const apiMethod = isVisualModel || is3d || audioGet ? "GET" : "POST";
     const apiFields: Record<string, unknown> | undefined =
         currentModel?.category === "audio" && !audioGet
             ? {
@@ -1882,7 +1919,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : currentAudioEndpoint === "/audio/{text}"
             ? "/v1/audio/speech"
             : currentAudioEndpoint;
-    const routePrompt = videoWithoutPrompt ? "generate" : prompt.trim();
+    const routePrompt = is3d
+        ? model3dPrompt(currentModel, prompt, referenceImages.length)
+        : videoWithoutPrompt ? "generate" : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
             ? `${API_BASE_URL}${postEndpoint}`
@@ -1891,7 +1930,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
               )}?${new URLSearchParams(
                   Object.entries({
                       model: currentModel.id,
-                      ...(isVisualModel
+                      ...(is3d
+                          ? {
+                                resolution: resolution3d,
+                                seed: requestSeed,
+                                image: acceptsImageParam
+                                    ? exampleReferenceUrls("image", referenceImages.length || (requiresImage ? 1 : 0))
+                                    : undefined,
+                            }
+                          : isVisualModel
                           ? {
                                 ...imageSize,
                                 output_format: outputOptions?.outputFormat,
@@ -2126,6 +2173,21 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 ? await uploadFiles(referenceImages)
                 : [];
 
+            if (currentModel.category === "3d") {
+                canReuseSeed = true;
+                const response = await reconnecting(() =>
+                    client.model3d(trimmedPrompt, {
+                        model: currentModel.id,
+                        referenceImage: referenceUrls.length ? referenceUrls : undefined,
+                        resolution: resolution3d,
+                        seed: requestSeed,
+                    }),
+                );
+                runStore.set({ result: model3dResult(response) });
+                setModel3dSeed(randomGenerationSeed());
+                return;
+            }
+
             if (currentModel.category === "video") {
                 const [images, videos, audios] = await Promise.all(
                     UPLOAD_MEDIA_ORDER.map((media) =>
@@ -2230,7 +2292,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         ? "Send"
         : isDecide
           ? "Evaluate"
-          : currentModel?.category === "video"
+          : activeCategory === "3d"
+            ? "Generate 3D model"
+            : currentModel?.category === "video"
             ? "Generate video"
             : currentModel?.category === "audio"
               ? isAudioTranscription
@@ -2252,7 +2316,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : "Generating…";
     // The placeholder belongs to the tab whose run is in flight; audio has none.
     const busyVisual =
-        running === "image" || running === "video" ? running : null;
+        running === "image" || running === "video" || running === "3d" ? running : null;
 
     const againLabel = generateLabel.startsWith("Generate ")
         ? "Generate again"
@@ -2300,7 +2364,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : inputError
             ? inputError
             : needsEditImage
-              ? "Add an image to edit"
+              ? is3d ? "Upload a reference image first" : "Add an image to edit"
               : missingInput
                 ? missingInput
                 : !selectedModelAllowed
@@ -3021,6 +3085,31 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                             </Text>
                                         </div>
                                     </FieldStack>
+                                )}
+                                {is3d && (
+                                    <>
+                                        <OptionField
+                                            label="Resolution"
+                                            options={currentModel.resolutions}
+                                            value={resolution3d}
+                                            onChange={(value) => setParam("size", value)}
+                                            format={capitalize}
+                                        />
+                                        <FieldStack label="Seed" orientation="inline" className="min-w-0">
+                                            <Input
+                                                aria-label="Seed"
+                                                className="max-w-40"
+                                                type="number"
+                                                hideNumberSteppers
+                                                min={0}
+                                                max={2147483647}
+                                                step={1}
+                                                placeholder={String(autoSeed)}
+                                                value={seed}
+                                                onChange={(event) => setParam("seed", event.target.value)}
+                                            />
+                                        </FieldStack>
+                                    </>
                                 )}
                                 {isVisualModel && (
                                     <>

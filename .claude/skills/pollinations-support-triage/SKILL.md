@@ -7,7 +7,7 @@ description: Review and answer private Pollinations support email. Use for inbox
 
 Local, operator-led workflow. Follow the checkout's `AGENTS.md` and read
 [local-access.md](references/local-access.md) for mailbox coverage, sender
-identity, signature selection and production access. Reuse existing
+identity and production access. Reuse existing
 credentials; never put secrets or customer content in the repository.
 
 For the scheduled 24-hour inbox briefing, use the [Support email runbook](../../../operations/scheduled-tasks/support-email.md).
@@ -59,22 +59,12 @@ if documentation is missing, record that gap locally and disclose it in the repl
 
 ## Compose the email
 
-Use [email.html](assets/email.html) as a copyable style example, not a fixed
-message. Write ordinary HTML and a matching plain-text alternative directly;
-there is no JSON input format or renderer. Replace example content and remove
-unused elements. Escape text and attributes from untrusted sources; never copy
-inbound HTML/scripts, tracking pixels, remote styles or executable links.
-
-Use B1 sizing (15px Arial or sans-serif, 1.5 line height, 16px paragraph
-spacing). Leave text, links and backgrounds to the mail client in both
-themes. Keep tables narrow and use lists or callouts only when useful.
-Preserve code exactly and scroll long commands horizontally.
-
-Follow [reply identity](references/local-access.md#reply-identity) for the
-sender. End replies and forwards with only the operator's first name above
-quoted history. No closing phrase, logo or brand link. Only a new conversation
-gets the [B1 signature](references/local-access.md#signatures). Use the voice
-guidance in `operations/news/prompts/brand/about.md`.
+Follow [reply identity](references/local-access.md#reply-identity) for the sender
+and sign-off. Write simple HTML and matching plain text. Let the mail client
+choose colors. Keep tables narrow and preserve commands exactly. Escape
+untrusted text and attributes. Never copy inbound HTML, scripts, tracking
+pixels, remote styles or executable links. Follow the voice guidance in
+`operations/news/prompts/brand/about.md`.
 
 ## Local review page
 
@@ -95,9 +85,8 @@ The session page must show:
 - One selected case: From/To/subject, full relevant inbound text, summarized
   prior replies, impact, confirmed facts, uncertainty and proposed response.
   Remove only duplicate quotes, tracking and boilerplate from the source text.
-- The exact saved HTML embedded from the case file, including the sign-off.
-  Check the name and logo count outside quoted history. Flag any automatic
-  footer that would change the delivered message.
+- The exact saved HTML from the case file, including the sign-off. Check for
+  duplicate signatures outside quoted history.
 - A **Recipient / English** switch for non-English cases. Translate all
   substantive inbound text and reply content, including headings, table cells,
   list items, callouts, link labels and closing. Preserve commands and URLs

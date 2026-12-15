@@ -41,43 +41,15 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
 - Pass From explicitly and show it in the preview. If the recipient is
   ambiguous or the sender isn't available, keep triage read-only until
   resolved. Never silently substitute the default account or change Reply-To.
-- Sign human replies with the actual operator's first name in both formats,
-  including replies from shared aliases. For example, Thomas answering Billing
-  sends from `billing@pollinations.ai` and signs Thomas. Confirm an unclear
-  identity before sending. Replace `{{first_name}}` in the example and check
-  that no placeholders remain. Automated notices use Pollinations alone.
+- Sign replies and forwards with the operator's first name alone above
+  quoted history in both formats. No logo or closing phrase. For example,
+  Thomas answering Billing signs Thomas. Confirm an unclear identity.
+- For new conversations, reuse the sender's saved Gmail signature once,
+  including the Pollinations logo in HTML. Use Gmail's composer if needed.
+  Leave signature settings alone.
+- Automated notices use Pollinations alone.
 - Preserve read state. Verify sender, recipients, thread and both bodies after
   saving a draft and after sending.
-
-## Signatures
-
-- **Reply or forward:** Use [email.html](../assets/email.html). End both
-  formats with the operator's first name alone. Keep it above quoted history.
-  Leave previous messages intact. Do not repeat their logos.
-- **New conversation:** Replace the reply sign-off with
-  [new-message.html](../assets/new-message.html). Use the operator's name.
-  Include the linked bee and wordmark once, without the old outline. Apply
-  `mix-blend-mode:difference` only to the white lettering. Keep the plain
-  alternative readable with the same closing, name and Pollinations URL.
-- **Sending HTML:** Resolve the two local image paths before sending. With
-  connected Gmail, use inline PNGs in a `multipart/related` HTML part with
-  matching `cid:` references. Use the local PNGs in the preview. For Gmail
-  API senders without inline attachments, use verified public HTTPS URLs
-  for those same assets. Never send local paths or unresolved placeholders.
-- **Gmail web:** Check the selected From address and reuse any correct
-  prefilled signature. For setup, open [Gmail signatures](../assets/gmail-signatures.html)
-  locally in a browser and copy both versions. Gmail strips the blend mode
-  from saved signatures, so this version draws the letters in the current
-  text color. In Settings → General → Signature, assign the B1
-  signature to new emails and the first name to replies/forwards for each
-  sender. Enable insertion before quoted text. API sends supply their own
-  signature in the message body.
-- **Delivery check:** Google Workspace's Append footer applies to replies too.
-  Keep shared branding rules off in both organizations. Preserve unrelated
-  compliance rules. If branding is still appended, flag it before sending.
-  Check authorized deliveries in a different inbox, since a self-send or Sent
-  copy can omit the Workspace footer. Verify one logo on new mail and none
-  in the new portion of replies. Test lettering on light and dark backgrounds.
 
 ## Production evidence
 

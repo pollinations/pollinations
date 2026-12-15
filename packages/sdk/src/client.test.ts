@@ -3305,3 +3305,18 @@ describe("device polling deadline", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
+
+it("forwards max_completion_tokens through chat and simple text generation", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () =>
+        makeResponse({ choices: [{ message: { content: "ok" } }] }),
+    );
+    await client.chat([{ role: "user", content: "hello" }], {
+        maxCompletionTokens: 0,
+    });
+    await client.text("hello", { maxCompletionTokens: 128 });
+    expect(bodyOf(fetchMock.mock.calls[0]).max_completion_tokens).toBe(0);
+    expect(bodyOf(fetchMock.mock.calls[1]).max_completion_tokens).toBe(128);
+    await client.text("hello");
+    expect(bodyOf(fetchMock.mock.calls[2]).max_completion_tokens).toBeUndefined();
+});

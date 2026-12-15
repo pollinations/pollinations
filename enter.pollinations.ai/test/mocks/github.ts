@@ -33,9 +33,9 @@ export type MockGithubState = {
         user: { login: string; databaseId?: number | null } | null;
         assignees?: { login: string; databaseId?: number | null }[];
         labels?: Array<{ name: string }>;
-        // Reward on the Dev board item, on another project when rewardProject is set.
-        reward?: number;
-        rewardProject?: string;
+        // Tier on the Dev board item, on another project when tierProject is set.
+        tier?: string;
+        tierProject?: string;
         closedByPullRequestsReferences?: Array<{
             number: number;
             mergedAt: string | null;
@@ -63,8 +63,8 @@ export type MockGithubState = {
         authorId?: number;
         base?: string;
         labels?: string[];
-        reward?: number;
-        rewardProject?: string;
+        tier?: string;
+        tierProject?: string;
         // An issue number in this repository, or an issue elsewhere.
         closingIssues?: (number | { number: number; repository: string })[];
         authorAssociation?: string;
@@ -98,24 +98,24 @@ const selects = (query: string | undefined, fields: string) =>
 
 // GitHub returns null for items on projects the token cannot read.
 const projectItems = (
-    item: { reward?: number; rewardProject?: string },
+    item: { tier?: string; tierProject?: string },
     query?: string,
 ) =>
     selects(
         query,
-        'projectItems(first:10){nodes{project{id}fieldValueByName(name:"Reward"){...onProjectV2ItemFieldNumberValue{number}}}}',
+        'projectItems(first:10){nodes{project{id}fieldValueByName(name:"Tier"){...onProjectV2ItemFieldSingleSelectValue{name}}}}',
     )
         ? {
               nodes:
-                  item.reward === undefined
+                  item.tier === undefined
                       ? []
                       : [
                             null,
                             {
                                 project: {
-                                    id: item.rewardProject ?? DEV_PROJECT_ID,
+                                    id: item.tierProject ?? DEV_PROJECT_ID,
                                 },
-                                fieldValueByName: { number: item.reward },
+                                fieldValueByName: { name: item.tier },
                             },
                         ],
           }

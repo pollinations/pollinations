@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { MAX_REWARD_AMOUNT, rewardKey } from "@shared/billing/rewards.ts";
+import { rewardKey } from "@shared/billing/rewards.ts";
 import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
@@ -20,11 +20,12 @@ import {
  * GitHub contribution rewards are checked lazily against GitHub itself. There
  * is no local GitHub mirror and no materialized quest table.
  *
- * A PR opened from REWARD_FIELD_START and merged into main earns the Reward on its
- * Dev board item, which Weaver sets and only the team can change, or the bounty
- * of the community quest it closes when that is higher; unpriced, it earns
- * nothing. An issue opened from then earns its author its own Reward when a
- * merged PR closes it, also when they fixed it themselves. Earlier PRs earn
+ * A PR opened from REWARD_FIELD_START and merged into main earns the PR amount
+ * of the Tier on its Dev board item, which Weaver sets and only the team can
+ * change, or the bounty of the community quest it closes when that is higher;
+ * without a tier, it earns nothing. An issue opened from then earns its author
+ * the issue amount of its own Tier when a merged PR closes it, also when they
+ * fixed it themselves. Earlier PRs earn
  * their reward-N label (which only maintainers can add), else the quest bounty,
  * else 5, and earlier issues earn 2. Contributors a maintainer credits as
  * co-authors of the maintainer's merged PR earn the same as its author.
@@ -52,14 +53,20 @@ const ISSUE_REPORT_EXCLUDED_LABELS = new Set([
     "APP-SUBMISSION",
     "AUTOMATED",
 ]);
-// PRs and issues opened from this date are priced by the Reward field on the
-// Dev board, which Weaver fills (apps/agents/weaver/organizer.py). Earlier ones
-// keep the amount their opening comment announced.
+// PRs and issues opened from this date are priced by the Tier field on the Dev
+// board, which Weaver fills (apps/agents/weaver/organizer.py). Earlier ones keep
+// the amount their opening comment announced.
 const REWARD_FIELD_START = "2026-12-21T00:00:00Z";
 const DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM";
-// The Reward field of the item's Dev board entry. A field is not a connection,
+// The Tier field of the item's Dev board entry. A field is not a connection,
 // so this adds one point per 100-result page to the queries that ask for it.
-const PROJECT_REWARD = `projectItems(first:10){ nodes{ project{ id } fieldValueByName(name:"Reward"){ ... on ProjectV2ItemFieldNumberValue{ number } } } }`;
+const PROJECT_TIER = `projectItems(first:10){ nodes{ project{ id } fieldValueByName(name:"Tier"){ ... on ProjectV2ItemFieldSingleSelectValue{ name } } } }`;
+// What each Tier pays, in US dollars: an issue and the PR that fixes it add up
+// to the tier's total, split 20% for the report and 80% for the fix.
+export const TIER_REWARDS: Record<"issue" | "pr", Record<string, number>> = {
+    issue: { Major: 1, Real: 0.6, Small: 0.2, Trivial: 0.1, None: 0 },
+    pr: { Major: 4, Real: 2.4, Small: 0.8, Trivial: 0.4, None: 0 },
+};
 // Fixed 90-day lookback from launch; later visits must not move the cutoff.
 const ISSUE_REPORT_START = Date.parse("2026-06-25T19:45:46Z");
 const ISSUE_REPORT_EXCLUDED_TITLE =
@@ -127,7 +134,7 @@ export const MIN_POLLEN_BOUGHT = 2;
 const mergedPrQuest: QuestDefinition = {
     id: "merged_pr",
     title: "Contribute a pull request",
-    description: `Each pull request of yours merged into the Pollinations [repository](https://github.com/${REPO}) earns the reward set on it when it is reviewed, up to $10 for most changes, or the bounty of the quest it closes when that is higher. [Connect GitHub](/account) so we can match your pull requests.`,
+    description: `Each pull request of yours merged into the Pollinations [repository](https://github.com/${REPO}) earns the amount for the tier set on it when it is reviewed: $${TIER_REWARDS.pr.Major} Major, $${TIER_REWARDS.pr.Real} Real, $${TIER_REWARDS.pr.Small} Small or $${TIER_REWARDS.pr.Trivial} Trivial, or the bounty of the quest it closes when that is higher. [Connect GitHub](/account) so we can match your pull requests.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each merged PR is its own reward (github:merged_pr:N), kept on this card.
@@ -140,7 +147,7 @@ const mergedPrQuest: QuestDefinition = {
 const reportedIssueQuest: QuestDefinition = {
     id: "reported_merged_issue",
     title: "Report an issue that gets fixed",
-    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns the reward set on it when it is reviewed, even if you fix it yourself. App submissions do not count.`,
+    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns the amount for the tier set on it when it is reviewed: $${TIER_REWARDS.issue.Major} Major, $${TIER_REWARDS.issue.Real} Real, $${TIER_REWARDS.issue.Small} Small or $${TIER_REWARDS.issue.Trivial} Trivial, even if you fix it yourself. App submissions do not count.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each fixed issue is its own reward (github:reported_issue:N).
@@ -272,7 +279,7 @@ type ProjectItems = {
         nodes:
             | ({
                   project: { id: string } | null;
-                  fieldValueByName: { number?: number } | null;
+                  fieldValueByName: { name?: string } | null;
               } | null)[]
             | null;
     } | null;
@@ -307,7 +314,7 @@ type PrRewardCandidate = {
     pr: MergedPr;
     closes: number[];
     labelAmount: number;
-    // Priced by the Reward field: its amount is labelAmount, and 0 pays nothing.
+    // Priced by the Tier field: its amount is labelAmount, and 0 pays nothing.
     priced?: boolean;
 };
 
@@ -404,7 +411,7 @@ const MERGED_PR_FIELDS = `
         closingIssuesReferences(first:100){
           nodes{ number repository{ nameWithOwner } }
         }
-        ${PROJECT_REWARD}`;
+        ${PROJECT_TIER}`;
 
 const MERGED_PRS_QUERY = `
 query($query:String!,$after:String){
@@ -431,7 +438,7 @@ query($query:String!,$after:String){
       ... on Issue{
         number title url createdAt author{ ... on User{ databaseId } }
         labels(first:20){ nodes{ name } }
-        ${PROJECT_REWARD}
+        ${PROJECT_TIER}
         closedByPullRequestsReferences(first:10){
           nodes{ mergedAt repository{ nameWithOwner } }
         }
@@ -472,14 +479,15 @@ function labelReward(labels: { name: string }[]): number {
     );
 }
 
-// The Reward on the item's Dev board entry, or 0 when unset or out of range.
-function boardReward({ projectItems }: ProjectItems): number {
-    const reward = projectItems?.nodes?.find(
+// What the Tier on the item's Dev board entry pays, or 0 when it has none.
+function boardReward(
+    { projectItems }: ProjectItems,
+    kind: keyof typeof TIER_REWARDS,
+): number {
+    const tier = projectItems?.nodes?.find(
         (item) => item?.project?.id === DEV_PROJECT_ID,
-    )?.fieldValueByName?.number;
-    return reward !== undefined && reward > 0 && reward <= MAX_REWARD_AMOUNT
-        ? reward
-        : 0;
+    )?.fieldValueByName?.name;
+    return (tier && TIER_REWARDS[kind][tier]) || 0;
 }
 
 // Pull a short human description out of the issue body: prefer a Goal/Scope
@@ -765,12 +773,12 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
                 Date.parse(pr.mergedAt) >= ISSUE_REPORT_START,
         );
         if (!fixed) continue;
-        // A quest's Reward would be its fixer's bounty, so its reporter keeps 2.
+        // A quest's tier would price its fixer's bounty, so its reporter keeps 2.
         const rewardAmount =
             issue.createdAt < REWARD_FIELD_START ||
             issue.labels.nodes.some(({ name }) => name === "QUEST")
                 ? ISSUE_REPORT_REWARD
-                : boardReward(issue);
+                : boardReward(issue, "issue");
         if (!rewardAmount) continue;
         proposals.push({
             quest: {
@@ -1065,7 +1073,7 @@ export async function evaluateUser(
                     .filter((issue) => issue.repository.nameWithOwner === REPO)
                     .map((issue) => issue.number),
                 labelAmount: priced
-                    ? boardReward(pr)
+                    ? boardReward(pr, "pr")
                     : labelReward(pr.labels.nodes),
                 priced,
             };

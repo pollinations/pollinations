@@ -70,17 +70,15 @@ NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
 REWARDS_START = "2026-11-05T00:00:00Z"
-# From REWARD_FIELD_START in the same file, Enter pays the Dev board's Reward.
+# From REWARD_FIELD_START in the same file, Enter pays by the Dev board's Tier.
 REWARD_FIELD_START = "2026-12-21T00:00:00Z"
 # Issues whose author Enter does not pay: ISSUE_REPORT_EXCLUDED_LABELS and
 # ISSUE_REPORT_EXCLUDED_TITLE in the same file, plus census responses and polls.
 UNPAID_ISSUE_LABELS = {"DRAFT-QUEST", "APP-SUBMISSION", "AUTOMATED"} | NOT_WORK_LABELS
 UNPAID_ISSUE_TITLE = re.compile(r"\[(?:App|Project) Submission\]|^\[Community(?: Model)? Publisher Access\]", re.I)
-# Weaver's reward tier in US dollars. The team can change the amount on the board.
-TIER_REWARDS = {
-    "pull request": {"none": 0, "trivial": 0.5, "small": 3, "real": 5, "major": 10},
-    "issue": {"none": 0, "trivial": 0.5, "small": 1, "real": 3, "major": 5},
-}
+# Weaver's reward tier, the Tier option on the Dev board. Enter sets what each
+# tier pays an issue and a PR, so amounts change without touching the board.
+TIERS = ["none", "trivial", "small", "real", "major"]
 
 
 def log_debug(msg: str):
@@ -218,11 +216,8 @@ def dev_fields(areas: list) -> dict:
         for n in nodes
         if n.get("options")
     }
-    reward = [n for n in nodes if n.get("name") == "Reward" and n.get("dataType") == "NUMBER"]
-    if not reward:
-        fail("Dev field Reward is missing; add it as a Number field")
-    fields["Reward"] = {"id": reward[0]["id"]}
-    expected = [("Area", areas), ("Priority", PRIORITIES), ("Source", SOURCES)]
+    expected = [("Area", areas), ("Priority", PRIORITIES), ("Source", SOURCES),
+                ("Tier", [tier.capitalize() for tier in TIERS])]
     for name, values in expected:
         missing = [v for v in values if v not in fields.get(name, {}).get("options", {})]
         if missing:
@@ -383,19 +378,19 @@ def set_field(item_id: str, field: dict, value: Optional[str]):
         fail(f"Failed to set field {field['id']} to {value!r} on #{ISSUE_NUMBER}")
 
 
-def reward_on_board(item_id: str, field: dict, tier: str) -> Optional[float]:
-    """Sets an empty Reward from Weaver's tier and returns the amount on the board.
+def tier_on_board(item_id: str, field: dict, tier: str) -> Optional[str]:
+    """Sets an empty Tier from Weaver's answer and returns the tier on the board.
 
     Reads the item live, since a rerun replays the opening event: a closed item or a
-    quest issue gets none, and a value the team set, 0 included, is kept.
+    quest issue gets none, and a tier the team set, None included, is kept.
     """
     if DRY_RUN:
-        return TIER_REWARDS[item_kind()][tier]
+        return tier
     query = """
     query($itemId: ID!) {
         node(id: $itemId) {
             ... on ProjectV2Item {
-                fieldValueByName(name: "Reward") { ... on ProjectV2ItemFieldNumberValue { number } }
+                fieldValueByName(name: "Tier") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
                 content {
                     ... on PullRequest { closed }
                     ... on Issue { closed labels(first: 50) { nodes { name } } }
@@ -406,28 +401,20 @@ def reward_on_board(item_id: str, field: dict, tier: str) -> Optional[float]:
     """
     node = graphql_request(query, {"itemId": item_id}).get("node") or {}
     content = node.get("content") or {}
-    # A partial answer must not look like an empty Reward or an open item.
+    # A partial answer must not look like an empty Tier or an open item.
     if "fieldValueByName" not in node or "closed" not in content or (not IS_PULL_REQUEST and "labels" not in content):
-        fail(f"Failed to read Reward on #{ISSUE_NUMBER}")
+        fail(f"Failed to read Tier on #{ISSUE_NUMBER}")
     labels = {label["name"].upper() for label in content.get("labels", {}).get("nodes", [])}
     if content["closed"] or labels & (UNPAID_ISSUE_LABELS | {"QUEST"}):
         return None
-    # Only an explicit null is an empty Reward.
+    # Only an explicit null is an empty Tier.
     if node["fieldValueByName"] is not None:
-        if node["fieldValueByName"].get("number") is None:
-            fail(f"Unreadable Reward on #{ISSUE_NUMBER}")
-        return node["fieldValueByName"]["number"]
-    amount = TIER_REWARDS[item_kind()][tier]
-    mutation = """
-    mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $amount: Float!) {
-        updateProjectV2ItemFieldValue(input: {
-            projectId: $projectId, itemId: $itemId, fieldId: $fieldId, value: { number: $amount }
-        }) { projectV2Item { id } }
-    }
-    """
-    if not graphql_request(mutation, {"projectId": DEV_PROJECT_ID, "itemId": item_id, "fieldId": field["id"], "amount": amount}):
-        fail(f"Failed to set Reward on #{ISSUE_NUMBER}")
-    return amount
+        current = (node["fieldValueByName"].get("name") or "").lower()
+        if current not in TIERS:
+            fail(f"Unreadable Tier on #{ISSUE_NUMBER}")
+        return current
+    set_field(item_id, field, tier.capitalize())
+    return tier
 
 
 def item_kind() -> str:
@@ -493,7 +480,7 @@ def classification_answer(raw: dict, areas: list) -> dict:
     # An answer missing a field must not clear the board's Area or Priority.
     if set(raw) != {"area", "priority", "tier", "reasoning"}:
         raise ValueError("expected precisely the four Weaver response fields")
-    if raw["tier"] not in TIER_REWARDS["issue"]:
+    if raw["tier"] not in TIERS:
         raise ValueError(f"invalid tier: {raw['tier']!r}")
     if not isinstance(raw["reasoning"], str) or not raw["reasoning"].strip():
         raise ValueError("missing reasoning")
@@ -522,22 +509,23 @@ def reward_eligible():
             and earns_reward())
 
 
-def write_reward_comment(amount: Optional[float] = None):
-    """Announce the reward: the board's amount when given, else the fixed one. Enter pays it without reading this comment."""
-    if not reward_eligible() or (amount is not None and not 0 < amount <= 10_000):
+def write_reward_comment(tier: Optional[str] = None):
+    """Announce the reward: the board's tier when given, else the fixed amount. Enter pays it without reading this comment."""
+    if not reward_eligible() or tier == "none":
         return
-    if amount is not None:
-        reward = f"{amount:.2f}".removesuffix(".00")
+    if tier is not None:
         claim = "once it is merged into main" if IS_PULL_REQUEST else "once a merged PR closes this issue, also when they wrote the fix"
-        rule = (f"The {'PR' if IS_PULL_REQUEST else 'issue'} author can claim this {claim}. "
-                "The team can change the amount on the Dev board until the reward is recorded.")
+        rule = (f"The {'PR' if IS_PULL_REQUEST else 'issue'} author can claim the {tier.capitalize()} amount {claim}; "
+                "each tier's amount is listed on the Quests page. The team can change the tier on the Dev board until the reward is recorded.")
         if IS_PULL_REQUEST:
             rule += " A community quest it closes pays its bounty instead when that is higher."
-    elif IS_PULL_REQUEST:
-        reward, rule = 5, "The PR author can claim this once it is merged into main. A `reward-N` label on this PR, or else on the community quest it closes, sets the amount instead."
+        body = f"Rated 🌱 {tier.capitalize()} for Quest balance\n\n{rule} Claim at https://enter.pollinations.ai/quests."
     else:
-        reward, rule = 2, "The issue author can claim this once a merged PR closes this issue, also when they wrote the fix."
-    body = f"Earns 🌱 ${reward} in Quest balance\n\n{rule} Claim at https://enter.pollinations.ai/quests."
+        if IS_PULL_REQUEST:
+            reward, rule = 5, "The PR author can claim this once it is merged into main. A `reward-N` label on this PR, or else on the community quest it closes, sets the amount instead."
+        else:
+            reward, rule = 2, "The issue author can claim this once a merged PR closes this issue, also when they wrote the fix."
+        body = f"Earns 🌱 ${reward} in Quest balance\n\n{rule} Claim at https://enter.pollinations.ai/quests."
     try:
         r = requests.post(f"{GITHUB_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{ISSUE_NUMBER}/comments",
                           headers=GITHUB_HEADERS, json={"body": body}, timeout=10)
@@ -607,12 +595,12 @@ def main():
     # App listings have their own reward; access requests earn none. Same rules as
     # ISSUE_REPORT_EXCLUDED_TITLE in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
     # A quest issue's reporter keeps the fixed reward; its bounty goes to whoever completes it.
-    # Promotions (no Area) and app submissions (no tier) get no Reward.
-    reward = reward_on_board(item_id, fields["Reward"], answer["tier"]) if answer.get("tier") and answer["area"] and earns_reward() else None
+    # Promotions (no Area) and app submissions (no tier) get no Tier.
+    tier = tier_on_board(item_id, fields["Tier"], answer["tier"]) if answer.get("tier") and answer["area"] and earns_reward() else None
     if ITEM_DATA.get("created_at", "") < REWARD_FIELD_START or (not IS_PULL_REQUEST and "QUEST" in labels):
         write_reward_comment()
-    elif reward is not None:
-        write_reward_comment(reward)
+    elif tier is not None:
+        write_reward_comment(tier)
 
 
 if __name__ == "__main__":

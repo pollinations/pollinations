@@ -2789,7 +2789,7 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
     ]);
 });
 
-test("from the cutover a merged PR pays its Dev board Reward, or a higher quest bounty, else nothing", async ({
+test("from the cutover a merged PR pays its Dev board Tier, or a higher quest bounty, else nothing", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2815,21 +2815,21 @@ test("from the cutover a merged PR pays its Dev board Reward, or a higher quest 
         ...rest,
     });
     mocks.github.state.mergedPullRequests.push(
-        pr(9601, { reward: 3 }),
+        pr(9601, { tier: "Real" }),
         pr(9602, { labels: ["reward-15"] }),
-        pr(9603, { reward: 0.5 }),
-        // Only the Dev board counts, and only amounts a reward may have.
-        pr(9604, { reward: 7, rewardProject: "PVT_other" }),
-        pr(9605, { reward: 20_000 }),
-        pr(9606, { reward: -1 }),
-        pr(9607, { reward: 3, closingIssues: [9410] }),
-        pr(9608, { reward: 10, closingIssues: [9411] }),
-        // A quest without a bounty pays only the board amount.
+        pr(9603, { tier: "Trivial" }),
+        // Only the Dev board counts, and only the Tier options.
+        pr(9604, { tier: "Major", tierProject: "PVT_other" }),
+        pr(9605, { tier: "Huge" }),
+        pr(9606, { tier: "real" }),
+        pr(9607, { tier: "Real", closingIssues: [9410] }),
+        pr(9608, { tier: "Major", closingIssues: [9411] }),
+        // A quest without a bounty pays only the tier amount.
         pr(9610, { closingIssues: [9412] }),
-        pr(9611, { reward: 0 }),
+        pr(9611, { tier: "None" }),
         // Opened before the cutover: labels and the 5 default still apply.
-        pr(9609, { createdAt: "2026-12-20T23:59:59Z", reward: 1 }),
-        // A maintainer's PR pays the co-author it credits its own Reward.
+        pr(9609, { createdAt: "2026-12-20T23:59:59Z", tier: "Small" }),
+        // A maintainer's PR pays the co-author it credits its own tier.
         pr(9612, {
             authorLogin: "maintainer",
             authorId: 777,
@@ -2840,17 +2840,17 @@ test("from the cutover a merged PR pays its Dev board Reward, or a higher quest 
                     databaseId: user.githubId ?? 0,
                 },
             ],
-            reward: 4,
+            tier: "Small",
         }),
     );
 
     const paid = [
         { questId: "github:issue:9410", pollenAmount: 10 },
-        { questId: "github:issue:9411", pollenAmount: 10 },
-        { questId: "github:merged_pr:9601", pollenAmount: 3 },
-        { questId: "github:merged_pr:9603", pollenAmount: 0.5 },
+        { questId: "github:issue:9411", pollenAmount: 4 },
+        { questId: "github:merged_pr:9601", pollenAmount: 2.4 },
+        { questId: "github:merged_pr:9603", pollenAmount: 0.4 },
         { questId: "github:merged_pr:9609", pollenAmount: 5 },
-        { questId: "github:merged_pr:9612", pollenAmount: 4 },
+        { questId: "github:merged_pr:9612", pollenAmount: 0.8 },
     ];
     expect(await checkPrRewards(user.id)).toEqual(paid);
 
@@ -2858,16 +2858,16 @@ test("from the cutover a merged PR pays its Dev board Reward, or a higher quest 
     const prs = mocks.github.state.mergedPullRequests;
     const pr9601 = prs.find(({ number }) => number === 9601);
     const pr9602 = prs.find(({ number }) => number === 9602);
-    if (pr9601) pr9601.reward = 10;
-    if (pr9602) pr9602.reward = 1;
+    if (pr9601) pr9601.tier = "Major";
+    if (pr9602) pr9602.tier = "Trivial";
     expect(await checkPrRewards(user.id)).toEqual([
         ...paid.slice(0, 3),
-        { questId: "github:merged_pr:9602", pollenAmount: 1 },
+        { questId: "github:merged_pr:9602", pollenAmount: 0.4 },
         ...paid.slice(3),
     ]);
 });
 
-test("from the cutover a fixed issue pays its Dev board Reward; quests and older issues pay 2", async ({
+test("from the cutover a fixed issue pays its Dev board Tier; quests and older issues pay 2", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2875,15 +2875,15 @@ test("from the cutover a fixed issue pays its Dev board Reward; quests and older
     await mocks.enable("github", "tinybird");
 
     for (const [number, created, rest] of [
-        [9701, "2026-12-21T00:00:00Z", { reward: 1 }],
+        [9701, "2026-12-21T00:00:00Z", { tier: "Real" }],
         [9702, "2026-12-21T00:00:00Z", {}],
         [
             9703,
             "2026-12-21T00:00:00Z",
-            { reward: 5, labels: [{ name: "QUEST" }] },
+            { tier: "Major", labels: [{ name: "QUEST" }] },
         ],
-        [9704, "2026-12-20T23:59:59Z", { reward: 5 }],
-        [9705, "2026-12-21T00:00:00Z", { reward: -1 }],
+        [9704, "2026-12-20T23:59:59Z", { tier: "Major" }],
+        [9705, "2026-12-21T00:00:00Z", { tier: "Huge" }],
     ] satisfies [
         number,
         string,
@@ -2915,7 +2915,7 @@ test("from the cutover a fixed issue pays its Dev board Reward; quests and older
     }
 
     expect(await checkPrRewards(user.id, "github:reported_issue:")).toEqual([
-        { questId: "github:reported_issue:9701", pollenAmount: 1 },
+        { questId: "github:reported_issue:9701", pollenAmount: 0.6 },
         { questId: "github:reported_issue:9703", pollenAmount: 2 },
         { questId: "github:reported_issue:9704", pollenAmount: 2 },
     ]);

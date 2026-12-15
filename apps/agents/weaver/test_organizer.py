@@ -319,10 +319,10 @@ class DiscussionTest(unittest.TestCase):
 
 
 class RewardCommentTest(unittest.TestCase):
-    def post(self, event, item, is_pr=True, amount=None):
+    def post(self, event, item, is_pr=True, tier=None):
         with patch.multiple(manager, GITHUB_EVENT=event, ITEM_DATA=item, IS_PULL_REQUEST=is_pr, ISSUE_NUMBER=42), \
              patch.object(manager.requests, "post", return_value=Mock(status_code=201)) as create:
-            manager.write_reward_comment(amount)
+            manager.write_reward_comment(tier)
         return create.call_args.kwargs["json"]["body"] if create.called else None
 
     def test_default_reward_is_announced_once_on_opening(self):
@@ -334,12 +334,11 @@ class RewardCommentTest(unittest.TestCase):
         self.assertIsNone(self.post({}, item))
         self.assertIsNone(self.post(opened, {**item, "created_at": "2026-11-04T23:59:59Z"}))
 
-    def test_board_reward_is_announced_from_the_cutover_and_zero_is_not(self):
+    def test_board_tier_is_announced_from_the_cutover_and_none_is_not(self):
         opened, item = {"action": "opened"}, {"created_at": "2026-12-21T00:00:00Z", "user": {"type": "User"}}
-        self.assertTrue(self.post(opened, item, amount=0.5).startswith("Earns 🌱 $0.50 in Quest balance\n"))
-        self.assertTrue(self.post(opened, item, is_pr=False, amount=3).startswith("Earns 🌱 $3 in Quest balance\n"))
-        self.assertIsNone(self.post(opened, item, amount=0))
-        self.assertIsNone(self.post(opened, item, amount=20_000))
+        self.assertTrue(self.post(opened, item, tier="trivial").startswith("Rated 🌱 Trivial for Quest balance\n"))
+        self.assertTrue(self.post(opened, item, is_pr=False, tier="real").startswith("Rated 🌱 Real for Quest balance\n"))
+        self.assertIsNone(self.post(opened, item, tier="none"))
 
     def test_app_submissions_access_requests_and_census_responses_get_no_reward_comment(self):
         fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority")}
@@ -371,30 +370,30 @@ class RewardCommentTest(unittest.TestCase):
 class RewardFieldTest(unittest.TestCase):
     item = {"state": "open", "created_at": "2026-12-21T00:00:00Z", "user": {"type": "User"}, "labels": []}
 
-    def run_main(self, item, is_pr=True, board_amount=7.5, title=""):
-        fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority", "Reward")}
+    def run_main(self, item, is_pr=True, board_tier="major", title=""):
+        fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority", "Tier")}
         with patch.multiple(manager, IS_PULL_REQUEST=is_pr, ISSUE_NUMBER=42, ISSUE_NODE_ID="node", GITHUB_TOKEN="test",
                             POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item, ISSUE_TITLE=title), \
              patch.object(manager, "dev_fields", return_value=fields), \
              patch.object(manager, "classify", return_value={"area": "Docs & support", "priority": "Low", "tier": "real"}), \
              patch.object(manager, "item_source", return_value="Community"), \
              patch.object(manager, "add_to_dev", return_value="item"), patch.object(manager, "set_field"), \
-             patch.object(manager, "reward_on_board", return_value=board_amount) as board, \
+             patch.object(manager, "tier_on_board", return_value=board_tier) as board, \
              patch.object(manager, "write_reward_comment") as comment:
             manager.main()
         return board, comment
 
-    def test_the_comment_shows_the_amount_on_the_board(self):
+    def test_the_comment_shows_the_tier_on_the_board(self):
         board, comment = self.run_main(self.item)
-        board.assert_called_once_with("item", {"id": "Reward", "options": {}}, "real")
-        comment.assert_called_once_with(7.5)
+        board.assert_called_once_with("item", {"id": "Tier", "options": {}}, "real")
+        comment.assert_called_once_with("major")
         # Before the cutover, and for quest issues, the comment keeps the fixed amount.
         for item, is_pr in (({**self.item, "created_at": "2026-12-20T00:00:00Z"}, True),
                             ({**self.item, "labels": [{"name": "QUEST"}]}, False)):
             _, comment = self.run_main(item, is_pr)
             comment.assert_called_once_with()
-        # No amount on the board, no comment.
-        _, comment = self.run_main(self.item, board_amount=None)
+        # No tier on the board, no comment.
+        _, comment = self.run_main(self.item, board_tier=None)
         comment.assert_not_called()
 
     def test_bots_and_issues_enter_does_not_pay_get_no_board_reward(self):
@@ -408,19 +407,21 @@ class RewardFieldTest(unittest.TestCase):
         board.assert_called_once()
 
     def board(self, content, current=None, is_pr=True, tier="small"):
-        node = {"node": {"fieldValueByName": None if current is None else {"number": current}, "content": content}}
+        node = {"node": {"fieldValueByName": None if current is None else {"name": current}, "content": content}}
         with patch.multiple(manager, IS_PULL_REQUEST=is_pr, DRY_RUN=False), \
-             patch.object(manager, "graphql_request", side_effect=[node, {"updateProjectV2ItemFieldValue": {}}]) as gql:
-            amount = manager.reward_on_board("item", {"id": "Reward"}, tier)
-        return amount, gql.call_args_list[1].args[1]["amount"] if gql.call_count > 1 else None
+             patch.object(manager, "graphql_request", return_value=node) as gql, \
+             patch.object(manager, "set_field") as write:
+            result = manager.tier_on_board("item", {"id": "Tier"}, tier)
+        gql.assert_called_once()
+        return result, write.call_args.args[2] if write.called else None
 
-    def test_board_fills_an_empty_reward_by_kind_and_keeps_any_set_value(self):
+    def test_board_fills_an_empty_tier_and_keeps_any_set_value(self):
         open_pr, open_issue = {"closed": False}, {"closed": False, "labels": {"nodes": []}}
-        self.assertEqual(self.board(open_pr), (3, 3))
-        self.assertEqual(self.board(open_issue, is_pr=False), (1, 1))
-        self.assertEqual(self.board(open_pr, tier="none"), (0, 0))
-        self.assertEqual(self.board(open_pr, current=0), (0, None))
-        self.assertEqual(self.board(open_pr, current=7.5), (7.5, None))
+        self.assertEqual(self.board(open_pr), ("small", "Small"))
+        self.assertEqual(self.board(open_issue, is_pr=False, tier="real"), ("real", "Real"))
+        self.assertEqual(self.board(open_pr, tier="none"), ("none", "None"))
+        self.assertEqual(self.board(open_pr, current="None"), ("none", None))
+        self.assertEqual(self.board(open_pr, current="Major"), ("major", None))
 
     def test_board_reads_state_and_labels_live(self):
         for content, is_pr in (({"closed": True}, True), ({"closed": True, "labels": {"nodes": []}}, False),
@@ -434,27 +435,29 @@ class RewardFieldTest(unittest.TestCase):
         for response, is_pr in (({}, True), ({"node": None}, True), ({"node": {"fieldValueByName": None, "content": None}}, True),
                                 ({"node": {"content": issue}}, False), ({"node": {"fieldValueByName": None, "content": {}}}, True),
                                 ({"node": {"fieldValueByName": None, "content": {"closed": False}}}, False),
-                                ({"node": {"fieldValueByName": {}, "content": {"closed": False}}}, True)):
+                                                ({"node": {"fieldValueByName": {}, "content": {"closed": False}}}, True),
+                                ({"node": {"fieldValueByName": {"name": "Huge"}, "content": {"closed": False}}}, True)):
             with self.subTest(response=response), patch.multiple(manager, IS_PULL_REQUEST=is_pr, DRY_RUN=False), \
                  patch.object(manager, "graphql_request", return_value=response) as gql, self.assertRaises(SystemExit):
-                manager.reward_on_board("item", {"id": "Reward"}, "major")
+                manager.tier_on_board("item", {"id": "Tier"}, "major")
             gql.assert_called_once()
         # Each of those answers comes from a field the live query selects.
         query = " ".join(gql.call_args.args[0].split())
-        for selection in ('fieldValueByName(name: "Reward") { ... on ProjectV2ItemFieldNumberValue { number } }',
+        for selection in ('fieldValueByName(name: "Tier") { ... on ProjectV2ItemFieldSingleSelectValue { name } }',
                           "... on PullRequest { closed }", "... on Issue { closed labels(first: 50) { nodes { name } } }"):
             self.assertIn(selection, query)
 
-    def test_dev_fields_require_a_number_reward_field(self):
+    def test_dev_fields_require_the_tier_options(self):
         areas = ["Docs & support"]
         single = lambda name, options: {"id": name, "name": name, "options": [{"id": o, "name": o} for o in options]}
         nodes = [single("Area", areas), single("Priority", manager.PRIORITIES), single("Source", manager.SOURCES)]
-        for reward, ok in (({"id": "R", "name": "Reward", "dataType": "NUMBER"}, True),
-                           ({"id": "R", "name": "Reward", "dataType": "TEXT"}, False), (single("Reward", ["5"]), False), (None, False)):
-            data = {"node": {"fields": {"nodes": nodes + ([reward] if reward else [])}}}
-            with self.subTest(reward=reward), patch.object(manager, "graphql_request", return_value=data):
+        tiers = ["Major", "Real", "Small", "Trivial", "None"]
+        for tier, ok in ((single("Tier", tiers), True), (single("Tier", tiers[:4]), False),
+                         ({"id": "Tier", "name": "Tier", "dataType": "NUMBER"}, False), (None, False)):
+            data = {"node": {"fields": {"nodes": nodes + ([tier] if tier else [])}}}
+            with self.subTest(tier=tier), patch.object(manager, "graphql_request", return_value=data):
                 if ok:
-                    self.assertEqual(manager.dev_fields(areas)["Reward"], {"id": "R"})
+                    self.assertEqual(manager.dev_fields(areas)["Tier"]["options"]["Real"], "Real")
                 else:
                     with self.assertRaises(SystemExit):
                         manager.dev_fields(areas)

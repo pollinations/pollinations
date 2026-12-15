@@ -49,13 +49,18 @@ async function getBalance(_params, context) {
     ]);
 }
 
-const getUsage = ({ daily, days, limit, model, key }, context) =>
+const getUsage = (
+    { daily, days, limit, model, key, before, before_event_id },
+    context,
+) =>
     callAccount(daily ? "/account/usage/daily" : "/account/usage", context, {
         params: daily
             ? { days, api_key_ids: key?.join(",") }
             : {
                   days,
                   limit,
+                  before,
+                  before_event_id,
                   models: model?.join(","),
                   api_key_ids: key?.join(","),
               },
@@ -155,6 +160,16 @@ export const accountTools = [
                 .min(1)
                 .default(20)
                 .describe("Number of requests to return (history only)"),
+            before: z
+                .string()
+                .optional()
+                .describe("Last history timestamp, as returned by the API"),
+            before_event_id: z
+                .string()
+                .optional()
+                .describe(
+                    "Last cursor_event_id; use with before for stable pagination",
+                ),
             model: z
                 .array(z.string())
                 .optional()

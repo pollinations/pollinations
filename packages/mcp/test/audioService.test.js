@@ -518,10 +518,16 @@ test("generateAudio matches Gen's duration and seed bounds", () => {
     const schema = z.object(shape);
     for (const field of ["duration", "seconds"]) {
         for (const value of [0.5, 1, 2.5, 380]) {
-            assert.equal(schema.safeParse({ text: "hello", [field]: value }).success, true);
+            assert.equal(
+                schema.safeParse({ text: "hello", [field]: value }).success,
+                true,
+            );
         }
         for (const value of [-1, 0, 0.49, 380.01]) {
-            assert.equal(schema.safeParse({ text: "hello", [field]: value }).success, false);
+            assert.equal(
+                schema.safeParse({ text: "hello", [field]: value }).success,
+                false,
+            );
         }
     }
     for (const seed of [-1, 0, 4294967295]) {

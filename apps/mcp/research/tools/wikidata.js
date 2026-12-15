@@ -52,6 +52,8 @@ function simplifyValue(snak) {
             return {
                 amount: value.amount,
                 unit: value.unit === "1" ? null : value.unit,
+                lowerBound: value.lowerBound,
+                upperBound: value.upperBound,
             };
         case "monolingualtext":
             return { text: value.text, language: value.language };
@@ -60,6 +62,7 @@ function simplifyValue(snak) {
                 latitude: value.latitude,
                 longitude: value.longitude,
                 precision: value.precision,
+                globe: value.globe,
             };
         default:
             return value;

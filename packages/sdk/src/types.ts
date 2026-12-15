@@ -150,6 +150,8 @@ export interface VideoResponse {
 }
 
 export interface Model3dGenerateOptions extends RequestOptions {
+    /** Sandflow generation effort; higher settings may cost more. */
+    effort?: "low" | "high" | "max";
     model?: string;
     referenceImage?: string | string[];
     resolution?: "low" | "medium" | "high";

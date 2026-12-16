@@ -622,7 +622,7 @@ export function errorCategory(error: Error): string {
     const upstream = error instanceof UpstreamError ? error : undefined;
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
     if (
-        upstream?.upstreamStatus === 429 ||
+        ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
     )
         return "rate_limited";

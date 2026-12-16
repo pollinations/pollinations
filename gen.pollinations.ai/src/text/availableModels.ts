@@ -1803,6 +1803,11 @@ const models: ModelDefinition[] = [
         transform: stripReasoning,
     },
     {
+        name: "meta/llama-4-maverick:openrouter:parasail-fp8",
+        config: portkeyConfig["meta/llama-4-maverick:openrouter:parasail-fp8"],
+        transform: stripReasoning,
+    },
+    {
         name: "meta/llama-4-scout",
         config: portkeyConfig["meta/llama-4-scout"],
         // No reasoning mode.

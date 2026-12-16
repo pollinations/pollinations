@@ -169,6 +169,7 @@ export type TinybirdEvent = {
     moderationCompletionProtectedMaterialTextDetected?: boolean;
 
     // Error
+    upstreamStatus?: number;
     errorResponseCode?: string;
     errorSource?: string;
     errorMessage?: string;

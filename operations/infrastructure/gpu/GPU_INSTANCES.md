@@ -16,7 +16,6 @@ Last updated: 2026-12-16
 
 The six remaining Vast workers cost **$1.429500/hr ($1,029.24 per 720 hours)**,
 excluding bandwidth, Cloudflare Containers and metered fallbacks.
-Oregon MOSS storage (`65128172`) is no longer present.
 
 ### 2026-12-16 — ZONOS 3 Mini on Cloudflare
 
@@ -344,8 +343,8 @@ Two traps that fail silently:
 
 On 2026-12-15, `66043260` replaced the Czech RTX 4090 `65299486` (machine
 `144763`). The fixed cost fell from $308.00 to $215.73 per 720 hours,
-saving **$92.27 in Vast credits per 30 days**. The earlier Oregon worker
-`65128172` remains stopped.
+saving **$92.27 in Vast credits per 30 days**. Vast instance `65128172` in Oregon
+and its disk were removed. Storage charges have ended.
 
 - [MOSS setup and benchmarks](moss/README.md) at `c1fddb1329` (#22926).
   INT8-ConvRot transformer, W4A8 GPTQ text encoder and unmerged 4-step LoRA.

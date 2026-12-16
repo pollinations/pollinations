@@ -79,6 +79,11 @@ test("quest work is exempt: a QUEST item or a PR that closes a QUEST issue", () 
     const result = settle([quest, pr(2, 2, [99]), item(3, 3)], new Set([99]));
     assert.deepEqual(numbers(result.label), [3]);
     assert.deepEqual(result.waiting, []);
+    const nowQuest = settle(
+        [pr(1, 1, [99]), item(2, 2)].map((i) => ({ ...i, ...review })),
+        new Set([99]),
+    );
+    assert.deepEqual(numbers(nowQuest.unlabel), [1]);
 });
 
 test("app submissions, publisher access, team and bots are exempt", () => {

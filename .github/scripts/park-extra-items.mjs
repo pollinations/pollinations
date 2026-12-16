@@ -17,7 +17,7 @@ const PUBLISHER_ACCESS = /^\[Community(?: Model)? Publisher Access\]/i;
 const WAIT_NOTE =
     "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do.";
 const CLOSE_NOTE =
-    "Thanks for this! We review one open issue or PR per person at a time, and this one has waited 30 days behind your earlier one, so we're closing it to keep the queue short. Please reopen it once your earlier one is merged or closed.";
+    "Thanks for this! We review one open issue or PR per person at a time, and this one has waited 30 days behind your earlier one, so we're closing it to keep the queue short. Feel free to open it again once your earlier one is merged or closed.";
 
 const hasLabel = (item, name) =>
     item.labels.some((label) => label.name === name);
@@ -32,7 +32,6 @@ export function isExempt(item, quests) {
         hasLabel(item, "APP-SUBMISSION") ||
         hasLabel(item, "QUEST") ||
         item.closes.some((number) => quests.has(number)) ||
-        item.title.startsWith("[App Submission]") ||
         PUBLISHER_ACCESS.test(item.title)
     );
 }
@@ -59,6 +58,10 @@ export function plan(items, quests, now) {
         queues.set(login, [...(queues.get(login) ?? []), item]);
     }
     const result = { label: [], unlabel: [], close: [], waiting: [] };
+    // An item that became exempt (e.g. it now closes a quest) gives the label up.
+    result.unlabel = items.filter(
+        (i) => isExempt(i, quests) && hasLabel(i, LABEL),
+    );
     for (const queue of queues.values()) {
         const active = activeOf(queue);
         for (const item of queue) {
@@ -109,10 +112,12 @@ export async function run(env, now = Date.now()) {
             const batch = await github(
                 token,
                 "GET",
-                `/repos/${repo}/issues?${query}&per_page=100&page=${page}`,
+                `/repos/${repo}/issues?${query}&sort=created&direction=asc&per_page=100&page=${page}`,
             );
             items.push(...batch);
-            if (batch.length < 100) return items;
+            // An item reopened mid-listing shifts the pages; keep one copy.
+            if (batch.length < 100)
+                return [...new Map(items.map((i) => [i.number, i])).values()];
         }
     };
     const open = await list(

@@ -50,11 +50,6 @@
         "deploy-website-cloudflare.yml:deploy"
       ]
     },
-    "23092": {
-      "merge_sha": "96d7ce5964d6d42490cc2ec5126ac45fe1d2cf97",
-      "merged_at": "2026-12-16T13:56:52Z",
-      "required": []
-    },
     "23113": {
       "merge_sha": "1bd3950d1e91ee02ad21a17a286ab9557364b5c2",
       "merged_at": "2026-12-16T13:56:55Z",
@@ -134,11 +129,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-website-cloudflare.yml:deploy"
       ]
-    },
-    "23315": {
-      "merge_sha": "26fd2c9fef9c4cf6cf894cb6490b95e29537b078",
-      "merged_at": "2026-12-16T14:10:40Z",
-      "required": []
     }
   },
   "production": "42ff4368c016ca79c2005ca0f83b97c698b54562",

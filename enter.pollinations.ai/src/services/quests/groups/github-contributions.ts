@@ -1060,9 +1060,13 @@ export async function evaluateUser(
                 mergedAt: wonAt ?? "",
                 quest: {
                     ...quest,
+                    // App-publish PRs carry no category, so Normal is the
+                    // floor from the cutoff.
                     rewardAmount:
-                        issue.rewardAmount ||
-                        (wonAt ? prReward(wonAt) : quest.rewardAmount),
+                        wonAt && wonAt >= LOWER_REWARDS_START
+                            ? Math.max(issue.rewardAmount, PR_REWARD)
+                            : issue.rewardAmount ||
+                              (wonAt ? prReward(wonAt) : quest.rewardAmount),
                 },
                 userId: user.id,
             };

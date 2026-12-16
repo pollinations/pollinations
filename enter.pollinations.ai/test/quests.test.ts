@@ -2333,6 +2333,7 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
         5002: [616161, coAuthorGithubId],
         5003: [247793354, user.githubId],
         5004: [247793354, user.githubId],
+        5005: [247793354, user.githubId],
     };
     for (const [issueNumber, reward, pr] of [
         [
@@ -2380,6 +2381,17 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
                 author: { __typename: "Bot", login: "pollinations-ai" },
             },
         ],
+        // From the 16 Dec cutoff a bounty below Normal pays Normal, 3.
+        [
+            935,
+            1,
+            {
+                number: 5005,
+                mergedAt: "2026-12-16T12:00:00Z",
+                headRefName: "auto/app-4005-123-1",
+                author: { __typename: "Bot", login: "pollinations-ai" },
+            },
+        ],
     ] as const) {
         seedQuestIssue(mocks.github.state, {
             issueNumber,
@@ -2399,6 +2411,7 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
         .select({
             idempotencyKey: schema.rewards.idempotencyKey,
             userId: schema.rewards.userId,
+            pollenAmount: schema.rewards.pollenAmount,
         })
         .from(schema.rewards)
         .where(
@@ -2407,13 +2420,20 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
                 "github:issue:932",
                 "github:issue:933",
                 "github:issue:934",
+                "github:issue:935",
             ]),
         );
     expect(rewards.map(({ idempotencyKey }) => idempotencyKey).sort()).toEqual([
         `quest:github:issue:931:github:${user.githubId}`,
         `quest:github:issue:933:github:${user.githubId}`,
         `quest:github:issue:934:github:${user.githubId}`,
+        `quest:github:issue:935:github:${user.githubId}`,
     ]);
+    expect(
+        rewards.find(({ idempotencyKey }) =>
+            idempotencyKey.startsWith("quest:github:issue:935:"),
+        )?.pollenAmount,
+    ).toBe(3);
 });
 
 test("one GitHub request looks up the commit authors of every app-publish PR", async ({

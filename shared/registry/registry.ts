@@ -374,10 +374,7 @@ export function derivePrice(
 // misconfigured selector logs and falls back to base rates — a selector bug
 // must never drop the tracking event or bill zero.
 export type CostVariantSelectionStatus =
-    | "base"
-    | "selected"
-    | "unknown"
-    | "selector_error";
+    "base" | "selected" | "unknown" | "selector_error";
 
 type CostVariantSelection = {
     name?: string;
@@ -727,12 +724,18 @@ export const isFlatRateModel = (definition: ModelDefinition): boolean =>
     (definition.category === "image" &&
         definition.cost.promptTextTokens === undefined);
 
-/** No request can bill: every rate sheet is zero and no billing rule adds a charge. */
-export const isFreeModel = (definition: ModelDefinition): boolean =>
-    !definition.billing &&
-    getCostSheetsForModel(definition).every((sheet) =>
-        Object.values(sheet).every((rate) => rate === 0),
+/** No request can bill: every rate sheet has explicit zero rates and no billing rule adds a charge. */
+export const isFreeModel = (definition: ModelDefinition): boolean => {
+    if (definition.billing) return false;
+    const sheets = getCostSheetsForModel(definition);
+    return (
+        sheets.length > 0 &&
+        sheets.every((sheet) => {
+            const rates = Object.values(sheet);
+            return rates.length > 0 && rates.every((rate) => rate === 0);
+        })
     );
+};
 
 // Agents can bill the caller for delegated work even when their own price is zero.
 export function sharesFreeModelLimits(

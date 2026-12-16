@@ -658,6 +658,7 @@ it("treats a model as free only when no rate or billing rule can charge", () => 
     };
     expect(isFreeModel(paid)).toBe(false);
     expect(isFreeModel(free)).toBe(true);
+    expect(isFreeModel({ ...free, cost: {} })).toBe(false);
     expect(
         isFreeModel({
             ...free,

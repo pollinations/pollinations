@@ -620,7 +620,10 @@ test("free=true lists only models that cannot cost credits", async () => {
     await drizzle(env.DB)
         .insert(communityEndpoint)
         .values([
-            proxy("zero", {}),
+            proxy("zero", {
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+            }),
             proxy("restricted", {}, true),
             proxy("priced", { promptTextPrice: 0.2 }),
             {

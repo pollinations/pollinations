@@ -106,7 +106,7 @@ describe("model rate limiting", () => {
         provider: "test",
         publisher: "Test",
         category: "text",
-        cost: {},
+        cost: { promptTextTokens: 0, completionTextTokens: 0 },
         priceMultiplier: 1,
         paidOnly: false,
         addedDate: 0,

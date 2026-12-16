@@ -1,6 +1,9 @@
 import type { FallbackMap } from "./merge-fallbacks";
 
 export const AUDIO_FALLBACKS = {
+    "zyphra/zonos3-mini": {
+        "zyphra/zonos3-mini:vast": { provider: "vast" },
+    },
     // OpenAI retires both direct TTS-1 routes on 2027-01-06.
     "openai/tts-1": {
         "openai/tts-1:openai": { provider: "openai" },

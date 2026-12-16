@@ -11,7 +11,7 @@ Last updated: 2026-12-15
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
 | DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | RTX 3060 + RTX 4070 | Vast.ai | $0.208981/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
 | MOSS-Image (`openmoss/moss-image`) | 1 | RTX 3090 | Vast.ai | $0.299630/hr all-in | **ACTIVE — 7-day trial from 2026-12-10, no fallback** |
-| ZONOS 3 Mini (`61140764`) | 1 | RTX 3060 | Vast.ai | $0.064444/hr all-in | Running (`polli-production-zonos3-mini`) |
+| ZONOS 3 Mini (`61140764`) | 1 | RTX 3060 | Vast.ai | $0.064444/hr all-in | Running as fallback for Cloudflare Containers (`polli-production-zonos3-mini`) |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
 The seven running Vast workers cost **$1.493944/hr ($1,075.64 per 720 hours)**.

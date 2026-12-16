@@ -2,6 +2,14 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.58] - 2026-12-16
+
+### Fixed
+
+- `audioSpeechWithTimestamps()` rejects an empty `audio_base64` payload with
+  `INVALID_RESPONSE` (502) instead of returning a successful result with no
+  audio (#23235).
+
 ## [5.1.0-alpha.57] - 2026-12-15
 
 ### Fixed

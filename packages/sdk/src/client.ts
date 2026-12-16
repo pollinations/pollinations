@@ -1570,6 +1570,7 @@ export class Pollinations {
                 const alignment = data?.normalized_alignment;
                 if (
                     typeof data?.audio_base64 !== "string" ||
+                    data.audio_base64.length === 0 ||
                     (alignment != null &&
                         (!Array.isArray(alignment.characters) ||
                             !Array.isArray(

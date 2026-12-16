@@ -2552,6 +2552,7 @@ describe("3D, model status and timestamped speech", () => {
     it.each([
         null,
         { audio_base64: 123 },
+        { ...speech, audio_base64: "" },
         {
             ...speech,
             normalized_alignment: {

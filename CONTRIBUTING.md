@@ -118,5 +118,6 @@ Test Your Work: If you can, write and run tests to check that your changes work 
 - A PR that fixes your own open issue counts together with that issue.
 - Quest work is exempt.
 - An item that has waited more than 30 days is closed. Open it again once your earlier one is done.
+- You can have at most 5 open PRs here at a time, drafts included. GitHub blocks a sixth until one is merged or closed.
 
 Thank you for contributing.

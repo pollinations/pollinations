@@ -107,7 +107,9 @@ export async function auditD1(account, env, storage, now, notify) {
         events = await withTimeout(15_000, (signal) =>
             readAudit(account, env, state.through - HOUR, before, signal),
         );
-    } catch {
+    } catch (error) {
+        // Fixed messages only: readAudit never puts request data in them.
+        console.error(`D1 audit read failed: ${error.message}`);
         state.failures = (state.failures ?? 0) + 1;
         if (state.failures >= 3 && !state.warned)
             state.warned = Boolean(

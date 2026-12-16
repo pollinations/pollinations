@@ -143,6 +143,7 @@ import {
     formatRunCost,
     formatRunTime,
     type ModelRunStat,
+    readModelRunStats,
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
@@ -1596,7 +1597,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             signal: AbortSignal.timeout(5000),
         })
             .then((response) => response.json())
-            .then(({ data }) => setStats(data ?? []))
+            .then(({ data }) => setStats(readModelRunStats(data)))
             .catch(() => setStats([]));
     }, []);
 

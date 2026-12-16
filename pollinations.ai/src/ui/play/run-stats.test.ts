@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { fastModelsByTime, formatRunCost, formatRunTime } from "./run-stats";
+import {
+    fastModelsByTime,
+    formatRunCost,
+    formatRunTime,
+    readModelRunStats,
+} from "./run-stats";
 
 describe("model stat badges", () => {
     it("shows dollars to two significant digits", () => {
@@ -47,5 +52,22 @@ describe("Fast model filter", () => {
 
     it("includes ties at the cutoff and excludes missing times", () => {
         expect(rank(null, 1, 1, 4, 5, 8, 10, 11, 14)).toEqual(["1", "2"]);
+    });
+});
+
+describe("Playground optional model statistics", () => {
+    it("treats an object-shaped data payload as unavailable statistics", () => {
+        const reply = JSON.parse(
+            '{"data":{"model":"example","avg_cost_usd":0.005}}',
+        );
+        expect(readModelRunStats(reply.data).map((row) => row.model)).toEqual(
+            [],
+        );
+    });
+
+    it("keeps valid statistics and treats missing data as empty", () => {
+        const stats = [{ model: "example", avg_cost_usd: 0.005 }];
+        expect(readModelRunStats(stats)).toEqual(stats);
+        expect(readModelRunStats(undefined)).toEqual([]);
     });
 });

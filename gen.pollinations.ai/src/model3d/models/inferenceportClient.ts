@@ -13,6 +13,7 @@
  */
 
 import { sleep } from "../../image/util.ts";
+import { remainingMs } from "../../utils/deadline.ts";
 import { getModel3dEnv } from "../env.ts";
 
 const API_BASE = "https://api.inferenceport.ai/v1";
@@ -199,11 +200,10 @@ async function inferenceportFetch<T>(
 }
 
 function remainingTime(deadline: number): number {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-        throw new InferenceportError(TIMEOUT_MESSAGE, 504);
-    }
-    return remaining;
+    return remainingMs(
+        deadline,
+        () => new InferenceportError(TIMEOUT_MESSAGE, 504),
+    );
 }
 
 export function classifyInferenceportHttpStatus(httpStatus: number): number {

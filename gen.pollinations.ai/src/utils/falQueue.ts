@@ -2,6 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { z } from "zod";
 import { sleep } from "../image/util.ts";
 import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
+import { remainingMs } from "./deadline.ts";
 
 const DEFAULT_POLL_MS = 3_000;
 const READ_RETRIES = 2;
@@ -41,13 +42,11 @@ export async function readFalQueueJson<T>(
 
 /** Milliseconds left before a job deadline; throws 504 once it passes. */
 export function falQueueRemainingMs(deadline: number, label: string): number {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-        throw UpstreamError.fromProvider(504, {
+    return remainingMs(deadline, () =>
+        UpstreamError.fromProvider(504, {
             message: `${label} generation timed out`,
-        });
-    }
-    return remaining;
+        }),
+    );
 }
 
 function deadlineSignal(deadline: number | undefined, label: string) {

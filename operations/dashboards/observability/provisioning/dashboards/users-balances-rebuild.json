@@ -193,7 +193,7 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  count() AS total_users,\n  countIf(\n    created_at IS NOT NULL\n    AND fromUnixTimestamp(assumeNotNull(created_at)) >= $__fromTime\n    AND fromUnixTimestamp(assumeNotNull(created_at)) < $__toTime\n  ) AS registrations,\n  round(sum(coalesce(tier_balance, 0)), 2) AS current_quest_balance,\n  round(sum(coalesce(pack_balance, 0)), 2) AS current_paid_balance,\n  countIf(coalesce(tier_balance, 0) < 0) AS negative_quest_accounts,\n  countIf(coalesce(pack_balance, 0) < 0) AS negative_paid_accounts\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\nHAVING count() > 0",
+          "rawSql": "SELECT\n  count() AS total_users,\n  countIf(\n    created_at IS NOT NULL\n    AND fromUnixTimestamp(assumeNotNull(created_at)) >= $__fromTime\n    AND fromUnixTimestamp(assumeNotNull(created_at)) < $__toTime\n  ) AS registrations,\n  round(sum(coalesce(tier_balance, 0)), 2) AS current_quest_balance,\n  round(sum(coalesce(pack_balance, 0)), 2) AS current_paid_balance,\n  countIf(coalesce(tier_balance, 0) < 0) AS negative_quest_accounts,\n  countIf(coalesce(pack_balance, 0) < 0) AS negative_paid_accounts\nFROM current_d1_user\nWHERE banned = 0\nHAVING count() > 0",
           "refId": "A"
         }
       ],
@@ -418,7 +418,7 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS user,\n  round(coalesce(tier_balance, 0), 2) AS quest_balance,\n  round(coalesce(pack_balance, 0), 2) AS paid_balance,\n  round(coalesce(tier_balance, 0) + coalesce(pack_balance, 0), 2) AS total_balance,\n  round(greatest(abs(coalesce(tier_balance, 0)), abs(coalesce(pack_balance, 0))), 2) AS magnitude\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\nORDER BY magnitude DESC\nLIMIT 50",
+          "rawSql": "SELECT\n  coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS user,\n  round(coalesce(tier_balance, 0), 2) AS quest_balance,\n  round(coalesce(pack_balance, 0), 2) AS paid_balance,\n  round(coalesce(tier_balance, 0) + coalesce(pack_balance, 0), 2) AS total_balance,\n  round(greatest(abs(coalesce(tier_balance, 0)), abs(coalesce(pack_balance, 0))), 2) AS magnitude\nFROM current_d1_user\nWHERE banned = 0\nORDER BY magnitude DESC\nLIMIT 50",
           "refId": "A"
         }
       ],
@@ -430,7 +430,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Daily registrations from the latest d1_user snapshot, excluding banned accounts. This is current surviving-account history: accounts deleted before the latest sync are absent. The latest day can be partial until the daily d1_user sync (about 03:20 UTC).",
+      "description": "Daily registrations from the latest d1_user snapshot, excluding banned accounts. This is current surviving-account history: accounts deleted before the latest sync are absent. The latest day can be partial until the next four-hour sync.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -480,7 +480,7 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
+          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM current_d1_user\nWHERE banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
           "refId": "A"
         }
       ],
@@ -542,7 +542,7 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  time,\n  sum(registrations) OVER (ORDER BY time) AS cumulative_registrations\nFROM (\n  SELECT\n    toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n    count() AS registrations\n  FROM d1_user\n  WHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n    AND banned = 0\n    AND created_at IS NOT NULL\n    AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\n  GROUP BY time\n)\nORDER BY time",
+          "rawSql": "SELECT\n  time,\n  sum(registrations) OVER (ORDER BY time) AS cumulative_registrations\nFROM (\n  SELECT\n    toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n    count() AS registrations\n  FROM current_d1_user\n  WHERE banned = 0\n    AND created_at IS NOT NULL\n    AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\n  GROUP BY time\n)\nORDER BY time",
           "refId": "A"
         }
       ],
@@ -831,7 +831,7 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  r.registration_day AS time,\n  count() AS registrations,\n  countIf(\n    a.first_activity_time IS NOT NULL\n    AND a.first_activity_time >= fromUnixTimestamp(r.created_at_ts)\n    AND a.first_activity_time <= fromUnixTimestamp(r.created_at_ts) + INTERVAL 7 DAY\n  ) AS d7_activated,\n  round(d7_activated / registrations, 3) AS d7_rate\nFROM (\n  SELECT\n    id AS user_id,\n    assumeNotNull(created_at) AS created_at_ts,\n    toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS registration_day\n  FROM d1_user\n  WHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n    AND banned = 0\n    AND created_at IS NOT NULL\n    AND fromUnixTimestamp(assumeNotNull(created_at)) >= $__fromTime\n    AND fromUnixTimestamp(assumeNotNull(created_at)) < $__toTime - INTERVAL 7 DAY\n) r\nLEFT JOIN (\n  SELECT\n    user_id,\n    minMerge(first_activity_time) AS first_activity_time\n  FROM user_first_activity_mv\n  GROUP BY user_id\n) a ON r.user_id = a.user_id\nGROUP BY r.registration_day\nORDER BY r.registration_day",
+          "rawSql": "SELECT\n  r.registration_day AS time,\n  count() AS registrations,\n  countIf(\n    a.first_activity_time IS NOT NULL\n    AND a.first_activity_time >= fromUnixTimestamp(r.created_at_ts)\n    AND a.first_activity_time <= fromUnixTimestamp(r.created_at_ts) + INTERVAL 7 DAY\n  ) AS d7_activated,\n  round(d7_activated / registrations, 3) AS d7_rate\nFROM (\n  SELECT\n    id AS user_id,\n    assumeNotNull(created_at) AS created_at_ts,\n    toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS registration_day\n  FROM current_d1_user\n  WHERE banned = 0\n    AND created_at IS NOT NULL\n    AND fromUnixTimestamp(assumeNotNull(created_at)) >= $__fromTime\n    AND fromUnixTimestamp(assumeNotNull(created_at)) < $__toTime - INTERVAL 7 DAY\n) r\nLEFT JOIN (\n  SELECT\n    user_id,\n    minMerge(first_activity_time) AS first_activity_time\n  FROM user_first_activity_mv\n  GROUP BY user_id\n) a ON r.user_id = a.user_id\nGROUP BY r.registration_day\nORDER BY r.registration_day",
           "refId": "A"
         }
       ],

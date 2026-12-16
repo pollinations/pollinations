@@ -171,19 +171,28 @@ describe("getAuthorizeInitialPermissions", () => {
         });
     });
 
-    // A link can ask for key management or sandboxes, but the user must tick
-    // them: people tend to click "Allow" without reading.
-    it("leaves keys and machines unticked when a link requests them", () => {
+    // A link can ask for key management or account-wide machine access, but
+    // the user must tick them: people tend to click "Allow" without reading.
+    // Scoped `machines` only touches the key's own resources, so links can
+    // pre-tick it.
+    it("leaves keys and machines:all unticked while pre-selecting scoped machines", () => {
         expect(
             getAuthorizeInitialPermissions({
-                permissions: ["usage", "keys", "machines"],
+                permissions: ["usage", "keys", "machines", "machines:all"],
             }).accountPermissions,
-        ).toEqual(["usage"]);
+        ).toEqual(["usage", "machines"]);
         expect(
             getAuthorizeInitialPermissions({ permissions: ["keys"] })
                 .accountPermissions,
         ).toBeNull();
-        expect(getPreselectedConsentPermissions(["machines"])).toBeNull();
+        expect(
+            getAuthorizeInitialPermissions({ permissions: ["machines:all"] })
+                .accountPermissions,
+        ).toBeNull();
+        expect(getPreselectedConsentPermissions(["machines"])).toEqual([
+            "machines",
+        ]);
+        expect(getPreselectedConsentPermissions(["machines:all"])).toBeNull();
     });
 
     it("caps the budget a link can pre-fill", () => {

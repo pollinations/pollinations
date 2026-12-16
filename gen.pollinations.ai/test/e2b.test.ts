@@ -380,9 +380,13 @@ test("create pays the lease up front and hides the sandbox from other users", as
     const owner = await sandboxKey();
     const other = await sandboxKey();
 
-    // The owner tag cannot be spoofed.
+    // The owner and creator-key tags cannot be spoofed.
     const created = await createSandbox(owner.key, {
-        metadata: { app: "demo", pollinations_user: other.userId },
+        metadata: {
+            app: "demo",
+            pollinations_user: other.userId,
+            pollinations_api_key_id: other.id,
+        },
     });
     expect(created.status).toBe(201);
     // E2B's SDKs then reach the sandbox through gen.
@@ -394,6 +398,7 @@ test("create pays the lease up front and hides the sandbox from other users", as
     expect(e2b.sandboxes[0].metadata).toEqual({
         app: "demo",
         pollinations_user: owner.userId,
+        pollinations_api_key_id: owner.id,
     });
     // envd in the sandbox needs its access token.
     expect(e2b.sandboxes[0].secure).toBe(true);
@@ -510,6 +515,83 @@ test("a running sandbox pays only past its lease; pausing gives up the rest", as
     expect(await questPollen(owner.userId)).toBeCloseTo(10 - 3 * LEASE_300S, 5);
 });
 
+test("scoped machines keys only reach their own sandboxes while machines:all reaches all account sandboxes", async () => {
+    const e2b = stubE2b();
+    const keyA = await sandboxKey();
+    const keyB = await createTestApiKey({
+        userId: keyA.userId,
+        accountPermissions: ["machines"],
+    });
+    const allKey = await createTestApiKey({
+        userId: keyA.userId,
+        accountPermissions: ["machines:all"],
+    });
+
+    // Key A creates a sandbox; attempting to spoof key B as creator is ignored.
+    const created = await createSandbox(keyA.key, {
+        metadata: { pollinations_api_key_id: keyB.id },
+    });
+    expect(created.status).toBe(201);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+
+    // Simulate a pre-existing or dashboard-created sandbox with no creator key.
+    e2b.sandboxes.push({
+        sandboxID: "legacy-box",
+        startedAt: inSeconds(-60),
+        endAt: inSeconds(240),
+        cpuCount: 2,
+        memoryMB: 512,
+        state: "running",
+        metadata: { pollinations_user: keyA.userId },
+    });
+
+    // Key A only sees its own sandbox, not the dashboard/legacy sandbox.
+    const listA = await (await call(keyA.key, "/v2/sandboxes")).json<
+        { sandboxID: string }[]
+    >();
+    expect(listA.map((s) => s.sandboxID)).toEqual([sandboxID]);
+    expect((await call(keyA.key, "/sandboxes/legacy-box")).status).toBe(404);
+
+    // Key B (same user, scoped machines) cannot see or touch key A's sandbox,
+    // even if it tries to pass key A's ID in the metadata filter.
+    const spoofedFilter = new URLSearchParams({
+        metadata: `pollinations_api_key_id=${keyA.id}`,
+    });
+    expect(
+        await (await call(keyB.key, `/v2/sandboxes?${spoofedFilter}`)).json(),
+    ).toEqual([]);
+    expect((await call(keyB.key, `/sandboxes/${sandboxID}`)).status).toBe(404);
+    expect((await post(keyB.key, `/sandboxes/${sandboxID}/pause`)).status).toBe(
+        404,
+    );
+    expect(
+        (
+            await call(keyB.key, `/sandboxes/${sandboxID}`, {
+                method: "DELETE",
+            })
+        ).status,
+    ).toBe(404);
+
+    // Account-wide machines:all sees and manages both key A's and legacy sandboxes.
+    const listAll = await (await call(allKey.key, "/v2/sandboxes")).json<
+        { sandboxID: string }[]
+    >();
+    expect(listAll.map((s) => s.sandboxID).sort()).toEqual(
+        [sandboxID, "legacy-box"].sort(),
+    );
+    expect((await call(allKey.key, `/sandboxes/${sandboxID}`)).status).toBe(
+        200,
+    );
+    expect((await call(allKey.key, "/sandboxes/legacy-box")).status).toBe(200);
+    expect(
+        (
+            await call(allKey.key, `/sandboxes/${sandboxID}`, {
+                method: "DELETE",
+            })
+        ).status,
+    ).toBe(204);
+});
+
 test("the E2B CLI's deprecated v1 create and connect are paid the same way", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();
@@ -519,6 +601,7 @@ test("the E2B CLI's deprecated v1 create and connect are paid the same way", asy
     const { sandboxID } = await created.json<{ sandboxID: string }>();
     expect(e2b.sandboxes[0].metadata).toEqual({
         pollinations_user: owner.userId,
+        pollinations_api_key_id: owner.id,
     });
     const connected = await post(owner.key, `/sandboxes/${sandboxID}/connect`, {
         timeout: 600,
@@ -2182,7 +2265,10 @@ test.each(
             cpuCount: 2,
             memoryMB: 512,
             state: "paused",
-            metadata: { pollinations_user: owner.userId },
+            metadata: {
+                pollinations_user: owner.userId,
+                pollinations_api_key_id: owner.id,
+            },
         });
         expect((await sharePort(owner.key, "asleep", 4002)).status).toBe(200);
 

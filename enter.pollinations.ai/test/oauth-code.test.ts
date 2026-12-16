@@ -84,6 +84,7 @@ describe("OAuth authorization server metadata", () => {
             "usage",
             "keys",
             "machines",
+            "machines:all",
         ]);
         expect(meta.response_types_supported).toEqual(["code"]);
         expect(meta.grant_types_supported).toEqual([

@@ -22,22 +22,34 @@ import {
  *
  * Amounts come only from reward-N labels, which only maintainers can add. A PR
  * merged into main earns its own label, else the bounty of the community quest
- * issue it closes, else 5. Contributors a maintainer credits as co-authors of
+ * issue it closes, else 3. Contributors a maintainer credits as co-authors of
  * the maintainer's merged PR earn the same. Every issue a merged PR closes
- * earns its author 2,
- * also when they fixed it themselves.
+ * earns its author 1, also when they fixed it themselves. A PR merged, or an
+ * issue fixed, before LOWER_REWARDS_START keeps the old 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
- * else 5, and quest PRs merged before REWARDS_START earn the quest's label.
+ * else the default, and quest PRs merged before REWARDS_START earn the quest's
+ * label.
  * Security reports arrive privately; once a maintainer publishes the advisory,
  * each credited finder earns the amount for its severity.
  */
 
-const PR_REWARD = 5;
-const ISSUE_REPORT_REWARD = 2;
-// The maintainer sets an advisory's severity before publishing it. A low one
-// pays the same as a reported issue that gets fixed.
+const PR_REWARD = 3;
+const ISSUE_REPORT_REWARD = 1;
+// What a PR merged, or an issue fixed, before LOWER_REWARDS_START earns. Those
+// were claimable at the old amounts, so they keep them whenever they are
+// checked or claimed.
+const EARLY_PR_REWARD = 5;
+const EARLY_ISSUE_REPORT_REWARD = 2;
+const LOWER_REWARDS_START = "2026-12-16T11:13:50Z";
+const prReward = (mergedAt: string) =>
+    mergedAt < LOWER_REWARDS_START ? EARLY_PR_REWARD : PR_REWARD;
+const issueReward = (fixedAt: string) =>
+    fixedAt < LOWER_REWARDS_START
+        ? EARLY_ISSUE_REPORT_REWARD
+        : ISSUE_REPORT_REWARD;
+// The maintainer sets an advisory's severity before publishing it.
 const ADVISORY_REWARDS: Record<string, number> = {
-    low: ISSUE_REPORT_REWARD,
+    low: 2,
     medium: 10,
     high: 25,
     critical: 25,
@@ -716,21 +728,26 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
                 event?.willCloseTarget && event.source ? [event.source] : [],
             ),
         ];
-        // Only a merge into this repository after the issue opened fixed it.
-        const fixed = closingPullRequests.some(
-            (pr) =>
+        // Only a merge into this repository after the issue opened fixed it;
+        // the first such merge made the reward claimable.
+        const fixedAt = closingPullRequests
+            .flatMap((pr) =>
                 pr.mergedAt !== null &&
                 pr.repository.nameWithOwner === REPO &&
                 Date.parse(pr.mergedAt) >= Date.parse(issue.createdAt) &&
-                Date.parse(pr.mergedAt) >= ISSUE_REPORT_START,
-        );
-        if (!fixed) continue;
+                Date.parse(pr.mergedAt) >= ISSUE_REPORT_START
+                    ? [pr.mergedAt]
+                    : [],
+            )
+            .sort()[0];
+        if (!fixedAt) continue;
         proposals.push({
             quest: {
                 ...reportedIssueQuest,
                 id: `github:reported_issue:${issue.number}`,
                 title: `Reported issue #${issue.number}: ${issue.title}`,
                 url: issue.url,
+                rewardAmount: issueReward(fixedAt),
             },
             userId: user.id,
         });
@@ -1004,10 +1021,28 @@ export async function evaluateUser(
                         !historicalPrNumbers.has(pr.number),
                 ),
         )
-        .map((issue) => ({
-            quest: toIssueQuestDefinition(issue),
-            userId: user.id,
-        }));
+        .map((issue) => {
+            const quest = toIssueQuestDefinition(issue);
+            // The user's first eligible merge made it claimable.
+            const wonAt = issue.historicalPrs
+                .filter(
+                    (pr) =>
+                        pr.githubIds.includes(githubId) &&
+                        !historicalPrNumbers.has(pr.number),
+                )
+                .map((pr) => pr.mergedAt)
+                .sort()[0];
+            return {
+                mergedAt: wonAt ?? "",
+                quest: {
+                    ...quest,
+                    rewardAmount:
+                        issue.rewardAmount ||
+                        (wonAt ? prReward(wonAt) : quest.rewardAmount),
+                },
+                userId: user.id,
+            };
+        });
     const candidates: PrRewardCandidate[] = [
         ...[...mergedPrs, ...coAuthored].map((pr) => ({
             pr,
@@ -1081,26 +1116,45 @@ export async function evaluateUser(
                       id: prId,
                       title: `Merged PR #${pr.number}: ${pr.title}`,
                       url: pr.url,
-                      rewardAmount: quest?.rewardAmount || PR_REWARD,
                   };
         return [
             {
+                mergedAt: pr.mergedAt,
                 quest: {
                     ...definition,
-                    rewardAmount: labelAmount || definition.rewardAmount,
+                    rewardAmount:
+                        labelAmount ||
+                        quest?.rewardAmount ||
+                        prReward(pr.mergedAt),
                 },
                 userId: user.id,
             },
         ];
     });
+    // Oldest merge first: proposals for one quest share its reward id, and the
+    // first one recorded keeps its amount, so the merge that made the reward
+    // claimable sets it.
+    const mergeProposals = [...issueProposals, ...prProposals]
+        .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))
+        .map(({ quest, userId }) => ({ quest, userId }));
 
     return {
         proposals: [
-            ...issueProposals,
-            ...prProposals,
+            ...mergeProposals,
             ...reportedIssues,
             ...advisories,
-            ...(mergedPr ? [{ quest: mergedPrQuest, userId: user.id }] : []),
+            // The old one-time reward for a PR merged before REWARDS_START.
+            ...(mergedPr
+                ? [
+                      {
+                          quest: {
+                              ...mergedPrQuest,
+                              rewardAmount: EARLY_PR_REWARD,
+                          },
+                          userId: user.id,
+                      },
+                  ]
+                : []),
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus
                 ? [{ quest: honeyCensusQuest, userId: user.id }]

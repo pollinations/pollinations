@@ -38,7 +38,7 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
   `elliot@pollinations.ai` stays on that account and mail to
   `elliot@myceli.ai` stays on Myceli. For every operator, verify their own
   addresses. Never infer access to a colleague's mailbox.
-- Pass From explicitly and show it in the preview. If the recipient is
+- Pass From explicitly and show it in chat. If the recipient is
   ambiguous or the sender isn't available, keep triage read-only until
   resolved. Never silently substitute the default account or change Reply-To.
 - Sign replies and forwards with the operator's first name alone above
@@ -48,7 +48,7 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
   not append it. Reuse only the verified signature block from a message
   the same operator sent from the same address. Exclude quoted history.
   If none is available, use Gmail's composer. Check the name and Pollinations
-  logo in the HTML preview. Leave signature settings alone.
+  logo in the signature. Leave signature settings alone.
 - Automated notices use Pollinations alone.
 - Preserve read state. Verify sender, recipients, thread and both bodies after
   saving a draft and after sending.

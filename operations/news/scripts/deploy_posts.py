@@ -6,7 +6,8 @@
 PRs reaching production, and PRs merged into master, are saved in posts/discord/prs/held.json
 with their branch's scan cursor before sending. Each stays held until every affected service
 has successfully deployed it: a production deployment of a commit containing it, or for master
-the legacy cache deployment of each Worker it changes. Production promotions are not posted.
+the legacy cache deployment of each Worker it changes, from a run that resolved master after
+the merge. Production promotions are not posted.
 A rerun skips sent PRs through the existing delivery record. Use --preview to inspect
 readiness without writing records or sending anything.
 """
@@ -55,8 +56,9 @@ WORKFLOWS = {
     "deploy-e2b-templates.yml": "build",
     "deploy-portkey-cloudflare.yml": "deploy",
 }
-# Deploys master's two cache Workers when run by hand; each job checks out master as it starts.
+# Deploys master's two cache Workers when run by hand; one check job resolves the revision.
 LEGACY = "deploy-legacy-caches.yml"
+RESOLVE = "Resolve the protected master branch once for both Workers"
 PRS_DIR = f"{POSTS_REL_DIR}/discord/prs"
 HELD_PATH = f"{PRS_DIR}/held.json"
 POST = read_post(PROMPTS_DIR / "posts/discord/pr.md")
@@ -199,12 +201,26 @@ def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover
     state[cursor] = head
 
 
+def resolved_at(jobs: list[dict]) -> str | None:
+    """When the run resolved the master revision both deploy legs check out."""
+    for job in jobs:
+        for step in job.get("steps", []):
+            if step["name"] == RESOLVE and step["conclusion"] == "success":
+                return step.get("started_at")
+    return None
+
+
 def deployed(workflow: str, jobs: list[dict]) -> dict[str, str]:
-    """The targets a run deployed, each with when its job started."""
+    """The targets a run deployed, each with when the run found the code it shipped."""
     succeeded = [job for job in jobs if job["conclusion"] == "success"]
     if workflow == LEGACY:
+        # Both legs check out the revision the check job resolved once, so only a resolution
+        # started after the merge ships the PR. Without its timing, release nothing.
+        resolved = resolved_at(jobs)
+        if not resolved:
+            return {}
         # A rollback run deploys an old version: only "Deploy master" ships master.
-        return {f"{workflow}:{job['name']}": job["started_at"] for job in succeeded
+        return {f"{workflow}:{job['name']}": resolved for job in succeeded
                 if any(step["name"] == "Deploy master" and step["conclusion"] == "success"
                        for step in job.get("steps", []))}
     targets = {f"{workflow}:{job['name']}": job.get("started_at") for job in succeeded}
@@ -234,8 +250,8 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
         # Unfinished runs too: right after a run completes, GitHub's completed filter can still miss it.
         for run in pages(f"actions/workflows/{workflow}/runs", "workflow_runs", **branch):
             if workflow == LEGACY:
-                # The legacy workflow checks out master when its job starts, so a run
-                # queued before the merge can still ship it; one finished before cannot.
+                # A legacy run ships the revision its check job resolved, so a run
+                # resolved before the merge cannot ship it; one finished before cannot either.
                 if run["status"] == "completed" and run["updated_at"] < earliest:
                     continue
             elif run["created_at"] < earliest:
@@ -246,7 +262,7 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
             for number in list(pending):
                 pr = held[number]
                 if workflow == LEGACY:
-                    # Master is checked out when the job starts, so a job started after the merge ships it.
+                    # The check job's resolution start is the run's deploy timestamp.
                     waiting[number] -= {target for target, started in targets.items() if started >= pr["merged_at"]}
                 elif waiting[number] & targets.keys() and includes(pr["merge_sha"], run["head_sha"]):
                     waiting[number] -= targets.keys()

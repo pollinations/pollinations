@@ -1816,7 +1816,8 @@ export async function handleRealtimeWebSocket(
             ({ id }) =>
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
             undefined,
-            (candidate) => requirePaidFallbackAccess(c, candidate),
+            (candidate) =>
+                requirePaidFallbackAccess(c, candidate, tracking.walletHold),
         );
         ({ socket: upstream, deployment } = result);
         tracking.upstreamRequestId = result.requestId;

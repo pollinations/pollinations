@@ -269,7 +269,7 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
             ? "Free to use."
             : access === "paid"
               ? "Uses paid balance only."
-              : "Uses Quest balance first, then paid balance if needed.";
+              : "Uses Quest balance first, then paid balance if needed. Paid-only backups always use paid balance.";
     const tooltipContent =
         access === "free" ? (
             <span>
@@ -296,7 +296,7 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
                 <strong className="font-semibold text-theme-text-strong">
                     paid balance
                 </strong>{" "}
-                if needed.
+                if needed. Paid-only backups always use paid balance.
             </span>
         );
 

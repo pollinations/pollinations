@@ -5,6 +5,7 @@ import {
     mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { moveWalletHoldToPaid } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -152,37 +153,38 @@ export async function requireAccountFunds(
     return reserveFunds(c, false, price, balances);
 }
 
-/** A backup can require access to paid credit while the original quote still spends Quest first. */
+/** Keep the requested price, but fund a paid-only backup from paid credit. */
 export async function requirePaidFallbackAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
+    hold: WalletHold | undefined = c.var.walletHold,
 ): Promise<void> {
     if (
         !candidate.definition?.fallbackOnly ||
         !candidate.definition.paidOnly ||
-        c.var.model.definition.paidOnly
+        c.var.model.definition.paidOnly ||
+        hold?.bucket === "pack"
     )
         return;
 
-    // Admission may predate a long provider attempt. Refresh once when the first
-    // paid backup is reached, then reuse the decision for the rest of the chain.
-    const { auth, balance } = c.var;
-    if (
-        !auth.apiKey?.questPollenOnly &&
-        balance.canUsePaidFallback === undefined
-    ) {
-        const wallet = await getFundedUserBalance(
+    if (c.var.skippedPaidFallback) throw c.var.skippedPaidFallback;
+    const { auth } = c.var;
+    if (hold && !auth.apiKey?.questPollenOnly) {
+        const amount = await moveWalletHoldToPaid(
             drizzle(c.env.DB),
-            c.env.DB,
             auth.requireUser().id,
+            hold.id,
+            hold.minimum,
         );
-        balance.canUsePaidFallback = wallet.packBalance > 0;
+        if (amount !== undefined) {
+            hold.bucket = "pack";
+            hold.amount = amount;
+            return;
+        }
     }
-    if (!balance.canUsePaidFallback) {
-        const refusal = paidFallbackRefusal(c);
-        c.set("skippedPaidFallback", refusal);
-        throw refusal;
-    }
+    const refusal = paidFallbackRefusal(c);
+    c.set("skippedPaidFallback", refusal);
+    throw refusal;
 }
 
 /** Catalog routes keep the existing quote; a caller choice must afford its own. */

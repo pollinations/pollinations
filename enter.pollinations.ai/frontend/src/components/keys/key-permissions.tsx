@@ -120,7 +120,7 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
                 disabled={disabled}
                 details={
                     permissions.questPollenOnly &&
-                    "If the main provider is down, your request may fail because paid-only backups are skipped."
+                    "This key skips paid-only backups, which would charge your paid balance. If the main provider is down, your request may fail."
                 }
                 info={
                     <InfoTip

@@ -284,7 +284,8 @@ function balanceRefusal(
 /** Explain why the failed provider could not be replaced by a paid backup. */
 export function paidFallbackRefusal(c: RefusalContext): PaymentRequiredError {
     const apiKey = c.var.auth?.apiKey;
-    const intro = "This model's backup route needs paid credit.";
+    const intro =
+        "This model's backup route needs paid credit. It charges your paid balance at the requested model's price.";
     if (apiKey?.questPollenOnly) {
         const url = fixLink(c, "/edit-key", {
             id: apiKey.id,
@@ -301,8 +302,7 @@ export function paidFallbackRefusal(c: RefusalContext): PaymentRequiredError {
     const url = fixLink(c, "/top-up", { ref: "paid_fallback" });
     return new PaymentRequiredError(
         "INSUFFICIENT_BALANCE",
-        (link) =>
-            `${intro} ${link("Top up", url)} to use the backup. Your Quest balance still pays first.`,
+        (link) => `${intro} ${link("Top up", url)} to use the backup.`,
         url,
         true,
     );

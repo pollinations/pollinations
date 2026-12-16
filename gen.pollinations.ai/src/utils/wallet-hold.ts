@@ -43,6 +43,8 @@ export type WalletHold = {
     id: string;
     bucket: HoldBucket;
     amount: number;
+    /** Only unsized holds can shrink to a smaller balance on a paid backup. */
+    minimum?: number;
     keyReserved?: number;
 };
 
@@ -281,6 +283,7 @@ export async function reserveFunds(
         tried = true;
         if (!(await reserveWalletHold(db, { id, userId, ...hold }))) continue;
         const held: WalletHold = { id, ...hold };
+        if (typeof cost !== "number") held.minimum = least;
         try {
             await reserveKeyBudget(
                 c,

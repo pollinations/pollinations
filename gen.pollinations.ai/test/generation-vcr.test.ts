@@ -1045,8 +1045,8 @@ test("media Responses and Chat share native generation, cache and one debit", as
         resolvedModelRequested: "black-forest-labs/flux.1-schnell",
     });
     const after = await getUserBalance(drizzle(env.DB), userId);
-    expect(after.tierBalance).toBeLessThan(before.tierBalance);
-    expect(after.packBalance).toBe(before.packBalance);
+    expect(after.tierBalance).toBe(before.tierBalance);
+    expect(after.packBalance).toBeLessThan(before.packBalance);
     for (const protocol of ["responses", "chat/completions"]) {
         const repeated = await fetchWorker(
             `/v1/${protocol}`,
@@ -4108,6 +4108,7 @@ test.for([
         const body = await response.text();
         expect(response.status, body).toBe(503);
         expect(body).toContain("backup route needs paid credit");
+        expect(body).toContain("charges your paid balance");
         expect(body).toContain("/top-up");
         await wait();
         expect(mocks[provider].state.requests).toHaveLength(attempts);
@@ -4117,36 +4118,42 @@ test.for([
     },
 );
 
-test("a Quest-only key skips DeepInfra even when the wallet has paid credit", async ({
-    mocks,
-}) => {
-    const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
-    await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
-    await mocks.enable("tinybird", "deepInfra");
-    const { key, userId } = await createTestApiKey({
-        questPollenOnly: true,
-        user: { tierBalance: 100, packBalance: 1 },
-    });
-    const before = await getUserBalance(drizzle(env.DB), userId);
-    const { response, wait } = await fetchWorker(
-        "/image/quest%20backup?model=flux&width=1280&height=720&seed=42",
-        { headers: { authorization: `Bearer ${key}` } },
-    );
-    expect(response.status).toBe(503);
-    const { error } = await response.json<{
-        error: { message: string; fixUrl: string };
-    }>();
-    expect(error.message).toContain("backup route needs paid credit");
-    expect(error.fixUrl).toContain("/edit-key");
-    await wait();
-    expect(mocks.deepInfra.state.requests).toHaveLength(0);
-    expect(mocks.tinybird.state.events.some((e) => e.isBilledUsage)).toBe(
-        false,
-    );
-    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
-});
+test.for([
+    ["a Quest-only key", true, 1, "/edit-key"],
+    ["insufficient paid credit", false, 0.00000001, "/top-up"],
+] as const)(
+    "%s skips DeepInfra before dispatch",
+    async ([, questPollenOnly, packBalance, fix], { mocks }) => {
+        const existing = await env.KV.list({
+            prefix: "image:server:test:flux:",
+        });
+        await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
+        await mocks.enable("tinybird", "deepInfra");
+        const { key, userId } = await createTestApiKey({
+            questPollenOnly,
+            user: { tierBalance: 100, packBalance },
+        });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const { response, wait } = await fetchWorker(
+            "/image/quest%20backup?model=flux&width=1280&height=720&seed=42",
+            { headers: { authorization: `Bearer ${key}` } },
+        );
+        expect(response.status).toBe(503);
+        const { error } = await response.json<{
+            error: { message: string; fixUrl: string };
+        }>();
+        expect(error.message).toContain("backup route needs paid credit");
+        expect(error.fixUrl).toContain(fix);
+        await wait();
+        expect(mocks.deepInfra.state.requests).toHaveLength(0);
+        expect(mocks.tinybird.state.events.some((e) => e.isBilledUsage)).toBe(
+            false,
+        );
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+    },
+);
 
-test("flux spends Quest first on DeepInfra with a positive paid balance", async ({
+test("flux charges the paid balance on DeepInfra even with Quest credit", async ({
     mocks,
 }) => {
     const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
@@ -4177,8 +4184,12 @@ test("flux spends Quest first on DeepInfra with a positive paid balance", async 
     await wait();
 
     const balance = await getUserBalance(drizzle(env.DB), userId);
-    expect(balance.tierBalance).toBeLessThan(100);
-    expect(balance.packBalance).toBe(0.01);
+    expect(balance.tierBalance).toBe(100);
+    expect(balance.packBalance).toBeLessThan(0.01);
+    expect(balance.packBalance).toBeCloseTo(
+        0.01 - mocks.tinybird.state.events[1].totalPrice,
+        8,
+    );
     expect(mocks.deepInfra.state.requests).toEqual([
         {
             prompt: "vcr red square",
@@ -4207,6 +4218,7 @@ test("flux spends Quest first on DeepInfra with a positive paid balance", async 
         modelProviderUsed: "deepinfra",
         responseStatus: 200,
         fallbackUsed: true,
+        selectedMeterSlug: "v1:meter:pack",
         isFinal: true,
         isBilledUsage: true,
     });

@@ -19,7 +19,6 @@ export type BalanceVariables = {
     attemptCost?: (candidate: FallbackCandidate) => AttemptCost;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
-        canUsePaidFallback?: boolean;
         balanceCheckResult?: BalanceCheckResult;
     };
 };

@@ -55,9 +55,9 @@ describe("key permissions layout", () => {
         expect(renderToStaticMarkup(<Editor />)).not.toContain(
             "paid-only backups",
         );
-        expect(renderToStaticMarkup(<Editor questPollenOnly />)).toContain(
-            "paid-only backups",
-        );
+        const enabled = renderToStaticMarkup(<Editor questPollenOnly />);
+        expect(enabled).toContain("skips paid-only backups");
+        expect(enabled).toContain("charge your paid balance");
     });
 
     it("restores the previous categories after switching Generate off or deselecting the last category", async () => {

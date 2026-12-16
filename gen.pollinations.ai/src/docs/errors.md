@@ -50,7 +50,7 @@ Requests refused before generation incur no charge. Read `error.message` for the
 
 For text output, budget errors can appear as a chat reply with zero usage. Structured JSON and audio requests retain the HTTP error.
 
-Some models accept Quest balance but have backups that require a positive paid balance and a key allowed to spend it. If a backup is skipped and no other route succeeds, the provider error explains why and `error.fixUrl` links to the key settings or top-up page. A successful backup keeps the requested model’s price and spends Quest balance first.
+Some models accept Quest balance but have paid-only backups. These backups charge your paid balance at the requested model’s price, even if you have Quest credit. The backup is skipped if the key is Quest-only or the available paid balance cannot cover the reservation. If no other route succeeds, the provider error explains why and `error.fixUrl` links to the key settings or top-up page.
 
 A realtime provider can return its own HTTP status and body when it refuses a WebSocket upgrade. Browsers hide this response from the WebSocket client.
 

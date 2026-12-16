@@ -64,7 +64,9 @@ describe("Quest balance only notice", () => {
         );
         await keysCommand.parseAsync(args, { from: "user" });
         expect(stderr).toHaveBeenCalledWith(
-            expect.stringContaining("paid-only backups"),
+            expect.stringContaining(
+                "paid-only backups, which would charge your paid balance",
+            ),
         );
     });
 

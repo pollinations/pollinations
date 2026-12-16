@@ -128,7 +128,7 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra", "none", "low"],
         ["openai/gpt-6.1-sol", "none", "low"],
         ["openai/gpt-5-nano", "max", "high"],
-        ["openai/gpt-5-nano:openai", "max", "high"],
+        ["openai/gpt-5-nano:openrouter:azure", "max", "high"],
         ["openai/gpt-6-sol", "none", "none"],
         ["openai/gpt-6-sol", "minimal", "low"],
         ["openai/gpt-6-astra:aws", "none", "none"],
@@ -165,17 +165,18 @@ describe("direct Responses transport", () => {
         },
     );
 
-    it("keeps the GPT-5 Nano backup on Standard for native Responses", () => {
+    it("pins the GPT-5 Nano Responses fallback to OpenRouter Azure Standard", () => {
         const input = request({
-            model: "openai/gpt-5-nano:openai",
+            model: "openai/gpt-5-nano:openrouter:azure",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);
-        if (!target) throw new Error("expected direct OpenAI target");
-        expect(target.endpoint).toBe("https://api.openai.com/v1/responses");
+        if (!target) throw new Error("expected direct OpenRouter target");
+        expect(target.endpoint).toBe("https://openrouter.ai/api/v1/responses");
         expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
-            model: "gpt-5-nano-2025-08-07",
+            model: "openai/gpt-5-nano-2025-08-07",
             service_tier: "default",
+            provider: { only: ["azure"], allow_fallbacks: false },
             store: false,
         });
     });

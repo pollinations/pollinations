@@ -26,6 +26,8 @@ Report concrete security impact, such as:
 
 Unexpected or unsafe model output alone, moderation complaints, self-XSS without impact on others, and ordinary rate-limit responses are not security vulnerabilities under this policy. Report third-party issues to their maintainers unless the vulnerability arises from our integration.
 
+Sign-in without an App Key (`/authorize` or `<polli-connect>` without a `client_id`) may redirect to a plain `http://` website. This is by design: the consent screen shows the target host and the user decides. Registered App Keys must use `https://`, except loopback addresses for local apps. Please don't report plain `http://` keyless redirects as vulnerabilities.
+
 ## Testing boundaries
 
 You may test the live services (website, API, auth and billing, media, MCP servers) under these rules:

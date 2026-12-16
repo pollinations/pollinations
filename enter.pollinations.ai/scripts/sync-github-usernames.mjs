@@ -77,12 +77,21 @@ export function selectUsernameChanges(users, githubUsers) {
 
 // The four-hour export replaces d1_user atomically. Use Infra Watch's
 // six-hour freshness limit and never fall back to reading production D1.
-const snapshotSql = `SELECT id, github_id AS githubId, github_username AS githubUsername,
-        toUnixTimestamp(synced_at) AS syncedAt
+export const snapshotSql = `SELECT id, github_id AS githubId, github_username AS githubUsername,
+        toUnixTimestamp(synced_at) AS syncedAt, count(*) OVER () AS expected
     FROM d1_user
     WHERE github_id IS NOT NULL AND synced_at = (SELECT max(synced_at) FROM d1_user)
-        AND synced_at >= now() - INTERVAL 6 HOUR
-    FORMAT JSON`;
+        AND toUnixTimestamp(synced_at) >= toUnixTimestamp(now()) - 6 * 3600
+        AND (SELECT count(*) FROM d1_user_quarantine) = 0`;
+
+// The JSON row count describes the response, not the full set of eligible users.
+export function snapshotUsers({ data, error }) {
+    if (error || !Array.isArray(data) || !data.length)
+        throw new Error("Missing, stale or quarantined Tinybird user snapshot");
+    if (data.length !== Number(data[0].expected))
+        throw new Error("Incomplete Tinybird user response");
+    return data;
+}
 
 export async function loadUsers() {
     const token = process.env.TINYBIRD_READ_TOKEN;
@@ -92,15 +101,13 @@ export async function loadUsers() {
         {
             method: "POST",
             headers: { Authorization: `Bearer ${token}` },
-            body: new URLSearchParams({ q: snapshotSql }),
+            body: new URLSearchParams({ q: `${snapshotSql} FORMAT JSON` }),
             signal: AbortSignal.timeout(60000),
         },
     );
     if (!response.ok)
         throw new Error(`Tinybird returned HTTP ${response.status}`);
-    const { data, rows, error } = await response.json();
-    if (error || !Array.isArray(data) || !data.length || data.length !== rows)
-        throw new Error("Missing, stale or incomplete Tinybird user snapshot");
+    const data = snapshotUsers(await response.json());
     console.log(
         `Loaded ${data.length} GitHub accounts from Tinybird snapshot dated ${new Date(data[0].syncedAt * 1000).toISOString()}`,
     );
@@ -237,6 +244,26 @@ export function updateSql({ id, githubId, previousUsername, githubUsername }) {
               AND github_username IS ${sqlText(previousUsername)};`;
 }
 
+// Wrangler may include the command, SQL values and credentials in its error.
+export function usernameUpdateError({ stdout, stderr }) {
+    const output = `${stderr} ${stdout}`;
+    if (/overload|SQLITE_BUSY/i.test(output))
+        return new Error(
+            "D1 username update failed: database busy or overloaded",
+        );
+    if (
+        /authenticat|authoriz|forbidden|permission|code[: ]+10000\b/i.test(
+            output,
+        )
+    )
+        return new Error(
+            "D1 username update failed: check Cloudflare credentials and D1 permissions",
+        );
+    if (/SQLITE_|syntax error|no such (table|column)/i.test(output))
+        return new Error("D1 username update failed: SQL or schema error");
+    return new Error("D1 username update failed");
+}
+
 async function applyUpdates(updates) {
     let changed = 0;
     for (const batch of chunk(updates, D1_WRITE_BATCH_SIZE)) {
@@ -255,14 +282,18 @@ async function applyUpdates(updates) {
                 "--json",
             ],
             { cwd: enterWorkdir },
-        ).catch(() => {
-            throw new Error("D1 username update failed");
+        ).catch((error) => {
+            throw usernameUpdateError(error);
         });
-        const results = JSON.parse(stdout);
-        if (
-            results.length !== batch.length ||
-            !results.every((row) => row.success)
-        )
+        let results;
+        try {
+            results = JSON.parse(stdout);
+        } catch {
+            throw usernameUpdateError({ stdout });
+        }
+        if (!Array.isArray(results) || results.some((row) => !row?.success))
+            throw usernameUpdateError({ stdout });
+        if (results.length !== batch.length)
             throw new Error("Incomplete D1 username update");
         for (const row of results) changed += row.meta.changes;
     }

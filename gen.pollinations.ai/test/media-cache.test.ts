@@ -210,6 +210,58 @@ describe("media cache", () => {
         await waitOnExecutionContext(ctx);
     });
 
+    it.each([
+        ["as bytes", 1024, "putBytes"],
+        [
+            "over the RPC cap as a known-length stream",
+            16 * 1024 * 1024 + 1,
+            "putStream",
+        ],
+    ] as const)("stores an in-memory output %s", async (_, size, method) => {
+        const key = (method === "putBytes" ? "c" : "d").repeat(64);
+        const ctx = createExecutionContext();
+        const media = new MediaUpload(ctx, {
+            MEDIA_BUCKET: env.TEST_MEDIA_BUCKET,
+            DB: env.DB,
+            MAX_FILE_SIZE: "104857600",
+        });
+        const used = vi.spyOn(media, method);
+        const put = vi.spyOn(media, "put");
+        const bytes = new Uint8Array(size).fill(7);
+        const app = new Hono<TestEnv>()
+            .use(async (context, next) => {
+                context.set("log", testLog);
+                context.set("requestId", "test-request");
+                context.set("generationExecution", {
+                    cacheKey: key,
+                    registerCacheWrite: () => {},
+                });
+                await next();
+            })
+            .get("/", imageExecutionCache, (context) => {
+                context.set("generationMediaBytes", bytes);
+                return new Response(null, {
+                    headers: { "content-type": "image/jpeg" },
+                });
+            });
+        const response = await app.fetch(
+            new Request("https://gen.pollinations.ai/"),
+            { ...env, MEDIA: media as unknown as typeof env.MEDIA },
+            ctx,
+        );
+        expect(response.body).toBeNull();
+        expect(used).toHaveBeenCalledOnce();
+        expect(put).not.toHaveBeenCalled();
+        const stored = await media.get(key);
+        if (!stored) throw new Error("Output was not stored");
+        const digest = async (data: BufferSource) =>
+            new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+        expect(await digest(await stored.arrayBuffer())).toEqual(
+            await digest(bytes),
+        );
+        await waitOnExecutionContext(ctx);
+    });
+
     it("ignores caller-supplied internal cache fields on public media reads", async () => {
         const { app } = createMediaCacheApp(imageCache, "image/png");
         const env = createMediaCacheEnv();

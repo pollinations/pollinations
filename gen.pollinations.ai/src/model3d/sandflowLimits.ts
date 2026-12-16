@@ -14,6 +14,7 @@ const nonProduction = { starts: 2, freeStarts: 2, active: 4, calls: 12 };
 export type SandflowQuota = {
     jobs: {
         user: string;
+        model: string;
         paid: boolean;
         ticket: string;
         startUntil: number;
@@ -24,7 +25,13 @@ export type SandflowQuota = {
 };
 
 export type SandflowAction =
-    | { kind: "start" | "upload"; ticket: string; user: string; paid: boolean }
+    | {
+          kind: "start" | "upload";
+          ticket: string;
+          user: string;
+          model: string;
+          paid: boolean;
+      }
     | { kind: "request" | "submit" | "finish"; ticket: string }
     | { kind: "backoff"; until: number };
 
@@ -61,6 +68,16 @@ export function applySandflowLimit(
     if (availableAt > now) return availableAt - now;
 
     if ("user" in action) {
+        // A free model holds its slot until both the minute and the job end.
+        if (!action.paid) {
+            const previous = state.jobs.find(
+                (j) => j.user === action.user && j.model === action.model,
+            );
+            if (previous)
+                return previous.startUntil > now
+                    ? Math.min(MINUTE, previous.startUntil - now)
+                    : 5_000;
+        }
         const starts = state.jobs.filter((j) => j.startUntil > now);
         const account = starts.filter((j) => j.user === action.user);
         const free = starts.filter((j) => !j.paid);
@@ -84,6 +101,7 @@ export function applySandflowLimit(
         state.jobs.push({
             ticket: action.ticket,
             user: action.user,
+            model: action.model,
             paid: action.paid,
             startUntil:
                 now + (action.kind === "upload" ? SANDFLOW_LEASE_MS : MINUTE),
@@ -103,6 +121,7 @@ export function createSandflowLimits(
         "COMMUNITY_MODEL_RATE_LIMITER" | "ENVIRONMENT"
     >,
     user: string,
+    model: string,
     onRetryAfter?: (seconds: number) => void,
 ) {
     const namespace = env.COMMUNITY_MODEL_RATE_LIMITER;
@@ -114,13 +133,19 @@ export function createSandflowLimits(
     return {
         deadline,
         async start(kind: "upload" | "start" = "start", paid = false) {
-            const wait = await stub.sandflow({ kind, ticket, user, paid });
+            const wait = await stub.sandflow({
+                kind,
+                ticket,
+                user,
+                model,
+                paid,
+            });
             if (!wait) return;
             onRetryAfter?.(Math.ceil(wait / 1000));
             throw new UpstreamError(429, {
                 errorCode: "community_model_rate_limit",
                 message:
-                    "Sandflow capacity reached. Each account can start two jobs per minute and run two at once across Sandflow models.",
+                    "Sandflow capacity reached. Each account gets one start per minute and one active job per free model. Across Sandflow, the limits are two starts per minute and two active jobs.",
             });
         },
         async request(kind: "submit" | "request" = "request") {

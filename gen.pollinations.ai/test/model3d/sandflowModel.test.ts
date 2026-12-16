@@ -51,6 +51,13 @@ test("paid defaults and optional GET/POST effort reach the upstream request", ()
     }
     expect(() => input(agent, { image: Array(5).fill("a") })).toThrow();
 });
+test("a blank prompt with an image runs Object and is rejected by paid Instant", () => {
+    const blank = (model: string) =>
+        sandflowInput(" ", Model3dParamsSchema.parse({ model, image: ["a"] }))
+            .body;
+    expect(blank(agent).prompt).toBeUndefined();
+    expect(() => blank(paid)).toThrow("requires a text prompt");
+});
 test("actual microdollar charges survive registry pricing", () => {
     expect(isFreeModel(getRegistryModelDefinition(paid))).toBe(false);
     for (const [model, amount] of [

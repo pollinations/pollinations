@@ -775,7 +775,12 @@ const utc = (ms) =>
     `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 function commands({ kind, info }) {
-    if (kind !== "SIGNUP_BURST" || info.hold !== "held") return [];
+    if (kind !== "SIGNUP_BURST") return [];
+    if (info.hold === "review" && !info.release)
+        return [
+            "[Check the marker and recover a missing hold start](https://github.com/pollinations/pollinations/blob/main/operations/README.md#signup-domain-releases)",
+        ];
+    if (info.hold !== "held") return [];
     return [
         `To release this domain, set \`release:${info.domain}\` to \`released\` in Cloudflare KV via production Enter’s SETUP_HOLDS binding. Infra Watch clears affected accounts.`,
     ];

@@ -892,6 +892,7 @@ test("a burst card says the domain is held and shows how to release it", () => {
     assert.doesNotMatch(card("held"), /wrangler|UPDATE user/i);
     assert.match(card("releasing"), /DOMAIN RELEASE PENDING/);
     assert.match(card("review"), /Check release marker/);
+    assert.match(card("review"), /README.md#signup-domain-releases/);
     assert.match(card("released"), /RELEASED: domain farm\.com/);
     assert.match(card("released"), /released by a maintainer/);
     assert.doesNotMatch(card("released"), /release:farm/);

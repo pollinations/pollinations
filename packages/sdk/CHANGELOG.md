@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.60] - 2026-12-17
+
+### Fixed
+
+- `chat()`, `audio()` and `audioSpeech()` send `safe`, typed as `boolean | string` like the API (#23249 by @patbing).
+
 ## [5.1.0-alpha.59] - 2026-12-16
 
 ### Fixed

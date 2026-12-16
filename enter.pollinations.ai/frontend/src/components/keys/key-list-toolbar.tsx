@@ -1,12 +1,11 @@
 import {
     ClockIcon,
-    Input,
     PulseIcon,
-    SearchIcon,
+    SearchInput,
+    SortMenu,
     WalletIcon,
 } from "@pollinations/ui";
 import type { FC } from "react";
-import { SortMenu } from "../sort-menu.tsx";
 import { KEY_SORT_LABELS, type KeySort } from "./key-filter-sort.ts";
 
 export const KeyListToolbar: FC<{
@@ -16,18 +15,14 @@ export const KeyListToolbar: FC<{
     onSortChange: (sort: KeySort) => void;
 }> = ({ query, onQueryChange, sort, onSortChange }) => (
     <div className="flex items-center gap-2">
-        <div className="catalog-search relative min-w-0 flex-1">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-theme-text-muted" />
-            <Input
-                value={query}
-                placeholder="Search keys…"
-                aria-label="Search keys"
-                autoComplete="off"
-                className="w-full pl-9"
-                onChange={(event) => onQueryChange(event.currentTarget.value)}
-            />
-        </div>
+        <SearchInput
+            className="min-w-0 flex-1"
+            label="Search keys"
+            value={query}
+            onChange={onQueryChange}
+        />
         <SortMenu
+            compact
             label="Sort keys"
             labels={KEY_SORT_LABELS}
             value={sort}

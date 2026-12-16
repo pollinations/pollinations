@@ -229,8 +229,9 @@ function MediaResults() {
                     ))}
                 </div>
                 {/* Type sits in the search box, like Status on Models. */}
-                <div className="catalog-search w-full">
+                <div className="w-full">
                     <EditableCombobox
+                        search
                         value={search}
                         options={[]}
                         onChange={setSearch}

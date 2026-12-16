@@ -30,12 +30,12 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 
 If `POLLINATIONS_API_KEY` is already set, skip this. Otherwise **ask the user to
 approve a [device authorization](https://www.rfc-editor.org/rfc/rfc8628)** on
-their own device. The script prints only the approval URL and writes the key to
-a private `0600` file, so no credential reaches a chat, argument or log (don't
-run it under `set -x`):
+their own device. The script prints the approval URL and the key file's path,
+never the key, and writes the key to a private `0600` file, so no credential
+reaches a chat, argument or log (don't run it under `set -x`):
 
 ```bash
-python3 - <<'PYDEVICE'
+python3 - <<'PYDEVICE' && export POLLINATIONS_API_KEY="$(cat ~/.config/pollinations/agent-key)"
 import json, os, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 path = Path.home() / '.config/pollinations/agent-key'
@@ -58,7 +58,6 @@ if not path.exists():
         file.write(token['access_token'])
 print('Private key file:', path)  # Never print the token.
 PYDEVICE
-export POLLINATIONS_API_KEY="$(cat ~/.config/pollinations/agent-key)"
 ```
 
 The user can revoke it on the [keys page](https://enter.pollinations.ai/keys).
@@ -92,10 +91,11 @@ with
 
 ## Everything else
 
-Text (OpenAI-compatible), audio, video, parameters and errors are in
-`https://gen.pollinations.ai/docs/llm.txt`, generated from the live API
-(`?section=cli` for one section; schema at `/openapi.json`). Read model IDs,
-prices and limits from `/v1/models`, `/models`, `/text/models`,
+Text (OpenAI-compatible), audio, video and errors are in
+`https://gen.pollinations.ai/docs/llm.txt` (`?section=cli` for one section).
+Every query parameter, such as `instrumental` or `image[0]`, is in
+`https://gen.pollinations.ai/openapi.json`. Both come from the live API. Read
+model IDs, prices and limits from `/v1/models`, `/models`, `/text/models`,
 `/image/models`, `/audio/models` or `/video/models` (no key needed) instead of
 hardcoding them. For an app whose users pay from their own balance, use the
 [bring-your-own-pollen skill](https://gen.pollinations.ai/.well-known/agent-skills/bring-your-own-pollen/SKILL.md).

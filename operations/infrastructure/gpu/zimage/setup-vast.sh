@@ -46,7 +46,8 @@ esac
 
 log "Installing system packages"
 $SUDO apt-get update -qq
-$SUDO apt-get install -y -qq curl dnsutils git screen python3.12-venv python3.12-dev
+# Triton needs gcc to build its launcher when COMPILE_TRANSFORMER=true.
+$SUDO apt-get install -y -qq curl dnsutils git screen build-essential python3.12-venv python3.12-dev
 
 # CUDA forward-compat libraries can fail on GeForce when the host driver is
 # older than the container toolkit. Use the host driver, as on the Flux Vast

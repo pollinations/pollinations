@@ -425,7 +425,8 @@ function expectInheritedRoute(
         inputModalities: parent.inputModalities,
         outputModalities: parent.outputModalities,
     });
-    expect(route.paidOnly).toBe(parent.paidOnly);
+    // A backup may require paid credit behind a Quest model, never the reverse.
+    if (parent.paidOnly) expect(route.paidOnly).toBe(true);
     expect(route.fallbacks).toBeUndefined();
     // Cached and cache-write tokens are quoted at input when unrated.
     const quoted = effectiveRates(parent.cost ?? {});
@@ -733,7 +734,7 @@ describe("static provider fallbacks", () => {
         expect(primary.provider).toBe("azure");
         expect(primary.fallbacks).toEqual([`${model}:aws`]);
         expect(fallback.provider).toBe("aws");
-        expect(fallback.paidOnly).not.toBe(true);
+        expect(fallback.paidOnly).toBe(true);
         expect(findModelByName(model)?.config()).toMatchObject({
             "azure-resource-name": "myceli-prod-eastus",
             "azure-deployment-id": "Mistral-Large-3",
@@ -876,7 +877,7 @@ describe("static provider fallbacks", () => {
             aliases: [],
         });
         expect(primary).not.toHaveProperty("paidOnly", true);
-        expect(fallback.paidOnly).not.toBe(true);
+        expect(fallback.paidOnly).toBe(true);
         expect(fallback.cost).toEqual({
             promptTextTokens: 1.75 / 1_000_000,
             promptCachedTokens: 0.175 / 1_000_000,
@@ -932,7 +933,7 @@ describe("static provider fallbacks", () => {
         ).toBe("long_context");
         expect(fallback.priceMultiplier).toBe(1);
         expect(primary.paidOnly).toBe(false);
-        expect(fallback.paidOnly).toBe(false);
+        expect(fallback.paidOnly).toBe(true);
         const billing = calculateUsageBilling({
             model: "openai/gpt-6-astra",
             usage: { promptTextTokens: 11, completionTextTokens: 5 },
@@ -952,14 +953,11 @@ describe("static provider fallbacks", () => {
         });
     });
 
-    it.each([
-        ["openai/gpt-6.2-astra", false],
-        ["openai/gpt-6.2-sol", false],
-    ] as const)(
-        "keeps the same credit eligibility when %s falls back to AWS",
-        (model, paidOnly) => {
-            expect(TEXT_SERVICES[model].paidOnly).toBe(paidOnly);
-            expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(paidOnly);
+    it.each(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"] as const)(
+        "requires paid credit only on the AWS backup for %s",
+        (model) => {
+            expect(TEXT_SERVICES[model].paidOnly).toBe(false);
+            expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(true);
         },
     );
 
@@ -970,7 +968,7 @@ describe("static provider fallbacks", () => {
         "openai/gpt-6.1-sol",
         "openai/gpt-6-sol",
     ] as const)(
-        "keeps the same price and Quest access when %s falls back to AWS",
+        "keeps the original price but requires paid credit when %s falls back to AWS",
         (model) => {
             const primary = TEXT_SERVICES[model];
             const fallback = TEXT_SERVICES[`${model}:aws`];
@@ -979,7 +977,7 @@ describe("static provider fallbacks", () => {
             expect(primary.fallbacks?.[0]).toBe(`${model}:aws`);
             expect(primary.paidOnly).toBe(false);
             expect(fallback.provider).toBe("aws");
-            expect(fallback.paidOnly).toBe(false);
+            expect(fallback.paidOnly).toBe(true);
             expect(fallback.cost).toEqual(primary.cost);
             expect(fallback.costVariants).toEqual(primary.costVariants);
             expect(fallback.priceMultiplier).toBe(1);
@@ -1127,8 +1125,14 @@ describe("static provider fallbacks", () => {
             { [parentId]: parent },
             {
                 [parentId]: {
-                    [studioId]: { provider: "openrouter" },
-                    [vertexId]: { provider: "openrouter" },
+                    [studioId]: {
+                        provider: "openrouter",
+                        paidOnly: parent.paidOnly,
+                    },
+                    [vertexId]: {
+                        provider: "openrouter",
+                        paidOnly: parent.paidOnly,
+                    },
                 },
             },
         );
@@ -1249,7 +1253,7 @@ describe("static provider fallbacks", () => {
         ]);
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: false,
+            paidOnly: true,
             hidden: true,
             fallbackOnly: true,
             aliases: [],
@@ -1324,7 +1328,7 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: false,
+            paidOnly: true,
             hidden: true,
             fallbackOnly: true,
             aliases: [],
@@ -1718,7 +1722,7 @@ describe("static provider fallbacks", () => {
         expect(servedBy).toMatchObject({
             provider: "openai",
             priceMultiplier: 1,
-            paidOnly: false,
+            paidOnly: true,
             hidden: true,
             fallbackOnly: true,
         });

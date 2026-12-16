@@ -383,7 +383,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            message: errorMessage(outcome.error.body),
+                            // All submitters can read this record. Never store a
+                            // link to the key that triggered the fallback refusal.
+                            message: outcome.error.skippedPaidFallback
+                                ? "The provider failed and this model's backup route needs paid credit."
+                                : errorMessage(outcome.error.body),
                         },
                     }),
                 });

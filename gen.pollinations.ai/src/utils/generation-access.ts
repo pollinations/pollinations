@@ -17,7 +17,7 @@ import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
-import { requireFunds } from "@/utils/refusals.ts";
+import { paidFallbackRefusal, requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
@@ -152,6 +152,39 @@ export async function requireAccountFunds(
     return reserveFunds(c, false, price, balances);
 }
 
+/** A backup can require access to paid credit while the original quote still spends Quest first. */
+export async function requirePaidFallbackAccess(
+    c: Context<Env>,
+    candidate: FallbackCandidate,
+): Promise<void> {
+    if (
+        !candidate.definition?.fallbackOnly ||
+        !candidate.definition.paidOnly ||
+        c.var.model.definition.paidOnly
+    )
+        return;
+
+    // Admission may predate a long provider attempt. Refresh once when the first
+    // paid backup is reached, then reuse the decision for the rest of the chain.
+    const { auth, balance } = c.var;
+    if (
+        !auth.apiKey?.questPollenOnly &&
+        balance.canUsePaidFallback === undefined
+    ) {
+        const wallet = await getFundedUserBalance(
+            drizzle(c.env.DB),
+            c.env.DB,
+            auth.requireUser().id,
+        );
+        balance.canUsePaidFallback = wallet.packBalance > 0;
+    }
+    if (!balance.canUsePaidFallback) {
+        const refusal = paidFallbackRefusal(c);
+        c.set("skippedPaidFallback", refusal);
+        throw refusal;
+    }
+}
+
 /** Catalog routes keep the existing quote; a caller choice must afford its own. */
 export async function requireModelAttemptAccess(
     c: Context<Env>,
@@ -166,6 +199,8 @@ export async function requireModelAttemptAccess(
             { resolved: candidate.id, definition: candidate.definition },
             true,
         );
+    } else {
+        await requirePaidFallbackAccess(c, candidate);
     }
     await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,

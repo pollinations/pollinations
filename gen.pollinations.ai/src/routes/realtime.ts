@@ -58,6 +58,7 @@ import { RealtimeUsageSchema } from "@/schemas/realtime.ts";
 import { generateRandomId } from "@/util.ts";
 import {
     requireGenerationAccess,
+    requirePaidFallbackAccess,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
@@ -1814,6 +1815,8 @@ export async function handleRealtimeWebSocket(
             candidates,
             ({ id }) =>
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
+            undefined,
+            (candidate) => requirePaidFallbackAccess(c, candidate),
         );
         ({ socket: upstream, deployment } = result);
         tracking.upstreamRequestId = result.requestId;
@@ -1825,7 +1828,11 @@ export async function handleRealtimeWebSocket(
         }
     } catch (error) {
         await releaseSessionHold(c, tracking);
-        if (!(error instanceof UpstreamError) || !error.upstreamStatus)
+        if (
+            c.var.skippedPaidFallback ||
+            !(error instanceof UpstreamError) ||
+            !error.upstreamStatus
+        )
             throw error;
         return new Response(error.responseBody, {
             status: error.upstreamStatus,

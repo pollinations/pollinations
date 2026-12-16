@@ -498,7 +498,7 @@ describe("generation request deduplication", () => {
         "replays a joined %s %s without another execution",
         async (status, code) => {
             const generation = createApp(createAdapter(new Map()));
-            const payload = { error: { code } };
+            const payload = { error: { code, fixUrl: "/unrelated-help" } };
             const startAndWait = vi.fn(async () => ({
                 status: "failed",
                 ranFor: "another-request",
@@ -528,6 +528,50 @@ describe("generation request deduplication", () => {
             expect(response.headers.get("retry-after")).toBe("30");
             expect(response.headers.get("x-cache-type")).toBeNull();
             expect(await response.json()).toEqual(payload);
+        },
+    );
+
+    it.each([true, false])(
+        "isolates a joined paid backup refusal (retry succeeds: %s)",
+        async (succeeds) => {
+            const cache = new Map<string, string>();
+            const generation = createApp(createAdapter(cache));
+            const startAndWait = vi.fn(async (job: GenerationJob) => {
+                if (succeeds && startAndWait.mock.calls.length > 1) {
+                    cache.set(job.cache.key, "generated");
+                    return { status: "cached" };
+                }
+                const payload = {
+                    error: {
+                        message: "Backup needs paid credit",
+                        fixUrl: "/edit-key?id=another-key",
+                    },
+                };
+                return {
+                    status: "failed",
+                    ranFor: "another-request",
+                    error: {
+                        httpStatus: 502,
+                        skippedPaidFallback: true,
+                        headers: [["content-type", "application/json"]],
+                        body: new TextEncoder().encode(JSON.stringify(payload)),
+                    },
+                };
+            });
+            const bindings = {
+                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+            } as unknown as CloudflareBindings;
+
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                bindings,
+                executionContext(),
+            );
+            expect(startAndWait).toHaveBeenCalledTimes(2);
+            expect(response.status).toBe(succeeds ? 200 : 503);
+            const body = await response.text();
+            if (succeeds) expect(body).toBe("generated");
+            expect(body).not.toContain("another-key");
         },
     );
 

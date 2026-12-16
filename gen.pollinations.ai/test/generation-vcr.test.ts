@@ -980,7 +980,8 @@ test("media Responses and Chat share native generation, cache and one debit", as
 }) => {
     await mocks.enable("tinybird", "deepInfra");
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 100 },
+        // DeepInfra is the only available route in this scenario.
+        user: { tierBalance: 100, packBalance: 0.01 },
     });
     const before = await getUserBalance(drizzle(env.DB), userId);
     const prompt = `media wrapper 100% literal %2F ${crypto.randomUUID()}`;
@@ -1045,6 +1046,7 @@ test("media Responses and Chat share native generation, cache and one debit", as
     });
     const after = await getUserBalance(drizzle(env.DB), userId);
     expect(after.tierBalance).toBeLessThan(before.tierBalance);
+    expect(after.packBalance).toBe(before.packBalance);
     for (const protocol of ["responses", "chat/completions"]) {
         const repeated = await fetchWorker(
             `/v1/${protocol}`,
@@ -4080,15 +4082,79 @@ test("a comma-separated model list serves with its first entry", async ({
     });
 });
 
-test("flux falls back to DeepInfra when the Vast pool is empty", async ({
+test.for([
+    ["openai/gpt-6.2-astra", "responsesDirect", 1],
+    // Azure DataZone is still available to Quest callers before direct xAI.
+    ["x-ai/grok-4.7", "portkeyDirect", 2],
+] as const)(
+    "%s tries only Quest-eligible routes before explaining the paid backup",
+    async ([model, provider, attempts], { mocks }) => {
+        await mocks.enable("tinybird", provider);
+        mocks[provider].state.failStatus = 503;
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+        const body = await response.text();
+        expect(response.status, body).toBe(503);
+        expect(body).toContain("backup route needs paid credit");
+        expect(body).toContain("/top-up");
+        await wait();
+        expect(mocks[provider].state.requests).toHaveLength(attempts);
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+    },
+);
+
+test("a Quest-only key skips DeepInfra even when the wallet has paid credit", async ({
     mocks,
 }) => {
     const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
     await mocks.enable("tinybird", "deepInfra");
-    const { key } = await createTestApiKey({
+    const { key, userId } = await createTestApiKey({
+        questPollenOnly: true,
+        user: { tierBalance: 100, packBalance: 1 },
+    });
+    const before = await getUserBalance(drizzle(env.DB), userId);
+    const { response, wait } = await fetchWorker(
+        "/image/quest%20backup?model=flux&width=1280&height=720&seed=42",
+        { headers: { authorization: `Bearer ${key}` } },
+    );
+    expect(response.status).toBe(503);
+    const { error } = await response.json<{
+        error: { message: string; fixUrl: string };
+    }>();
+    expect(error.message).toContain("backup route needs paid credit");
+    expect(error.fixUrl).toContain("/edit-key");
+    await wait();
+    expect(mocks.deepInfra.state.requests).toHaveLength(0);
+    expect(mocks.tinybird.state.events.some((e) => e.isBilledUsage)).toBe(
+        false,
+    );
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+});
+
+test("flux spends Quest first on DeepInfra with a positive paid balance", async ({
+    mocks,
+}) => {
+    const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
+    await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
+    await mocks.enable("tinybird", "deepInfra");
+    const { key, userId } = await createTestApiKey({
         allowedModels: ["black-forest-labs/flux.1-schnell"],
-        user: { tierBalance: 100 },
+        user: { tierBalance: 100, packBalance: 0.01 },
     });
 
     const { response, wait } = await fetchWorker(
@@ -4110,6 +4176,9 @@ test("flux falls back to DeepInfra when the Vast pool is empty", async ({
     await response.arrayBuffer();
     await wait();
 
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBeLessThan(100);
+    expect(balance.packBalance).toBe(0.01);
     expect(mocks.deepInfra.state.requests).toEqual([
         {
             prompt: "vcr red square",

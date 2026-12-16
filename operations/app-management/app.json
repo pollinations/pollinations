@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Two Frames",
+    "url": "https://rekty.github.io/fieldglass",
+    "description": "Point your camera at a rock, leaf or building. A Pollinations vision model explains what it is and what to notice, then reads it aloud. Each call uses your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/fieldglass",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-20",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20400",
+    "approvedDate": "2026-12-16",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/287d6b92-cbec-4e15-862f-3c5181d5aa37"
+  },
+  {
     "emoji": "🖼️",
     "name": "Asuragen",
     "url": "https://asuragen.netlify.app",

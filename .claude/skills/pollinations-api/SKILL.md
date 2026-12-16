@@ -1,13 +1,13 @@
 ---
 name: pollinations-api
-description: Call the Pollinations API directly via REST without installing anything. Use when the polli CLI cannot be installed, when browser login steps are blocked, or when only curl or fetch is available. Without an API key, the user can approve a device authorization in their own browser, or an agent with a USDC wallet can buy a prepaid key over x402.
+description: Call the Pollinations API directly via REST without installing anything. Use when the polli CLI cannot be installed, when browser login steps are blocked, or when only curl or fetch is available. A first image needs no account; every other call uses POLLINATIONS_API_KEY, which the user can approve in their own browser, or an agent with a USDC wallet can buy a prepaid key over x402.
 ---
 
 # pollinations-api — Pollinations REST API
 
 Direct REST access to `https://gen.pollinations.ai` without installing the CLI.
-A keyless image URL only returns an image that is already cached; a fresh
-generation needs `POLLINATIONS_API_KEY`.
+Generations on that host need a key: a keyless URL there only returns an image
+that is already cached. The Free API Classic image route needs none.
 If no key is available, the user can approve a device authorization in their own browser.
 With no user to approve, an agent can buy a prepaid key over x402 (below).
 
@@ -19,12 +19,16 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 
 ## Auth
 
-- Keyless (no header): `GET /image/{prompt}` returns an image only when that
-  exact URL (prompt and parameters) is cached; any uncached URL answers
-  `401 UNAUTHORIZED`.
 - Authenticated: header `Authorization: Bearer $POLLINATIONS_API_KEY`
   (an existing key, or a user-approved device authorization below).
 - Same key permissions, billing and caching as the CLI path.
+- Without a key, `GET /image/{prompt}` still answers when that exact request
+  is already in the shared cache (`x-cache: HIT`). The cache key is built from
+  the path and the query parameters, so the prompt, `seed`, `width`, `model`
+  and the rest have to match the cached call; change one and the keyless
+  request misses the cache and returns `401`. That is an image another caller
+  generated, not a new generation. Check `x-cache` before trusting a keyless
+  `200`.
 
 ## Get a key without copying one into the agent
 
@@ -111,17 +115,38 @@ only with the user's permission.
 
 Each payment creates a new key; store it like the device authorization key above.
 
-## First call (image, no code)
+## First call (image, no key, no account)
+
+The Free API Classic route needs no account, no key and no payment:
 
 ```plaintext
-https://gen.pollinations.ai/image/a%20cat%20in%20space?model=flux
+https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768
 ```
 
-Open the URL or `curl -o out.png "<url>"`. Without a key it returns an image
-only when that exact URL is cached; any uncached URL answers
-`401 UNAUTHORIZED`: get a key with the device flow above, then repeat the call
-with
-`-H "Authorization: Bearer $POLLINATIONS_API_KEY"`.
+```bash
+curl -sS -L --fail -o out.jpg "https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768"
+```
+
+What that route does:
+
+- One image per 45 seconds per IP. A refusal is HTTP `402` with
+  `{"code":"FREE_LIMIT"}` and a `retry-after` header; wait, then retry the
+  same URL.
+- Output is scaled to fit within a 768x768 area while preserving the requested
+  aspect ratio. The model is `sana`; a `model=` value outside the classic set
+  is refused with HTTP `403`, not silently ignored.
+- The `pollinations.ai` wordmark is burned in; `nologo=true` does not remove it.
+- A refusal body is JSON, not an image. `--fail` makes curl exit non-zero and
+  write no file on a `402`, so a rate-limited response is never saved as
+  `out.jpg`; retry after the `retry-after` header. Check the content type
+  before saving any response to a `.jpg`.
+
+A fresh image carries `x-auth-status: unauthenticated` and `x-cache: MISS`,
+so a real generation and a cached one are easy to tell apart.
+
+For every other generation, get a key first: `gen.pollinations.ai/image/{prompt}`
+returns `401` for any prompt that is not already cached. Read-only model
+catalogs (e.g. `/v1/models`, `/image/models`) still answer without a key.
 
 ## Text (OpenAI-compatible)
 

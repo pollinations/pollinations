@@ -1,20 +1,41 @@
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
-import { getPlatformProxy } from "wrangler";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { experimental_readRawConfig, getPlatformProxy } from "wrangler";
 
-// Exercise the private binding without publishing a test endpoint.
-const proxy = await getPlatformProxy({
-    configPath: fileURLToPath(new URL("./check.json", import.meta.url)),
-    persist: false,
+// Exercise only Gen's private speech bindings, with no public test endpoint.
+const { rawConfig } = experimental_readRawConfig({
+    config: resolve("gen.pollinations.ai/wrangler.toml"),
 });
+const production = process.env.CLOUDFLARE_ACCOUNT_ID === rawConfig.account_id;
+const { services, vpc_networks } = rawConfig.env.production;
+const service = services.find((s) => s.binding === "ZONOS3_CONTAINER");
+assert(service);
+const configPath = resolve(process.env.RUNNER_TEMP, "zonos-check.json");
+writeFileSync(
+    configPath,
+    JSON.stringify({
+        name: "zonos-check",
+        compatibility_date: "2026-10-01",
+        workers_dev: false,
+        preview_urls: false,
+        services: [{ ...service, remote: true }],
+        ...(production && {
+            vpc_networks: vpc_networks.filter(
+                (v) => v.binding === "ZONOS3_VPC",
+            ),
+        }),
+    }),
+);
+const proxy = await getPlatformProxy({ configPath, persist: false });
 const text = "The sun is out, and our train leaves the station at noon.";
-async function speech(format, reference) {
+async function speech(binding, format, reference) {
     const body = new FormData();
     body.set("text", text);
     body.set("format", format);
     if (reference) body.set("reference_audio", reference, "synthetic.mp3");
     const start = Date.now();
-    const response = await proxy.env.ZONOS3_CONTAINER.fetch(
+    const response = await proxy.env[binding].fetch(
         "http://127.0.0.1:1920/speech",
         {
             method: "POST",
@@ -37,6 +58,7 @@ async function speech(format, reference) {
         );
     else assert(bytes.length % 2 === 0 && bytes.some((b) => b !== 0));
     console.log(
+        binding,
         format,
         reference ? "reference" : "alloy",
         audio.size,
@@ -47,8 +69,12 @@ async function speech(format, reference) {
     return audio;
 }
 try {
-    const clip = await speech("mp3");
-    await speech("pcm", clip);
+    for (const binding of production
+        ? ["ZONOS3_VPC", "ZONOS3_CONTAINER"]
+        : ["ZONOS3_CONTAINER"]) {
+        const clip = await speech(binding, "mp3");
+        await speech(binding, "pcm", clip);
+    }
 } finally {
     await proxy.dispose();
 }

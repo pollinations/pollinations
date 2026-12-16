@@ -4,7 +4,7 @@ ENV HF_HUB_CACHE=/workspace/hf-cache
 ENV HF_XET_HIGH_PERFORMANCE=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3-venv libglib2.0-0 libgl1 \
+    python3-venv libglib2.0-0 libgl1 build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python -m venv --system-site-packages /opt/klein

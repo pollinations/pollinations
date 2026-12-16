@@ -38,6 +38,34 @@ def reference(width, height):
 
 
 class KleinInputTest(unittest.TestCase):
+    def test_health_reports_compile_setting(self):
+        with TestClient(handler.app) as client:
+            response = client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["compile_transformer"], handler.COMPILE_TRANSFORMER
+        )
+
+    def test_compile_and_warmup_is_opt_in(self):
+        fake_pipeline = Mock()
+        with patch.object(handler, "COMPILE_TRANSFORMER", False):
+            self.assertFalse(handler.compile_and_warmup(fake_pipeline))
+        fake_pipeline.assert_not_called()
+        fake_pipeline.transformer.compile_repeated_blocks.assert_not_called()
+
+        with patch.object(handler, "COMPILE_TRANSFORMER", True):
+            self.assertTrue(handler.compile_and_warmup(fake_pipeline))
+        fake_pipeline.transformer.compile_repeated_blocks.assert_called_once_with(
+            mode="default", dynamic=True
+        )
+        fake_pipeline.assert_called_once_with(
+            prompt="warmup",
+            width=256,
+            height=256,
+            guidance_scale=4.0,
+            num_inference_steps=4,
+        )
+
     def setUp(self):
         pipeline.reset_mock()
 

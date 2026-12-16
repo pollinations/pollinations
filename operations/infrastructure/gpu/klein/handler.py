@@ -27,8 +27,17 @@ from pydantic import BaseModel, Field, model_validator
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("klein")
 
+
+def _truthy_env(value: str | None) -> bool:
+    if value is None:
+        return False
+    return value.strip() in {"1", "true", "TRUE", "yes", "YES"}
+
+
 MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 MAX_PIXELS = 1536 * 1536
+# Off until a canary shows the compiled output matches eager and VRAM stays in budget.
+COMPILE_TRANSFORMER = _truthy_env(os.getenv("COMPILE_TRANSFORMER"))
 # During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 if not BACKEND_TOKEN:
@@ -41,14 +50,34 @@ if cache_dir:
     os.environ["HF_HUB_CACHE"] = cache_dir
 
 # Load model at startup
-logger.info(f"Loading {MODEL_ID}...")
+logger.info(f"Loading {MODEL_ID} (compile_transformer={COMPILE_TRANSFORMER})...")
 from diffusers import Flux2KleinPipeline
+
+
+def compile_and_warmup(pipeline):
+    """Compile each repeated transformer block, then compile before /health is up."""
+    if not COMPILE_TRANSFORMER:
+        return False
+    pipeline.transformer.compile_repeated_blocks(mode="default", dynamic=True)
+    warmup_start = time.time()
+    with torch.inference_mode():
+        pipeline(
+            prompt="warmup",
+            width=256,
+            height=256,
+            guidance_scale=4.0,
+            num_inference_steps=4,
+        )
+    logger.info("Compile warmup took %.2fs", time.time() - warmup_start)
+    return True
+
 
 pipe = Flux2KleinPipeline.from_pretrained(
     MODEL_ID,
     torch_dtype=torch.bfloat16,
     cache_dir=cache_dir,
 ).to("cuda")
+compile_and_warmup(pipe)
 logger.info("Model loaded and ready!")
 
 app = FastAPI()
@@ -89,7 +118,11 @@ class ImageRequest(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": MODEL_ID}
+    return {
+        "status": "ok",
+        "model": MODEL_ID,
+        "compile_transformer": COMPILE_TRANSFORMER,
+    }
 
 
 @app.post("/generate")

@@ -24,6 +24,7 @@ GIT_BRANCH="${GIT_BRANCH:-main}"
 VENV="${VENV:-/workspace/klein-venv}"
 CACHE_DIR="${CACHE_DIR:-/workspace/hf-cache}"
 TUNNEL_ENABLED="${TUNNEL_ENABLED:-false}"
+COMPILE_TRANSFORMER="${COMPILE_TRANSFORMER:-false}"
 TUNNEL_TOKEN_FILE="/root/.cloudflared_token"
 TUNNEL_ENABLED_FILE="/root/.cloudflared_tunnel_enabled"
 CLOUDFLARED_METRICS="127.0.0.1:20241"
@@ -49,7 +50,8 @@ if torch.version.cuda != "12.6" or not torch.cuda.is_available():
 PYTHON
 
 apt-get update -qq
-apt-get install -y -qq curl git screen python3-venv libglib2.0-0 libgl1
+# Triton needs gcc to build its launcher when COMPILE_TRANSFORMER=true.
+apt-get install -y -qq curl git screen build-essential python3-venv libglib2.0-0 libgl1
 
 if [ -n "$SKIP_CLONE" ]; then
     :
@@ -96,6 +98,7 @@ cat > /root/run-klein.sh <<EOF
 export PLN_GPU_TOKEN="\$(cat /root/.pln_gpu_token)"
 export HF_HUB_CACHE="$CACHE_DIR"
 export HF_XET_HIGH_PERFORMANCE=1
+export COMPILE_TRANSFORMER="$COMPILE_TRANSFORMER"
 cd "$KLEIN_DIR"
 exec "$VENV/bin/python" -u handler.py
 EOF

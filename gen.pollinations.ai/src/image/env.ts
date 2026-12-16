@@ -14,3 +14,11 @@ export function syncImageEnv(
 export function getImageEnv(key: string): string | undefined {
     return imageEnv.get(key) || process.env[key];
 }
+
+/**
+ * PLN_GPU_TOKEN may hold two comma-separated tokens during a rotation:
+ * the first is sent to GPU workers, either is accepted from them.
+ */
+export function getGpuTokens(): string[] {
+    return (getImageEnv("PLN_GPU_TOKEN") ?? "").split(",").filter(Boolean);
+}

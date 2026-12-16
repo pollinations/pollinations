@@ -29,6 +29,7 @@ logger = logging.getLogger("klein")
 
 MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 MAX_PIXELS = 1536 * 1536
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 if not BACKEND_TOKEN:
     logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
@@ -56,7 +57,7 @@ app = FastAPI()
 def verify_backend_token(
     x_backend_token: str = Header(None, alias="x-backend-token"),
 ):
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in BACKEND_TOKEN.split(","):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

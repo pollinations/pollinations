@@ -61,7 +61,7 @@ print('Private key file:', path)  # Never print the token.
 PYDEVICE
 ```
 
-The user can revoke it on the [keys page](https://enter.pollinations.ai/keys).
+The user can revoke the key on the [keys page](https://enter.pollinations.ai/keys).
 If the saved key gets `401`, move the file aside, unset `POLLINATIONS_API_KEY`
 and rerun the block.
 

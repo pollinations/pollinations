@@ -24,14 +24,18 @@ import {
     resolveModelName,
 } from "@shared/registry/registry.ts";
 import { decryptSecret, encryptSecret } from "@shared/secret-encryption.ts";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
+import {
+    claimActionCooldown,
+    limitAccountAction,
+} from "../services/action-cooldown.ts";
 import { deleteCodeAgent } from "../services/code-agent.ts";
 import {
     type CommunityEndpointTestResult,
@@ -43,6 +47,7 @@ import {
     testCommunityTranscriptionEndpoint,
     testCommunityVideoEndpoint,
 } from "../services/community-endpoint-openai.ts";
+import { noSuccessSince } from "../services/community-model-health.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
@@ -200,9 +205,43 @@ async function ensureModelNameAvailable(
         ),
     });
     if (!existing || existing.id === currentId) return;
-    throw new HTTPException(400, {
-        message: "Community model name is already registered",
+    // 409 with the existing id, so a client can update it instead.
+    throw new HTTPException(409, {
+        message: `Community model name is already registered (id: ${existing.id})`,
     });
+}
+
+// Gen loads every community model and agent into one cached catalog, so each
+// account's share of it must stay bounded.
+const MAX_MODELS_PER_ACCOUNT = 100;
+
+export async function ensureModelLimit(
+    db: Db,
+    ownerUserId: string,
+): Promise<void> {
+    const [{ owned }] = await db
+        .select({ owned: count() })
+        .from(schema.communityEndpoint)
+        .where(eq(schema.communityEndpoint.ownerUserId, ownerUserId));
+    if (owned >= MAX_MODELS_PER_ACCOUNT) throw modelLimitError();
+}
+
+function modelLimitError() {
+    return new HTTPException(400, {
+        message: `An account can register at most ${MAX_MODELS_PER_ACCOUNT} community models and agents. Delete one to add another.`,
+    });
+}
+
+export async function insertCommunityModel(
+    db: Db,
+    listing: typeof schema.communityEndpoint.$inferInsert,
+) {
+    const [row] = await db
+        .insert(schema.communityEndpoint)
+        .values(listing)
+        .returning();
+    if (!row) throw modelLimitError();
+    return row;
 }
 
 function throwEndpointTestError(error: unknown): never {
@@ -286,6 +325,23 @@ type HealthRow = {
     message: string;
 };
 
+type RunRow = {
+    run_id: string;
+    started_at: string;
+    status: number;
+    duration_ms: number;
+    key_name: string;
+    cost: number;
+    model_calls: number;
+    tool_calls: number;
+    failed_calls: number;
+    error: string;
+};
+
+// Tinybird returns DateTime as "YYYY-MM-DD hh:mm:ss" in UTC.
+const tinybirdTimeToIso = (value: string) =>
+    new Date(`${value.replace(" ", "T")}Z`).toISOString();
+
 type EndpointProbeKind = "models" | "test";
 
 // Publishing is allowlist-gated. Pricing is independent: public endpoints may
@@ -299,15 +355,19 @@ async function enforcePublishingAccess(
     await requireCommunityEndpointPublishAccess(db, userId);
 }
 
-async function enforceEndpointProbeThrottle(
-    c: Pick<Context<Env>, "env" | "json">,
+async function enforceEndpointProbeThrottle<E extends Env>(
+    c: Context<E>,
     userId: string,
     kind: EndpointProbeKind,
 ): Promise<Response | undefined> {
-    const throttleKey = `community-endpoint-${kind}:throttle:${userId}`;
-    const now = Date.now();
-    const throttleUntil = Number(await c.env.KV.get(throttleKey));
-    if (Number.isFinite(throttleUntil) && throttleUntil > now) {
+    if (
+        !(await claimActionCooldown(
+            c,
+            userId,
+            `community-${kind}`,
+            ENDPOINT_PROBE_THROTTLE_SECONDS,
+        ))
+    ) {
         return c.json(
             {
                 error: "rate_limited",
@@ -318,18 +378,10 @@ async function enforceEndpointProbeThrottle(
             { "Retry-After": String(ENDPOINT_PROBE_THROTTLE_SECONDS) },
         );
     }
-    await c.env.KV.put(
-        throttleKey,
-        String(now + ENDPOINT_PROBE_THROTTLE_SECONDS * 1000),
-        {
-            expirationTtl: 60,
-        },
-    );
     return undefined;
 }
 
-export const communityEndpointsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({
@@ -355,7 +407,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
             const rows = await db
                 .select()
                 .from(schema.communityEndpoint)
@@ -423,7 +475,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
             await requireCommunityEndpointPublishAccess(db, user.id);
 
             const name = input.name.trim();
@@ -484,12 +536,22 @@ export const communityEndpointsRoutes = new Hono<Env>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Model not found" },
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
             },
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            // Each call reads every community listing.
+            await limitAccountAction(
+                c,
+                "community-fallback-candidates",
+                user.id,
+            );
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -569,6 +631,10 @@ export const communityEndpointsRoutes = new Hono<Env>()
             description:
                 "Register an agent running on an external OpenAI-compatible endpoint. Pollinations sends a short-lived agent run token instead of a stored bearer credential. Private is the default; public agents require an allowlisted account and become public after 3 hours. API keys require `account:keys`.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Created endpoint agent",
                     content: {
@@ -578,6 +644,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid endpoint agent configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -587,7 +654,8 @@ export const communityEndpointsRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-create", user.id);
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -607,28 +675,23 @@ export const communityEndpointsRoutes = new Hono<Env>()
                 outputModalities: input.outputModalities,
                 capabilities: input.capabilities,
             };
-            const [row] = await db
-                .insert(schema.communityEndpoint)
-                .values({
-                    id: crypto.randomUUID(),
-                    ownerUserId: user.id,
-                    name: input.name,
-                    title: input.title,
-                    description: input.description || null,
-                    visibility: queuesPublication
-                        ? "private"
-                        : input.visibility,
-                    pendingVisibility: queuesPublication ? "public" : null,
-                    pendingAt: queuesPublication ? new Date() : null,
-                    type: "endpoint_agent",
-                    baseUrl: validateInputEndpointUrl(input.url),
-                    upstreamModel: input.upstreamModel ?? input.name,
-                    requiredSafetyFeatures: input.requiredSafetyFeatures,
-                    payload: JSON.stringify(payload),
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                })
-                .returning();
+            const row = await insertCommunityModel(db, {
+                id: crypto.randomUUID(),
+                ownerUserId: user.id,
+                name: input.name,
+                title: input.title,
+                description: input.description || null,
+                visibility: queuesPublication ? "private" : input.visibility,
+                pendingVisibility: queuesPublication ? "public" : null,
+                pendingAt: queuesPublication ? new Date() : null,
+                type: "endpoint_agent",
+                baseUrl: validateInputEndpointUrl(input.url),
+                upstreamModel: input.upstreamModel ?? input.name,
+                requiredSafetyFeatures: input.requiredSafetyFeatures,
+                payload: JSON.stringify(payload),
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            });
             return c.json(
                 toCommunityEndpointResponse(row, ownerGithubUsername),
             );
@@ -642,6 +705,10 @@ export const communityEndpointsRoutes = new Hono<Env>()
             description:
                 "Register a private or public community text, image, video, transcription, speech, or embedding model. Private is the default. Public models require an allowlisted account and become public after 3 hours. API keys require `account:keys`. The upstream bearer token is encrypted and never returned.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Created community model",
                     content: {
@@ -651,6 +718,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid model configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -660,7 +728,8 @@ export const communityEndpointsRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-create", user.id);
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -693,38 +762,33 @@ export const communityEndpointsRoutes = new Hono<Env>()
                 fallbacks,
             };
             await enforcePublishingAccess(db, user.id, input.visibility);
-            const [row] = await db
-                .insert(schema.communityEndpoint)
-                .values({
-                    id: crypto.randomUUID(),
-                    ownerUserId: user.id,
-                    name: input.name,
-                    title: input.title,
-                    description: input.description || null,
-                    visibility: queuesPublication
-                        ? "private"
-                        : input.visibility,
-                    type: "proxy",
-                    baseUrl: validateInputEndpointUrl(
-                        input.modality === "text" ? input.url : input.baseUrl,
-                    ),
-                    upstreamModel: input.upstreamModel ?? input.name,
-                    requiredSafetyFeatures: input.requiredSafetyFeatures,
-                    payload: JSON.stringify(payload),
-                    pendingPayload: queuesPublication
-                        ? JSON.stringify({
-                              bearerTokenCiphertext,
-                              api,
-                              ...targetPolicy,
-                              fallbacks,
-                          } satisfies ProxyListingPayload)
-                        : null,
-                    pendingVisibility: queuesPublication ? "public" : null,
-                    pendingAt: queuesPublication ? new Date() : null,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                })
-                .returning();
+            const row = await insertCommunityModel(db, {
+                id: crypto.randomUUID(),
+                ownerUserId: user.id,
+                name: input.name,
+                title: input.title,
+                description: input.description || null,
+                visibility: queuesPublication ? "private" : input.visibility,
+                type: "proxy",
+                baseUrl: validateInputEndpointUrl(
+                    input.modality === "text" ? input.url : input.baseUrl,
+                ),
+                upstreamModel: input.upstreamModel ?? input.name,
+                requiredSafetyFeatures: input.requiredSafetyFeatures,
+                payload: JSON.stringify(payload),
+                pendingPayload: queuesPublication
+                    ? JSON.stringify({
+                          bearerTokenCiphertext,
+                          api,
+                          ...targetPolicy,
+                          fallbacks,
+                      } satisfies ProxyListingPayload)
+                    : null,
+                pendingVisibility: queuesPublication ? "public" : null,
+                pendingAt: queuesPublication ? new Date() : null,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            });
             return c.json(
                 toCommunityEndpointResponse(row, ownerGithubUsername),
             );
@@ -758,7 +822,8 @@ export const communityEndpointsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-probe", user.id);
             const throttled = await enforceEndpointProbeThrottle(
                 c,
                 user.id,
@@ -801,7 +866,8 @@ export const communityEndpointsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-probe", user.id);
             const throttled = await enforceEndpointProbeThrottle(
                 c,
                 user.id,
@@ -839,7 +905,8 @@ export const communityEndpointsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-probe", user.id);
             const endpoint = await requireOwnedEndpoint(
                 db,
                 c.req.param("id"),
@@ -894,7 +961,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
             tags: ["🧩 Community Models"],
             summary: "Get Model Health",
             description:
-                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Fallback attempts and caller identities are left out. API keys require `account:keys`.",
+                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Model health",
@@ -914,7 +981,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
             const endpoint = await requireOwnedEndpoint(
                 db,
                 c.req.param("id"),
@@ -924,15 +991,25 @@ export const communityEndpointsRoutes = new Hono<Env>()
                 db,
                 user.id,
             );
-            const rows = await fetchTinybirdRows<HealthRow>(
-                new URL(c.env.TINYBIRD_INGEST_URL).origin,
-                "/v0/pipes/my_model_health.json",
-                requireTinybirdReadToken(c.env),
-                {
-                    model: communityModelId(ownerGithubUsername, endpoint.name),
-                    owner_user_id: user.id,
-                },
-            );
+            const fetchRows = <Row>(pipe: string) =>
+                fetchTinybirdRows<Row>(
+                    new URL(c.env.TINYBIRD_INGEST_URL).origin,
+                    `/v0/pipes/${pipe}.json`,
+                    requireTinybirdReadToken(c.env),
+                    {
+                        model: communityModelId(
+                            ownerGithubUsername,
+                            endpoint.name,
+                        ),
+                        owner_user_id: user.id,
+                    },
+                );
+            const [rows, runs] = await Promise.all([
+                fetchRows<HealthRow>("my_model_health"),
+                endpoint.type === "proxy"
+                    ? []
+                    : fetchRows<RunRow>("my_model_runs"),
+            ]);
             const byDay = new Map(
                 rows
                     .filter((row) => !row.failure_group)
@@ -962,11 +1039,21 @@ export const communityEndpointsRoutes = new Hono<Env>()
                         counted: row.counted,
                         fromPollinations: row.from_pollinations,
                         fromOwner: row.from_owner,
-                        lastAt: new Date(
-                            `${row.last_at.replace(" ", "T")}Z`,
-                        ).toISOString(),
+                        lastAt: tinybirdTimeToIso(row.last_at),
                         message: row.message,
                     })),
+                runs: runs.map((run) => ({
+                    id: run.run_id,
+                    startedAt: tinybirdTimeToIso(run.started_at),
+                    status: run.status,
+                    durationMs: run.duration_ms,
+                    keyName: run.key_name === "undefined" ? "" : run.key_name,
+                    cost: run.cost,
+                    modelCalls: run.model_calls,
+                    toolCalls: run.tool_calls,
+                    failedCalls: run.failed_calls,
+                    error: run.error === "undefined" ? "" : run.error,
+                })),
             });
         },
     )
@@ -987,9 +1074,14 @@ export const communityEndpointsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid model configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Community endpoint not found" },
+                429: {
+                    description:
+                        "Too many model update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateEndpointSchema),
@@ -998,7 +1090,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
             const input = c.req.valid("json");
             const { id } = c.req.param();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -1064,6 +1156,19 @@ export const communityEndpointsRoutes = new Hono<Env>()
                 pendingAt ??= new Date();
             }
             update.visibility = nextVisibility;
+            // Changing visibility or name ends a no-success warning: a model
+            // the owner publishes again starts over, and a renamed one's
+            // calls are counted under its new id from scratch.
+            if (
+                noSuccessSince(endpoint) &&
+                ((input.visibility !== undefined &&
+                    input.visibility !== currentVisibility) ||
+                    (input.name !== undefined && input.name !== endpoint.name))
+            ) {
+                update.hiddenAt = null;
+                update.hiddenReason = null;
+                update.hiddenBy = null;
+            }
             if (
                 endpoint.type === "prompt_agent" ||
                 endpoint.type === "code_agent"
@@ -1232,6 +1337,10 @@ export const communityEndpointsRoutes = new Hono<Env>()
             description:
                 "Delete a community model owned by the authenticated account. API keys require `account:keys`.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Deleted community model",
                     content: {
@@ -1251,7 +1360,8 @@ export const communityEndpointsRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const { id } = c.req.param();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "deployment-delete", user.id);
             const endpoint = await requireOwnedEndpoint(db, id, user.id);
             await db
                 .delete(schema.communityEndpoint)

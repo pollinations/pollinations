@@ -6,15 +6,16 @@ description: Detect and analyze abusive accounts on Pollinations. IP clustering,
 # Requirements
 
 - `sops` and `jq` (the prod Tinybird read token comes from SOPS)
-- **Cloudflare D1** access for banning users (via wrangler)
+- Follow [Production D1 Query Safety](../../../AGENTS.md#production-d1-query-safety-critical). Agents investigate in Tinybird and recommend action. Only a maintainer may apply or verify a production ban or unban.
 
 **Tinybird query pattern** (prod workspace `pollinations_enter`, no row cap):
 ```bash
 enter.pollinations.ai/observability/scripts/tb-prod.sh "SELECT ... FROM generation_event_v2 ... FORMAT JSONCompact"
 ```
 
-> **Workspace**: prod-only — staging has no real traffic. `tb-prod.sh --check` confirms
-> events are fresh. Don't switch or save credentials just to run an audit.
+> Use production for real traffic. `tb-prod.sh --check` reports recent generation
+> events only. Check and report `max(synced_at)` separately for each
+> snapshot in UTC. Escalate missing or stale evidence without querying production D1.
 
 > **Quoting**: Use double quotes for the SQL string. Use single quotes inside SQL. Avoid `!=` with `$'...'` shell quoting (escaping issues) — prefer `NOT IN ('undefined', '')` instead.
 
@@ -37,23 +38,23 @@ Six signals, each weighted independently:
 
 | Score | Action | False positive risk |
 |-------|--------|-------------------|
-| 90-100 | Ban immediately | Very low |
-| 70-89 | Ban after quick review | Low |
+| 90-100 | Urgent maintainer review | Very low |
+| 70-89 | Recommend for review | Low |
 | 40-69 | Manual review needed | Medium |
 | 10-39 | Monitor only | High — many legit users with NSFW or errors |
 | 0-9 | Clean | N/A |
 
 ---
 
-# Quick Ban Criteria (High Confidence)
+# Priority Review Criteria
 
-For accounts generating massive failing traffic with no paid pack usage, a simpler signal is sufficient:
+For accounts generating massive failing traffic with no paid pack usage, use this signal to prioritize review. Check for false positives before recommending action.
 
 ```
 zero pack spend + 95%+ error rate + 1000+ requests/week
 ```
 
-This catches bot farm accounts that are already rate-limited (no spendable balance) but still hammering the API with failing requests. These accounts waste server resources with zero legitimate usage.
+Check for legitimate failures and shared networks before flagging an account.
 
 **Query:**
 
@@ -192,7 +193,7 @@ GROUP BY bucket
 ORDER BY bucket DESC
 ```
 
-## 5. Extract User IDs for Banning
+## 5. Extract User IDs for Review
 
 ```sql
 SELECT user_id
@@ -214,7 +215,7 @@ WHERE abuse_score >= 90
 | **Free balance usage** | Accounts show small "spend" from non-pack balance, not real payment | Check `pack_spend` — a strong signal, not proof of payment (see below) |
 | **High NSFW, legit user** | Some paying users generate NSFW content legitimately | Check pack spend > $5 — real customers |
 
-**Safe to ban (high confidence):**
+**High-confidence signals for maintainer review**
 - Zero pack spend + 95%+ error rate + 1000+ requests/week
 - Score >= 90 + hotmail/outlook random email + zero pack spend
 - Score >= 70 + IP cluster >= 100 + zero pack spend
@@ -246,7 +247,7 @@ credit sources: Stripe checkout `pollen_credited`, auto-top-up `amount_usd`, his
 Polar credits, and claimed rewards by bucket. No cash purchase is not an abuse signal by
 itself.
 
-Auto-top-up `amount_usd` is the Pollen principal credited, not what the customer paid (fees
+Auto-top-up `amount_usd` is the USD amount added to the paid balance, not what the customer paid (fees
 and tax sit on top). It proves a funding event happened; the exact dollars are on the Stripe
 invoice (`stripe_invoice_id`, `amount_paid`) — rarely needed for an abuse verdict.
 
@@ -262,7 +263,7 @@ The ban system uses **Better Auth** fields on the `user` table in Cloudflare D1:
 |-------|------|-------------|
 | `banned` | boolean (integer 0/1) | Set to `1` to ban |
 | `ban_reason` | text | Shown in 403 error response |
-| `ban_expires` | integer (epoch ms) | `NULL` for permanent, epoch ms for temporary |
+| `ban_expires` | integer (Unix seconds) | `NULL` for permanent, Unix seconds for temporary |
 
 **Enforcement** (`shared/auth/api-key.ts`, `shared/auth/ban.ts`):
 - `assertNotBanned()` runs on every authenticated request (session + API key)
@@ -271,53 +272,23 @@ The ban system uses **Better Auth** fields on the `user` table in Cloudflare D1:
 - A ban also hides the user's community models, blocks checkout and auto top-up,
   and sends the sign-in flow to the Account Suspended screen
 
-**There is no admin API for banning** — use `wrangler d1 execute` directly.
+## Handoff for approved actions
 
-## A ban is three statements, not one
+Give the maintainer the account ID, reason, supporting signals, snapshot times
+and any uncertainty. Never use a snapshot alone to confirm a live restriction.
+Do not run a production query, trigger a fresh export or change account state.
 
-Setting `banned = 1` alone leaves the account logged in and still charging its
-card. Use all three, matching `fraudBanQueries()` in
-`enter.pollinations.ai/src/utils/stripe-fraud-ban.ts`:
+For an approved ban the maintainer must verify the account, apply the ban with
+the correct reason and expiry, disable auto top-up, revoke sessions and expire
+open Stripe Checkout sessions. Confirm all effects before reporting success.
+See `fraudBanQueries()` and `expireOpenStripeCheckoutSessions()` in
+[the fraud enforcement code](../../../enter.pollinations.ai/src/utils/stripe-fraud-ban.ts).
 
-```sql
-UPDATE user SET banned = 1, ban_reason = '<reason>', ban_expires = NULL, auto_top_up_enabled = 0
-  WHERE id = '<USER_ID>' AND (COALESCE(banned, 0) = 0 OR ban_expires <= unixepoch());
-UPDATE user SET auto_top_up_enabled = 0 WHERE id = '<USER_ID>';
-DELETE FROM session WHERE user_id = '<USER_ID>';
-```
-
-Then expire any open Stripe Checkout sessions for the user's
-`stripe_customer_id`, or they can still complete a purchase already in flight.
-
-Verify afterwards: banned count, `ban_reason`, `auto_top_up_enabled = 0`, and
-zero rows left in `session`.
-
-## Ban Commands
-
-```bash
-# Single user ban (from enter.pollinations.ai/ directory)
-npx wrangler d1 execute production-pollinations-enter-db --remote \
-  --command "UPDATE user SET banned = 1, ban_reason = 'Bot farm abuse' WHERE id = '<USER_ID>'"
-
-# Batch ban (from a file of user IDs, one per line)
-IDS=$(cat user_ids_to_ban.txt | sed "s/^/'/;s/$/'/" | paste -sd, -)
-npx wrangler d1 execute production-pollinations-enter-db --remote \
-  --command "UPDATE user SET banned = 1, ban_reason = 'Automated: bot farm abuse' WHERE id IN ($IDS)"
-
-# Unban a user (if false positive) - see the warning below first
-npx wrangler d1 execute production-pollinations-enter-db --remote \
-  --command "UPDATE user SET banned = 0, ban_reason = NULL, ban_expires = NULL WHERE id = '<USER_ID>'"
-
-# Temporary ban (expires after 7 days)
-npx wrangler d1 execute production-pollinations-enter-db --remote \
-  --command "UPDATE user SET banned = 1, ban_reason = 'Temporary: rate abuse', ban_expires = $(date -v+7d +%s)000 WHERE id = '<USER_ID>'"
-```
-
-## Unbanning: the trap
+## Unbanning
 
 If the account was banned by the payment-fraud policy, **clearing `banned` is not
 enough to remove it from the review queue**. The daily job rescores all attributable
-history but takes no enforcement action. Add a reviewed exception to the repository
+history but takes no enforcement action. A maintainer can add a reviewed exception to the repository
 variable `FRAUD_BAN_EXCLUDED_USER_IDS` (comma separated) to omit it from that queue.
 
 Auto top-up stays off after an unban; re-enable it deliberately if the user asks.
@@ -346,11 +317,6 @@ the Checkout Session metadata our server wrote (`metadata.userId`). Never ban on
 billing-email match: the buyer controls that field, which is why production
 refuses it.
 
-**D1 database names:**
-- Production: `production-pollinations-enter-db`
-- Staging: `staging-pollinations-enter-db`
-- Development: `development-pollinations-enter-db`
-
 ---
 
 # Abuse Profile: Chinese Bot Farm (March 2026)
@@ -371,7 +337,7 @@ refuses it.
 | Table | Key columns for abuse |
 |-------|----------------------|
 | `generation_event_v2` | `user_id`, `ip_hash`, `ip_subnet`, `response_status`, `total_price`, `selected_meter_slug`, `moderation_prompt_*`, `event_type` |
-| `d1_user` | `id`, `email`, `github_username`, `banned`, `banReason`, `created_at` |
+| `d1_user` | `id`, `email`, `github_username`, `banned`, `ban_reason`, `created_at`, `synced_at` |
 
 **IP implementation** (`src/middleware/track.ts`):
 - `ip_hash`: Salted SHA-256 of full IP (irreversible)
@@ -394,7 +360,6 @@ refuses it.
 # Notes
 
 - **IP coverage**: Started 2026-03-06, ~19% user coverage initially. Re-run analysis as coverage grows.
-- **d1_user sync lag**: The `d1_user` table in Tinybird syncs periodically (not real-time). After banning on D1, Tinybird data is stale — verify actions on D1 directly.
 - **Pack spend is the strongest payment signal, but not proof** — see "Pack spend is not
   proof of payment". Filter on `pack_spend` to narrow the review, then check credit sources
   before treating it as cash paid.

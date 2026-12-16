@@ -1,8 +1,14 @@
 import { parseScopeList } from "@shared/auth/authorize-config.ts";
 import { createFileRoute } from "@tanstack/react-router";
 import { Authorize } from "../components/auth/authorize.tsx";
+import { pageTitle } from "../page-meta.ts";
 
 function parseList(val: unknown): string[] | null {
+    // navigate() JSON-encodes arrays, so /device's forwarded list is an array.
+    if (Array.isArray(val))
+        return parseList(
+            val.filter((item) => typeof item === "string").join(","),
+        );
     if (!val || typeof val !== "string") return null;
     const items = val
         .split(",")
@@ -12,7 +18,8 @@ function parseList(val: unknown): string[] | null {
 }
 
 function parseNumber(val: unknown): number | null {
-    if (!val) return null;
+    // navigate() keeps numbers, so /device's budget 0 arrives as 0, not "0".
+    if (val == null || val === "") return null;
     const n = Number(val);
     return Number.isFinite(n) ? n : null;
 }
@@ -21,7 +28,9 @@ export const Route = createFileRoute("/authorize")({
     head: ({ match }) => ({
         meta: [
             {
-                title: `${match.search.user_code ? "Allow your device" : "Allow this app"} | pollinations.ai`,
+                title: pageTitle(
+                    match.search.user_code ? "/device" : "/authorize",
+                ),
             },
         ],
     }),

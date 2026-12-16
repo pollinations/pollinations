@@ -28,15 +28,15 @@ import {
 import {
     type CommunityModelEnv,
     type CommunityModelRegistryEntry,
-    getCommunityModelRegistryEntries,
+    getCommunityModelSnapshot,
     resetCommunityModelRegistryCache,
 } from "./community-models.ts";
 import { linkFallbackEntries } from "./fallback.ts";
 import { mediaPromptRoute } from "./media/prompt-route.ts";
 
-const REGISTRY_TTL_MS = 60_000;
+const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
-// seconds after D1 recovers, instead of being missing for a full TTL.
+// seconds after the shared snapshot recovers, instead of being missing for a full TTL.
 const DEGRADED_REGISTRY_TTL_MS = 5_000;
 const TEXT_MODEL_ENDPOINTS = [
     "/v1/chat/completions",
@@ -48,6 +48,12 @@ const IMAGE_MODEL_ENDPOINTS = [
     "/v1/images/edits",
     "/image/{prompt}",
 ];
+const VIDEO_MODEL_ENDPOINTS = [
+    "/v1/images/generations",
+    "/image/{prompt}",
+    "/video/{prompt}",
+];
+const MODEL3D_ENDPOINTS = ["/3d/{prompt}"];
 const CATEGORY_ORDER: Record<Category, number> = {
     text: 0,
     decision: 1,
@@ -77,6 +83,8 @@ export type GenerationModelEntry = {
     info: ModelInfo;
     communityEndpoint?: CommunityEndpointRuntime;
     agentConfig?: AgentCatalogConfig;
+    // A hosted agent whose base model is gone cannot run: it counts as down.
+    baseModelMissing?: boolean;
     visible: boolean;
     // Entries that serve this model when its own upstream fails, in declared
     // order. A fallback's own list is not followed, so routing stays depth one.
@@ -106,15 +114,17 @@ function eventTypeForCategory(category: Category): EventType {
     return "generate.image";
 }
 
-function supportedEndpointsForEventType(eventType: EventType): string[] {
-    if (eventType === "generate.text") return TEXT_MODEL_ENDPOINTS;
-    if (eventType === "generate.audio") {
-        return ["/audio/{text}", "/v1/audio/speech"];
+function supportedEndpointsForCategory(category: Category): string[] {
+    if (category === "text" || category === "decision") {
+        return TEXT_MODEL_ENDPOINTS;
     }
-    if (eventType === "generate.embedding") return ["/v1/embeddings"];
-    if (eventType === "generate.realtime") {
-        return ["/realtime", "/v1/realtime"];
-    }
+    if (category === "audio") return ["/audio/{text}", "/v1/audio/speech"];
+    if (category === "embedding") return ["/v1/embeddings"];
+    if (category === "realtime") return ["/realtime", "/v1/realtime"];
+    // Video and 3D models share the image billing event but are served by
+    // their own native routes.
+    if (category === "video") return VIDEO_MODEL_ENDPOINTS;
+    if (category === "3d") return MODEL3D_ENDPOINTS;
     return IMAGE_MODEL_ENDPOINTS;
 }
 
@@ -123,10 +133,9 @@ const STATIC_ENTRIES: GenerationModelEntry[] = getModels().map((modelName) => {
     const eventType = eventTypeForCategory(definition.category);
     const endpoints =
         definition.supportedEndpoints ??
-        supportedEndpointsForEventType(eventType);
-    // Image and video models share one default endpoint list, so a text-only
-    // model used to advertise `/v1/images/edits` — an endpoint whose source
-    // image it cannot consume.
+        supportedEndpointsForCategory(definition.category);
+    // Only image models can consume a source image, so others must not
+    // advertise `/v1/images/edits`.
     const supportedEndpoints = definition.inputModalities?.includes("image")
         ? endpoints
         : endpoints.filter((endpoint) => endpoint !== "/v1/images/edits");
@@ -274,26 +283,32 @@ function buildRegistry(
 
 async function loadGenerationModelRegistry(
     env: CommunityModelEnv,
-): Promise<{ registry: GenerationModelRegistry; degraded: boolean }> {
+): Promise<{ registry: GenerationModelRegistry; expiresAt: number }> {
     let communityEntries: GenerationModelEntry[] = [];
-    let degraded = false;
+    let expiresAt: number | undefined;
     try {
-        communityEntries = (await getCommunityModelRegistryEntries(env)).map(
-            communityEntryToGenerationEntry,
-        );
+        const snapshot = await getCommunityModelSnapshot(env);
+        if (snapshot && snapshot.expiresAt > Date.now()) {
+            communityEntries = snapshot.entries.map(
+                communityEntryToGenerationEntry,
+            );
+            expiresAt = Math.min(
+                snapshot.expiresAt,
+                Date.now() + REGISTRY_TTL_MS,
+            );
+        }
     } catch (error) {
         // Community models are additive: every request that resolves a model
-        // goes through this registry, so letting a D1 failure escape turns a
+        // goes through this registry, so letting a catalog failure escape turns a
         // community-catalog problem into a total gen outage. The realistic
         // trigger is schema skew — a migration lands before the Worker that
         // understands it — which is exactly when the static models are still
         // perfectly servable.
-        degraded = true;
         console.error("Community model registry unavailable", error);
     }
     return {
         registry: buildRegistry([...STATIC_ENTRIES, ...communityEntries]),
-        degraded,
+        expiresAt: expiresAt ?? Date.now() + DEGRADED_REGISTRY_TTL_MS,
     };
 }
 
@@ -311,14 +326,12 @@ export async function getGenerationModelRegistry(
     // Deliberately no in-flight promise cache: sharing one pending promise
     // across requests hands request A's D1 I/O to requests B..N, and if A is
     // cancelled the promise can never settle, wedging the isolate for good.
-    // Racing a few cheap SELECTs on cache expiry is the better trade.
+    // Requests only read the cron's KV snapshot, never D1.
     const dbBinding = env.DB;
-    const { registry, degraded } = await loadGenerationModelRegistry(env);
+    const { registry, expiresAt } = await loadGenerationModelRegistry(env);
     cachedRegistry = {
         dbBinding,
-        expiresAt:
-            Date.now() +
-            (degraded ? DEGRADED_REGISTRY_TTL_MS : REGISTRY_TTL_MS),
+        expiresAt,
         registry,
     };
     return registry;

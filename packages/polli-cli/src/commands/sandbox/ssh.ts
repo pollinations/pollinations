@@ -53,7 +53,8 @@ export function stderrToTerminal() {
     }) as typeof process.stderr.write;
 }
 
-// Azure's port URLs name the sandbox first.
+// The domain connect returns, gen's for both providers. Azure's own port URLs
+// name the sandbox first.
 const sandboxUrl = (s: Connection, port: number, scheme = "https") =>
     s.domain?.endsWith(".adcproxy.io")
         ? `${scheme}://${s.sandboxID}--${port}.${s.domain}`
@@ -111,7 +112,9 @@ async function runAsRoot(
 
 // Pipes stdin and stdout to sshd in the sandbox; ssh runs this per connection.
 export async function proxy(host: string) {
-    const id = host.replace(/\.polli$/, "");
+    // Windows' own ssh starts ProxyCommand without a shell, so it passes on
+    // the quotes around %h.
+    const id = host.replace(/^'(.*)'$/, "$1").replace(/\.polli$/, "");
     // E2B's IDs, or Azure's UUIDs.
     if (!/^[a-z0-9-]+$/.test(id)) {
         fail(`Expected <sandbox-id>.polli, got "${host}"`);
@@ -163,6 +166,12 @@ export async function proxy(host: string) {
     });
 }
 
+// A config written by a Windows editor ends its lines with \r\n, and split("\n")
+// would keep the \r, so the same Include line would be added on every run.
+export function hasSshInclude(current: string): boolean {
+    return current.split(/\r?\n/).includes(INCLUDE);
+}
+
 export function setupSsh() {
     mkdirSync(SSH_DIR, { recursive: true, mode: 0o700 });
     if (!existsSync(SSH_KEY)) {
@@ -184,13 +193,21 @@ export function setupSsh() {
         SSH_CONFIG,
         [
             "# Written by `polli sandbox ssh-config`.",
-            "Host *.polli",
+            // ssh before 9.6 hands any host name, such as one from a git URL,
+            // to ProxyCommand (CVE-2023-51385), which a shell runs (also Git
+            // for Windows' ssh). Single quotes keep %h literal, so skip names
+            // with a quote, or with "!", which tcsh expands even inside them.
+            // "--" stops a name split by Windows' parsing becoming an option.
+            `Host *.polli "!*'*" !*!*`,
             "    User user",
             `    IdentityFile "${SSH_KEY}"`,
             "    IdentitiesOnly yes",
             `    UserKnownHostsFile "${join(SSH_DIR, "known_hosts")}"`,
             "    StrictHostKeyChecking accept-new",
-            `    ProxyCommand ${polli} sandbox proxy %h`,
+            // Gen serves sandbox ports on Cloudflare, which closes a
+            // WebSocket after 100 seconds without data.
+            "    ServerAliveInterval 30",
+            `    ProxyCommand ${polli} sandbox proxy -- '%h'`,
             // Later ssh, scp and rsync reuse the first connection, up to 10
             // minutes after it ends.
             ...(SHARES_CONNECTIONS
@@ -206,7 +223,7 @@ export function setupSsh() {
     const current = existsSync(USER_SSH_CONFIG)
         ? readFileSync(USER_SSH_CONFIG, "utf8")
         : "";
-    if (!current.split("\n").includes(INCLUDE)) {
+    if (!hasSshInclude(current)) {
         mkdirSync(join(homedir(), ".ssh"), { recursive: true, mode: 0o700 });
         // Include must come before any Host block to apply everywhere.
         writeFileSync(USER_SSH_CONFIG, `${INCLUDE}\n\n${current}`);

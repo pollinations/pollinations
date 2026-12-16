@@ -15,12 +15,13 @@ import type { HarnessContext } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
     resolveHarnessKey: vi.fn(
-        async (harness: { existingKey: string | null }) =>
+        async (_ctx: unknown, harness: { existingKey: string | null }) =>
             harness.existingKey ?? "sk_child",
     ),
-    fetchHarnessModels: vi.fn(async (selected: string) => [
-        { id: selected, contextWindow: 128000, input: ["text"] },
-    ]),
+    fetchHarnessModels: vi.fn(async (selected: string) => ({
+        model: selected,
+        models: [{ id: selected, contextWindow: 128000, input: ["text"] }],
+    })),
     gen: vi.fn(),
 }));
 
@@ -133,6 +134,18 @@ describe("Claude Code harness", () => {
         expect(existsSync(join(home, ".claude"))).toBe(false);
     });
 
+    it("writes the canonical model ID when --model is an alias", async () => {
+        mocks.fetchHarnessModels.mockResolvedValueOnce({
+            model: "deepseek/deepseek-v4-flash",
+            models: [],
+        });
+        const result = await claudeCode.on(ctx, { model: "deepseek" });
+        expect(mocks.fetchHarnessModels).toHaveBeenLastCalledWith("deepseek");
+        expect(result.model).toBe("deepseek/deepseek-v4-flash");
+        const { env } = JSON.parse(readFileSync(settingsFile(), "utf-8"));
+        expect(env.ANTHROPIC_MODEL).toBe("deepseek/deepseek-v4-flash");
+    });
+
     it("reuses the key stored in its settings file", async () => {
         await claudeCode.on(ctx, { model: "openai/gpt-5.4-nano" });
         mocks.resolveHarnessKey.mockClear();
@@ -140,6 +153,7 @@ describe("Claude Code harness", () => {
             model: "openai/gpt-5.4-mini",
         });
         expect(mocks.resolveHarnessKey).toHaveBeenCalledWith(
+            ctx,
             expect.objectContaining({ existingKey: "sk_child" }),
             expect.anything(),
         );

@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import spawn from "cross-spawn";
 import { isMap, parseDocument } from "yaml";
 import {
     commandExists,
@@ -329,6 +329,19 @@ const yamlClient = (adapter: {
     };
 };
 
+// Zed reads %APPDATA%\Zed on Windows and ~/.config/zed on macOS; only
+// Linux honors XDG_CONFIG_HOME (zed crates/paths config_dir).
+const zedConfigDir = (ctx: McpContext): string => {
+    if (process.platform === "win32") {
+        return join(
+            ctx.env.APPDATA ?? join(ctx.home, "AppData", "Roaming"),
+            "Zed",
+        );
+    }
+    if (process.platform === "darwin") return join(ctx.home, ".config", "zed");
+    return join(ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"), "zed");
+};
+
 const vscodeUserDir = (ctx: McpContext): string => {
     if (process.platform === "win32") {
         return join(
@@ -402,6 +415,20 @@ const jsonClients: McpClientAdapter[] = [
         },
     }),
     jsonClient({
+        id: "antigravity",
+        label: "Antigravity",
+        description: "Antigravity (~/.gemini/config/mcp_config.json)",
+        target: {
+            file: (ctx) =>
+                join(ctx.home, ".gemini", "config", "mcp_config.json"),
+            table: "mcpServers",
+            entry: (server, key) => ({
+                serverUrl: server.url,
+                headers: bearerHeader(key),
+            }),
+        },
+    }),
+    jsonClient({
         id: "cline",
         label: "Cline",
         description: "Cline CLI (~/.cline/mcp.json)",
@@ -456,12 +483,7 @@ const jsonClients: McpClientAdapter[] = [
         label: "Zed",
         description: "Zed (native HTTP context_servers)",
         target: {
-            file: (ctx) =>
-                join(
-                    ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                    "zed",
-                    "settings.json",
-                ),
+            file: (ctx) => join(zedConfigDir(ctx), "settings.json"),
             table: "context_servers",
             entry: urlEntry,
         },
@@ -487,7 +509,7 @@ const jsonClients: McpClientAdapter[] = [
             },
         }),
         preflight: (ctx) => {
-            const result = spawnSync("pi", ["--version"], {
+            const result = spawn.sync("pi", ["--version"], {
                 env: ctx.env,
                 encoding: "utf8",
                 timeout: 5000,
@@ -533,7 +555,7 @@ interface CliTarget {
 }
 
 const run = (command: string, args: string[]) => {
-    const result = spawnSync(command, args, {
+    const result = spawn.sync(command, args, {
         stdio: ["ignore", "pipe", "pipe"],
         encoding: "utf-8",
     });
@@ -853,6 +875,7 @@ const PRIORITY = [
     "gemini",
     "copilot",
     "windsurf",
+    "antigravity",
     "cline",
     "amp",
     "kiro",

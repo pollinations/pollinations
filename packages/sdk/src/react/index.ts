@@ -1,18 +1,23 @@
+export { isOutageError } from "../error-response.js";
 export { usePollinationsChatTransport } from "./chat-transport.js";
 export type {
     AuthActionsValue,
     AuthContextValue,
+    AuthorizeRequest,
     AuthStateValue,
 } from "./contexts.js";
 export {
     type AccountResourceValue,
     type GenerationValue,
+    type RealtimeStatus,
     type UseAccountBalanceValue,
     type UseAccountKeyUsageOptions,
     type UseAccountKeyUsageValue,
     type UseAccountKeyValue,
     type UseAccountProfileValue,
     type UseModelCatalogValue,
+    type UseRealtimeOptions,
+    type UseRealtimeValue,
     useAccountBalance,
     useAccountKey,
     useAccountKeyUsage,
@@ -23,6 +28,7 @@ export {
     useAuthState,
     useImageGeneration,
     useModelCatalog,
+    useRealtime,
     useTextGeneration,
     useTranscription,
     useVideoGeneration,

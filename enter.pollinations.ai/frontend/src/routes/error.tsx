@@ -3,20 +3,26 @@ import { isBannedLoginError } from "@shared/auth/ban.ts";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { authClient } from "../auth.ts";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
+import { pageTitle } from "../page-meta.ts";
 
 export const Route = createFileRoute("/error")({
-    head: () => ({ meta: [{ title: "Sign in | pollinations.ai" }] }),
+    head: () => ({ meta: [{ title: pageTitle("/error") }] }),
     component: ErrorPage,
     validateSearch: (search: Record<string, unknown>) => ({
         error: (search.error as string) || "",
     }),
 });
 
-// Better Auth's codes for a failed Connect GitHub/Discord, shown to the
-// signed-in user instead of the sign-in error.
+// Account-linking errors also need to be shown to signed-in users.
 const linkErrors: Record<string, string> = {
     account_already_linked_to_different_user:
         "That account is already connected to another Pollinations account.",
+    GITHUB_ACCOUNT_ALREADY_CONNECTED:
+        "Only one GitHub account can be connected.",
+    GOOGLE_ACCOUNT_ALREADY_CONNECTED:
+        "Only one Google account can be connected.",
+    DISCORD_ACCOUNT_ALREADY_CONNECTED:
+        "Only one Discord account can be connected.",
     unable_to_link_account:
         "Couldn’t connect that account. Verify its email address and try again.",
 };
@@ -38,12 +44,15 @@ function ErrorPage() {
     const message = isBanned
         ? "Your Pollinations account is suspended."
         : isStagingInviteOnly
-          ? "Staging is invite-only. Use pollinations.ai to continue."
+          ? "This account doesn’t have access to staging. Try an invited Google or GitHub account."
           : linkError
             ? linkError
             : error === "account_not_linked"
               ? "This email already has a Pollinations account. Sign in with GitHub."
-              : "Couldn’t sign you in. Please try again.";
+              : // Better Auth's sign-in state cookie lasts 5 minutes.
+                error === "state_mismatch"
+                ? "Sign-in timed out. Please start again."
+                : "Couldn’t sign you in. Please try again.";
 
     return (
         <AuthFlowScreen
@@ -56,9 +65,15 @@ function ErrorPage() {
                     <Button
                         as="a"
                         icon={<ArrowRightIcon />}
-                        href={linkError ? "/account" : "/"}
+                        href={
+                            linkError || isStagingInviteOnly ? "/account" : "/"
+                        }
                     >
-                        {linkError ? "Back to account" : "Go to dashboard"}
+                        {linkError
+                            ? "Back to account"
+                            : isStagingInviteOnly
+                              ? "Try another account"
+                              : "Go to dashboard"}
                     </Button>
                 )
             }

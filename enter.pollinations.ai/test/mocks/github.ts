@@ -5,6 +5,8 @@ import {
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 
+const REPO = "pollinations/pollinations";
+
 export type MockGithubState = {
     secretScanningPublicKeys: Array<{
         key_identifier: string;
@@ -24,6 +26,7 @@ export type MockGithubState = {
         state: "open" | "closed";
         html_url: string;
         body: string | null;
+        authorAssociation?: string;
         created_at: string;
         updated_at: string;
         closed_at: string | null;
@@ -33,18 +36,33 @@ export type MockGithubState = {
         closedByPullRequestsReferences?: Array<{
             number: number;
             mergedAt: string | null;
+            repository?: string;
             headRefName?: string;
+            baseRefName?: string;
             author: {
                 __typename?: string;
                 login?: string;
                 databaseId?: number | null;
             } | null;
         }>;
+        crossReferencedPullRequests?: Array<{
+            mergedAt: string | null;
+            willCloseTarget: boolean;
+            repository?: string;
+        }>;
     }>;
     mergedPullRequests: Array<{
         number: number;
         authorLogin: string;
         mergedAt: string;
+        authorId?: number;
+        base?: string;
+        labels?: string[];
+        // An issue number in this repository, or an issue elsewhere.
+        closingIssues?: (number | { number: number; repository: string })[];
+        authorAssociation?: string;
+        // Co-authored-by trailers on the squash commit.
+        coAuthors?: { login: string; databaseId: number }[];
     }>;
     // Commit author GitHub ids per PR number, including co-authors.
     commitAuthors: Record<number, number[]>;
@@ -53,6 +71,13 @@ export type MockGithubState = {
         fork?: boolean;
         size?: number;
         stargazers_count?: number;
+    }>;
+    // Repository security advisories, published or not.
+    advisories: Array<{
+        ghsa_id: string;
+        state: "published" | "triage";
+        severity: string | null;
+        credits: { id: number; type: string; state: string }[];
     }>;
     requests: Array<{ method: string; path: string; url: string }>;
     failQuestSearch: boolean;
@@ -73,9 +98,33 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         mergedPullRequests: [],
         commitAuthors: {},
         repos: [],
+        advisories: [],
         requests: [],
         failQuestSearch: false,
     };
+
+    const pullRequestNode = (
+        pr: MockGithubState["mergedPullRequests"][number],
+    ) => ({
+        number: pr.number,
+        title: `PR ${pr.number}`,
+        url: `https://github.com/${REPO}/pull/${pr.number}`,
+        mergedAt: pr.mergedAt,
+        author: { databaseId: pr.authorId ?? state.user.id },
+        labels: {
+            nodes: (pr.labels ?? []).map((name) => ({ name })),
+        },
+        closingIssuesReferences: {
+            nodes: (pr.closingIssues ?? []).map((issue) =>
+                typeof issue === "number"
+                    ? { number: issue, repository: { nameWithOwner: REPO } }
+                    : {
+                          number: issue.number,
+                          repository: { nameWithOwner: issue.repository },
+                      },
+            ),
+        },
+    });
 
     const githubAuth = createMiddleware(async (c, next) => {
         const authHeader = c.req.header("Authorization");
@@ -109,55 +158,150 @@ export function createMockGithub(): MockAPI<MockGithubState> {
             return c.json({ items: state.questIssues });
         })
         .use("*", githubAuth)
+        // Commits named `sha<PR number>`, whatever branch the PR targets.
+        .get("/search/commits", (c) => {
+            const search = c.req.query("q") ?? "";
+            const coAuthor = search.match(/\bco-author:(\S+)/)?.[1];
+            const items = state.mergedPullRequests
+                .filter((pr) =>
+                    pr.coAuthors?.some(({ login }) => login === coAuthor),
+                )
+                .map((pr) => ({ sha: `sha${pr.number}` }));
+            return c.json({ total_count: items.length, items });
+        })
+        .get(`/repos/${REPO}/security-advisories`, (c) =>
+            c.json(
+                state.advisories
+                    .filter(
+                        (advisory) => advisory.state === c.req.query("state"),
+                    )
+                    .map(({ credits, ...advisory }) => ({
+                        ...advisory,
+                        summary: `Advisory ${advisory.ghsa_id}`,
+                        html_url: `https://github.com/${REPO}/security/advisories/${advisory.ghsa_id}`,
+                        credits_detailed: credits.map(({ id, ...credit }) => ({
+                            ...credit,
+                            user: { id },
+                        })),
+                    })),
+            ),
+        )
         .post("/graphql", async (c) => {
             if (state.failQuestSearch) {
                 return c.json({ errors: [{ message: "rate limited" }] }, 200);
             }
             const body = (await c.req.json()) as {
+                query?: string;
                 variables?: {
                     query?: string;
                     after?: string | null;
-                    number?: number;
                 };
             };
-            const prNumber = body.variables?.number;
-            if (prNumber !== undefined) {
-                const authors = (state.commitAuthors[prNumber] ?? []).map(
-                    (databaseId) => ({ user: { databaseId } }),
-                );
-                return c.json({
-                    data: {
-                        repository: {
-                            pullRequest: {
-                                commits: {
-                                    nodes: [
-                                        {
-                                            commit: {
-                                                authors: { nodes: authors },
+            // Commit authors arrive as one query with a `pr<number>:` alias
+            // per pull request.
+            const prNumbers = [
+                ...(body.query ?? "").matchAll(/pr(\d+):pullRequest/g),
+            ].map((match) => Number(match[1]));
+            if (prNumbers.length > 0) {
+                const repository = Object.fromEntries(
+                    prNumbers.map((prNumber) => [
+                        `pr${prNumber}`,
+                        {
+                            commits: {
+                                nodes: [
+                                    {
+                                        commit: {
+                                            authors: {
+                                                nodes: (
+                                                    state.commitAuthors[
+                                                        prNumber
+                                                    ] ?? []
+                                                ).map((databaseId) => ({
+                                                    user: { databaseId },
+                                                })),
                                             },
                                         },
-                                    ],
-                                },
+                                    },
+                                ],
                             },
                         },
+                    ]),
+                );
+                return c.json({ data: { repository } });
+            }
+            const commits = [
+                ...(body.query ?? "").matchAll(
+                    /(c\d+):object\(oid:"sha(\d+)"\)/g,
+                ),
+            ].map((match) => {
+                const pr = state.mergedPullRequests.find(
+                    ({ number }) => number === Number(match[2]),
+                );
+                if (!pr) return [match[1], null];
+                const authorIds = [
+                    pr.authorId ?? state.user.id,
+                    ...(pr.coAuthors ?? []).map(({ databaseId }) => databaseId),
+                ];
+                return [
+                    match[1],
+                    {
+                        authors: {
+                            nodes: authorIds.map((databaseId) => ({
+                                user: { databaseId },
+                            })),
+                        },
+                        associatedPullRequests: {
+                            nodes: [
+                                {
+                                    ...pullRequestNode(pr),
+                                    authorAssociation:
+                                        pr.authorAssociation ?? "CONTRIBUTOR",
+                                    baseRefName: pr.base ?? "main",
+                                },
+                            ],
+                        },
                     },
+                ];
+            });
+            if (commits.length > 0) {
+                return c.json({
+                    data: { repository: Object.fromEntries(commits) },
                 });
             }
             const search = body.variables?.query ?? "";
             if (search.includes("is:pr")) {
                 const author = search.match(/\bauthor:([^\s]+)/)?.[1];
+                const base = search.match(/\bbase:([^\s]+)/)?.[1];
+                const mergedFrom = search.match(/\bmerged:>=(\S+)/)?.[1];
+                const mergedBefore = search.match(/\bmerged:<(\S+)/)?.[1];
                 const nodes = state.mergedPullRequests
-                    .filter((pr) => !author || pr.authorLogin === author)
-                    .slice(0, 1)
-                    .map((pr) => ({
-                        number: pr.number,
-                        mergedAt: pr.mergedAt,
-                    }));
-                return c.json({ data: { search: { nodes } } });
+                    .filter(
+                        (pr) =>
+                            (!author || pr.authorLogin === author) &&
+                            (!base || (pr.base ?? "main") === base) &&
+                            (!mergedFrom ||
+                                Date.parse(pr.mergedAt) >=
+                                    Date.parse(mergedFrom)) &&
+                            (!mergedBefore ||
+                                Date.parse(pr.mergedAt) <
+                                    Date.parse(mergedBefore)),
+                    )
+                    .map(pullRequestNode);
+                return c.json({
+                    data: {
+                        search: {
+                            nodes,
+                            pageInfo: { hasNextPage: false, endCursor: null },
+                        },
+                    },
+                });
             }
 
             const author = search.match(/\bauthor:([^\s]+)/)?.[1];
-            const label = search.match(/\blabel:([^\s]+)/)?.[1];
+            const labelName = body.query?.match(
+                /\blabel\(name:"([^"]+)"\)/,
+            )?.[1];
+            const label = labelName ?? search.match(/\blabel:([^\s]+)/)?.[1];
             const issues = state.questIssues.filter(
                 (issue) =>
                     (!author || issue.user?.login === author) &&
@@ -170,7 +314,9 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 state: issue.state.toUpperCase(),
                 title: issue.title,
                 url: issue.html_url,
+                createdAt: issue.created_at,
                 body: issue.body,
+                authorAssociation: issue.authorAssociation ?? "MEMBER",
                 author: issue.user
                     ? { databaseId: issue.user.databaseId ?? null }
                     : null,
@@ -182,21 +328,45 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 },
                 labels: { nodes: issue.labels ?? [] },
                 closedByPullRequestsReferences: {
-                    nodes: issue.closedByPullRequestsReferences ?? [],
+                    nodes: (issue.closedByPullRequestsReferences ?? []).map(
+                        (pr) => ({
+                            ...pr,
+                            title: `PR ${pr.number}`,
+                            url: `https://github.com/${REPO}/pull/${pr.number}`,
+                            baseRefName: pr.baseRefName ?? "main",
+                            repository: {
+                                nameWithOwner: pr.repository ?? REPO,
+                            },
+                        }),
+                    ),
+                },
+                timelineItems: {
+                    nodes: (issue.crossReferencedPullRequests ?? []).map(
+                        (pullRequest) => ({
+                            willCloseTarget: pullRequest.willCloseTarget,
+                            source: {
+                                mergedAt: pullRequest.mergedAt,
+                                repository: {
+                                    nameWithOwner:
+                                        pullRequest.repository ?? REPO,
+                                },
+                            },
+                        }),
+                    ),
                 },
             }));
             const next = start + nodes.length;
-            return c.json({
-                data: {
-                    search: {
-                        nodes,
-                        pageInfo: {
-                            hasNextPage: next < issues.length,
-                            endCursor:
-                                next < issues.length ? String(next) : null,
-                        },
-                    },
+            const page = {
+                nodes,
+                pageInfo: {
+                    hasNextPage: next < issues.length,
+                    endCursor: next < issues.length ? String(next) : null,
                 },
+            };
+            return c.json({
+                data: labelName
+                    ? { repository: { label: { issues: page } } }
+                    : { search: page },
             });
         })
         .get("/user/emails", (c) => {

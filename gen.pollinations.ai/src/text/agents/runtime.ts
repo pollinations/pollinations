@@ -1,7 +1,11 @@
 import { createMCPClient } from "@ai-sdk/mcp";
 import { getLogger } from "@logtape/logtape";
-import { safeMcpModelOutput } from "@shared/agents/mcp-output.ts";
 import {
+    safeMcpModelOutput,
+    safeMcpOutput,
+} from "@shared/agents/mcp-output.ts";
+import {
+    awaitsCaller,
     createAgentModelProvider,
     openAIFinishReason,
     strictAgentUsage,
@@ -16,8 +20,8 @@ import type {
 import type { PromptAgentListingPayload } from "@shared/community-endpoints.ts";
 import type { McpServerId } from "@shared/registry/mcp.ts";
 import {
-    type FinishReason,
     type ModelMessage,
+    type StepResult,
     stepCountIs,
     ToolLoopAgent,
     type ToolSet,
@@ -30,6 +34,7 @@ export type PromptAgentRuntime = {
     apiKey: string;
     genBaseUrl: string;
     fetcher: typeof fetch;
+    finishAfterImage?: boolean;
 };
 
 type McpClient = Awaited<ReturnType<typeof createMCPClient>>;
@@ -39,6 +44,23 @@ const MAX_TOOL_CALLS = 48;
 const MCP_INITIALIZATION_TIMEOUT_MS = 15_000;
 const STEP_LIMIT_MESSAGE =
     "The agent reached its maximum number of tool-use steps without a final answer.";
+
+function finishedImage({ steps }: { steps: StepResult<ToolSet>[] }): boolean {
+    return (
+        steps.at(-1)?.toolResults.some(({ toolName, output }) => {
+            if (toolName !== "mcp__pollinations__generateImage") return false;
+            const result = safeMcpOutput(output);
+            return (
+                !result.isError &&
+                result.content.some(
+                    (part) =>
+                        part.type === "resource_link" &&
+                        URL.parse(part.uri)?.protocol === "https:",
+                )
+            );
+        }) ?? false
+    );
+}
 
 async function loadMcpTools(
     serverId: McpServerId,
@@ -75,9 +97,8 @@ async function loadMcpTools(
         for (const [name, definition] of Object.entries(await client.tools())) {
             tools[`mcp__${serverId}__${name}`] = definition;
         }
-        log.info("MCP_SERVER_LOADED: name={name} url={url} tools={tools}", {
+        log.info("MCP_SERVER_LOADED: name={name} tools={tools}", {
             name: serverId,
-            url,
             tools: Object.keys(tools).length,
         });
     } catch (error) {
@@ -105,9 +126,8 @@ async function createAgent(
                 signal,
                 runtime.fetcher,
             ).catch((error) => {
-                log.warn("MCP_SERVER_FAILED: name={name} error={error}", {
+                log.warn("MCP_SERVER_FAILED: name={name}", {
                     name: serverId,
-                    error,
                 });
                 // The caller sees which server broke the run; the text is that
                 // server's reply to the caller's own key.
@@ -175,7 +195,11 @@ async function createAgent(
             : runtime.config.systemPrompt,
         allowSystemInMessages: true,
         tools: { ...callerTools, ...tools },
-        stopWhen: stepCountIs(MAX_STEPS),
+        // CatGPT writes its caption before drawing. The image result is
+        // attached by the response adapters and completes the reply.
+        stopWhen: runtime.finishAfterImage
+            ? [finishedImage, stepCountIs(MAX_STEPS)]
+            : stepCountIs(MAX_STEPS),
         ...agentSettings,
         // Model calls spend the caller's balance, so do not retry billed calls.
         maxRetries: 0,
@@ -184,21 +208,21 @@ async function createAgent(
     return { agent, close, toolCallCounts };
 }
 
-function hitStepLimit(
-    reason: FinishReason,
-    steps: Awaited<ReturnType<typeof runSdkAgent>>["steps"],
+function finishReason(
+    runtime: PromptAgentRuntime,
+    result: Awaited<ReturnType<typeof runSdkAgent>>,
     callerTools: ToolSet,
-): boolean {
-    return (
-        reason === "tool-calls" &&
-        steps.length >= MAX_STEPS &&
-        !steps
-            .at(-1)
-            ?.toolCalls.some(
-                (call) =>
-                    !call.invalid && Object.hasOwn(callerTools, call.toolName),
-            )
-    );
+    onPart: (part: AgentPart) => void,
+): string {
+    const { finishReason: reason, steps } = result;
+    if (reason === "tool-calls" && !awaitsCaller(steps, callerTools)) {
+        if (runtime.finishAfterImage && finishedImage({ steps })) return "stop";
+        if (steps.length >= MAX_STEPS) {
+            onPart({ type: "text-delta", text: `\n\n${STEP_LIMIT_MESSAGE}` });
+            return "length";
+        }
+    }
+    return openAIFinishReason(reason);
 }
 
 export async function runPromptAgent(
@@ -222,18 +246,8 @@ export async function runPromptAgent(
             stream: false,
             onPart,
         });
-        const limited = hitStepLimit(
-            result.finishReason,
-            result.steps,
-            callerTools,
-        );
-        if (limited) {
-            onPart({ type: "text-delta", text: `\n\n${STEP_LIMIT_MESSAGE}` });
-        }
         return {
-            finishReason: limited
-                ? "length"
-                : openAIFinishReason(result.finishReason),
+            finishReason: finishReason(runtime, result, callerTools, onPart),
             usage: strictAgentUsage(result.steps),
             toolCallCounts,
         };
@@ -257,19 +271,15 @@ export async function streamPromptAgent(
         callerTools,
     );
     try {
-        const { finishReason: reason, steps } = await runSdkAgent(agent, {
+        const result = await runSdkAgent(agent, {
             messages,
             signal,
             stream: true,
             onPart,
         });
-        const limited = hitStepLimit(reason, steps, callerTools);
-        if (limited) {
-            onPart({ type: "text-delta", text: `\n\n${STEP_LIMIT_MESSAGE}` });
-        }
         return {
-            finishReason: limited ? "length" : openAIFinishReason(reason),
-            usage: strictAgentUsage(steps),
+            finishReason: finishReason(runtime, result, callerTools, onPart),
+            usage: strictAgentUsage(result.steps),
             toolCallCounts,
         };
     } finally {

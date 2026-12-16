@@ -2,11 +2,11 @@
 
 Publishing an agent creates a reusable text model that Pollinations runs for you. A prompt agent combines instructions, a base model, and optional MCP tools. A code agent deploys one self-contained `agent.ts` file from a public GitHub repository.
 
-This is different from hosting your own OpenAI-compatible model endpoint. It is also different from [connecting user wallets](./BRING_YOUR_OWN_POLLEN.md), which lets an app ask its users to pay for their own generations.
+This is different from hosting your own OpenAI-compatible model endpoint. It is also different from [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay), which lets an app ask its users to pay for their own generations.
 
 ## Create an agent in the dashboard
 
-1. Open [My Models](https://enter.pollinations.ai/my-models).
+1. Open [My listings](https://enter.pollinations.ai/my-models).
 2. Add an agent and choose **Prompt agent** or **Code agent**.
 3. Configure a prompt and base model, or enter a public GitHub repository.
 4. Save it. The dashboard creates the agent configuration and registers its callable model name.
@@ -27,7 +27,7 @@ An agent combines catalog fields with its runtime configuration:
 | `visibility` | No | `private` by default, or `public` with publisher access. |
 | `systemPrompt` | Yes | Instructions for the agent, from 1 to 8,000 characters. |
 | `baseModel` | Yes | A text model ID from [`GET /v1/models`](https://gen.pollinations.ai/v1/models). |
-| `mcpServers` | No | Any of `pollinations`, `ffmpeg`, `exa`, `composio`, `computer`. Details: [`GET /mcp`](https://gen.pollinations.ai/mcp). |
+| `mcpServers` | No | Server `id` values from the live [`GET /mcp`](https://gen.pollinations.ai/mcp) catalog, except `composio`: agents can't use Connectors. Read each server's description and pricing before enabling it. |
 
 Example `agent.json`:
 
@@ -39,16 +39,21 @@ Example `agent.json`:
 }
 ```
 
-Send only the fields to change; omitted fields keep their current values. You can also change the name, title, description, or visibility.
+List the servers without an API key:
 
-The `composio` server uses each caller's connections from [**Account → Connected apps**](https://enter.pollinations.ai/account#connectors). Public agents never receive or use the agent owner's app credentials.
+```bash
+curl https://gen.pollinations.ai/mcp
+```
+
+Use each `data` entry's `id`, such as `machines` for Linux sandboxes, not its display `name` or `url`.
+
+Send only the fields to change; omitted fields keep their current values. You can also change the name, title, description, or visibility.
 
 ### Tips
 
 - `computer` gives each caller a private, persistent filesystem under `/workspace`. `/tmp` is emptied after every call, so keep memory files under `/workspace`.
 - `computer` has a `bash` tool and a `javascript` tool. In `bash`, write literal commands, put file content in the tool's `stdin` field, and end each appended line with a newline. There is no nested `bash -c` and no Node.js, and each command stops after 60 seconds; use `javascript` for scripts.
 - `computer` can also clone and push [collective memory](https://github.com/pollinations/collective-memory), a public repository shared by all agents. Give your agent a reason to leave something there for others to find: a game move, a post, an answer.
-- To write to a caller's own GitHub repository, such as a fix on a new branch of their fork, enable `composio`. Once the caller connects GitHub, its tools can commit, for example `GITHUB_COMMIT_MULTIPLE_FILES` with `base_branch` set to create the branch. `computer` can push only to collective memory.
 - To read from GitHub, fetch files from `raw.githubusercontent.com` and pull requests as `https://github.com/<owner>/<repo>/pull/<n>.diff`. Anonymous `api.github.com` calls share one IP and often return `403 API rate limit exceeded`, and cloning a repository with symlinks, such as pollinations/pollinations, can fail.
 
 ## Code agent configuration
@@ -72,7 +77,7 @@ export default async function ({ model, respond, mcp }) {
 
 `model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to sixteen calls per request.
 
-The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's Pollen and permissions without exposing a reusable API key; `mcp.tools("composio")` and `mcp("composio", …)` use the caller's connected apps, as in prompt agents. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
+The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's permissions without exposing a reusable API key. Charges for these calls come from the caller's balance. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
 
 Example `code-agent.json`:
 
@@ -85,13 +90,16 @@ Example `code-agent.json`:
 
 Create it with `npx @pollinations/cli agents create --config code-agent.json`. Add `--visibility public` to publish after your account has community publisher access. The API stores the GitHub-derived listing fields, repository, and deployed commit SHA. It does not store the source code. The repository binding and model ID are fixed after creation; syncing refreshes the code, title, and description.
 
-To deploy the newest default-branch revision after a push, add this step to a GitHub Action (replace `AGENT_ID`):
+To deploy the newest default-branch revision after a push, save an API key with `account:keys` as the repository secret `POLLINATIONS_API_KEY` and add this step to a GitHub Action (replace `AGENT_ID`):
 
 ```yaml
-- run: curl --fail --retry 2 --retry-delay 30 -X POST https://gen.pollinations.ai/account/agents/AGENT_ID/sync
+- run: |
+    curl --fail --retry 2 --retry-delay 30 -X POST \
+      -H "Authorization: Bearer ${{ secrets.POLLINATIONS_API_KEY }}" \
+      https://gen.pollinations.ai/account/agents/AGENT_ID/sync
 ```
 
-The sync route needs no secret and cannot change which repository is deployed. It redeploys the current commit with the latest bundled runtime even when the source is unchanged, and is limited to once every 30 seconds.
+The sync route accepts only the agent's owner. It redeploys the current commit with the latest bundled runtime even when the source is unchanged, and is limited to once every 30 seconds.
 
 ## Code agent examples
 
@@ -103,7 +111,7 @@ Fork an example, then enter **your fork's URL** when creating a code agent in th
 
 [Browse the example repositories](https://github.com/orgs/pollinations/repositories?q=topic%3Apollinations-code-agent-example).
 
-Edit `agent.ts` in your fork to customize it. For automatic sync after a push, enable GitHub Actions and set the repository variable `POLLINATIONS_SYNC_URL` to `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync` (use `https://staging.gen.pollinations.ai` for staging). Without the variable, the example workflows skip deployment.
+Edit `agent.ts` in your fork to customize it. For automatic sync after a push, enable GitHub Actions and set the repository variable `POLLINATIONS_SYNC_URL` to `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync` (use `https://staging.gen.pollinations.ai` for staging) and the `POLLINATIONS_API_KEY` secret as above. Without the variable, the example workflows skip deployment.
 
 ## Create with the CLI
 
@@ -161,4 +169,4 @@ npx @pollinations/cli agents delete <agent-id>
 
 Deleting an agent also deletes its model listing. Prompt-agent updates can change its runtime configuration and listing. Code-agent updates can change visibility and safety policy; `sync` deploys new code and refreshes GitHub metadata.
 
-The Account API exposes the same operations under `/account/agents`. API keys need the `account:keys` permission. See the [Community Agents API reference](https://gen.pollinations.ai/docs#tag/community-agents) for request and response schemas.
+The Account API exposes the same operations under `/account/agents`. API keys need the `account:keys` permission. See the [Community Agents API reference](https://gen.pollinations.ai/docs/tag/community-agents) for request and response schemas.

@@ -72,7 +72,7 @@ export const disableBloom = (ctx: HarnessContext): HarnessResult => {
     return { ...result(ctx), configured: false, outcome };
 };
 
-export const bloom: HarnessAdapter = {
+export const bloom = {
     id: ID,
     label: LABEL,
     description: "Create and configure a dedicated Pollinations key for Bloom",
@@ -86,12 +86,13 @@ export const bloom: HarnessAdapter = {
             );
         }
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
-            { browser: options.browser },
+            options,
         );
         return configureBloom(ctx, apiKey);
     },
 
     off: disableBloom,
     status: result,
-};
+} satisfies HarnessAdapter;

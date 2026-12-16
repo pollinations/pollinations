@@ -2,6 +2,7 @@ import {
     type CSSProperties,
     cloneElement,
     type FC,
+    type FocusEvent,
     Fragment,
     isValidElement,
     type KeyboardEvent,
@@ -17,7 +18,7 @@ import { createPortal } from "react-dom";
 import { cn } from "../lib/cn.ts";
 
 const TOOLTIP_MAX_WIDTH = 288;
-const TOOLTIP_VIEWPORT_MARGIN = 12;
+const TOOLTIP_MARGIN = 12;
 
 /** Internal geometry, using the popup's measured size rather than its max-width. */
 export function getTooltipPosition(
@@ -26,25 +27,31 @@ export function getTooltipPosition(
     viewport: { width: number; height: number },
     align: "start" | "center",
     clampToViewport: boolean,
+    boundary?: Pick<DOMRect, "left" | "right" | "top" | "bottom">,
 ) {
     let left =
         align === "center"
             ? trigger.left + (trigger.width - popup.width) / 2
             : trigger.left;
     if (clampToViewport) {
-        left = Math.max(
-            TOOLTIP_VIEWPORT_MARGIN,
-            Math.min(
-                left,
-                viewport.width - popup.width - TOOLTIP_VIEWPORT_MARGIN,
-            ),
-        );
+        const minLeft = Math.max(0, boundary?.left ?? 0) + TOOLTIP_MARGIN;
+        const right =
+            Math.min(viewport.width, boundary?.right ?? viewport.width) -
+            TOOLTIP_MARGIN;
+        left = Math.max(minLeft, Math.min(left, right - popup.width));
     }
-    let top = trigger.bottom + 4;
-    if (top + popup.height > viewport.height - TOOLTIP_VIEWPORT_MARGIN) {
-        top = trigger.top - popup.height - 4;
-    }
-    return { top: Math.max(TOOLTIP_VIEWPORT_MARGIN, top), left };
+    const below = trigger.bottom + 4;
+    const above = trigger.top - popup.height - 4;
+    const fitsAbove =
+        boundary && above >= Math.max(0, boundary.top) + TOOLTIP_MARGIN;
+    const top =
+        below + popup.height > viewport.height - TOOLTIP_MARGIN ||
+        (boundary &&
+            below + popup.height > boundary.bottom - TOOLTIP_MARGIN &&
+            fitsAbove)
+            ? above
+            : below;
+    return { top: Math.max(TOOLTIP_MARGIN, top), left };
 }
 
 type TooltipProps = {
@@ -112,7 +119,9 @@ export const Tooltip: FC<TooltipProps> = ({
         closeTimeoutRef.current = setTimeout(() => {
             if (
                 !tapPinnedRef.current &&
-                !triggerRef.current?.matches(":hover, :focus-within") &&
+                !triggerRef.current?.matches(
+                    ":hover, :focus-visible, :has(:focus-visible)",
+                ) &&
                 !popupRef.current?.matches(":hover")
             ) {
                 setShowTooltip(false);
@@ -162,6 +171,19 @@ export const Tooltip: FC<TooltipProps> = ({
 
     useLayoutEffect(() => {
         if (showTooltip && triggerRef.current && popupRef.current) {
+            const boundary = triggerRef.current
+                .closest("[data-tooltip-boundary]")
+                ?.getBoundingClientRect();
+            // Wrap to the visible card width before measuring the popup's height.
+            if (boundary) {
+                const width =
+                    Math.min(window.innerWidth, boundary.right) -
+                    Math.max(0, boundary.left);
+                popupRef.current.style.setProperty(
+                    "--tooltip-boundary-width",
+                    `${width}px`,
+                );
+            }
             setTooltipPosition(
                 getTooltipPosition(
                     triggerRef.current.getBoundingClientRect(),
@@ -169,6 +191,7 @@ export const Tooltip: FC<TooltipProps> = ({
                     { width: window.innerWidth, height: window.innerHeight },
                     align,
                     clampToViewport,
+                    boundary,
                 ),
             );
         }
@@ -220,7 +243,7 @@ export const Tooltip: FC<TooltipProps> = ({
             style={{
                 top: tooltipPosition.top,
                 left: tooltipPosition.left,
-                maxWidth: `min(${maxWidth}px, calc(100vw - ${TOOLTIP_VIEWPORT_MARGIN * 2}px))`,
+                maxWidth: `min(${maxWidth}px, calc(var(--tooltip-boundary-width, 100vw) - ${TOOLTIP_MARGIN * 2}px))`,
             }}
             onMouseEnter={openTooltip}
             onMouseLeave={scheduleCloseTooltip}
@@ -268,7 +291,13 @@ export const Tooltip: FC<TooltipProps> = ({
             tapPinnedRef.current = true;
             openTooltip();
         },
-        onFocus: openTooltip,
+        // Keyboard focus opens the tooltip. A click also focuses the trigger;
+        // counting that would keep the tooltip up after the pointer leaves.
+        onFocus: (event: FocusEvent) => {
+            if ((event.target as HTMLElement).matches(":focus-visible")) {
+                openTooltip();
+            }
+        },
         onBlur: () => {
             tapPinnedRef.current = false;
             scheduleCloseTooltip();

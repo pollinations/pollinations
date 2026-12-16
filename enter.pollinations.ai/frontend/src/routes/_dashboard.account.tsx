@@ -1,20 +1,21 @@
 import {
     Alert,
     Button,
-    CheckIcon,
-    ClipboardIcon,
     ConfirmationDialog,
     CopyButton,
+    CopyStateIcon,
     DiscordIcon,
     Field,
     FieldStack,
     GitHubIcon,
+    GoogleIcon,
     Heading,
     InlineLink,
     Input,
     MailIcon,
     Section,
     SignOutIcon,
+    Surface,
     Text,
     TrashIcon,
 } from "@pollinations/ui";
@@ -22,9 +23,10 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useState } from "react";
 import { authClient } from "../auth.ts";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
+import { discordDisconnectMessage } from "../components/account/discord-connection.ts";
 import {
+    CardLoading,
     LoadError,
-    PageStatus,
 } from "../components/layout/dashboard-loading.tsx";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
@@ -32,6 +34,7 @@ const DELETE_CONFIRMATION = "DELETE";
 
 type DiscordConnection = {
     id: string;
+    authAccountId: string;
     username: string | null;
     displayName: string | null;
     avatarUrl: string | null;
@@ -39,7 +42,7 @@ type DiscordConnection = {
 
 export const Route = createFileRoute("/_dashboard/account")({
     beforeLoad: ({ context, location }) => {
-        if (!context.user) {
+        if (!context.user && !context.sessionUnavailable) {
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },
@@ -81,7 +84,7 @@ function AccountPage() {
     return (
         <>
             <Section title="Profile">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-4">
                         {user.image ? (
                             <img
@@ -119,7 +122,7 @@ function AccountPage() {
                     >
                         {isSigningOut ? "Signing out…" : "Sign out"}
                     </Button>
-                </div>
+                </Surface>
             </Section>
 
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}
@@ -128,7 +131,7 @@ function AccountPage() {
                 promise={profile}
                 fallback={
                     <Section title="Community">
-                        <PageStatus />
+                        <CardLoading className="h-80 sm:h-46" />
                     </Section>
                 }
             >
@@ -142,7 +145,10 @@ function AccountPage() {
                         />
                     ) : (
                         <Section title="Community">
-                            <LoadError onRetry={retry}>
+                            <LoadError
+                                onRetry={retry}
+                                paths={["/account/profile"]}
+                            >
                                 Couldn’t load connection settings.
                             </LoadError>
                         </Section>
@@ -155,8 +161,8 @@ function AccountPage() {
             </div>
 
             <Section title="Need help?">
-                <ul className="grid gap-5 text-sm sm:grid-cols-2">
-                    <li className="flex min-w-0 items-start gap-2">
+                <ul className="grid gap-3 text-sm sm:grid-cols-2">
+                    <Surface as="li" className="flex min-w-0 items-start gap-2">
                         <DiscordIcon
                             className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
                             aria-hidden="true"
@@ -167,8 +173,8 @@ function AccountPage() {
                                 Discord
                             </InlineLink>
                         </Text>
-                    </li>
-                    <li className="flex min-w-0 items-start gap-2">
+                    </Surface>
+                    <Surface as="li" className="flex min-w-0 items-start gap-2">
                         <GitHubIcon
                             className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
                             aria-hidden="true"
@@ -179,8 +185,8 @@ function AccountPage() {
                                 GitHub
                             </InlineLink>
                         </Text>
-                    </li>
-                    <li className="flex min-w-0 items-start gap-2">
+                    </Surface>
+                    <Surface as="li" className="flex min-w-0 items-start gap-2">
                         <MailIcon
                             className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
                             aria-hidden="true"
@@ -189,8 +195,8 @@ function AccountPage() {
                             General questions:{" "}
                             <ContactEmail email="hello@pollinations.ai" />
                         </Text>
-                    </li>
-                    <li className="flex min-w-0 items-start gap-2">
+                    </Surface>
+                    <Surface as="li" className="flex min-w-0 items-start gap-2">
                         <MailIcon
                             className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
                             aria-hidden="true"
@@ -199,15 +205,15 @@ function AccountPage() {
                             Billing support:{" "}
                             <ContactEmail email="billing@pollinations.ai" />
                         </Text>
-                    </li>
+                    </Surface>
                 </ul>
             </Section>
 
             <Section title="Delete account">
-                <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                <Surface className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
                     <Text size="sm" tone="muted">
                         Permanently delete your account, profile, keys, agents
-                        and models. All remaining Pollen will be lost. This
+                        and models. Any remaining balance will be lost. This
                         cannot be undone, and deleted data cannot be recovered.
                     </Text>
                     <Button
@@ -219,33 +225,8 @@ function AccountPage() {
                     >
                         Delete account
                     </Button>
-                </div>
+                </Surface>
             </Section>
-
-            <footer className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 text-[13px] text-theme-text-muted sm:px-1">
-                <span>© 2026 Myceli.AI OÜ</span>
-                <InlineLink
-                    href="https://pollinations.ai/terms"
-                    tone="quiet"
-                    size="footer"
-                >
-                    Terms of Service
-                </InlineLink>
-                <InlineLink
-                    href="https://pollinations.ai/privacy"
-                    tone="quiet"
-                    size="footer"
-                >
-                    Privacy Policy
-                </InlineLink>
-                <InlineLink
-                    href="https://pollinations.ai/refunds"
-                    tone="quiet"
-                    size="footer"
-                >
-                    Refund Policy
-                </InlineLink>
-            </footer>
 
             <DeleteAccountDialog
                 open={deleteDialogOpen}
@@ -260,20 +241,16 @@ function ContactEmail({ email }: { email: string }) {
         <CopyButton
             value={email}
             aria-label={`Copy ${email}`}
-            tooltip="Copy email address"
-            copiedTooltip="Email address copied"
             className="polli-link inline-flex max-w-full items-center gap-1.5 text-left align-baseline"
         >
             {(copied) => (
                 <>
-                    <span className="min-w-0 break-all" aria-live="polite">
-                        {copied ? "Copied!" : email}
-                    </span>
+                    <span className="min-w-0 break-all">{email}</span>
                     <span
                         className="h-3.5 w-3.5 shrink-0 text-theme-text-base [&>svg]:size-full"
                         aria-hidden="true"
                     >
-                        {copied ? <CheckIcon /> : <ClipboardIcon />}
+                        <CopyStateIcon copied={copied} />
                     </span>
                 </>
             )}
@@ -330,41 +307,72 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
             confirmDisabled={confirmation !== DELETE_CONFIRMATION || isDeleting}
             cancelDisabled={isDeleting}
         >
-            <Alert intent="danger" title="This cannot be undone">
-                <div className="flex flex-col gap-3">
-                    <p>Deleting your Pollinations account removes:</p>
-                    <ul className="list-disc space-y-1 pl-5">
-                        <li>
-                            Profile, sessions, connected accounts, and API keys
-                        </li>
-                        <li>
-                            Pollen balances, access to reward history, agents,
-                            and community models
-                        </li>
-                        <li>Published media listings and tags</li>
-                    </ul>
-                    <p>
-                        We retain only your immutable GitHub or Google user ID
-                        with records of rewards already issued to prevent
-                        duplicate quest payouts.
-                    </p>
-                    <p>
-                        Cached copies of uploaded and generated media may remain
-                        temporarily until their retention period ends. Required
-                        billing and usage records may also be retained.
-                    </p>
+            <Alert intent="danger">
+                <div className="divide-y divide-current/20">
+                    <section className="pb-3">
+                        <h3 className="mb-1 font-bold">What gets deleted</h3>
+                        <ul className="list-disc pl-5">
+                            <li>
+                                Profile, sessions, app connections and API keys
+                            </li>
+                            <li>Balances, agents and community models</li>
+                            <li>Media list, public upload listings and tags</li>
+                        </ul>
+                        <p className="mt-1">
+                            Signing up again won’t restore your balance or
+                            reward history.
+                        </p>
+                    </section>
+                    <section className="py-3">
+                        <h3 className="mb-1 font-bold">
+                            What happens to your files
+                        </h3>
+                        <p>
+                            We queue your uploads for deletion. Media history
+                            entries expire within 30 days. Links to shared
+                            generated files and cached copies may still work
+                            after that.
+                        </p>
+                    </section>
+                    <section className="pt-3">
+                        <h3 className="mb-1 font-bold">What we keep</h3>
+                        <p>
+                            We keep your{" "}
+                            <span className="whitespace-nowrap">
+                                <GitHubIcon className="inline size-3.5 align-[-2px]" />{" "}
+                                GitHub
+                            </span>{" "}
+                            or{" "}
+                            <span className="whitespace-nowrap">
+                                <GoogleIcon className="inline size-3.5 align-[-2px]" />{" "}
+                                Google ID
+                            </span>{" "}
+                            with reward records so you can’t earn the same
+                            one-time reward twice. We may also keep billing,
+                            usage and fraud prevention records. See our{" "}
+                            <InlineLink href="https://pollinations.ai/privacy">
+                                Privacy Policy
+                            </InlineLink>{" "}
+                            for retention periods.
+                        </p>
+                    </section>
                 </div>
             </Alert>
 
             <FieldStack
                 label={
-                    <>
-                        Type{" "}
-                        <span className="font-mono font-semibold text-intent-danger-text">
-                            {DELETE_CONFIRMATION}
-                        </span>{" "}
-                        to confirm
-                    </>
+                    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <span>
+                            Type{" "}
+                            <span className="font-mono">
+                                {DELETE_CONFIRMATION}
+                            </span>{" "}
+                            to confirm
+                        </span>
+                        <span className="text-intent-danger-text">
+                            This cannot be undone.
+                        </span>
+                    </span>
                 }
                 error={error}
             >
@@ -394,7 +402,9 @@ function CommunityConnections({
     const [discordConnection, setDiscordConnection] = useState<
         DiscordConnection | null | undefined
     >();
-    const [connectionPending, setConnectionPending] = useState(false);
+    const [pendingConnection, setPendingConnection] = useState<
+        "github" | "discord" | null
+    >(null);
     const [connectionError, setConnectionError] = useState<string | null>(null);
     useEffect(() => {
         if (!discordAvailable) return;
@@ -413,7 +423,7 @@ function CommunityConnections({
 
                 const infoResponse = await authClient
                     .accountInfo({
-                        query: { accountId: account.accountId },
+                        query: { accountId: account.id },
                     })
                     .catch(() => null);
                 const info = infoResponse?.data;
@@ -422,6 +432,7 @@ function CommunityConnections({
                     | undefined;
                 setDiscordConnection({
                     id: account.accountId,
+                    authAccountId: account.id,
                     username:
                         typeof profile?.username === "string"
                             ? profile.username
@@ -438,16 +449,16 @@ function CommunityConnections({
 
     const checkingDiscord = discordAvailable && discordConnection === undefined;
     async function handleDiscordConnection(): Promise<void> {
-        setConnectionPending(true);
+        setPendingConnection("discord");
         setConnectionError(null);
 
         try {
             if (discordConnection) {
                 const { error } = await authClient.unlinkAccount({
-                    providerId: "discord",
+                    accountId: discordConnection.authAccountId,
                 });
                 if (error) {
-                    setConnectionError("Could not disconnect Discord.");
+                    setConnectionError(discordDisconnectMessage(error));
                 } else {
                     setDiscordConnection(null);
                 }
@@ -466,26 +477,26 @@ function CommunityConnections({
                     : "Could not connect Discord.",
             );
         } finally {
-            setConnectionPending(false);
+            setPendingConnection(null);
         }
     }
 
     // GitHub stays connected once linked: quests and community models key on it.
     async function connectGitHub(): Promise<void> {
-        setConnectionPending(true);
+        setPendingConnection("github");
         setConnectionError(null);
         const { error } = await authClient
             .linkSocial({ provider: "github", callbackURL: "/account" })
             .catch(() => ({ error: true }));
         if (error) {
             setConnectionError("Could not connect GitHub.");
-            setConnectionPending(false);
+            setPendingConnection(null);
         }
     }
 
     return (
         <Section title="Community">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                     <GitHubIcon className="h-6 w-6 shrink-0" />
                     <div>
@@ -494,7 +505,7 @@ function CommunityConnections({
                         </Text>
                         <Text size="sm" tone="muted">
                             {githubUsername === null
-                                ? "Connect GitHub for GitHub quests, community models, and agents."
+                                ? "Connect GitHub for GitHub quests, apps, community models, and agents."
                                 : githubUsername
                                   ? `@${githubUsername}`
                                   : "Connected"}
@@ -507,14 +518,17 @@ function CommunityConnections({
                         intent="commit"
                         icon={<GitHubIcon />}
                         className="shrink-0 self-start sm:self-center"
-                        disabled={connectionPending}
+                        disabled={pendingConnection === "discord"}
+                        loading={pendingConnection === "github"}
                         onClick={() => void connectGitHub()}
                     >
-                        {connectionPending ? "Working..." : "Connect GitHub"}
+                        {pendingConnection === "github"
+                            ? "Working..."
+                            : "Connect GitHub"}
                     </Button>
                 )}
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            </Surface>
+            <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                     {discordConnection?.avatarUrl ? (
                         <img
@@ -559,11 +573,12 @@ function CommunityConnections({
                     disabled={
                         !discordAvailable ||
                         checkingDiscord ||
-                        connectionPending
+                        pendingConnection === "github"
                     }
+                    loading={pendingConnection === "discord"}
                     onClick={() => void handleDiscordConnection()}
                 >
-                    {connectionPending
+                    {pendingConnection === "discord"
                         ? "Working..."
                         : discordConnection
                           ? "Disconnect Discord"
@@ -571,7 +586,7 @@ function CommunityConnections({
                             ? "Checking..."
                             : "Connect Discord"}
                 </Button>
-            </div>
+            </Surface>
             {connectionError && (
                 <Text size="sm" tone="muted">
                     {connectionError}

@@ -20,7 +20,7 @@ test("realtime session events report the public model, not the deployment", asyn
     const { key } = await createTestApiKey({
         name: "gpt-realtime-identity-key",
         pollenBudget: 1,
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
 
     let upstreamServer: WebSocket | undefined;

@@ -5,6 +5,11 @@ import {
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
+export const SandflowEffort = z.enum(["low", "high", "max"]).optional().meta({
+    description:
+        "Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration.",
+});
+
 const VALID_3D_MODELS = [
     ...Object.keys(MODEL3D_SERVICES),
     ...Object.values(MODEL3D_SERVICES).flatMap((service) => service.aliases),
@@ -23,6 +28,7 @@ export const Generate3dRequestQueryParamsSchema = z.object({
             description:
                 "Model to use. See /3d/models for the full list and per-model input requirements.",
         }),
+    effort: SandflowEffort,
     resolution: z.enum(["low", "medium", "high"]).optional().meta({
         description:
             "Output detail for `microsoft/trellis-2`. Defaults to `low`.",
@@ -31,18 +37,16 @@ export const Generate3dRequestQueryParamsSchema = z.object({
         .string()
         .transform((value: string) => {
             if (!value) return undefined;
-            return value.includes("|") ? value.split("|") : value.split(",");
+            // Keep commas inside URLs, matching the image and video schemas.
+            const urls = value.includes("|")
+                ? value.split("|")
+                : value.split(/,(?=\s*https?:\/\/)/);
+            return urls.map((url) => url.trim()).filter(Boolean);
         })
         .optional()
         .refine(
             (urls) =>
-                !urls ||
-                urls.every(
-                    (url) =>
-                        !url ||
-                        url.startsWith("http://") ||
-                        url.startsWith("https://"),
-                ),
+                !urls || urls.every((url) => !url || /^https?:\/\//i.test(url)),
             {
                 message:
                     "Invalid image URL. Put image= param last in your URL, or URL-encode it.",
@@ -50,7 +54,7 @@ export const Generate3dRequestQueryParamsSchema = z.object({
         )
         .meta({
             description:
-                "Reference image URL(s) for image-to-3D generation. Separate multiple URLs with `|` or `,`. Required for image-only models (e.g. `trellis`, `triposr`, `sf3d`).",
+                "Reference image URL(s) for image-to-3D generation. Separate multiple URLs with `|` or `,`. Required for image-only models (e.g. `microsoft/trellis-2`, `nvidia/asset-harvester`).",
         }),
     seed: z.coerce.number().int().optional().meta({
         description:
@@ -76,11 +80,7 @@ export const Generate3dRequestBodySchema = z
                 (value) => {
                     if (value === undefined) return true;
                     const urls = Array.isArray(value) ? value : [value];
-                    return urls.every(
-                        (url) =>
-                            url.startsWith("http://") ||
-                            url.startsWith("https://"),
-                    );
+                    return urls.every((url) => /^https?:\/\//i.test(url));
                 },
                 { message: "Invalid image URL." },
             )
@@ -92,6 +92,7 @@ export const Generate3dRequestBodySchema = z
                 description:
                     "Reference image URL or array of URLs for image-to-3D generation, optionally guided by the path prompt on supported models. A string is treated as one complete URL.",
             }),
+        effort: SandflowEffort,
         resolution: z
             .enum(["low", "medium", "high"])
             .optional()

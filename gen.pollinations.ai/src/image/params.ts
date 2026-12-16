@@ -1,15 +1,25 @@
-import { IMAGE_SERVICES, type ImageModelName } from "@shared/registry/image.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
+import {
+    HOTSHOT_XL_MODEL,
+    IMAGE_SERVICES,
+    type ImageModelName,
+} from "@shared/registry/image.ts";
+import {
+    ASPECT_RATIOS,
+    durationError,
+    type ModelDefinition,
+    type PricingInput,
+} from "@shared/registry/registry.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { z } from "zod";
 import { normalizeSeed, parseBooleanLike, SENTINEL_SEED } from "@/util.ts";
+import { DATA_URI_PATTERN } from "../userImage.ts";
 import { getDefaultSideLength } from "./models.js";
 
 const allowedModels = Object.keys(IMAGE_SERVICES) as [
     ImageModelName,
     ...ImageModelName[],
 ];
-const validQualities = ["low", "medium", "high", "hd"] as const;
+const validQualities = ["low", "medium", "high", "hd", "auto"] as const;
 // Maximum seed value - use INT32_MAX for compatibility with strict providers like Vertex AI
 const MAX_SEED = 2147483647; // INT32_MAX (2^31 - 1)
 
@@ -59,6 +69,11 @@ const referenceUrl = z.string().superRefine((value, ctx) => {
 
 const referenceUrls = z.preprocess(parseReferenceUrls, z.array(referenceUrl));
 
+function isValidImageInput(value: string): boolean {
+    if (DATA_URI_PATTERN.test(value)) return true;
+    return validateUserMediaUrl(value).ok;
+}
+
 export const CommunityReferenceParamsSchema = z.object({
     reference_images: referenceUrls.optional(),
     reference_videos: referenceUrls.optional(),
@@ -93,16 +108,22 @@ export const ImageParamsSchema = z
         model: z.enum(allowedModels),
         safe: sanitizedBoolean.catch(false),
         quality: z.string().catch("medium"),
+        // GPT Image 2.6 output controls.
+        output_format: z.enum(["png", "webp", "gif"]).optional(),
+        frame_count: z.coerce.number().int().min(2).max(16).optional(),
+        frame_duration_ms: z.coerce.number().int().min(20).max(2000).optional(),
+        background: z.enum(["auto", "opaque", "transparent"]).optional(),
         image: z
             .union([z.array(z.string()), z.string(), z.null(), z.undefined()])
             .transform((value?: string[] | string | null) => {
                 if (!value) return [];
                 // Already an array (from POST JSON body)
                 if (Array.isArray(value)) return value;
-                // String: support both pipe (|) and comma (,) separators
-                return value.includes("|")
+                // Keep commas inside URLs, matching the public query schema.
+                const urls = value.includes("|")
                     ? value.split("|")
-                    : value.split(",");
+                    : value.split(/,(?=\s*https?:\/\/)/);
+                return urls.map((url) => url.trim()).filter(Boolean);
             })
             .catch([]),
         reference_images: referenceUrls.optional(),
@@ -126,22 +147,99 @@ export const ImageParamsSchema = z
         resolution: z
             .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
             .optional(),
-        aspectRatio: z
-            .enum([
-                "16:9",
-                "4:3",
-                "1:1",
-                "3:4",
-                "9:16",
-                "21:9",
-                "9:21",
-                "adaptive",
-            ])
-            .optional(),
+        aspectRatio: z.enum(ASPECT_RATIOS).optional(),
         // Unset when omitted, so each model applies its own audio default.
         audio: sanitizedBoolean.optional().catch(undefined),
     })
     .superRefine((data, ctx) => {
+        for (const entry of data.image) {
+            if (!isValidImageInput(entry)) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message:
+                        "Image inputs must use public HTTP(S) URLs without credentials or literal IP hosts (or base64 data URIs).",
+                });
+                break;
+            }
+        }
+        if (data.model === HOTSHOT_XL_MODEL) {
+            if (data.output_format !== undefined) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["output_format"],
+                    message:
+                        "Hotshot-XL always returns a GIF. Omit output_format.",
+                });
+            }
+        }
+        const isFlare =
+            data.model === "openai/gpt-image-2.6-flare" ||
+            data.model === "openai/gpt-image-2.6-flare:fal";
+        const isSunburst =
+            data.model === "openai/gpt-image-2.6-sunburst" ||
+            data.model === "openai/gpt-image-2.6-sunburst:fal";
+        if (data.output_format === "webp" && !isFlare) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["output_format"],
+                message:
+                    "WebP output is supported only by GPT Image 2.6 Flare.",
+            });
+        }
+        if (data.output_format === "gif") {
+            if (!isFlare && !isSunburst) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["output_format"],
+                    message:
+                        "GIF output is supported only by GPT Image 2.6 Flare and Sunburst.",
+                });
+            }
+            if (
+                data.frame_count === undefined ||
+                data.frame_duration_ms === undefined
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["frame_count"],
+                    message:
+                        "GIF output requires frame_count and frame_duration_ms.",
+                });
+            } else if (data.frame_count * data.frame_duration_ms > 10000) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["frame_duration_ms"],
+                    message: "GIF total duration must not exceed 10000 ms.",
+                });
+            }
+            if (data.image.length > 0) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message:
+                        "GIF output is currently supported for image generation only.",
+                });
+            }
+            if (data.transparent || data.background === "transparent") {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["background"],
+                    message:
+                        "GIF output does not support transparent backgrounds.",
+                });
+            }
+        } else if (
+            data.frame_count !== undefined ||
+            data.frame_duration_ms !== undefined
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["output_format"],
+                message:
+                    "frame_count and frame_duration_ms require output_format=gif.",
+            });
+        }
         if (data.resolution) {
             const supported = (IMAGE_SERVICES[data.model] as ModelDefinition)
                 .resolutions;
@@ -155,19 +253,42 @@ export const ImageParamsSchema = z
                 });
             }
         }
-        if (data.model === "inferenceport-ai/lightning-image-turbo") {
-            if (
-                (data.width !== undefined && data.width !== 1024) ||
-                (data.height !== undefined && data.height !== 1024)
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    message:
-                        "inferenceport-ai/lightning-image-turbo only supports 1024x1024 output.",
-                });
-            }
-        }
         const definition = IMAGE_SERVICES[data.model] as ModelDefinition;
+        // A side the caller omits takes that size's value.
+        if (
+            definition.sizes &&
+            !definition.sizes.some((size) => {
+                const [width, height] = size.split("x").map(Number);
+                return (
+                    (data.width ?? width) === width &&
+                    (data.height ?? height) === height
+                );
+            })
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: `${definition.title} only supports ${definition.sizes.join(" or ")} output.`,
+            });
+        }
+        // Models without a list accept every ratio except 2:1.
+        // Kling ignores aspectRatio when the start frame determines the shape.
+        const followsStartFrame =
+            data.image.length > 0 && data.model.startsWith("kwaivgi/kling-");
+        const ratios = followsStartFrame ? undefined : definition.aspectRatios;
+        if (
+            data.aspectRatio !== undefined &&
+            (ratios
+                ? !ratios.includes(data.aspectRatio)
+                : data.aspectRatio === "2:1")
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["aspectRatio"],
+                message: ratios?.length
+                    ? `${data.model} supports aspectRatio ${ratios.join(", ")}.`
+                    : `${data.model} does not support aspectRatio ${data.aspectRatio}.`,
+            });
+        }
         if (definition.category !== "video") {
             for (const side of ["width", "height"] as const) {
                 const value = data[side];
@@ -180,9 +301,22 @@ export const ImageParamsSchema = z
                 }
             }
         }
-        if (
+        const capabilities = definition.videoCapabilities;
+        if (capabilities?.includes("start_frame")) {
+            if (
+                data.image.length > 2 ||
+                (data.image.length > 1 && !capabilities.includes("end_frame"))
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message: capabilities.includes("end_frame")
+                        ? `${data.model} accepts one start frame and one end frame.`
+                        : `${data.model} accepts only a start frame.`,
+                });
+            }
+        } else if (
             definition.maxReferenceImages !== undefined &&
-            data.image &&
             data.image.length > definition.maxReferenceImages
         ) {
             ctx.addIssue({
@@ -192,47 +326,94 @@ export const ImageParamsSchema = z
             });
         }
         const references = [
-            {
-                field: "reference_images" as const,
-                values: data.reference_images ?? [],
-                capability: "reference_images" as const,
-            },
-            {
-                field: "reference_videos" as const,
-                values: data.reference_videos ?? [],
-                capability: "reference_videos" as const,
-            },
-            {
-                field: "reference_audios" as const,
-                values: data.reference_audios ?? [],
-                capability: "reference_audios" as const,
-            },
-        ];
-        for (const { field, values, capability } of references) {
-            if (values.length === 0) continue;
-            if (!definition.videoCapabilities?.includes(capability)) {
+            ["reference_images", definition.maxReferenceImages, "image"],
+            ["reference_videos", definition.maxReferenceVideos, "video"],
+            ["reference_audios", definition.maxReferenceAudios, "audio clip"],
+        ] as const;
+        let referenceCount = 0;
+        for (const [field, limit, label] of references) {
+            const count = data[field]?.length ?? 0;
+            if (!count) continue;
+            referenceCount += count;
+            if (!capabilities?.includes(field)) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
                     path: [field],
                     message: `${data.model} does not support ${field}.`,
                 });
+            } else if (limit !== undefined && count > limit) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: [field],
+                    message: `${data.model} supports at most ${limit} reference ${label}${limit === 1 ? "" : "s"}.`,
+                });
+            }
+            if (
+                data.image.length &&
+                (definition.frameConflicts === "all" ||
+                    (definition.frameConflicts === "images" &&
+                        field === "reference_images"))
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["image"],
+                    message: `${data.model} cannot combine image frames with ${field}.`,
+                });
             }
         }
-        if (data.model === "minimax/minimax-h3") {
-            if (data.duration !== undefined && data.duration !== 5) {
+        if (
+            data.model === "black-forest-labs/flux-3.1-video" &&
+            referenceCount > 8
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["reference_images"],
+                message:
+                    "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
+            });
+        }
+        if (
+            data.model === "heygen/heygen-avatar-6" ||
+            data.model === "heygen/heygen-avatar-6:openrouter" ||
+            data.model === "heygen/heygen-avatar-6-turbo" ||
+            data.model === "heygen/heygen-avatar-6-turbo:openrouter"
+        ) {
+            const photos =
+                data.image.length + (data.reference_images?.length ?? 0);
+            const videos = data.reference_videos?.length ?? 0;
+            if (
+                photos > 1 ||
+                videos > 1 ||
+                photos + videos === 0 ||
+                (data.reference_audios?.length ?? 0) !== 1
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message:
+                        "Avatar 6 requires exactly one speech audio reference and a photo or reference video (at most one of each).",
+                });
+            }
+            if (data.duration !== undefined) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
                     path: ["duration"],
-                    message: "minimax-h3 supports exactly 5 seconds.",
+                    message:
+                        "Avatar 6 duration is determined by the supplied audio.",
                 });
             }
-            if (data.aspectRatio !== undefined && data.aspectRatio !== "16:9") {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["aspectRatio"],
-                    message: "minimax-h3 currently supports 16:9 only.",
-                });
-            }
+        }
+        const durationIssue =
+            data.duration === undefined
+                ? undefined
+                : durationError(data.model, definition, data.duration);
+        if (durationIssue) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["duration"],
+                message: durationIssue,
+            });
+        }
+        if (data.model === "minimax/minimax-h3") {
             if (data.fps !== undefined && data.fps !== 24) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
@@ -245,28 +426,6 @@ export const ImageParamsSchema = z
             data.model === "minimax/minimax-h3-max" ||
             data.model === "minimax/minimax-h3-max-turbo"
         ) {
-            if (
-                data.duration !== undefined &&
-                ![5, 10, 15].includes(data.duration)
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["duration"],
-                    message: `${data.model} supports 5, 10, or 15 seconds.`,
-                });
-            }
-            if (
-                data.aspectRatio !== undefined &&
-                !["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].includes(
-                    data.aspectRatio,
-                )
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["aspectRatio"],
-                    message: `${data.model} supports 21:9, 16:9, 4:3, 1:1, 3:4, or 9:16.`,
-                });
-            }
             if (data.fps !== undefined && data.fps !== 24) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
@@ -275,24 +434,12 @@ export const ImageParamsSchema = z
                 });
             }
         }
-        if (data.model === "google/gemini-omni-1.1-flash") {
-            if (
-                data.aspectRatio !== undefined &&
-                !["16:9", "9:16"].includes(data.aspectRatio)
-            ) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ["aspectRatio"],
-                    message:
-                        "google/gemini-omni-1.1-flash supports 16:9 or 9:16.",
-                });
-            }
+        if (data.model.startsWith("google/gemini-omni-")) {
             if (data.fps !== undefined && data.fps !== 24) {
                 ctx.addIssue({
                     code: z.ZodIssueCode.custom,
                     path: ["fps"],
-                    message:
-                        "google/gemini-omni-1.1-flash outputs video at 24 FPS.",
+                    message: `${data.model} outputs video at 24 FPS.`,
                 });
             }
         }
@@ -326,7 +473,45 @@ export const ImageParamsSchema = z
             ? (data.quality as (typeof validQualities)[number])
             : "medium";
 
-        return { ...data, quality, width, height, dimensionsExplicit };
+        // OpenAI clients ask for transparency with `background`; the
+        // support check and PNG preservation read `transparent`.
+        const transparent =
+            data.transparent || data.background === "transparent";
+
+        return {
+            ...data,
+            quality,
+            width,
+            height,
+            dimensionsExplicit,
+            transparent,
+        };
     });
 
 export type ImageParams = z.infer<typeof ImageParamsSchema>;
+
+export type MediaQuoteParams = Omit<
+    Partial<Omit<ImageParams, "model">>,
+    "resolution"
+> & {
+    resolution?: string;
+};
+
+/** Request facts that select a model's rate sheet. Billing and price quotes share them. */
+export function pricingInputFromParams(params: MediaQuoteParams): PricingInput {
+    const width = params.width ?? 0;
+    const height = params.height ?? 0;
+    return {
+        resolution: params.resolution,
+        quality: params.quality,
+        hasImage: (params.image?.length ?? 0) > 0,
+        hasReferenceVideo: (params.reference_videos?.length ?? 0) > 0,
+        hasReferences: [
+            params.reference_images,
+            params.reference_videos,
+            params.reference_audios,
+        ].some((list) => (list?.length ?? 0) > 0),
+        maxImageDimension: Math.max(width, height),
+        megapixels: (width * height) / 1_000_000,
+    };
+}

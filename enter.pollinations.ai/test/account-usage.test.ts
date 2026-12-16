@@ -1,5 +1,7 @@
 import { SELF } from "cloudflare:test";
-import { expect } from "vitest";
+import { getLogger } from "@logtape/logtape";
+import { expect, vi } from "vitest";
+import { fetchTinybirdRows } from "../src/services/tinybird.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 const authHeaders = (accountToken: string) => ({
@@ -712,4 +714,72 @@ test("GET /api/account/usage?format=csv neutralizes spreadsheet formulas", async
     const lines = csv.trim().split("\n");
     expect(lines[1]).toContain(",'=1+1,");
     expect(lines[1]).toContain(`"'+SUM(1,1)"`);
+});
+
+test("Tinybird failures keep query values, headers and response bodies out of diagnostics", async ({
+    mocks,
+}) => {
+    mocks.tinybird.handlerMap["localhost:7181"] = async () =>
+        new Response("private-body", {
+            status: 500,
+            headers: { "x-request-id": "private-header" },
+        });
+    await mocks.enable("tinybird");
+    const log = getLogger(["enter", "tinybird"]);
+    const debug = vi.spyOn(log, "debug");
+    const errors = vi.spyOn(log, "error");
+    await expect(
+        fetchTinybirdRows(
+            "http://localhost:7181",
+            "/v0/pipes/usage.json",
+            "private-token",
+            {
+                user_id: "private-query",
+            },
+        ),
+    ).rejects.toThrow(/^Tinybird error: 500$/);
+    expect(debug).toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 500, pipe: "/v0/pipes/usage.json" }),
+    );
+    expect(JSON.stringify([debug.mock.calls, errors.mock.calls])).not.toContain(
+        "private-",
+    );
+});
+
+test("analytics timeouts stay 504 across activity routes instead of becoming generic 500s", async ({
+    accountToken,
+    mocks,
+}) => {
+    for (const [host, handler] of Object.entries(mocks.tinybird.handlerMap)) {
+        mocks.tinybird.handlerMap[host] = async (request) =>
+            new URL(request.url).pathname.startsWith("/v0/pipes/")
+                ? Response.json(
+                      { error: "Timeout exceeded: maximum 20000 ms" },
+                      { status: 408 },
+                  )
+                : handler(request);
+    }
+    await mocks.enable("tinybird");
+    for (const path of [
+        "usage/daily",
+        "usage",
+        "earnings",
+        "earnings/transactions",
+    ]) {
+        const response = await SELF.fetch(
+            `http://localhost:3000/api/account/${path}`,
+            {
+                headers: authHeaders(accountToken),
+            },
+        );
+        expect(response.status).toBe(504);
+        expect(await response.json()).toMatchObject({
+            error: {
+                code: "GATEWAY_TIMEOUT",
+                message: "Analytics query timed out. Please try again.",
+            },
+        });
+    }
 });

@@ -1,30 +1,35 @@
 ---
 name: pollinations-api
-description: Call the Pollinations API directly via REST without installing anything. Use when the polli CLI cannot be installed, when browser login steps are blocked, or when only curl or fetch is available. Without an API key, the user can approve a device sign-in in their own browser, or an agent with a USDC wallet can buy a prepaid key over x402.
+description: Call the Pollinations API directly via REST without installing anything. Use when the polli CLI cannot be installed, when browser login steps are blocked, or when only curl or fetch is available. Without an API key, the user can approve a device authorization in their own browser, or an agent with a USDC wallet can buy a prepaid key over x402.
 ---
 
 # pollinations-api — Pollinations REST API
 
 Direct REST access to `https://gen.pollinations.ai` without installing the CLI.
-The image URL works keyless; authenticated calls use `POLLINATIONS_API_KEY`.
-If no key is available, the user can approve a device sign-in in their own browser.
+A keyless image URL only returns an image that is already cached; a fresh
+generation needs `POLLINATIONS_API_KEY`.
+If no key is available, the user can approve a device authorization in their own browser.
 With no user to approve, an agent can buy a prepaid key over x402 (below).
 
 Use the `polli` CLI skill when the CLI is already installed. Use this skill
 when it is not (sandboxes, Codex cloud, Cursor chat, fresh containers)
 or when you only need one quick call.
 
+When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
+
 ## Auth
 
-- Keyless (no header): `GET /image/{prompt}`.
+- Keyless (no header): `GET /image/{prompt}` returns an image only when that
+  exact URL (prompt and parameters) is cached; any uncached URL answers
+  `401 UNAUTHORIZED`.
 - Authenticated: header `Authorization: Bearer $POLLINATIONS_API_KEY`
-  (an existing key, or a user-approved device sign-in below).
+  (an existing key, or a user-approved device authorization below).
 - Same key permissions, billing and caching as the CLI path.
 
 ## Get a key without copying one into the agent
 
 If `POLLINATIONS_API_KEY` is already set, skip this. Otherwise **ask the user to
-approve sign-in**, then use the [OAuth 2.0 Device Authorization Grant (RFC 8628)](https://www.rfc-editor.org/rfc/rfc8628).
+approve device authorization**, then use the [OAuth 2.0 Device Authorization Grant (RFC 8628)](https://www.rfc-editor.org/rfc/rfc8628).
 The user opens the printed URL on their own device; the agent polls at the
 server-provided interval. No credential goes into a chat, command argument,
 URL, public repository, or log. This uses Python's standard library only:
@@ -83,7 +88,15 @@ Do not run this under shell tracing (`set -x`). Keep that file out of projects;
 its permissions are `0600`. The user can revoke the issued key on the
 [Pollinations keys page](https://enter.pollinations.ai/keys). For all grant
 options and the browser consent details, see
-[Bring Your Own Pollen](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
+[Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
+
+### Recover from a rejected saved key
+
+If a request with the saved key returns `401`, get a fresh key:
+
+1. Move `~/.config/pollinations/agent-key` aside (for example to `agent-key.old`).
+2. Unset `POLLINATIONS_API_KEY` in the current shell.
+3. Rerun the device-authorization block above.
 
 ## No one to approve: buy a prepaid key with x402
 
@@ -94,18 +107,21 @@ only with the user's permission.
    (any amount from $0.01 to $10,000). It returns `402` with payment terms in
    the `PAYMENT-REQUIRED` header.
 2. An x402 client signs those terms and retries with `PAYMENT-SIGNATURE`. The
-   response holds the new secret `key` and its `pollen` budget.
+   response holds the new secret `key` and its budget in `pollen`, in US dollars.
 
-Each payment creates a new key; store it like the device sign-in key above.
+Each payment creates a new key; store it like the device authorization key above.
 
-## First call (keyless image, no code)
+## First call (image, no code)
 
 ```plaintext
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=flux
 ```
 
-Open the URL or `curl -o out.png "<url>"`. If it returns an image,
-discovery works.
+Open the URL or `curl -o out.png "<url>"`. Without a key it returns an image
+only when that exact URL is cached; any uncached URL answers
+`401 UNAUTHORIZED`: get a key with the device flow above, then repeat the call
+with
+`-H "Authorization: Bearer $POLLINATIONS_API_KEY"`.
 
 ## Text (OpenAI-compatible)
 
@@ -123,12 +139,54 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-## Audio (one-shot TTS)
+## Audio
+
+### Speech (one-shot TTS)
 
 ```bash
 curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o speech.mp3
 ```
+
+### Music and sound effects
+
+The same `GET /audio/{prompt}` route generates music and sound effects when
+`model` names a music or sound-effect model. Without `model` you get speech.
+List the models first; the list needs no key and gives each model's allowed
+`duration` range:
+
+```bash
+curl "https://gen.pollinations.ai/audio/models"
+```
+
+```bash
+# 30-second music clip
+curl "https://gen.pollinations.ai/audio/calm%20piano%20over%20rain?model=google/lyria-3-clip-preview" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o music.mp3
+
+# 5-second sound effect
+curl "https://gen.pollinations.ai/audio/glass%20breaking?model=elevenlabs/eleven-text-to-sound-v2&duration=5" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o effect.mp3
+```
+
+- `duration` (seconds): when `/audio/models` lists a range for the model, stay
+  inside it. Some models, including the SFX example above, publish no range;
+  there, treat `duration=5` as a starting value, not a documented limit.
+- `instrumental=true` removes vocals (`elevenlabs/music-v2` and `elevenlabs/music-v2.5` only).
+- These models need a paid balance. A `402` means either the key's own budget
+  is used up or the account's paid balance is too low. Check the key's budget
+  first; top up at [enter.pollinations.ai](https://enter.pollinations.ai/top-up)
+  only if the balance is the cause.
+- Music and sound-effect output is MP3.
+
+## Video
+
+```bash
+curl "https://gen.pollinations.ai/video/sunset%20timelapse?model=google/veo-3.1-fast&duration=4" \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o sunset.mp4
+```
+
+Returns MP4. Use `duration` for length, `aspectRatio` for orientation, and `audio` where the model supports it. Cheapest model is `alibaba/wan-2.2-fast` (~$0.01/sec, fixed 5-second output). For image-to-video, pass a public image URL as `image[0]` (start frame); `image[1]` is the end frame on models that support it. Current video models: `https://gen.pollinations.ai/video/models`.
 
 ## Model IDs
 

@@ -1,13 +1,10 @@
-import {
-    PolliProvider,
-    useAuthActions,
-    useAuthState,
-} from "@pollinations/sdk/react";
-import { ContentHeader, InlineLink } from "@pollinations/ui";
-import { AppUserMenu } from "@pollinations/ui/app-user-menu/sdk";
+import { PolliProvider, useAuthState } from "@pollinations/sdk/react";
+import { Alert, ContentHeader, GitHubIcon, GoogleIcon } from "@pollinations/ui";
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { ENTER_URL, POLLI_APP_KEY } from "../config";
 import { routeHead } from "../routeMeta";
+import { type ConnectDrafts, takeConnectDraft } from "../ui/play/connect-draft";
 import { Playground } from "../ui/play/Playground";
 import { BottomScene } from "../ui/site/BottomScene";
 import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
@@ -40,7 +37,7 @@ function PlayPage() {
         >
             <PlayHero />
             <div className={postHeroSpacingClassName}>
-                <Playground />
+                <HydratedPlayground />
             </div>
             <BottomScene page="play" />
         </PolliProvider>
@@ -48,47 +45,89 @@ function PlayPage() {
 }
 
 /**
- * Before connecting, the sentence itself connects (the playground's Generate
- * button does too); once connected, the account menu shows below it.
+ * The playground reads its inputs from the URL once, on mount. Returning from
+ * Connect, the provider first puts back the URL saved before sign-in, so the
+ * playground mounts only after that.
  */
-function PlayHero() {
-    const { isLoggedIn, isHydrated } = useAuthState();
-    const { login } = useAuthActions();
-    const connect =
-        isHydrated && !isLoggedIn ? (
-            // Connecting leaves for enter, so it carries the external arrow.
-            // Wrapped: login() takes an optional request, not the click event.
-            <InlineLink
-                as="button"
-                type="button"
-                external
-                onClick={() => login()}
-            >
-                Connect your account
-            </InlineLink>
-        ) : (
-            "Connect your account"
+function HydratedPlayground() {
+    const { isHydrated } = useAuthState();
+    const restore = useRef<Promise<ConnectDrafts | undefined> | null>(null);
+    const [drafts, setDrafts] = useState<ConnectDrafts>();
+    const [restoreError, setRestoreError] = useState(false);
+    useEffect(() => {
+        if (!isHydrated) return;
+        let active = true;
+        restore.current ??= takeConnectDraft();
+        restore.current.then(
+            (saved) => {
+                if (active) setDrafts(saved ?? {});
+            },
+            () => {
+                if (active) {
+                    setRestoreError(true);
+                    setDrafts({});
+                }
+            },
         );
+        return () => {
+            active = false;
+        };
+    }, [isHydrated]);
+    return (
+        drafts && (
+            <>
+                {restoreError && (
+                    <Alert intent="warning">
+                        Couldn’t restore the files saved before sign-in.
+                    </Alert>
+                )}
+                <Playground drafts={drafts} />
+            </>
+        )
+    );
+}
 
+function PlayHero() {
+    const { isHydrated, isLoggedIn } = useAuthState();
     return (
         // The monitor robot, showing off something it just made.
         <HeroScene page="play" compactBottom>
             <ContentHeader
-                eyebrow="Models in the browser"
+                eyebrow="API playground"
                 title="Try it out."
                 subtitle={
                     <>
-                        Create images, video and audio. {connect} to use your
-                        own pollen.
+                        Try the Pollinations API{" "}
+                        <strong>without writing code</strong>. Every run shows
+                        the request behind it.
+                        {isHydrated && !isLoggedIn && (
+                            <span className="mt-2 block">
+                                <strong>
+                                    Connect your Pollinations account
+                                </strong>{" "}
+                                to start, or create one with{" "}
+                                <span className="inline-flex items-center gap-1 align-[-0.125em]">
+                                    <GitHubIcon
+                                        aria-hidden="true"
+                                        className="size-[1em]"
+                                    />
+                                    GitHub
+                                </span>{" "}
+                                or{" "}
+                                <span className="inline-flex items-center gap-1 align-[-0.125em]">
+                                    <GoogleIcon
+                                        aria-hidden="true"
+                                        className="size-[1em]"
+                                    />
+                                    Google
+                                </span>
+                                .
+                            </span>
+                        )}
                     </>
                 }
                 variant="page"
             />
-            {isLoggedIn && (
-                <div className="self-start">
-                    <AppUserMenu labels={{ logout: "Disconnect app" }} />
-                </div>
-            )}
         </HeroScene>
     );
 }

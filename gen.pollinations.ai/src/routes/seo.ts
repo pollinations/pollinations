@@ -2,10 +2,11 @@ import { getPublicOrigin } from "@shared/public-origin.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 
-export const SEO_TITLE = "Docs | pollinations.ai";
+export const SEO_TITLE =
+    "AI API Docs for Images, Text, Video and Audio | pollinations.ai";
 export const SEO_SHORT_TITLE = "Docs";
 export const SEO_DESCRIPTION =
-    "API docs for pollinations.ai. Generate images, text, audio, and video with easy APIs, model lists, authentication, and OpenAI-compatible endpoints.";
+    "Pollinations.ai API docs: OpenAI-compatible image, text, video, audio and embedding models, plus agents, MCP servers, sandboxes and site hosting.";
 export const SEO_THEME_COLOR = "#fef8eb";
 export const SEO_BACKGROUND_COLOR = "#110518";
 export const SEO_PATH = "/docs";
@@ -55,23 +56,23 @@ function escapeAttribute(value: string): string {
     });
 }
 
-function getSeoUrls(c: Context<Env>): {
-    canonicalUrl: string;
-    imageUrl: string;
-} {
-    const publicOrigin = getPublicOrigin(c);
-    return {
-        canonicalUrl: `${publicOrigin}${SEO_PATH}`,
-        imageUrl: `${publicOrigin}/og-image.png`,
-    };
-}
+type DocsPageMeta = { path: string; title: string; description: string };
 
-export function docsSocialHeadTags(c: Context<Env>): string {
-    const { canonicalUrl, imageUrl } = getSeoUrls(c);
-    const title = escapeAttribute(SEO_TITLE);
-    const description = escapeAttribute(SEO_DESCRIPTION);
-    const canonical = escapeAttribute(canonicalUrl);
-    const image = escapeAttribute(imageUrl);
+const DOCS_HOME_META: DocsPageMeta = {
+    path: SEO_PATH,
+    title: SEO_TITLE,
+    description: SEO_DESCRIPTION,
+};
+
+export function docsSocialHeadTags(
+    c: Context<Env>,
+    page: DocsPageMeta = DOCS_HOME_META,
+): string {
+    const publicOrigin = getPublicOrigin(c);
+    const title = escapeAttribute(page.title);
+    const description = escapeAttribute(page.description);
+    const canonical = escapeAttribute(`${publicOrigin}${page.path}`);
+    const image = escapeAttribute(`${publicOrigin}/og-image.png`);
 
     return `
     <meta name="theme-color" content="${SEO_THEME_COLOR}" />
@@ -116,11 +117,17 @@ export function docsSocialHeadTags(c: Context<Env>): string {
     <meta name="apple-mobile-web-app-title" content="${SEO_SHORT_TITLE}" />`;
 }
 
-export function injectDocsSocialHead(html: string, c: Context<Env>): string {
+export function injectDocsSocialHead(
+    html: string,
+    c: Context<Env>,
+    page?: DocsPageMeta,
+): string {
     const headClose = html.indexOf("</head>");
     if (headClose === -1) return html;
     return (
-        html.slice(0, headClose) + docsSocialHeadTags(c) + html.slice(headClose)
+        html.slice(0, headClose) +
+        docsSocialHeadTags(c, page) +
+        html.slice(headClose)
     );
 }
 

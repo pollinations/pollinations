@@ -1,9 +1,20 @@
+import {
+    isLoopbackHostname,
+    parseAuthorizeRedirectUrl,
+} from "./redirect-uri.ts";
+
 /**
  * Parse a scope/permissions URL parameter. Accepts both OAuth-canonical
  * space-separated format (`scope=usage%20keys`) and our legacy
  * comma-separated format (`permissions=usage,keys`).
  */
 export function parseScopeList(val: unknown): string[] | null {
+    // The router JSON-encodes arrays in search params, so a scope list passed
+    // to navigate() (as /device does) comes back as an array.
+    if (Array.isArray(val))
+        return parseScopeList(
+            val.filter((item) => typeof item === "string").join(" "),
+        );
     if (typeof val !== "string" || !val) return null;
     const items = val
         .split(/[\s,]+/)
@@ -29,6 +40,8 @@ export function isClientMetadataUrl(clientId: string | undefined): boolean {
 
 export const DEFAULT_CONSENT_BUDGET = 5;
 export const DEFAULT_CONSENT_EXPIRY_DAYS = 7;
+/** The most budget a link can pre-fill; the user can raise it by hand. */
+export const MAX_LINK_CONSENT_BUDGET = 10;
 
 const SECONDS_PER_DAY = 24 * 60 * 60;
 
@@ -74,6 +87,8 @@ export const CONSENT_PERMISSIONS = [
     "machines",
 ] as const;
 
+export type ConsentPermission = (typeof CONSENT_PERMISSIONS)[number];
+
 export const OAUTH_SCOPES = ["generate", ...CONSENT_PERMISSIONS] as const;
 
 /** Generation is inherent to API keys; account scopes remain opt-in. */
@@ -90,20 +105,72 @@ export function getGrantedOAuthScope(
 
 export function sanitizeAuthorizeAccountPermissions(
     permissions: string[] | null | undefined,
-): string[] | null {
+): ConsentPermission[] | null {
     if (!permissions?.length) return null;
 
     const filtered = Array.from(
         new Set(
-            permissions.filter((permission) =>
-                CONSENT_PERMISSIONS.includes(
-                    permission as (typeof CONSENT_PERMISSIONS)[number],
-                ),
+            permissions.filter((permission): permission is ConsentPermission =>
+                CONSENT_PERMISSIONS.includes(permission as ConsentPermission),
             ),
         ),
     );
 
     return filtered.length ? filtered : null;
+}
+
+/**
+ * Most people click "Allow" without reading, so a link can request `keys` and
+ * `machines` but never tick them: the user has to grant those on purpose.
+ */
+const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = ["keys", "machines"];
+
+/** The requested account permissions the consent screen starts with ticked. */
+export function getPreselectedConsentPermissions(
+    permissions: string[] | null | undefined,
+): ConsentPermission[] | null {
+    const preselected = sanitizeAuthorizeAccountPermissions(
+        permissions,
+    )?.filter(
+        (permission) => !DELIBERATE_CONSENT_PERMISSIONS.includes(permission),
+    );
+    return preselected?.length ? preselected : null;
+}
+
+/** A redirect to this computer, e.g. a local MCP client such as Claude Code. */
+function isLoopbackRedirect(url: URL | null): boolean {
+    return url?.protocol === "http:" && isLoopbackHostname(url.hostname);
+}
+
+/**
+ * The requested permissions the consent screen offers. `keys` (account admin)
+ * is only offered in the device flow (polli) and on redirects to this computer
+ * (local MCP clients such as Claude Code): a phished link that redirects to a
+ * website must never get it.
+ */
+export function getConsentPermissionChoices(
+    requested: ReadonlySet<string>,
+    isDeviceFlow: boolean,
+    redirectUrl: URL | null,
+): ConsentPermission[] {
+    const offersKeys = isDeviceFlow || isLoopbackRedirect(redirectUrl);
+    return CONSENT_PERMISSIONS.filter(
+        (permission) =>
+            requested.has(permission) && (offersKeys || permission !== "keys"),
+    );
+}
+
+/**
+ * Whether a grant link may add `keys` to an existing key. Same rule as the
+ * consent screen: never to a key an app got by redirecting to a website. Keys
+ * from polli's device login, the dashboard or the API have no redirect origin.
+ */
+export function canGrantKeysByLink(redirectOrigin: unknown): boolean {
+    if (redirectOrigin === undefined) return true;
+    return (
+        typeof redirectOrigin === "string" &&
+        isLoopbackRedirect(parseAuthorizeRedirectUrl(redirectOrigin))
+    );
 }
 
 export function getAuthorizeInitialPermissions({
@@ -114,8 +181,11 @@ export function getAuthorizeInitialPermissions({
 }: AuthorizeDefaultsInput) {
     return {
         allowedModels: models,
-        pollenBudget: budget ?? DEFAULT_CONSENT_BUDGET,
+        pollenBudget: Math.max(
+            0,
+            Math.min(budget ?? DEFAULT_CONSENT_BUDGET, MAX_LINK_CONSENT_BUDGET),
+        ),
         expiryDays: expiry ?? DEFAULT_CONSENT_EXPIRY_DAYS,
-        accountPermissions: sanitizeAuthorizeAccountPermissions(permissions),
+        accountPermissions: getPreselectedConsentPermissions(permissions),
     };
 }

@@ -9,7 +9,10 @@ function pypiLicense({ license_expression, license, classifiers }) {
         ?.filter((c) => c.startsWith("License :: "))
         .map((c) => c.split(" :: ").at(-1))
         .join(", ");
-    const short = license?.length <= 100 && license;
+    // setuptools wrote UNKNOWN when the package declared no license.
+    const declared =
+        license?.trim().toUpperCase() === "UNKNOWN" ? undefined : license;
+    const short = declared?.length <= 100 && declared;
     return license_expression || short || named || license;
 }
 

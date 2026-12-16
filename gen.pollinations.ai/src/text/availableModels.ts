@@ -711,12 +711,6 @@ const models: ModelDefinition[] = [
         transform: stripReasoning,
     },
     {
-        name: "qwen/qwen3-vl-235b-a22b-thinking",
-        config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
-        // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
         name: "stepfun/step-3.5-flash",
         config: portkeyConfig["stepfun/step-3.5-flash"],
         transform: mandatoryReasoning,
@@ -1293,6 +1287,16 @@ const models: ModelDefinition[] = [
     {
         name: "cloudflare/clef-2",
         config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "nace-ai/drex-max-v2",
+        config: portkeyConfig["nace-ai/drex-max-v2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "nace-ai/drex-max-v2:openrouter:deepinfra",
+        config: portkeyConfig["nace-ai/drex-max-v2:openrouter:deepinfra"],
         useSystemOneApi: true,
     },
     {

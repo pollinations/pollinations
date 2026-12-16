@@ -31,6 +31,7 @@
   },
   "dependencies": {
     "@better-auth/core": "1.7.29",
+    "@cloudflare/containers": "0.3.7",
     "drizzle-orm": "0.45.2",
     "wrangler": "^4.151.0",
     "zod": "4.6.7"
@@ -41,8 +42,8 @@
     },
     "undici@7": "7.30.2",
     "ws@8": "8.23.2",
-        "@cloudflare/vitest-plugin": {
-            "zod": "4.6.7"
-        }
+    "@cloudflare/vitest-plugin": {
+      "zod": "4.6.7"
+    }
   }
 }

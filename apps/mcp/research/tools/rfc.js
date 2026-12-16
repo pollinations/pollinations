@@ -36,7 +36,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
                 lines[i - 1]?.trim()
                     ? line
                     : line.replace(
-                          /^ +(?=(?:\d+|[A-Z])(?:\.\d+)+\.?\s+["A-Z])/,
+                          /^ +(?=(?:\d+|[A-Z])(?:(?:\.\d+)+\.?|\.)\s+["A-Z])/,
                           "",
                       ),
             );

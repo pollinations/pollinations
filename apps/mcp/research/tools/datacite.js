@@ -31,7 +31,10 @@ function truncateCodePoints(text, limit) {
 }
 
 function normalizeDoi(input) {
-    const doi = input.trim().replace(DOI_PREFIX, "");
+    const trimmed = input.trim();
+    const doi = DOI_PREFIX.test(trimmed)
+        ? trimmed.replace(DOI_PREFIX, "").split(/[?#]/, 1)[0]
+        : trimmed;
     if (!DOI_PATTERN.test(doi) || doi.includes("..")) {
         throw new Error(
             "Invalid DOI. Use a DataCite DOI such as 10.5281/zenodo.1234567 or https://doi.org/10.5281/zenodo.1234567.",

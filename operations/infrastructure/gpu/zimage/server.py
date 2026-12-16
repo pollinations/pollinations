@@ -55,7 +55,7 @@ async def send_heartbeat():
             url = f"https://{public_ip}"
             service_type = os.getenv("SERVICE_TYPE", "zimage")
             register_url = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
-            token = os.getenv("PLN_GPU_TOKEN", "")
+            token = os.getenv("PLN_GPU_TOKEN", "").split(",")[0]
             headers = {"Authorization": f"Bearer {token}"} if token else {}
             async with aiohttp.ClientSession() as session:
                 async with session.post(
@@ -124,6 +124,7 @@ def calc_time(start, end, msg):
 # Global model instances (initialized in lifespan)
 pipe = None
 heartbeat_task = None
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 SAFETY_EXTRACTOR = None
 SAFETY_MODEL = None
@@ -134,7 +135,7 @@ async def lifespan(app: FastAPI):
     """Handle startup and shutdown of the application."""
     global pipe, heartbeat_task, SAFETY_EXTRACTOR, SAFETY_MODEL
     
-    logger.info("Starting up...")
+    logger.info(f"Starting up (compile_transformer={COMPILE_TRANSFORMER})...")
     if not BACKEND_TOKEN:
         logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
         raise RuntimeError("PLN_GPU_TOKEN must be configured")
@@ -150,6 +151,21 @@ async def lifespan(app: FastAPI):
         ).to("cuda")
         # CONFIG_D_SIGMAS already includes shift=3.0; keep scheduler shift=1.0 to avoid double-shifting.
         pipe.scheduler = AB2FlowMatchScheduler(shift=1.0)
+        if COMPILE_TRANSFORMER:
+            # Compile each repeated transformer block (regional compilation), then
+            # run one small generation so the compile finishes before /health is up.
+            pipe.transformer.compile_repeated_blocks(mode="default", dynamic=True)
+            warmup_start = time.time()
+            with torch.inference_mode():
+                pipe(
+                    prompt="warmup",
+                    width=256,
+                    height=256,
+                    num_inference_steps=DEFAULT_STEPS,
+                    sigmas=list(CONFIG_D_SIGMAS),
+                    guidance_scale=0.0,
+                )
+            calc_time(warmup_start, time.time(), "Compile warmup")
         
         # Initialize NSFW safety checker
         if not is_safety_checker_enabled():
@@ -203,6 +219,10 @@ def _truthy_env(value: str | None) -> bool:
     return value.strip() in {"1", "true", "TRUE", "yes", "YES"}
 
 
+# Off until a canary shows the compiled output matches eager and VRAM stays in budget.
+COMPILE_TRANSFORMER = _truthy_env(os.getenv("COMPILE_TRANSFORMER"))
+
+
 def is_safety_checker_enabled() -> bool:
     # Disabled by default. Can be explicitly enabled via ENABLE_SAFETY_CHECKER.
     enable_value = os.getenv("ENABLE_SAFETY_CHECKER")
@@ -219,7 +239,7 @@ def verify_backend_token(
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -324,7 +344,7 @@ def generate(
 async def health():
     if pipe is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
-    return {"status": "healthy", "model": MODEL_ID}
+    return {"status": "healthy", "model": MODEL_ID, "compile_transformer": COMPILE_TRANSFORMER}
 
 
 if __name__ == "__main__":

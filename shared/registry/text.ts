@@ -562,7 +562,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-04").getTime(),
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             promptTextTokens: perMillion(10.0),
             promptCachedTokens: perMillion(1.0),
@@ -731,7 +731,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "OpenAI",
         category: "text",
         addedDate: new Date("2026-11-17").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(8),
@@ -1560,7 +1560,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-12-14").getTime(),
-        paidOnly: false,
+        paidOnly: true,
         priceMultiplier: 1,
         perUserRpm: 60,
         // Fireworks standard serverless rates (2026-12-15).
@@ -1623,10 +1623,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter DeepInfra FP8; rates verified 2026-10-22.
-            promptTextTokens: perMillion(0.07) * 1.055,
-            promptImageTokens: perMillion(0.07) * 1.055,
-            completionTextTokens: perMillion(0.34) * 1.055,
+            // OpenRouter Chutes FP4, including the 5.5% credit fee.
+            promptTextTokens: perMillion(0.032) * 1.055,
+            promptCachedTokens: perMillion(0.00864) * 1.055,
+            promptImageTokens: perMillion(0.032) * 1.055,
+            completionTextTokens: perMillion(0.117) * 1.055,
         },
         title: "Gemma 4 26B A4B",
         description:
@@ -2145,6 +2146,32 @@ const TEXT_BASE_SERVICES = {
         contextLength: 65536,
         isSpecialized: true,
     },
+    "nace-ai/drex-max-v2": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Nace.AI",
+        category: "decision",
+        addedDate: new Date("2026-12-11").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(0.04),
+            promptCachedTokens: perMillion(0.04),
+            promptImageTokens: perMillion(0.04),
+            completionTextTokens: 0,
+        },
+        title: "Drex Max v2",
+        description:
+            "Answer up to 16 yes/no, multiple-choice, or ordinal questions about text or images in one pass.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 262144,
+        isSpecialized: true,
+    },
     "liquid/d1.3-ultra": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2449,7 +2476,7 @@ const TEXT_BASE_SERVICES = {
         category: "decision",
         addedDate: new Date("2026-10-07").getTime(),
         priceMultiplier: 0.75,
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             // Foundry Decisions: $0.10/M input through 272K tokens.
             // Output is free; cache reads and writes are subsets of input.
@@ -3495,12 +3522,12 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-04").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter launch rates through December 15 (UTC), including the
-        // 5.5% credit fee. Settlement uses the actual provider receipt.
+        // OpenRouter's 70%-off rates as of December 16, including the 5.5%
+        // credit fee. Settlement uses the actual provider receipt.
         cost: {
-            promptTextTokens: perMillion(0.01) * 1.055,
-            promptCachedTokens: perMillion(0.001) * 1.055,
-            completionTextTokens: perMillion(0.04) * 1.055,
+            promptTextTokens: perMillion(0.03) * 1.055,
+            promptCachedTokens: perMillion(0.003) * 1.055,
+            completionTextTokens: perMillion(0.12) * 1.055,
         },
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Solar Mini 4.5",
@@ -5024,42 +5051,6 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: false,
-        contextLength: 131072,
-        isSpecialized: false,
-    },
-    "qwen/qwen3-vl-235b-a22b-thinking": {
-        supportedParameters: CHAT_PARAMETERS.alibabaQwenVl,
-        aliases: [
-            "qwen3-vl-pro",
-            "qwen3-vl-235b",
-            "qwen3-vl-235b-a22b-thinking",
-            "qwen-vl-pro",
-            "qwen-vision-pro",
-        ],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "alibaba",
-        publisher: "Qwen",
-        addedDate: new Date("2026-05-15").getTime(),
-        // Alibaba Model Studio notice on postponed legacy retirements.
-        // Provider retires this route on 2026-10-10T00:00:00+08:00.
-        paidOnly: true,
-        priceMultiplier: 1,
-        category: "text",
-        cost: {
-            // Alibaba Model Studio Singapore PAYG, verified 2026-08-28.
-            promptTextTokens: perMillion(0.4),
-            promptImageTokens: perMillion(0.4),
-            completionTextTokens: perMillion(4),
-            completionReasoningTokens: perMillion(4),
-        },
-        title: "Qwen3 VL 235B A22B Thinking",
-        description:
-            "Interpret a chart, a scanned document, or a scene with many visual details.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
         contextLength: 131072,
         isSpecialized: false,
     },

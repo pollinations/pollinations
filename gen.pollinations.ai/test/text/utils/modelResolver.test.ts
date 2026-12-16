@@ -1622,7 +1622,7 @@ describe("resolveModelConfig", () => {
             "mistralai/mistral-small-3.2-24b-instruct",
             "deepinfra/fp8",
         ],
-        ["gemma", "google/gemma-4-26b-a4b-it", "deepinfra/fp8"],
+        ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
         ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
@@ -1674,20 +1674,6 @@ describe("resolveModelConfig", () => {
             ignore: ["deepinfra/fp8/priority", "cloudflare"],
             allow_fallbacks: false,
         });
-    });
-
-    it("routes Qwen Vision Pro directly to Alibaba without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "qwen-vision-pro",
-        });
-
-        expect(result.options.model).toBe("qwen3-vl-235b-a22b-thinking");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
-        });
-        expect(result.options.provider).toBeUndefined();
     });
 
     it("pins Mistral Small 4's backup to its quoted standard ZDR endpoint", () => {

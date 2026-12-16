@@ -53,6 +53,64 @@ describe("Cloudflare Clef 2 decision route", () => {
     });
 });
 
+describe("Drex Max v2 decision routes", () => {
+    it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
+        const model = TEXT_SERVICES["nace-ai/drex-max-v2"];
+        const fallback =
+            TEXT_SERVICES["nace-ai/drex-max-v2:openrouter:deepinfra"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "vercel",
+            paidOnly: true,
+            contextLength: 262144,
+            inputModalities: ["text", "image"],
+            fallbacks: ["nace-ai/drex-max-v2:openrouter:deepinfra"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            paidOnly: true,
+            aliases: [],
+        });
+        const primaryRoute = findModelByName("nace-ai/drex-max-v2");
+        const fallbackRoute = findModelByName(
+            "nace-ai/drex-max-v2:openrouter:deepinfra",
+        );
+        expect(primaryRoute?.useSystemOneApi).toBe(true);
+        expect(fallbackRoute?.useSystemOneApi).toBe(true);
+        expect(primaryRoute?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["nace-ai"] } },
+            },
+        });
+        expect(fallbackRoute?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["deepinfra"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+        const billed = calculateUsageBilling({
+            model: "nace-ai/drex-max-v2",
+            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            servedBy: fallback,
+            quotedBy: model,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0000633, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.00004, 12);
+    });
+});
+
 describe("Liquid d1.3 Ultra decision routes", () => {
     it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
         const model = TEXT_SERVICES["liquid/d1.3-ultra"];
@@ -873,8 +931,8 @@ describe("static provider fallbacks", () => {
             }),
         ).toBe("long_context");
         expect(fallback.priceMultiplier).toBe(1);
-        expect(primary.paidOnly).toBe(true);
-        expect(fallback.paidOnly).toBe(true);
+        expect(primary.paidOnly).toBe(false);
+        expect(fallback.paidOnly).toBe(false);
         const billing = calculateUsageBilling({
             model: "openai/gpt-6-astra",
             usage: { promptTextTokens: 11, completionTextTokens: 5 },
@@ -895,7 +953,7 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
-        ["openai/gpt-6.2-astra", true],
+        ["openai/gpt-6.2-astra", false],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
         "keeps the same credit eligibility when %s falls back to AWS",
@@ -1257,7 +1315,7 @@ describe("static provider fallbacks", () => {
             TEXT_SERVICES["openai/gpt-6-luna-decisions:openrouter"];
         expect(primary).toMatchObject({
             provider: "azure",
-            paidOnly: true,
+            paidOnly: false,
             aliases: [],
             fallbacks: [
                 "openai/gpt-6-luna-decisions:openai",
@@ -1266,7 +1324,7 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: true,
+            paidOnly: false,
             hidden: true,
             fallbackOnly: true,
             aliases: [],

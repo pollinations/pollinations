@@ -34,6 +34,21 @@ import {
 import { linkFallbackEntries } from "./fallback.ts";
 import { mediaPromptRoute } from "./media/prompt-route.ts";
 
+const RETIRED_QWEN_THINKING_IDS = new Set([
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "qwen3-vl-pro",
+    "qwen3-vl-235b",
+    "qwen3-vl-235b-a22b-thinking",
+    "qwen-vl-pro",
+    "qwen-vision-pro",
+]);
+
+export function getRetiredModelMessage(model: string): string | undefined {
+    if (RETIRED_QWEN_THINKING_IDS.has(model)) {
+        return `Model "${model}" has been retired. Use "qwen/qwen3.7-plus" instead.`;
+    }
+}
+
 const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
 // seconds after the shared snapshot recovers, instead of being missing for a full TTL.

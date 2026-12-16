@@ -89,6 +89,18 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
         },
     },
+    "nace-ai/drex-max-v2": {
+        "nace-ai/drex-max-v2:openrouter:deepinfra": {
+            provider: "openrouter",
+            // OpenRouter's $0.06/M input rate plus the 5.5% credit-purchase fee.
+            cost: {
+                promptTextTokens: perMillion(0.06) * 1.055,
+                promptCachedTokens: perMillion(0.06) * 1.055,
+                promptImageTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: 0,
+            },
+        },
+    },
     "liquid/d1.3-ultra": {
         "liquid/d1.3-ultra:openrouter": {
             provider: "openrouter",

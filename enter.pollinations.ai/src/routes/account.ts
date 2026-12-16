@@ -2841,7 +2841,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get API Key Usage",
             description:
-                "Returns usage history for the API key used in the request. No scope required — a key can always read its own usage. An agent run token (`ag_`) gets only the calls made during its own run. Use `before` with `before_event_id` for stable cursor-based pagination. For account-wide usage across all keys, use `/account/usage` with `account:usage`.",
+                "Returns usage history for the API key used in the request. No scope required — a key can always read its own usage. An agent run token (`ag_`) gets only the calls made with that token, not those of agents it calls. Use `before` with `before_event_id` for stable cursor-based pagination. For account-wide usage across all keys, use `/account/usage` with `account:usage`.",
             responses: {
                 200: {
                     description: "Usage records for this key",

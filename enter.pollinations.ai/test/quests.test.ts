@@ -2734,6 +2734,8 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         pr(9505, { closingIssues: [9401, 9402] }),
         pr(9506, { labels: ["reward-50"], closingIssues: [9403] }),
         // A quest without a reward label pays 5, still under the quest's id.
+        // Its later post-cutoff PR, listed first, doesn't lower that.
+        pr(9514, { closingIssues: [9404], mergedAt: "2026-12-16T12:00:00Z" }),
         pr(9508, { closingIssues: [9404] }),
         pr(9504, { base: "production" }),
         // The merge date sets the default: claimable before the cutoff keeps 5.

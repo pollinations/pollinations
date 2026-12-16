@@ -1022,15 +1022,21 @@ export async function evaluateUser(
         )
         .map((issue) => {
             const quest = toIssueQuestDefinition(issue);
-            const won = issue.historicalPrs.find((pr) =>
-                pr.githubIds.includes(githubId),
-            );
+            // The user's first eligible merge made it claimable.
+            const wonAt = issue.historicalPrs
+                .filter(
+                    (pr) =>
+                        pr.githubIds.includes(githubId) &&
+                        !historicalPrNumbers.has(pr.number),
+                )
+                .map((pr) => pr.mergedAt)
+                .sort()[0];
             return {
                 quest: {
                     ...quest,
                     rewardAmount:
                         issue.rewardAmount ||
-                        (won ? prReward(won.mergedAt) : quest.rewardAmount),
+                        (wonAt ? prReward(wonAt) : quest.rewardAmount),
                 },
                 userId: user.id,
             };
@@ -1044,7 +1050,10 @@ export async function evaluateUser(
             labelAmount: labelReward(pr.labels.nodes),
         })),
         ...historicalCandidates,
-    ];
+        // Oldest merge first: PRs closing one quest share its reward id, and
+        // the first proposal recorded keeps its amount, so the merge that made
+        // it claimable sets it.
+    ].sort((a, b) => a.pr.mergedAt.localeCompare(b.pr.mergedAt));
     const legacyIds = new Set<string>();
     for (const { closes } of candidates) {
         if (!closes.some((number) => quests.get(number)?.rewardPerPr)) continue;

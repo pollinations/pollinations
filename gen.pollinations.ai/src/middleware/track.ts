@@ -331,7 +331,14 @@ export const track = (eventType: EventType) =>
             attempts,
         });
 
-        await next();
+        // A caller that disconnects cancels whatever the request still
+        // awaits. The handler holds wallet funds while it waits for the
+        // provider, so it keeps running until the hold is settled or
+        // released below; otherwise the hold blocks the account until it
+        // expires.
+        const handled = next();
+        c.executionCtx.waitUntil(handled.catch(() => {}));
+        await handled;
 
         // Audio and embeddings handlers return only a Response, so they pass
         // the provider's ID on an internal header.

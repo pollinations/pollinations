@@ -1344,6 +1344,46 @@ describe("text requests through the gateway", () => {
         },
     );
 
+    it("keeps a request running after its caller leaves, until its hold settles", async () => {
+        const { key, userId } = await account({ pack: 1 });
+        let answer: (response: Response) => void = () => {};
+        mockProvider(
+            () =>
+                new Promise<Response>((resolve) => {
+                    answer = resolve;
+                }),
+        );
+        const ctx = createExecutionContext();
+        const pending = new Set<Promise<unknown>>();
+        const waitUntil = ctx.waitUntil.bind(ctx);
+        vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
+            pending.add(promise);
+            promise.finally(() => pending.delete(promise));
+            waitUntil(promise);
+        });
+        const response = worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(request()),
+            }),
+            holdEnv(),
+            ctx,
+        );
+        await vi.waitUntil(async () => (await heldTotal(userId)) > 0);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        // A disconnect cancels all work not handed to waitUntil, so the
+        // request waiting on its provider must be there while it holds funds.
+        expect(pending.size).toBeGreaterThan(0);
+        answer(completion(10));
+        await response;
+        await waitOnExecutionContext(ctx);
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({
             messages: [

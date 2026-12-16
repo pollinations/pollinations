@@ -4,7 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import { calculatePrice } from "@shared/registry/registry.ts";
+import { calculateCost, calculatePrice } from "@shared/registry/registry.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -97,6 +97,28 @@ describe("client gateway metadata", () => {
             }
         },
     );
+    it.each([false, true])(
+        "counts reasoning only if forwarded before cancellation (read=%s)",
+        async (read) => {
+            const source = new Response(
+                'data: {"choices":[{"delta":{"reasoning":"thinking"}}]}\n\n',
+            ).body;
+            if (!source) throw new Error("Test response has no body");
+            const [client, tracking] = source.tee();
+            const forwarded = Promise.withResolvers<boolean>();
+            const reader = publicChatStream(
+                client,
+                forwarded.resolve,
+            ).getReader();
+            expect(await new Response(tracking).text()).toContain("thinking");
+            if (read)
+                expect(
+                    new TextDecoder().decode((await reader.read()).value),
+                ).toContain("thinking");
+            await reader.cancel();
+            expect(await forwarded.promise).toBe(read);
+        },
+    );
     it("preserves retry instructions on sanitized Vercel streams", async () => {
         const body = new Response("retry: 1500\n\ndata: [DONE]\n\n").body;
         if (!body) throw new Error("Test response has no body");
@@ -161,7 +183,11 @@ async function chatThroughHandler(
     wire: string | ((request: Request) => Promise<Response>),
     stream = true,
     prompt = `Hello ${crypto.randomUUID()}`,
-    request?: { path: string; body: Record<string, unknown> },
+    request?: {
+        path: string;
+        body: Record<string, unknown>;
+        expectSettlementBeforeRead?: boolean;
+    },
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
@@ -224,12 +250,20 @@ async function chatThroughHandler(
         withInlineGenerationCoordinator({
             ...env,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+            AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: "test_poland_key",
+            DEEPINFRA_API_KEY: "test_deepinfra_key",
             TINYBIRD_INGEST_URL:
                 "https://tinybird.test/v0/events?name=generation_event_v2",
             TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
         }),
         context,
     );
+    if (request?.expectSettlementBeforeRead) {
+        // Leave the client branch unread while the tracker consumes its copy.
+        await vi.waitFor(() =>
+            expect(events.some((event) => event.isFinal)).toBe(true),
+        );
+    }
     const text = await response.text();
     await waitOnExecutionContext(context);
     const balance = await getUserBalance(drizzle(env.DB), userId);
@@ -655,18 +689,28 @@ it.each([null, "", " \n\t"])(
         });
         const prompt = `Empty completion ${crypto.randomUUID()}`;
         for (let attempt = 0; attempt < 2; attempt++) {
-            const { response, text, calls, balance } = await chatThroughHandler(
-                model,
-                "openrouter.ai",
-                wire,
-                false,
-                prompt,
-            );
+            const { response, text, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    "openrouter.ai",
+                    wire,
+                    false,
+                    prompt,
+                );
             expect(response.status, text).toBe(502);
             expect(JSON.parse(text).error.code).toBe("empty_response");
             expect(response.headers.get("x-cache")).not.toBe("HIT");
             expect(calls).toBe(1);
-            expect(balance.packBalance).toBeLessThan(100);
+            expect(text).not.toContain("Reasoning alone is not an answer");
+            expect(balance.packBalance).toBe(100);
+            const final = events.find((event) => event.isFinal);
+            expect(final).toMatchObject({
+                isBilledUsage: false,
+                totalPrice: 0,
+                tokenCountPromptText: usage.prompt_tokens,
+                tokenCountCompletionText: usage.completion_tokens,
+            });
+            expect(final?.totalCost).toBeGreaterThan(0);
         }
     },
 );
@@ -960,6 +1004,336 @@ it.each([
     },
 );
 
+const kimiStream = {
+    model: "moonshotai/kimi-k2.6",
+    host: "myceli-prod-eastus.openai.azure.com",
+} as const;
+
+it.each<{
+    name: string;
+    model: string;
+    host: string;
+    fallbackHost?: string;
+    fallback?: string;
+    limit?: number;
+    limitField?: string;
+    delta?: Record<string, unknown>;
+    visible?: boolean;
+    exclude?: boolean;
+}>([
+    {
+        ...kimiStream,
+        name: "reasoning_content",
+        delta: { reasoning_content: "visible thinking" },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "reasoning",
+        delta: { reasoning: "visible thinking" },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "reasoning after whitespace",
+        delta: { reasoning_content: " ", reasoning: "visible thinking" },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "thinking block",
+        delta: {
+            content_blocks: [{ delta: { thinking: "visible thinking" } }],
+        },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "reasoning details",
+        delta: {
+            reasoning_details: [
+                { type: "reasoning.text", text: "visible thinking" },
+            ],
+        },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "whitespace",
+        delta: { reasoning_content: " \n", reasoning: "  " },
+        visible: false,
+    },
+    {
+        ...kimiStream,
+        name: "signature only",
+        delta: { content_blocks: [{ delta: { signature: "signature" } }] },
+        visible: false,
+    },
+    {
+        ...kimiStream,
+        name: "excluded",
+        delta: { reasoning_content: "visible thinking" },
+        exclude: true,
+        visible: false,
+    },
+    {
+        ...kimiStream,
+        name: "K2.6 primary",
+        limit: 1,
+    },
+    {
+        ...kimiStream,
+        name: "K2.6 fallback",
+        delta: { reasoning_content: "visible thinking" },
+        visible: true,
+        fallbackHost: "api.deepinfra.com",
+        fallback: "moonshotai/kimi-k2.6:deepinfra",
+        limit: 1,
+    },
+    {
+        name: "K3 primary",
+        model: "moonshotai/kimi-k3",
+        host: "polandcentral.api.cognitive.microsoft.com",
+        limit: 16,
+    },
+    {
+        name: "K3 provider default",
+        model: "moonshotai/kimi-k3",
+        host: "polandcentral.api.cognitive.microsoft.com",
+    },
+    {
+        name: "GPT caller limit",
+        model: "openai/gpt-5-nano",
+        host: "myceli-prod-eastus.openai.azure.com",
+        limit: 16,
+        limitField: "max_completion_tokens",
+    },
+    {
+        name: "GPT provider default",
+        model: "openai/gpt-5-nano",
+        host: "myceli-prod-eastus.openai.azure.com",
+    },
+])(
+    "bills an empty length finish only for an explicit cap or forwarded reasoning on $name",
+    async ({
+        model,
+        host,
+        fallbackHost,
+        fallback,
+        limit,
+        limitField = "max_tokens",
+        delta = {},
+        visible = false,
+        exclude = false,
+    }) => {
+        const expected =
+            limit == null
+                ? {
+                      status: 502,
+                      code: "empty_response",
+                      message: "Retry the request",
+                  }
+                : {
+                      status: 400,
+                      code: "output_token_limit_exceeded",
+                      message: "Increase the token limit",
+                  };
+        const prompt = `Chat stream limit ${crypto.randomUUID()}`;
+        const receipt = {
+            prompt_tokens: 50,
+            completion_tokens: limit ?? 10,
+            total_tokens: 50 + (limit ?? 10),
+            completion_tokens_details: { reasoning_tokens: limit ?? 10 },
+        };
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const { response, text, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    fallbackHost ? [host, fallbackHost] : host,
+                    async (request) => {
+                        const body = (await request.json()) as {
+                            max_tokens?: number;
+                            max_completion_tokens?: number;
+                        };
+                        expect(
+                            body.max_completion_tokens ?? body.max_tokens,
+                        ).toBe(limit);
+                        if (
+                            fallbackHost &&
+                            request.headers.has("x-portkey-azure-resource-name")
+                        ) {
+                            return Response.json(
+                                {
+                                    error: {
+                                        message: "Temporarily unavailable",
+                                    },
+                                },
+                                { status: 503 },
+                            );
+                        }
+                        return new Response(
+                            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] })}
+
+data: ${JSON.stringify({ choices: [], usage: receipt })}
+
+data: [DONE]
+
+`,
+                            {
+                                headers: {
+                                    "content-type": "text/event-stream",
+                                },
+                            },
+                        );
+                    },
+                    true,
+                    prompt,
+                    {
+                        path: "/v1/chat/completions",
+                        expectSettlementBeforeRead:
+                            limit == null && !visible && attempt === 0,
+                        body: {
+                            model,
+                            [limitField]: limit,
+                            ...(exclude && { reasoning: { exclude: true } }),
+                            stream: true,
+                            messages: [{ role: "user", content: prompt }],
+                        },
+                    },
+                );
+            expect(response.status, text).toBe(200);
+            expect(response.headers.get("x-cache")).not.toBe("HIT");
+            expect(calls).toBe(fallback ? 2 : 1);
+            expect(text.includes("visible thinking")).toBe(visible);
+            const frames = text
+                .split("\n")
+                .filter((line) => line.startsWith("data: "))
+                .map((line) => JSON.parse(line.slice(6)));
+            expect(frames.at(-2)?.usage).toEqual(receipt);
+            expect(frames.at(-1)?.error).toMatchObject({
+                ...expected,
+                message: expect.stringContaining(expected.message),
+            });
+            if (limit == null) {
+                expect(frames.at(-1)?.error.message).toContain(
+                    visible ? "This attempt is billed" : "This attempt is free",
+                );
+            }
+            expect(text).not.toContain("[DONE]");
+            const final = events.filter((event) => event.isFinal);
+            expect(final).toHaveLength(1);
+            const billed = limit != null || visible;
+            expect(final[0]).toMatchObject({
+                isBilledUsage: billed,
+                responseStatus: expected.status,
+                errorResponseCode: expected.code,
+                modelUsed: fallback ?? model,
+                tokenCountCompletionReasoning: receipt.completion_tokens,
+            });
+            expect(final[0].totalCost).toBeGreaterThan(0);
+            if (billed) expect(final[0].totalPrice).toBeGreaterThan(0);
+            else expect(final[0].totalPrice).toBe(0);
+            if (visible) {
+                expect(final[0].totalPrice).toBeCloseTo(
+                    calculatePrice(kimiStream.model, {
+                        promptTextTokens: receipt.prompt_tokens,
+                        completionReasoningTokens: receipt.completion_tokens,
+                    }).totalPrice,
+                    8,
+                );
+            }
+            expect(balance.packBalance).toBeCloseTo(
+                100 - final[0].totalPrice,
+                8,
+            );
+        }
+    },
+);
+
+it.each(["output_token_limit_exceeded", "empty_response"])(
+    "does not bill a provider error that uses the gateway code %s",
+    async (code) => {
+        const result = await chatThroughHandler(
+            "openai/gpt-5-nano",
+            "myceli-prod-eastus.openai.azure.com",
+            `data: {"choices":[{"index":0,"delta":{"reasoning":"thinking"},"finish_reason":"length"}]}
+
+data: ${JSON.stringify({ choices: [], usage })}
+
+data: ${JSON.stringify({ error: { code, message: "Provider failed" } })}
+
+data: [DONE]
+
+`,
+        );
+        expect(result.text).toContain("Provider failed");
+        expect(
+            result.events.find((event) => event.isFinal)?.isBilledUsage,
+        ).toBe(false);
+        expect(result.balance.packBalance).toBe(100);
+    },
+);
+
+it.each([
+    { name: "partial text", delta: { content: "partial" }, withUsage: true },
+    { name: "refusal", delta: { refusal: "Declined" }, withUsage: true },
+    { name: "audio", delta: { audio: { data: "YQ==" } }, withUsage: true },
+    {
+        name: "tool output",
+        delta: {
+            tool_calls: [
+                {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "lookup", arguments: "{}" },
+                },
+            ],
+        },
+        withUsage: true,
+    },
+    {
+        name: "missing usage",
+        delta: { reasoning_content: "visible thinking" },
+        withUsage: false,
+    },
+])(
+    "keeps the existing Kimi stream behavior for $name",
+    async ({ delta, withUsage }) => {
+        const result = await chatThroughHandler(
+            "moonshotai/kimi-k2.6",
+            "myceli-prod-eastus.openai.azure.com",
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] })}
+
+${
+    withUsage
+        ? `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } })}
+
+`
+        : ""
+}data: [DONE]
+
+`,
+        );
+        expect(result.text).not.toContain("output_token_limit_exceeded");
+        expect(result.text).not.toContain("empty_response");
+        const final = result.events.find((event) => event.isFinal);
+        expect(final?.isBilledUsage).toBe(withUsage);
+        if (withUsage) {
+            expect(result.text).toContain("[DONE]");
+            expect(result.text).toContain('"finish_reason":"length"');
+            expect(result.balance.packBalance).toBeLessThan(100);
+        } else {
+            expect(result.text).toContain("usage_missing");
+            expect(result.balance.packBalance).toBe(100);
+        }
+    },
+);
+
 it.each([
     { limit: undefined, fallbackAnswer: "" },
     { limit: null, fallbackAnswer: "" },
@@ -969,44 +1343,48 @@ it.each([
     async ({ limit, fallbackAnswer }) => {
         const model = "openai/gpt-5-nano";
         const prompt = `Default budget ${crypto.randomUUID()}`;
-        const { response, text, calls, events } = await chatThroughHandler(
-            model,
-            ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
-            async (request) => {
-                const body = (await request.json()) as Record<string, unknown>;
-                expect(
-                    body.max_tokens ?? body.max_completion_tokens,
-                ).toBeUndefined();
-                const content =
-                    new URL(request.url).hostname === "openrouter.ai"
-                        ? fallbackAnswer
-                        : "";
-                return Response.json({
-                    id: "default-budget",
-                    object: "chat.completion",
-                    model,
-                    choices: [
-                        {
-                            index: 0,
-                            message: { role: "assistant", content },
-                            finish_reason: content ? "stop" : "length",
-                        },
-                    ],
-                    usage,
-                });
-            },
-            false,
-            prompt,
-            {
-                path: "/v1/chat/completions",
-                body: {
-                    model,
-                    max_tokens: limit,
-                    max_completion_tokens: limit,
-                    messages: [{ role: "user", content: prompt }],
+        const { response, text, calls, events, balance } =
+            await chatThroughHandler(
+                model,
+                ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
+                async (request) => {
+                    const body = (await request.json()) as Record<
+                        string,
+                        unknown
+                    >;
+                    expect(
+                        body.max_tokens ?? body.max_completion_tokens,
+                    ).toBeUndefined();
+                    const content =
+                        new URL(request.url).hostname === "openrouter.ai"
+                            ? fallbackAnswer
+                            : "";
+                    return Response.json({
+                        id: "default-budget",
+                        object: "chat.completion",
+                        model,
+                        choices: [
+                            {
+                                index: 0,
+                                message: { role: "assistant", content },
+                                finish_reason: content ? "stop" : "length",
+                            },
+                        ],
+                        usage,
+                    });
                 },
-            },
-        );
+                false,
+                prompt,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        max_tokens: limit,
+                        max_completion_tokens: limit,
+                        messages: [{ role: "user", content: prompt }],
+                    },
+                },
+            );
         expect(response.status, text).toBe(fallbackAnswer ? 200 : 502);
         if (fallbackAnswer)
             expect(JSON.parse(text).choices[0].message.content).toBe(
@@ -1020,6 +1398,8 @@ it.each([
         expect(attempts).toHaveLength(2);
         expect(attempts[0]).toMatchObject({
             isFinal: false,
+            isBilledUsage: false,
+            totalPrice: 0,
             responseStatus: 502,
             errorResponseCode: "empty_response",
             modelUsed: model,
@@ -1028,7 +1408,25 @@ it.each([
             isFinal: true,
             responseStatus: fallbackAnswer ? 200 : 502,
             fallbackUsed: true,
+            isBilledUsage: Boolean(fallbackAnswer),
         });
+        for (const attempt of attempts) {
+            expect(attempt.totalCost).toBeGreaterThan(0);
+            expect(attempt.tokenCountPromptText).toBe(usage.prompt_tokens);
+        }
+        expect(attempts[0].totalCost).toBeCloseTo(
+            calculateCost(model, {
+                promptTextTokens: usage.prompt_tokens,
+                completionTextTokens: usage.completion_tokens,
+            }).totalCost,
+            12,
+        );
+        if (fallbackAnswer) expect(attempts[1].totalPrice).toBeGreaterThan(0);
+        else expect(attempts[1].totalPrice).toBe(0);
+        expect(balance.packBalance).toBeCloseTo(
+            100 - attempts[1].totalPrice,
+            8,
+        );
     },
 );
 
@@ -1388,11 +1786,13 @@ it.each([
                 modelProviderUsed: "openai",
                 isFinal: true,
                 responseStatus: status,
-                isBilledUsage: true,
+                isBilledUsage: Boolean(fallbackAnswer),
             },
         ]);
-        // Only the final attempt charges its provider-reported usage.
-        expect(attempts[2].totalPrice).toBeGreaterThan(0);
+        for (const attempt of attempts)
+            expect(attempt.totalCost).toBeGreaterThan(0);
+        if (fallbackAnswer) expect(attempts[2].totalPrice).toBeGreaterThan(0);
+        else expect(attempts[2].totalPrice).toBe(0);
         expect(balance?.packBalance).toBeCloseTo(
             100 - attempts[2].totalPrice,
             8,

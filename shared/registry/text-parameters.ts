@@ -621,17 +621,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
-    alibabaQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
-        "stop",
-    ],
     step35: [
         ...CHAT,
         ...SAMPLING,

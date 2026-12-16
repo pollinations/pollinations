@@ -74,7 +74,7 @@ test("starts every linear time-series y-axis at zero", () => {
     assert.deepEqual(missing, []);
 });
 
-test("never reads internal Tinybird pipes, which Grafana's token cannot read", () => {
+test("only reads Tinybird pipes explicitly granted to Grafana's token", () => {
     const pipesDir = new URL(
         "../../../../enter.pollinations.ai/observability/pipes/",
         import.meta.url,
@@ -82,6 +82,12 @@ test("never reads internal Tinybird pipes, which Grafana's token cannot read", (
     // No internal pipes left means nothing to guard, not a broken deploy.
     const pipes = (existsSync(pipesDir) ? readdirSync(pipesDir) : [])
         .filter((file) => file.endsWith(".pipe"))
+        .filter(
+            (file) =>
+                !/^TOKEN tinybird_read READ$/m.test(
+                    readFileSync(new URL(file, pipesDir), "utf8"),
+                ),
+        )
         .map((file) => file.slice(0, -".pipe".length));
     const dir = new URL("../provisioning/dashboards/", import.meta.url);
     const reads = readdirSync(dir)

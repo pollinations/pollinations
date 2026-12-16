@@ -7,8 +7,8 @@ DESCRIPTION >
 NODE banned_users
 SQL >
     SELECT id AS user_id
-    FROM d1_user
-    WHERE synced_at = (SELECT max(synced_at) FROM d1_user) AND banned = 1
+    FROM current_d1_user
+    WHERE banned = 1
     GROUP BY id
 
 NODE app_top_weekly_refresh_node

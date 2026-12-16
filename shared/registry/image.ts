@@ -2840,7 +2840,7 @@ const IMAGE_BASE_SERVICES = {
     },
     "lightricks/ltx-2.5-pro": {
         aliases: [],
-        provider: "azure",
+        provider: "fal",
         publisher: "Lightricks",
         category: "video",
         addedDate: new Date("2026-11-13").getTime(),

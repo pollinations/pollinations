@@ -2849,7 +2849,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.12,
     },
   },
-  "lightricks/ltx-2.5-pro:fal": {
+  "lightricks/ltx-2.5-pro:azure": {
     "cost": {
       "completionVideoSeconds": 0.12,
     },

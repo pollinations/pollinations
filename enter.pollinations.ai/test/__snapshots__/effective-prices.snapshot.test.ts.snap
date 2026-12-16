@@ -1248,6 +1248,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000015,
     },
   },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    "cost": {
+      "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000015,
+    },
+    "price": {
+      "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000015,
+    },
+  },
+  "deepseek/deepseek-v4.1-flash-1214:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.000000633,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.00000015825,
+    },
+    "price": {
+      "completionTextTokens": 0.000000633,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.00000015825,
+    },
+  },
   "elevenlabs/eleven-flash-v2.5": {
     "cost": {
       "completionAudioTokens": 0.00004,
@@ -3833,21 +3857,21 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000005,
     },
     "price": {
-      "completionTextTokens": 0.0000003,
-      "promptCachedTokens": 0.00000000375,
-      "promptTextTokens": 0.0000000375,
+      "completionTextTokens": 0.0000004,
+      "promptCachedTokens": 0.000000005,
+      "promptTextTokens": 0.00000005,
     },
   },
-  "openai/gpt-5-nano:openai": {
+  "openai/gpt-5-nano:openrouter:azure": {
     "cost": {
-      "completionTextTokens": 0.0000004,
-      "promptCachedTokens": 0.000000005,
-      "promptTextTokens": 0.00000005,
+      "completionTextTokens": 0.000000422,
+      "promptCachedTokens": 0.00000001055,
+      "promptTextTokens": 0.00000005275,
     },
     "price": {
-      "completionTextTokens": 0.0000004,
-      "promptCachedTokens": 0.000000005,
-      "promptTextTokens": 0.00000005,
+      "completionTextTokens": 0.000000422,
+      "promptCachedTokens": 0.00000001055,
+      "promptTextTokens": 0.00000005275,
     },
   },
   "openai/gpt-5.3-codex": {

@@ -64,9 +64,13 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-5-nano": {
-        "openai/gpt-5-nano:openai": {
-            provider: "openai",
-            priceMultiplier: 1,
+        "openai/gpt-5-nano:openrouter:azure": {
+            provider: "openrouter",
+            cost: {
+                promptTextTokens: perMillion(0.05) * 1.055,
+                promptCachedTokens: perMillion(0.01) * 1.055,
+                completionTextTokens: perMillion(0.4) * 1.055,
+            },
         },
     },
     "qwen/qwen3-coder-30b-a3b-instruct": {
@@ -618,6 +622,21 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.3),
                 promptCachedTokens: perMillion(0.006),
                 completionTextTokens: perMillion(1.2),
+            },
+        },
+    },
+    "deepseek/deepseek-v4.1-flash-1214": {
+        // OpenRouter's Cloudflare endpoint, pinned off the DeepSeek endpoint
+        // whose weekday peak is higher (2026-12-15). Includes the 5.5% credit
+        // fee.
+        "deepseek/deepseek-v4.1-flash-1214:openrouter": {
+            supportedParameters: CHAT_PARAMETERS.openRouterDeepseekV41Flash1214,
+            provider: "openrouter",
+            addedDate: new Date("2026-12-15").getTime(),
+            cost: {
+                promptTextTokens: perMillion(0.15) * 1.055,
+                promptCachedTokens: perMillion(0.003) * 1.055,
+                completionTextTokens: perMillion(0.6) * 1.055,
             },
         },
     },

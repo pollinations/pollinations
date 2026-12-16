@@ -437,15 +437,15 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.cognitiveservices.azure.com/openai/deployments/gpt-5.4-nano/chat/completions?api-version=2024-12-01-preview",
             azureOpenAIParameters,
         ),
-    "gpt-5-nano-openai": () => ({
-        provider: "openai",
-        model: "gpt-5-nano-2025-08-07",
-        authKey: textEnvironmentValue("OPENAI_API_KEY"),
-        directEndpoint: "https://api.openai.com/v1/chat/completions",
-        responsesEndpoint: "https://api.openai.com/v1/responses",
-        serviceTier: "default",
-        ...azureOpenAIParameters,
-    }),
+    "gpt-5-nano-openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "openai/gpt-5-nano-2025-08-07",
+            serviceTier: "default",
+            ...azureOpenAIParameters,
+            defaultOptions: {
+                provider: { only: ["azure"], allow_fallbacks: false },
+            },
+        }),
     "gpt-5-nano-2025-08-07": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
@@ -1260,6 +1260,13 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // Pinned to Cloudflare: the DeepSeek endpoint on OpenRouter doubles on
+    // weekday peaks.
+    "deepseek/deepseek-v4.1-flash-1214:openrouter":
+        createPinnedOpenRouterConfig(
+            "deepseek/deepseek-v4.1-flash-1214",
+            "cloudflare",
+        ),
 
     // -- Inception Labs -----------------------------------------------------
     "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
@@ -1269,6 +1276,12 @@ export const portkeyConfig: PortkeyConfigMap = {
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>
         createFireworksModelConfig({
             model: "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+        }),
+
+    // -- Fireworks AI (DeepSeek V4.1 Flash 1214) -----------------------------
+    "accounts/fireworks/models/deepseek-v4p1-flash-1214": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
         }),
 
     // -- Fireworks AI (Muse Spark Open) --------------------------------------

@@ -1400,22 +1400,26 @@ test("returns 404 when API key permissions exclude the model", async ({
     expect(allowed.status).toBe(200);
 });
 
-test("hides paid-only models from callers without paid balance", async ({
-    apiKey,
-    paidApiKey,
-}) => {
-    const withoutBalance = await fetchWorker("/v1/models/krea", {
-        headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    expect(withoutBalance.status).toBe(404);
+test.for([
+    ["krea", "krea/krea-2-medium"],
+    ["gpt-5-nano", "openai/gpt-5-nano"],
+] as const)(
+    "hides paid-only model %s from callers without paid balance",
+    async ([alias, model], { apiKey, paidApiKey }) => {
+        const path = `/v1/models/${alias}`;
+        const withoutBalance = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        expect(withoutBalance.status).toBe(404);
 
-    const withBalance = await fetchWorker("/v1/models/krea", {
-        headers: { Authorization: `Bearer ${paidApiKey}` },
-    });
-    expect(withBalance.status).toBe(200);
-    const body = (await withBalance.json()) as { id: string };
-    expect(body.id).toBe("krea/krea-2-medium");
-});
+        const withBalance = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${paidApiKey}` },
+        });
+        expect(withBalance.status).toBe(200);
+        const body = (await withBalance.json()) as { id: string };
+        expect(body.id).toBe(model);
+    },
+);
 
 test("shows Grok 4.6 to callers without paid balance", async ({ apiKey }) => {
     const response = await fetchWorker("/v1/models/grok-4.6", {

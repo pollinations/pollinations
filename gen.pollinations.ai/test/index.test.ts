@@ -202,8 +202,9 @@ describe("gen worker routing", () => {
         expect(response.status).toBe(413);
         await expect(response.json()).resolves.toMatchObject({
             error: {
-                message:
-                    "Requests over 32 MiB must shrink to 16 MiB after media offload",
+                message: expect.stringContaining(
+                    "Request body exceeds the 16 MiB limit after media offload.",
+                ),
             },
         });
     });

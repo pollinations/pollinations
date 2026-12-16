@@ -73,8 +73,8 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2025-10-07").getTime(),
         // Provider retires this route on 2027-02-09.
-        priceMultiplier: 0.75,
-        paidOnly: false,
+        priceMultiplier: 1,
+        paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.05),
             promptCachedTokens: perMillion(0.005),
@@ -1546,6 +1546,32 @@ const TEXT_BASE_SERVICES = {
         title: "DeepSeek V4.1 Flash 1017",
         description:
             "Test coding, image analysis, and tool use against a fixed model release.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "deepseek/deepseek-v4.1-flash-1214": {
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        aliases: [],
+        provider: "fireworks",
+        publisher: "DeepSeek",
+        category: "text",
+        addedDate: new Date("2026-12-14").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        // Fireworks standard serverless rates (2026-12-15).
+        cost: {
+            promptTextTokens: perMillion(0.15),
+            promptCachedTokens: perMillion(0.003),
+            completionTextTokens: perMillion(0.6),
+        },
+        title: "DeepSeek V4.1 Flash 1214",
+        description:
+            "Call tools in parallel while working through multi-step coding and computer-use tasks.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,

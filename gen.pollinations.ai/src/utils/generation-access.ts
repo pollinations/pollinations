@@ -37,15 +37,15 @@ type GenerationAccessEnv = {
 };
 
 /**
- * The Quest balance pays only where each attempt's cost is set aside before
- * the provider runs. Live voice holds a running amount instead and stays
- * paid-only. Admission and settlement must use the same policy.
+ * The Quest balance pays only where the route holds funds before the provider
+ * runs (per-attempt holds or a running realtime session hold). Admission and
+ * settlement must use the same policy.
  */
 export function requiresPaidBalance(
     modelPaidOnly = false,
-    reservesAttempts = false,
+    reservesFunds = false,
 ): boolean {
-    return modelPaidOnly || !reservesAttempts;
+    return modelPaidOnly || !reservesFunds;
 }
 
 export async function checkBalance(
@@ -57,13 +57,15 @@ export async function checkBalance(
     > = vars.model,
     /** Every provider call on this route reserves its cost first. */
     reservesAttempts = false,
+    /** The route holds funds before the provider runs (including realtime sessions). */
+    reservesFunds = reservesAttempts,
 ): Promise<void> {
     const { auth, balance, log } = vars;
     if (!auth.user?.id) return;
 
     const isPaidOnly = requiresPaidBalance(
         model.definition.paidOnly,
-        reservesAttempts,
+        reservesFunds,
     );
     const user = auth.user;
     // A legacy API request on its own model skips wallet and key-budget
@@ -113,7 +115,7 @@ export async function checkBalance(
         async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
-            reservesFunds: reservesAttempts,
+            reservesFunds,
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&
@@ -177,10 +179,11 @@ export async function requireGenerationAccess(
     vars: GenerationAccessVariables,
     env: CloudflareBindings,
     reservesAttempts = false,
+    reservesFunds = reservesAttempts,
 ): Promise<void> {
     vars.auth.requireUser();
     vars.auth.requireModelAccess();
-    await checkBalance(vars, env, vars.model, reservesAttempts);
+    await checkBalance(vars, env, vars.model, reservesAttempts, reservesFunds);
 }
 
 /**

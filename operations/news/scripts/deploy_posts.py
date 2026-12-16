@@ -55,8 +55,10 @@ WORKFLOWS = {
     "deploy-e2b-templates.yml": "build",
     "deploy-portkey-cloudflare.yml": "deploy",
 }
-# Deploys master's two cache Workers when run by hand; each job checks out master as it starts.
+# Deploys master's two cache Workers when run by hand; the check job resolves master once
+# and every deploy leg checks out that fixed revision.
 LEGACY = "deploy-legacy-caches.yml"
+RESOLVE_MASTER = "Resolve the protected master branch once for both Workers"
 PRS_DIR = f"{POSTS_REL_DIR}/discord/prs"
 HELD_PATH = f"{PRS_DIR}/held.json"
 POST = read_post(PROMPTS_DIR / "posts/discord/pr.md")
@@ -199,12 +201,26 @@ def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover
     state[cursor] = head
 
 
+def legacy_resolved_at(jobs: list[dict]) -> str | None:
+    """When the run resolved master's revision; every deploy leg checks out that fixed commit."""
+    for job in jobs:
+        if job.get("conclusion") != "success":
+            continue
+        for step in job.get("steps", []):
+            if step.get("name") == RESOLVE_MASTER and step.get("conclusion") == "success":
+                return step.get("started_at") or job.get("started_at")
+    return None
+
+
 def deployed(workflow: str, jobs: list[dict]) -> dict[str, str]:
-    """The targets a run deployed, each with when its job started."""
+    """The targets a run deployed, each with the time proving it contains the PR."""
     succeeded = [job for job in jobs if job["conclusion"] == "success"]
     if workflow == LEGACY:
+        resolved = legacy_resolved_at(jobs)
+        if not resolved:
+            return {}
         # A rollback run deploys an old version: only "Deploy master" ships master.
-        return {f"{workflow}:{job['name']}": job["started_at"] for job in succeeded
+        return {f"{workflow}:{job['name']}": resolved for job in succeeded
                 if any(step["name"] == "Deploy master" and step["conclusion"] == "success"
                        for step in job.get("steps", []))}
     targets = {f"{workflow}:{job['name']}": job.get("started_at") for job in succeeded}
@@ -234,8 +250,8 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
         # Unfinished runs too: right after a run completes, GitHub's completed filter can still miss it.
         for run in pages(f"actions/workflows/{workflow}/runs", "workflow_runs", **branch):
             if workflow == LEGACY:
-                # The legacy workflow checks out master when its job starts, so a run
-                # queued before the merge can still ship it; one finished before cannot.
+                # The legacy workflow resolves master once in its check job, so a run
+                # started before the merge can still ship it; one finished before cannot.
                 if run["status"] == "completed" and run["updated_at"] < earliest:
                     continue
             elif run["created_at"] < earliest:
@@ -246,8 +262,10 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
             for number in list(pending):
                 pr = held[number]
                 if workflow == LEGACY:
-                    # Master is checked out when the job starts, so a job started after the merge ships it.
-                    waiting[number] -= {target for target, started in targets.items() if started >= pr["merged_at"]}
+                    # Deploy legs check out the revision the check job resolved, so only a
+                    # resolution after the merge ships it.
+                    waiting[number] -= {target for target, resolved in targets.items()
+                                        if resolved >= pr["merged_at"]}
                 elif waiting[number] & targets.keys() and includes(pr["merge_sha"], run["head_sha"]):
                     waiting[number] -= targets.keys()
                 if not any(target.startswith(workflow + ":") for target in waiting[number]):

@@ -34,15 +34,32 @@ async function speech(binding, format, reference) {
     body.set("text", text);
     body.set("format", format);
     if (reference) body.set("reference_audio", reference, "synthetic.mp3");
+    // Serialize in Node so the remote binding preserves the multipart boundary.
+    const encoded = reference
+        ? new Response(body)
+        : Response.json({ text, format });
+    const payload = await encoded.arrayBuffer();
     const start = Date.now();
-    const response = await proxy.env[binding].fetch(
-        "http://127.0.0.1:1920/speech",
-        {
+    const send = () =>
+        proxy.env[binding].fetch("http://127.0.0.1:1920/speech", {
             method: "POST",
-            body: reference ? body : JSON.stringify({ text, format }),
-            headers: reference ? {} : { "content-type": "application/json" },
-        },
-    );
+            body: payload.slice(0),
+            headers: Object.fromEntries(encoded.headers),
+        });
+    let response = await send();
+    // Newly created apps may briefly have no placement. Only the release probe retries.
+    if (
+        binding === "ZONOS3_CONTAINER" &&
+        !reference &&
+        response.status === 503
+    ) {
+        console.warn(
+            "ZONOS placement unavailable on first probe, checking again in 30 seconds",
+        );
+        await response.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, 30000));
+        response = await send();
+    }
     assert.equal(response.status, 200);
     assert.equal(
         response.headers.get("content-type"),

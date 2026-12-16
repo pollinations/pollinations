@@ -599,8 +599,8 @@ export const portkeyConfig: PortkeyConfigMap = {
         ),
     "gpt-6.3-astra": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6.2-sol": () =>
@@ -634,7 +634,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
-    "gpt-6.3-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.3-astra"),
+    "gpt-6.3-astra-bedrock": () =>
+        createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),

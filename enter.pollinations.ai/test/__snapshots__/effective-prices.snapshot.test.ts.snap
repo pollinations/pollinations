@@ -4853,7 +4853,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000006,
     },
   },
-  "openai/gpt-6.3-astra:openai": {
+  "openai/gpt-6.3-astra:aws": {
     "cost": {
       "completionTextTokens": 0.00004,
       "promptCacheWriteTokens": 0.00001,

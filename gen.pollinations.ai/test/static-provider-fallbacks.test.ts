@@ -952,6 +952,27 @@ describe("static provider fallbacks", () => {
         });
     });
 
+    it("keeps GPT-6.3 Astra paid-only and preserves the Azure quote on Bedrock Global", () => {
+        const model = "openai/gpt-6.3-astra";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES["openai/gpt-6.3-astra:aws"];
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
+        expect(primary.paidOnly).toBe(true);
+        expect(fallback.paidOnly).toBe(true);
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.openai.gpt-6.3-astra",
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 100 },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.012, 10);
+        expect(billing.price.totalPrice).toBeCloseTo(0.009, 10);
+    });
+
     it.each([
         ["openai/gpt-6.2-astra", true],
         ["openai/gpt-6.2-sol", false],

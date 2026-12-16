@@ -988,10 +988,41 @@ it.each([
         model: "moonshotai/kimi-k3",
         host: "polandcentral.api.cognitive.microsoft.com",
     },
+    {
+        name: "GPT caller limit",
+        model: "openai/gpt-5-nano",
+        host: "myceli-prod-eastus.openai.azure.com",
+        limit: 16,
+        limitField: "max_completion_tokens",
+    },
+    {
+        name: "GPT provider default",
+        model: "openai/gpt-5-nano",
+        host: "myceli-prod-eastus.openai.azure.com",
+    },
 ])(
     "explains an empty length finish and bills the validated usage on $name",
-    async ({ model, host, fallbackHost, fallback, limit }) => {
-        const prompt = `Kimi stream limit ${crypto.randomUUID()}`;
+    async ({
+        model,
+        host,
+        fallbackHost,
+        fallback,
+        limit,
+        limitField = "max_tokens",
+    }) => {
+        const expected =
+            limit == null
+                ? {
+                      status: 502,
+                      code: "empty_response",
+                      message: "Retry the request",
+                  }
+                : {
+                      status: 400,
+                      code: "output_token_limit_exceeded",
+                      message: "Increase the token limit",
+                  };
+        const prompt = `Chat stream limit ${crypto.randomUUID()}`;
         const receipt = {
             prompt_tokens: 50,
             completion_tokens: 1,
@@ -1045,7 +1076,7 @@ data: [DONE]
                         path: "/v1/chat/completions",
                         body: {
                             model,
-                            max_tokens: limit,
+                            [limitField]: limit,
                             stream: true,
                             messages: [{ role: "user", content: prompt }],
                         },
@@ -1060,17 +1091,16 @@ data: [DONE]
                 .map((line) => JSON.parse(line.slice(6)));
             expect(frames.at(-2)?.usage).toEqual(receipt);
             expect(frames.at(-1)?.error).toMatchObject({
-                code: "output_token_limit_exceeded",
-                status: 400,
-                message: expect.stringContaining("Increase the token limit"),
+                ...expected,
+                message: expect.stringContaining(expected.message),
             });
             expect(text).not.toContain("[DONE]");
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);
             expect(final[0]).toMatchObject({
                 isBilledUsage: true,
-                responseStatus: 400,
-                errorResponseCode: "output_token_limit_exceeded",
+                responseStatus: expected.status,
+                errorResponseCode: expected.code,
                 modelUsed: fallback ?? model,
                 tokenCountCompletionReasoning: 1,
             });
@@ -1083,8 +1113,32 @@ data: [DONE]
     },
 );
 
+it.each(["output_token_limit_exceeded", "empty_response"])(
+    "does not bill a provider error that uses the gateway code %s",
+    async (code) => {
+        const result = await chatThroughHandler(
+            "openai/gpt-5-nano",
+            "myceli-prod-eastus.openai.azure.com",
+            `data: ${JSON.stringify({ choices: [], usage })}
+
+data: ${JSON.stringify({ error: { code, message: "Provider failed" } })}
+
+data: [DONE]
+
+`,
+        );
+        expect(result.text).toContain("Provider failed");
+        expect(
+            result.events.find((event) => event.isFinal)?.isBilledUsage,
+        ).toBe(false);
+        expect(result.balance.packBalance).toBe(100);
+    },
+);
+
 it.each([
     { name: "partial text", delta: { content: "partial" }, withUsage: true },
+    { name: "refusal", delta: { refusal: "Declined" }, withUsage: true },
+    { name: "audio", delta: { audio: { data: "YQ==" } }, withUsage: true },
     {
         name: "tool output",
         delta: {
@@ -1106,7 +1160,9 @@ it.each([
         const result = await chatThroughHandler(
             "moonshotai/kimi-k2.6",
             "myceli-prod-eastus.openai.azure.com",
-            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: "length" }] })}
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] })}
 
 ${
     withUsage
@@ -1119,6 +1175,7 @@ ${
 `,
         );
         expect(result.text).not.toContain("output_token_limit_exceeded");
+        expect(result.text).not.toContain("empty_response");
         const final = result.events.find((event) => event.isFinal);
         expect(final?.isBilledUsage).toBe(withUsage);
         if (withUsage) {

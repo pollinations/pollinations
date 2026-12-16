@@ -5,7 +5,7 @@ import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
 } from "../../image/utils/contentModeration.ts";
-import type { ChatCompletion } from "../types.js";
+import type { ChatCompletion, RequestData } from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 
 // Without usage, a filtered reply is the provider's rejection, not a missing count.
@@ -36,10 +36,12 @@ export function requireChatCompletionUsage(completion: ChatCompletion): void {
 export class ChatUsageError extends Error {
     override readonly name = "ChatUsageError";
     readonly code: string;
+    readonly status?: number;
 
-    constructor(message: string, code = "usage_missing") {
+    constructor(message: string, code = "usage_missing", status?: number) {
         super(message);
         this.code = code;
+        this.status = status;
     }
 }
 
@@ -49,17 +51,48 @@ export class ChatUsageError extends Error {
 export const CHAT_USAGE_MISSING_AT_DONE_MESSAGE =
     "Chat Completions provider returned invalid or omitted terminal usage";
 
-export const OUTPUT_TOKEN_LIMIT_CODE = "output_token_limit_exceeded" as const;
-export const OUTPUT_TOKEN_LIMIT_MESSAGE =
-    "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort before retrying.";
+export function hasChatOutput(message?: Record<string, unknown>): boolean {
+    if (!message) return false;
+    return Boolean(
+        (typeof message.content === "string"
+            ? message.content.trim()
+            : Array.isArray(message.content) && message.content.length) ||
+            (typeof message.refusal === "string" && message.refusal.trim()) ||
+            (Array.isArray(message.tool_calls) && message.tool_calls.length) ||
+            message.function_call ||
+            message.audio,
+    );
+}
 
-export function createChatStreamUsageValidator(reportEmptyOutputLimit = false) {
+export function emptyChatError(request: RequestData, endedOnLength: boolean) {
+    return endedOnLength &&
+        (request.max_tokens != null || request.max_completion_tokens != null)
+        ? ({
+              status: 400,
+              message:
+                  "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort before retrying.",
+              errorCode: "output_token_limit_exceeded",
+          } as const)
+        : ({
+              status: 502,
+              message:
+                  "Chat Completions provider returned an empty response. Retry the request.",
+              errorCode: "empty_response",
+          } as const);
+}
+
+export type EmptyChatError = ReturnType<typeof emptyChatError>;
+
+// Adapted Responses use their own response.incomplete event for length finishes.
+export function createChatStreamUsageValidator(
+    onEmptyLength?: () => EmptyChatError,
+) {
     const decoder = new TextDecoder();
     let lastUsage: unknown;
     let doneSeen = false;
     let errorSeen = false;
     let contentFiltered = false;
-    let visibleOutput = false;
+    let hasOutputOrFailure = false;
     const finishReasons = new Map<number, string | null>();
     const missingUsage = (message: string) =>
         contentFiltered && !CompletionUsageSchema.safeParse(lastUsage).success
@@ -80,19 +113,17 @@ export function createChatStreamUsageValidator(reportEmptyOutputLimit = false) {
                     throw missingUsage(CHAT_USAGE_MISSING_AT_DONE_MESSAGE);
                 }
                 if (
-                    reportEmptyOutputLimit &&
+                    onEmptyLength &&
                     !errorSeen &&
                     !contentFiltered &&
-                    !visibleOutput &&
+                    !hasOutputOrFailure &&
                     finishReasons.size > 0 &&
                     [...finishReasons.values()].every(
                         (reason) => reason === "length",
                     )
                 ) {
-                    throw new ChatUsageError(
-                        OUTPUT_TOKEN_LIMIT_MESSAGE,
-                        OUTPUT_TOKEN_LIMIT_CODE,
-                    );
+                    const { message, errorCode, status } = onEmptyLength();
+                    throw new ChatUsageError(message, errorCode, status);
                 }
                 doneSeen = true;
                 return;
@@ -120,14 +151,22 @@ export function createChatStreamUsageValidator(reportEmptyOutputLimit = false) {
                 contentFiltered = true;
             }
             if (
-                reportEmptyOutputLimit &&
-                !visibleOutput &&
+                onEmptyLength &&
+                !hasOutputOrFailure &&
                 Array.isArray(choices)
             ) {
                 for (const choice of choices as NonNullable<
                     ChatCompletion["choices"]
                 >) {
                     if (!choice) continue;
+                    if (
+                        choice.error ||
+                        choice.finish_reason === "error" ||
+                        hasChatOutput(choice.delta)
+                    ) {
+                        hasOutputOrFailure = true;
+                        break;
+                    }
                     const index = choice.index ?? 0;
                     finishReasons.set(
                         index,
@@ -135,21 +174,6 @@ export function createChatStreamUsageValidator(reportEmptyOutputLimit = false) {
                             finishReasons.get(index) ??
                             null,
                     );
-                    const delta = choice.delta ?? choice.message;
-                    if (
-                        delta &&
-                        ((typeof delta.content === "string" &&
-                            delta.content.trim()) ||
-                            (typeof delta.refusal === "string" &&
-                                delta.refusal.trim()) ||
-                            (Array.isArray(delta.tool_calls) &&
-                                delta.tool_calls.length) ||
-                            delta.function_call ||
-                            delta.audio)
-                    ) {
-                        visibleOutput = true;
-                        break;
-                    }
                 }
             }
             // Some providers append cost/cache metadata after their token totals.
@@ -195,7 +219,7 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
                 message: error.message,
                 type: "upstream_error",
                 code: error.code,
-                ...(error.code === OUTPUT_TOKEN_LIMIT_CODE && { status: 400 }),
+                status: error.status,
             },
         })}\n\n`,
     );
@@ -203,11 +227,11 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
 
 export function requireChatStreamUsage(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    reportEmptyOutputLimit = false,
+    onEmptyLength?: () => EmptyChatError,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     return validatedSSEStream(
         body,
-        createChatStreamUsageValidator(reportEmptyOutputLimit),
+        createChatStreamUsageValidator(onEmptyLength),
         (error) => {
             if (!(error instanceof ChatUsageError)) throw error;
             return chatUsageErrorEvent(error);

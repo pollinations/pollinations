@@ -96,10 +96,7 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
-import {
-    OUTPUT_TOKEN_LIMIT_CODE,
-    OUTPUT_TOKEN_LIMIT_MESSAGE,
-} from "@/text/chat/usage.ts";
+import type { EmptyChatError } from "@/text/chat/usage.ts";
 import { classifyTextApiError } from "@/text/errors.ts";
 import {
     getResponsesEventUsage,
@@ -134,6 +131,7 @@ type RequestTrackingData = {
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
     disconnect?: { deadline: AbortSignal; held: number };
+    emptyChatError?: EmptyChatError;
 };
 
 type ResponseTrackingData = {
@@ -175,6 +173,7 @@ export type TrackVariables = {
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
         overrideResponseTracking: (response: Response) => void;
+        emptyChatError?: EmptyChatError;
         // Service layers register normalized request facts that affect
         // pricing. Consumed once at billing time by selectCostVariant.
         setPricingInput: (input: PricingInput) => void;
@@ -328,6 +327,9 @@ export const track = (eventType: EventType) =>
             streamRequested: requestTracking.streamRequested,
             overrideResponseTracking: (response: Response) => {
                 responseOverride = response;
+            },
+            set emptyChatError(error: EmptyChatError | undefined) {
+                requestTracking.emptyChatError = error;
             },
             setPricingInput: (input: PricingInput) => {
                 pricingInput = { ...pricingInput, ...input };
@@ -958,12 +960,10 @@ export async function trackResponse(
         eventType === "generate.text"
             ? finishReasonError(output, !!modelUsage)
             : undefined;
-    // A validated output-limit error is billable just like its non-streaming equivalent.
-    const billedOutputLimit =
-        finishError?.code === OUTPUT_TOKEN_LIMIT_CODE &&
-        candidate.definition?.reportEmptyOutputLimit === true &&
-        !!modelUsage;
-    if (finishError && !billedOutputLimit) {
+    // Only the local validator can mark an empty stream billable. A matching
+    // provider error code alone must never authorize a debit.
+    const emptyChat = modelUsage && requestTracking.emptyChatError;
+    if (finishError && !emptyChat) {
         // Keep the proxy response untouched; only billing and health reflect
         // the upstream protocol's explicit terminal failure.
         const usage = modelUsage?.usage ?? {};
@@ -1094,7 +1094,7 @@ export async function trackResponse(
         input: billingInput,
     });
     return {
-        responseStatus: billedOutputLimit ? 400 : response.status,
+        responseStatus: emptyChat?.status ?? response.status,
         cacheHit,
         isBilledUsage: true,
         fallbackUsed,
@@ -1108,10 +1108,10 @@ export async function trackResponse(
         modelProviderUsed,
         usage: modelUsage.usage,
         contentFilterResults,
-        errorTracking: billedOutputLimit
+        errorTracking: emptyChat
             ? {
-                  errorResponseCode: OUTPUT_TOKEN_LIMIT_CODE,
-                  errorMessage: OUTPUT_TOKEN_LIMIT_MESSAGE,
+                  errorResponseCode: emptyChat.errorCode,
+                  errorMessage: emptyChat.message,
               }
             : eventType === "generate.text"
               ? zeroUsageNote(
@@ -1256,7 +1256,6 @@ function streamError(raw: unknown): StreamError {
     ) {
         return { status: agentStatus, code };
     }
-    if (code === OUTPUT_TOKEN_LIMIT_CODE) return { status: 400, code };
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
     if ("errorCode" in classification) {

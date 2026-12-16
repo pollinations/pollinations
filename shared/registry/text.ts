@@ -3062,8 +3062,6 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "moonshotai/kimi-k2.6": {
-        reportEmptyOutputLimit: true,
-        cacheVersion: "empty-output-limit-v1",
         supportedParameters: CHAT_PARAMETERS.azureOpenReasoning,
         aliases: [
             "kimi-k2.6",
@@ -3160,8 +3158,6 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "moonshotai/kimi-k3": {
-        reportEmptyOutputLimit: true,
-        cacheVersion: "empty-output-limit-v1",
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: ["kimi-k3"],
         provider: "azure",

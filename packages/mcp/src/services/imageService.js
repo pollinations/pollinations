@@ -70,6 +70,8 @@ async function prepareVideoRequest(params, context) {
         duration,
         aspectRatio,
         resolution,
+        width,
+        height,
         audio,
         image,
         reference_images,
@@ -94,6 +96,8 @@ async function prepareVideoRequest(params, context) {
             duration,
             aspectRatio,
             resolution,
+            width,
+            height,
             audio,
             image,
             reference_images,
@@ -211,6 +215,23 @@ const videoParamsSchema = {
         .optional()
         .describe("Aspect ratio, for example 16:9 or 9:16"),
     resolution: resolutionSchema,
+    // Match Gen GET /video/{prompt}: width/height derive aspect ratio when omitted.
+    width: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Video width in pixels. With height, Gen derives the aspect ratio when aspectRatio is omitted",
+        ),
+    height: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Video height in pixels. With width, Gen derives the aspect ratio when aspectRatio is omitted",
+        ),
     audio: z
         .boolean()
         .optional()

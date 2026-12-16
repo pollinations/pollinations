@@ -27,7 +27,7 @@ import {
  * issue a merged PR closes earns its author its own reward-N label, else its
  * category, also when they fixed it themselves; a reward-N label on a community
  * quest issue is its PR bounty instead. A category label sets the category; no
- * label is Normal, 3 or 1. A PR merged, or an issue fixed, before
+ * label is Solid, 3 or 1. A PR merged, or an issue fixed, before
  * LOWER_REWARDS_START keeps the old rule: its quest's bounty, else 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
  * else the default, and quest PRs merged before REWARDS_START earn the quest's
@@ -44,15 +44,15 @@ const ISSUE_REPORT_REWARD = 1;
 const EARLY_PR_REWARD = 5;
 const EARLY_ISSUE_REPORT_REWARD = 2;
 const LOWER_REWARDS_START = "2026-12-16T11:13:50Z";
-// Category labels set the reward of a PR or issue. No label pays as Normal;
-// reward-normal marks an item as classified.
+// Category labels set the reward of a PR or issue. No label pays as Solid;
+// reward-solid marks an item as classified.
 const CATEGORY_REWARDS = new Map([
-    ["reward-trivial", { pr: 0.5, issue: 0.25 }],
-    ["reward-normal", { pr: PR_REWARD, issue: ISSUE_REPORT_REWARD }],
+    ["reward-helpful", { pr: 0.5, issue: 0.25 }],
+    ["reward-solid", { pr: PR_REWARD, issue: ISSUE_REPORT_REWARD }],
     ["reward-substantial", { pr: 10, issue: 3 }],
     ["reward-major", { pr: 25, issue: 7 }],
 ]);
-// The highest category label's amount, else Normal.
+// The highest category label's amount, else Solid.
 function categoryReward(labels: { name: string }[], kind: "pr" | "issue") {
     const amounts = labels.flatMap(
         ({ name }) => CATEGORY_REWARDS.get(name)?.[kind] ?? [],
@@ -1060,7 +1060,7 @@ export async function evaluateUser(
                 mergedAt: wonAt ?? "",
                 quest: {
                     ...quest,
-                    // App-publish PRs carry no category, so Normal is the
+                    // App-publish PRs carry no category, so Solid is the
                     // floor from the cutoff.
                     rewardAmount:
                         wonAt && wonAt >= LOWER_REWARDS_START

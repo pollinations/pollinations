@@ -2381,7 +2381,7 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
                 author: { __typename: "Bot", login: "pollinations-ai" },
             },
         ],
-        // From the 16 Dec cutoff a bounty below Normal pays Normal, 3.
+        // From the 16 Dec cutoff a bounty below Solid pays Solid, 3.
         [
             935,
             1,
@@ -2549,7 +2549,7 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
             labels: [{ name: "QUEST" }, { name: "reward-10" }],
             mergedAt: afterLaunch,
         },
-        // From the cutoff a category label sets the amount; reward-normal is
+        // From the cutoff a category label sets the amount; reward-solid is
         // the default, and a reward-N label still overrides the category.
         {
             number: 9117,
@@ -2558,12 +2558,12 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
         },
         {
             number: 9118,
-            labels: [{ name: "reward-trivial" }],
+            labels: [{ name: "reward-helpful" }],
             mergedAt: "2026-12-16T12:00:00Z",
         },
         {
             number: 9119,
-            labels: [{ name: "reward-normal" }],
+            labels: [{ name: "reward-solid" }],
             mergedAt: "2026-12-16T12:00:00Z",
         },
         {
@@ -2821,12 +2821,12 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
             mergedAt: "2026-12-16T12:00:00Z",
         }),
         pr(9519, {
-            labels: ["reward-trivial"],
+            labels: ["reward-helpful"],
             closingIssues: [9407],
             mergedAt: "2026-12-16T12:00:00Z",
         }),
         pr(9516, {
-            labels: ["reward-trivial"],
+            labels: ["reward-helpful"],
             mergedAt: "2026-12-16T12:00:00Z",
         }),
         pr(9517, { labels: ["reward-major"] }),

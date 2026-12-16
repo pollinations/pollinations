@@ -1,0 +1,461 @@
+{
+  "date": "2026-12-15",
+  "period_start": "2026-12-15",
+  "period_end": "2026-12-15",
+  "title": "Play puts agents up front",
+  "summary": "Agents take the front seat in Play, Sandflow adds 3D generation, and the SDK, CLI, and MCP tools pick up more ways to work with models.\n\nPlay added an Agent tab as its default, with Floret selected for a bare /play URL. Answers appear first, while steps and tool calls sit in expandable details. Drafts and conversations persist per agent in the browser tab. Play also tightened its model-based input options, and Enter added a searchable Help page with 58 answers across eight topics.\n\nFour Sandflow models added GLB generation, including free Dust 9B and Sand3D Instant routes and two paid options. The free models each allow one start per minute and one active job per account, within a shared two-job cap. DeepSeek V4.1 Flash 1214 joined the text catalog. On an RTX 3090 test setup, MOSS-Image's 1024×1024 inference fell from 2.991–3.126 seconds to 2.098 seconds. Model routing and error handling also received repairs.\n\nThe SDK added `responses()` and `responsesStream()`, plus React transport support for hosted agent tool calls and URL-based attachments. The UI package added a video player. The CLI gained typed decision requests and video guidance inputs. Community fixes carried requested audio and resolution options through the SDK, CLI, and MCP tools, and made malformed SDK responses produce typed errors.",
+  "pr_count": 82,
+  "prs": [
+    {
+      "number": 20418,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 20768,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 21196,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 21578,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 21596,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 21926,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22073,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22077,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22207,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22433,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22485,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22486,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22571,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22587,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22588,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22603,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22606,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22610,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22642,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22654,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22676,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22677,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22692,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22695,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22697,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22702,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22706,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22710,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22714,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22718,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22720,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22725,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22729,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22731,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22734,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22738,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22740,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22742,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22744,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22749,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22750,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22784,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22792,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22794,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22797,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22803,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22813,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22814,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22815,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22817,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22821,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22830,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22835,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22840,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22897,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22899,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22901,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22910,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22914,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22926,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22927,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22931,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22934,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22939,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22940,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22944,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22949,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22950,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22951,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22952,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22955,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22958,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22971,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22972,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 22976,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23070,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23081,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23087,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23089,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23122,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23125,
+      "date": "2026-12-15"
+    },
+    {
+      "number": 23194,
+      "date": "2026-12-15"
+    }
+  ],
+  "generated_at": "2026-12-16T06:07:02.025613+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "Agents move into Play",
+      "text": "Play opens on the Agent tab with Floret selected. Chat with agents, attach files, and expand replies to inspect steps and tool calls. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        20418
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Searchable dashboard Help",
+      "text": "Search 58 answers across eight Help topics, including models, credits, and Quests. Matching questions open directly from the results.",
+      "prs": [
+        20768
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Model catalogs in Markdown",
+      "text": "Send `Accept: text/markdown` to model-list endpoints for a compact, category-grouped catalog that agents can read. JSON remains the default and is still needed for pricing variants and extra fees. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21596
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "✨",
+      "title": "Responses methods in the SDK",
+      "text": "Use `responses()` for a final result or `responsesStream()` for native events and final usage. Both support function-call workflows through the stateless `/v1/responses` API. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22485
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Decisions from the CLI",
+      "text": "Run `polli gen decide` with JSON `state` and `questions` from a file or stdin. It supports `choice`, `score`, and `noul` questions, with `--json` available for answers and usage. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22486
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Flat-rate model metadata",
+      "text": "`/v1/models` and `/v1/models/:model` now include `flat_rate` when a model declares it. Clients can distinguish per-generation pricing from usage-unit pricing without assuming every rate is token-based. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22571
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "DeepSeek V4.1 Flash 1214",
+      "text": "Try `deepseek/deepseek-v4.1-flash-1214` with text or image inputs, tools, and reasoning. It accepts Quest and paid credit, with a 1,048,576-token context window and a limit of 60 requests per minute per user. [View model](https://enter.pollinations.ai/models?q=deepseek/deepseek-v4.1-flash-1214).",
+      "prs": [
+        22677
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Hosted agent chats in React",
+      "text": "The React SDK transport now streams server-run tool calls and sends image or file attachments as links. `@pollinations/ui` also adds a video player and a links-only media mode. [Explore the React SDK](https://github.com/pollinations/pollinations/tree/main/packages/sdk#react-auth-provider).",
+      "prs": [
+        22813
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Video guidance from tools",
+      "text": "Give `polli gen video` or MCP `generateVideo` reference images, videos, and audio for models that support guidance. These inputs stay separate from the video's start and end frames. [Explore MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22835,
+        22944
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Sandflow makes 3D models",
+      "text": "Four Sandflow models generate GLB files, with free Dust 9B and Sand3D Instant routes and paid Instant and Object options. Each free model allows one start per minute and one active job per account, within a shared two-job cap. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22914,
+        23122
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🚀",
+      "title": "Faster MOSS-Image inference",
+      "text": "MOSS-Image now compiles transformer blocks individually. On an RTX 3090 using w4a8_gptq and the 4-step LoRA, measured 1024×1024 inference fell from 2.991–3.126 seconds to 2.098 seconds.",
+      "prs": [
+        22926
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Filter free MCP models",
+      "text": "Use `free=true` with hosted MCP `listModels` to find zero-price models without surcharges; agents and paid-only models are excluded. A positive usable balance is still required. [Explore MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22940
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Metadata for endpoint agents",
+      "text": "MCP `generateText` now accepts a string-to-string metadata map and forwards it to endpoint agents. [Explore MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22972
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

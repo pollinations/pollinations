@@ -28,7 +28,10 @@ import {
     getRegistryModelDefinition,
     type ModelName,
 } from "@shared/registry/registry.ts";
-import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
+import {
+    openaiUsageToUsage,
+    PROVIDER_BILLING_HEADERS,
+} from "@shared/registry/usage-headers.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
 import {
@@ -2460,6 +2463,124 @@ describe("tracking observability", () => {
             );
         },
     );
+
+    it("records a free generation whose provider receipt is zero", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "sandflow/dust-v1-9b";
+        const upstream = new Response("glb", {
+            headers: {
+                "content-type": "model/gltf-binary",
+                ...buildTrackingHeaders(model, {
+                    actualModel: model,
+                    usage: { completionImageTokens: 1 },
+                    providerBilling: { units: 0, unitCost: 1 },
+                }),
+            },
+        });
+        const balanceBefore = await getUserBalance(
+            drizzle(env.DB),
+            trackingUser.id,
+        );
+        const ctx = createExecutionContext();
+        const response = await createTrackedResponseApp(
+            "generate.image",
+            upstream,
+            model,
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "POST",
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(200);
+        // Without this event the catalog sees only the model's failures.
+        expect(tinybirdRequests).toHaveLength(1);
+        await expect(tinybirdRequests[0].json()).resolves.toMatchObject({
+            modelUsed: model,
+            responseStatus: 200,
+            totalCost: 0,
+            totalPrice: 0,
+        });
+        expect(await getUserBalance(drizzle(env.DB), trackingUser.id)).toEqual(
+            balanceBefore,
+        );
+    });
+
+    it.each([
+        ["missing", undefined],
+        ["empty", ""],
+        ["blank", " "],
+    ])("rejects a provider receipt with %s units", async (_name, units) => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "minimax/minimax-h3-max-turbo";
+        const headers = new Headers({
+            "content-type": "video/mp4",
+            ...buildTrackingHeaders(model, {
+                actualModel: model,
+                usage: { completionVideoSeconds: 5 },
+            }),
+            [PROVIDER_BILLING_HEADERS.unitCost]: "0.025",
+        });
+        if (units !== undefined)
+            headers.set(PROVIDER_BILLING_HEADERS.units, units);
+        const balanceBefore = await getUserBalance(
+            drizzle(env.DB),
+            trackingUser.id,
+        );
+        const ctx = createExecutionContext();
+        const run = async () => {
+            await createTrackedResponseApp(
+                "generate.image",
+                new Response("video", { headers }),
+                model,
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream", {
+                    method: "POST",
+                }),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+        };
+        // An incomplete receipt must never price a paid generation at zero.
+        await expect(run()).rejects.toThrow("Invalid provider billing receipt");
+        expect(tinybirdRequests).toHaveLength(0);
+        expect(await getUserBalance(drizzle(env.DB), trackingUser.id)).toEqual(
+            balanceBefore,
+        );
+    });
 
     it("records JSON error usage as provider cost without a wallet debit", async () => {
         const tinybirdRequests: Request[] = [];

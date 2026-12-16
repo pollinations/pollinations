@@ -63,12 +63,23 @@ function catalogRows() {
     return rows;
 }
 
+const FETCH_TIMEOUT_MS = 30_000;
+const MAX_ERROR_BYTES = 4096;
+
+async function readErrorSnippet(res) {
+    const { readBoundedText } = await import("./http-utils.mjs");
+    return readBoundedText(res, MAX_ERROR_BYTES).catch(() => "");
+}
+
 async function fetchWithRetry(url, options) {
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-        const res = await fetch(url, options);
+        const res = await fetch(url, {
+            ...options,
+            signal: options?.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
         if (res.ok) return res;
 
-        const body = await res.text();
+        const body = await readErrorSnippet(res);
         const retryable = res.status >= 500 || res.status === 429;
 
         if (!retryable || attempt === MAX_RETRIES) {
@@ -95,7 +106,8 @@ async function replaceAllRows(rows) {
         body: form,
     });
     // mode=replace is a job; surface its outcome rather than trusting the 200.
-    const result = await res.json().catch(() => ({}));
+    const { readBoundedText } = await import("./http-utils.mjs");
+    const result = JSON.parse(await readBoundedText(res).catch(() => "{}"));
     console.log(
         `  Accepted: ${JSON.stringify(result.error ?? result.id ?? "ok")}`,
     );

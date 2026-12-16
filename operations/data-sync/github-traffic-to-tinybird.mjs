@@ -17,6 +17,11 @@
  */
 
 import { parseArgs } from "node:util";
+import {
+    fetchWithTimeout,
+    MAX_ERROR_BYTES,
+    readBoundedText,
+} from "./http-utils.mjs";
 
 const REPO = "pollinations/pollinations";
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
@@ -45,7 +50,7 @@ function assertTraffic(endpoint, body) {
 async function fetchTraffic(fetched_at) {
     return Promise.all(
         ENDPOINTS.map(async (endpoint) => {
-            const res = await fetch(
+            const res = await fetchWithTimeout(
                 `https://api.github.com/repos/${REPO}/traffic/${endpoint}`,
                 {
                     headers: {
@@ -55,9 +60,13 @@ async function fetchTraffic(fetched_at) {
                     },
                 },
             );
-            const body = await res.text();
-            if (!res.ok)
+            if (!res.ok) {
+                const body = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+                    () => "",
+                );
                 throw new Error(`${endpoint}: HTTP ${res.status} ${body}`);
+            }
+            const body = await readBoundedText(res);
             assertTraffic(endpoint, body);
             return { endpoint, fetched_at, body };
         }),
@@ -65,7 +74,7 @@ async function fetchTraffic(fetched_at) {
 }
 
 async function append(rows) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
         `${TINYBIRD_BASE}/v0/events?name=${DATASOURCE}&wait=true`,
         {
             method: "POST",
@@ -75,8 +84,13 @@ async function append(rows) {
             body: rows.map((r) => JSON.stringify(r)).join("\n"),
         },
     );
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Tinybird HTTP ${res.status} ${text}`);
+    if (!res.ok) {
+        const text = await readBoundedText(res, MAX_ERROR_BYTES).catch(
+            () => "",
+        );
+        throw new Error(`Tinybird HTTP ${res.status} ${text}`);
+    }
+    const text = await readBoundedText(res);
     const { successful_rows, quarantined_rows } = JSON.parse(text);
     if (quarantined_rows > 0 || successful_rows !== rows.length) {
         throw new Error(

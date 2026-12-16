@@ -145,6 +145,7 @@ import {
     type ModelRunStat,
 } from "./run-stats";
 import { createRunStore } from "./run-store";
+import { textDownloadHref } from "./text-download";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import {
     videoDurationMode,
@@ -1038,7 +1039,7 @@ function ResultDownloadButton({
             as="a"
             href={
                 result.type === "text"
-                    ? `data:text/plain;charset=utf-8,${encodeURIComponent(result.text)}`
+                    ? textDownloadHref(result.text)
                     : result.url
             }
             download={

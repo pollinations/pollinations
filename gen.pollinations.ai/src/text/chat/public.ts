@@ -74,8 +74,23 @@ export function publicChatChoices(
     }));
 }
 
+function hasReasoningText(delta: Record<string, unknown> | undefined): boolean {
+    if (!delta) return false;
+    const text = (value: unknown) =>
+        typeof value === "string" && value.trim().length > 0;
+    return (
+        text(delta.reasoning_content) ||
+        text(delta.reasoning) ||
+        (Array.isArray(delta.reasoning_details) &&
+            delta.reasoning_details.some((detail) => text(detail?.text))) ||
+        (Array.isArray(delta.content_blocks) &&
+            delta.content_blocks.some((block) => text(block?.delta?.thinking)))
+    );
+}
+
 export function publicChatStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
+    reportReasoning?: (forwarded: boolean) => void,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
@@ -94,17 +109,19 @@ export function publicChatStream(
                     },
                     onEvent(event) {
                         let data = event.data;
+                        let choices: ChatCompletion["choices"];
                         if (data.trim() !== "[DONE]") {
                             try {
                                 const chunk = withoutPayg(
                                     JSON.parse(data) as ChatCompletion,
                                 );
+                                choices = publicChatChoices(chunk.choices);
                                 data = JSON.stringify({
                                     ...chunk,
                                     ...(chunk.usage && {
                                         usage: publicUsage(chunk.usage),
                                     }),
-                                    choices: publicChatChoices(chunk.choices),
+                                    choices,
                                 });
                             } catch {
                                 // Leave non-JSON events unchanged; validation happens before the tee.
@@ -119,6 +136,15 @@ export function publicChatStream(
                                 `${event.id !== undefined ? `id: ${event.id}\n` : ""}${event.event ? `event: ${event.event}\n` : ""}${lines}\n\n`,
                             ),
                         );
+                        if (
+                            reportReasoning &&
+                            choices?.some((choice) =>
+                                hasReasoningText(choice.delta),
+                            )
+                        ) {
+                            reportReasoning(true);
+                            reportReasoning = undefined;
+                        }
                     },
                 });
             },
@@ -128,6 +154,10 @@ export function publicChatStream(
             flush() {
                 parser.feed(`${decoder.decode()}\n\n`);
                 parser.reset({ consume: true });
+                reportReasoning?.(false);
+            },
+            cancel() {
+                reportReasoning?.(false);
             },
         }),
     );

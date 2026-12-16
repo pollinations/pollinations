@@ -97,6 +97,28 @@ describe("client gateway metadata", () => {
             }
         },
     );
+    it.each([false, true])(
+        "counts reasoning only if forwarded before cancellation (read=%s)",
+        async (read) => {
+            const source = new Response(
+                'data: {"choices":[{"delta":{"reasoning":"thinking"}}]}\n\n',
+            ).body;
+            if (!source) throw new Error("Test response has no body");
+            const [client, tracking] = source.tee();
+            const forwarded = Promise.withResolvers<boolean>();
+            const reader = publicChatStream(
+                client,
+                forwarded.resolve,
+            ).getReader();
+            expect(await new Response(tracking).text()).toContain("thinking");
+            if (read)
+                expect(
+                    new TextDecoder().decode((await reader.read()).value),
+                ).toContain("thinking");
+            await reader.cancel();
+            expect(await forwarded.promise).toBe(read);
+        },
+    );
     it("preserves retry instructions on sanitized Vercel streams", async () => {
         const body = new Response("retry: 1500\n\ndata: [DONE]\n\n").body;
         if (!body) throw new Error("Test response has no body");
@@ -669,6 +691,7 @@ it.each([null, "", " \n\t"])(
             expect(JSON.parse(text).error.code).toBe("empty_response");
             expect(response.headers.get("x-cache")).not.toBe("HIT");
             expect(calls).toBe(1);
+            expect(text).not.toContain("Reasoning alone is not an answer");
             expect(balance.packBalance).toBe(100);
             const final = events.find((event) => event.isFinal);
             expect(final).toMatchObject({
@@ -971,17 +994,88 @@ it.each([
     },
 );
 
-it.each([
+const kimiStream = {
+    model: "moonshotai/kimi-k2.6",
+    host: "myceli-prod-eastus.openai.azure.com",
+} as const;
+
+it.each<{
+    name: string;
+    model: string;
+    host: string;
+    fallbackHost?: string;
+    fallback?: string;
+    limit?: number;
+    limitField?: string;
+    delta?: Record<string, unknown>;
+    visible?: boolean;
+    exclude?: boolean;
+}>([
     {
+        ...kimiStream,
+        name: "reasoning_content",
+        delta: { reasoning_content: "visible thinking" },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "reasoning",
+        delta: { reasoning: "visible thinking" },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "reasoning after whitespace",
+        delta: { reasoning_content: " ", reasoning: "visible thinking" },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "thinking block",
+        delta: {
+            content_blocks: [{ delta: { thinking: "visible thinking" } }],
+        },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "reasoning details",
+        delta: {
+            reasoning_details: [
+                { type: "reasoning.text", text: "visible thinking" },
+            ],
+        },
+        visible: true,
+    },
+    {
+        ...kimiStream,
+        name: "whitespace",
+        delta: { reasoning_content: " \n", reasoning: "  " },
+        visible: false,
+    },
+    {
+        ...kimiStream,
+        name: "signature only",
+        delta: { content_blocks: [{ delta: { signature: "signature" } }] },
+        visible: false,
+    },
+    {
+        ...kimiStream,
+        name: "excluded",
+        delta: { reasoning_content: "visible thinking" },
+        exclude: true,
+        visible: false,
+    },
+    {
+        ...kimiStream,
         name: "K2.6 primary",
-        model: "moonshotai/kimi-k2.6",
-        host: "myceli-prod-eastus.openai.azure.com",
         limit: 1,
     },
     {
+        ...kimiStream,
         name: "K2.6 fallback",
-        model: "moonshotai/kimi-k2.6",
-        host: "myceli-prod-eastus.openai.azure.com",
+        delta: { reasoning_content: "visible thinking" },
+        visible: true,
         fallbackHost: "api.deepinfra.com",
         fallback: "moonshotai/kimi-k2.6:deepinfra",
         limit: 1,
@@ -1010,7 +1104,7 @@ it.each([
         host: "myceli-prod-eastus.openai.azure.com",
     },
 ])(
-    "charges only explicit limits and records usage on $name",
+    "bills an empty length finish only for an explicit cap or forwarded reasoning on $name",
     async ({
         model,
         host,
@@ -1018,6 +1112,9 @@ it.each([
         fallback,
         limit,
         limitField = "max_tokens",
+        delta = {},
+        visible = false,
+        exclude = false,
     }) => {
         const expected =
             limit == null
@@ -1034,9 +1131,9 @@ it.each([
         const prompt = `Chat stream limit ${crypto.randomUUID()}`;
         const receipt = {
             prompt_tokens: 50,
-            completion_tokens: 1,
-            total_tokens: 51,
-            completion_tokens_details: { reasoning_tokens: 1 },
+            completion_tokens: limit ?? 10,
+            total_tokens: 50 + (limit ?? 10),
+            completion_tokens_details: { reasoning_tokens: limit ?? 10 },
         };
         for (let attempt = 0; attempt < 2; attempt++) {
             const { response, text, calls, balance, events } =
@@ -1065,7 +1162,9 @@ it.each([
                             );
                         }
                         return new Response(
-                            `data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: "thinking" }, finish_reason: "length" }] })}
+                            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] })}
 
 data: ${JSON.stringify({ choices: [], usage: receipt })}
 
@@ -1086,6 +1185,7 @@ data: [DONE]
                         body: {
                             model,
                             [limitField]: limit,
+                            ...(exclude && { reasoning: { exclude: true } }),
                             stream: true,
                             messages: [{ role: "user", content: prompt }],
                         },
@@ -1094,6 +1194,7 @@ data: [DONE]
             expect(response.status, text).toBe(200);
             expect(response.headers.get("x-cache")).not.toBe("HIT");
             expect(calls).toBe(fallback ? 2 : 1);
+            expect(text.includes("visible thinking")).toBe(visible);
             const frames = text
                 .split("\n")
                 .filter((line) => line.startsWith("data: "))
@@ -1106,16 +1207,26 @@ data: [DONE]
             expect(text).not.toContain("[DONE]");
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);
+            const billed = limit != null || visible;
             expect(final[0]).toMatchObject({
-                isBilledUsage: limit != null,
+                isBilledUsage: billed,
                 responseStatus: expected.status,
                 errorResponseCode: expected.code,
                 modelUsed: fallback ?? model,
-                tokenCountCompletionReasoning: 1,
+                tokenCountCompletionReasoning: receipt.completion_tokens,
             });
             expect(final[0].totalCost).toBeGreaterThan(0);
-            if (limit == null) expect(final[0].totalPrice).toBe(0);
-            else expect(final[0].totalPrice).toBeGreaterThan(0);
+            if (billed) expect(final[0].totalPrice).toBeGreaterThan(0);
+            else expect(final[0].totalPrice).toBe(0);
+            if (visible) {
+                expect(final[0].totalPrice).toBeCloseTo(
+                    calculatePrice(kimiStream.model, {
+                        promptTextTokens: receipt.prompt_tokens,
+                        completionReasoningTokens: receipt.completion_tokens,
+                    }).totalPrice,
+                    8,
+                );
+            }
             expect(balance.packBalance).toBeCloseTo(
                 100 - final[0].totalPrice,
                 8,
@@ -1130,7 +1241,9 @@ it.each(["output_token_limit_exceeded", "empty_response"])(
         const result = await chatThroughHandler(
             "openai/gpt-5-nano",
             "myceli-prod-eastus.openai.azure.com",
-            `data: ${JSON.stringify({ choices: [], usage })}
+            `data: {"choices":[{"index":0,"delta":{"reasoning":"thinking"},"finish_reason":"length"}]}
+
+data: ${JSON.stringify({ choices: [], usage })}
 
 data: ${JSON.stringify({ error: { code, message: "Provider failed" } })}
 
@@ -1164,7 +1277,11 @@ it.each([
         },
         withUsage: true,
     },
-    { name: "missing usage", delta: {}, withUsage: false },
+    {
+        name: "missing usage",
+        delta: { reasoning_content: "visible thinking" },
+        withUsage: false,
+    },
 ])(
     "keeps the existing Kimi stream behavior for $name",
     async ({ delta, withUsage }) => {

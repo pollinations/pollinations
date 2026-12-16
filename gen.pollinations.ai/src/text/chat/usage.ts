@@ -76,7 +76,9 @@ export function emptyChatError(request: RequestData, endedOnLength: boolean) {
         : ({
               status: 502,
               message:
-                  "Chat Completions provider returned an empty response. Retry the request.",
+                  request.stream && endedOnLength
+                      ? "The model reached its output limit before answering. Streamed reasoning text is billable. Retry the request with a higher output limit or lower reasoning effort where supported."
+                      : "Chat Completions provider returned an empty response. Retry the request.",
               errorCode: "empty_response",
           } as const);
 }

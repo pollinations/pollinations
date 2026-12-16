@@ -488,16 +488,25 @@ async function generateTextResponse(
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Client and billing must see the same validation errors.
+            // Tracking can read ahead of the client. Only the public stream
+            // knows whether it forwarded reasoning before closing or cancellation.
+            const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
                 () => {
                     const error = emptyChatError(requestData, true);
-                    if (c.var.track) c.var.track.emptyChatError = error;
+                    if (c.var.track)
+                        c.var.track.emptyChatError = {
+                            ...error,
+                            reasoningForwarded: reasoning.promise,
+                        };
                     return error;
                 },
             ).tee();
-            completion.responseStream = publicChatStream(clientBody);
+            completion.responseStream = publicChatStream(
+                clientBody,
+                reasoning.resolve,
+            );
             const response = sendTextStreamResponse(completion, servedModelId);
             c.var.track?.overrideResponseTracking(
                 new Response(trackingBody, { headers: response.headers }),

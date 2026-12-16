@@ -121,6 +121,10 @@ export type ModelUsage = {
     pricingInput?: PricingInput;
 };
 
+type EmptyChatStreamError = EmptyChatError & {
+    reasoningForwarded: Promise<boolean>;
+};
+
 type RequestTrackingData = {
     modelRequested: string | null;
     resolvedModelRequested: string;
@@ -131,7 +135,7 @@ type RequestTrackingData = {
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
     disconnect?: { deadline: AbortSignal; held: number };
-    emptyChatError?: EmptyChatError;
+    emptyChatError?: EmptyChatStreamError;
 };
 
 type ResponseTrackingData = {
@@ -173,7 +177,7 @@ export type TrackVariables = {
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
         overrideResponseTracking: (response: Response) => void;
-        emptyChatError?: EmptyChatError;
+        emptyChatError?: EmptyChatStreamError;
         // Service layers register normalized request facts that affect
         // pricing. Consumed once at billing time by selectCostVariant.
         setPricingInput: (input: PricingInput) => void;
@@ -328,7 +332,7 @@ export const track = (eventType: EventType) =>
             overrideResponseTracking: (response: Response) => {
                 responseOverride = response;
             },
-            set emptyChatError(error: EmptyChatError | undefined) {
+            set emptyChatError(error: EmptyChatStreamError | undefined) {
                 requestTracking.emptyChatError = error;
             },
             setPricingInput: (input: PricingInput) => {
@@ -1113,7 +1117,9 @@ export async function trackResponse(
         responseStatus: emptyChat?.status ?? response.status,
         cacheHit,
         isBilledUsage:
-            !emptyChat || emptyChat.errorCode === "output_token_limit_exceeded",
+            !emptyChat ||
+            emptyChat.errorCode === "output_token_limit_exceeded" ||
+            (await emptyChat.reasoningForwarded),
         fallbackUsed,
         cost,
         price,

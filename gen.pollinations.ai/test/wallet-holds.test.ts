@@ -837,6 +837,32 @@ describe("text requests through the gateway", () => {
         });
     });
 
+    it("does not check a paid backup when another request holds the Quest balance", async () => {
+        const { key, userId } = await account({ tier: 5, bought: 2 });
+        expect(await reserveWalletHold(db, hold(userId, "tier", 5))).toBe(true);
+        const dispatched = mockProvider(async () => completion(1));
+        const prepare = vi.spyOn(env.DB, "prepare");
+
+        const result = await chat(
+            key,
+            request({
+                response_format: { type: "json_object" },
+            }),
+        );
+
+        expect(result.status, result.text).toBe(402);
+        const { error } = JSON.parse(result.text);
+        expect(error.code).toBe("INSUFFICIENT_BALANCE");
+        expect(error.message).toContain("other requests in progress");
+        expect(error.message).not.toContain("backup");
+        expect(dispatched).toHaveLength(0);
+        expect(prepare).not.toHaveBeenCalledWith(
+            expect.stringContaining(
+                'select "tier_balance", "pack_balance", "quest_pollen_restricted" from "user"',
+            ),
+        );
+    });
+
     it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
         const { key, userId } = await account({ tier: 5 });
         await db

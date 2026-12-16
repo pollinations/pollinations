@@ -715,6 +715,13 @@ Instance `47353224` replaced network-defective instance `47259457` on
 2026-08-10. The host has Vast reliability `0.997827` and costs
 **$0.002222/hr**, or **$1.60 per 30-day month**, more than the retired slot.
 
+On 2026-12-16, we upgraded `/workspace/klein-venv` on `47353224` to PyTorch
+2.14.1 with CUDA 12.6. The container still ships PyTorch 2.5.1 with CUDA 12.1.
+Use `/workspace/klein-venv/bin/python` to check the running versions. The
+previous environment is in `/workspace/klein-venv-before-23085` for rollback.
+Avoid rerunning `setup-vast.sh` on this container. Its base Python fails the
+CUDA check. Use the image below when reprovisioning.
+
 **Provisioning:** for a fresh canary, choose a host supporting CUDA 12.6 and run
 `operations/infrastructure/gpu/klein/setup-vast.sh` with
 `pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime`. The model is public and does not

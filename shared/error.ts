@@ -26,6 +26,8 @@ export const KNOWN_ERROR_STATUS_CODES = [
 
 export type ErrorStatusCode = (typeof KNOWN_ERROR_STATUS_CODES)[number];
 
+// Must stay above ErrorResponseSchema: that schema calls
+// createErrorResponseSchema(400) at module load, which reads this table.
 const STATUS_DETAILS: Record<
     ErrorStatusCode,
     { code: string; message: string }

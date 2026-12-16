@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-15**
+**Last updated: 2026-12-16**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -22,6 +22,8 @@ These providers process personal data for us. Some process it outside the EEA, i
 Your request may reach the provider of your selected model and any fallback providers. When you request safety checks or a model requires them, Amazon Bedrock may process your prompt for those checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
 
 Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
+
+Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 

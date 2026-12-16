@@ -47,6 +47,7 @@ import logoMirelo from "../../brand/organizations/mirelo.svg";
 import logoMistral from "../../brand/organizations/mistral.svg";
 import logoModal from "../../brand/organizations/modal.svg";
 import logoMoonshot from "../../brand/organizations/moonshot.svg";
+import logoNaceAi from "../../brand/organizations/nace-ai.svg";
 import logoNebius from "../../brand/organizations/nebius.svg";
 import logoNexAgi from "../../brand/organizations/nex-agi.svg";
 import logoNvidia from "../../brand/organizations/nvidia.svg";
@@ -136,6 +137,7 @@ const logos: Record<string, string> = {
     "Mistral": logoMistral,
     "Modal": logoModal,
     "Moonshot AI": logoMoonshot,
+    "Nace.AI": logoNaceAi,
     "Nebius": logoNebius,
     "Nex AGI": logoNexAgi,
     "NVIDIA": logoNvidia,

@@ -6418,14 +6418,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "upstage/solar-mini-4-5": {
     "cost": {
-      "completionTextTokens": 0.0000000422,
-      "promptCachedTokens": 0.000000001055,
-      "promptTextTokens": 0.00000001055,
+      "completionTextTokens": 0.0000001266,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.00000003165,
     },
     "price": {
-      "completionTextTokens": 0.0000000422,
-      "promptCachedTokens": 0.000000001055,
-      "promptTextTokens": 0.00000001055,
+      "completionTextTokens": 0.0000001266,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.00000003165,
     },
   },
   "vllm-sr/d3": {

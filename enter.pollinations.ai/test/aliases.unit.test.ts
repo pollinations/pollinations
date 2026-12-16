@@ -177,6 +177,7 @@ test("GPT-5.5 is available without paid-only gating", () => {
 
 test("Azure models use the approved public-price multipliers", () => {
     const azureMultiplierOverrides = new Map<string, number>([
+        ["openai/gpt-5-nano", 1],
         ["openai/tts-1", 1],
         ["openai/tts-1-hd", 1],
         // Keep the approved $0.10/hour quote with Vercel fallback.

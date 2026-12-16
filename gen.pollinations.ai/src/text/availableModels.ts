@@ -291,8 +291,8 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: maxToHigh,
     },
     {
-        name: "openai/gpt-5-nano:openai",
-        config: portkeyConfig["gpt-5-nano-openai"],
+        name: "openai/gpt-5-nano:openrouter:azure",
+        config: portkeyConfig["gpt-5-nano-openrouter"],
         transform: omitOpenAISampling,
         reasoningEffortMap: maxToHigh,
     },

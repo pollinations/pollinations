@@ -400,16 +400,20 @@ describe("resolveModelConfig", () => {
         ).toThrow("Model configuration not found for: gpt-6-astra");
     });
 
-    it("pins the GPT-5 Nano backup to its exact OpenAI checkpoint and Standard tier", () => {
+    it("pins the GPT-5 Nano Chat fallback to OpenRouter Azure Standard", () => {
         const resolved = resolveModelConfig(messages, {
-            model: "openai/gpt-5-nano:openai",
+            model: "openai/gpt-5-nano:openrouter:azure",
             service_tier: "priority",
         });
-        expect(resolved.options.model).toBe("gpt-5-nano-2025-08-07");
+        expect(resolved.options.model).toBe("openai/gpt-5-nano-2025-08-07");
         expect(resolved.options.service_tier).toBe("default");
+        expect(resolved.options.provider).toEqual({
+            only: ["azure"],
+            allow_fallbacks: false,
+        });
         expect(resolved.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint: "https://api.openai.com/v1/chat/completions",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
             supportsMaxCompletionTokens: true,
             supportsStreamOptions: true,
         });

@@ -1365,13 +1365,22 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBeCloseTo(0.000213, 12);
     });
 
-    it("keeps the Azure GPT-5 Nano quote when OpenAI serves it", () => {
+    it("keeps the paid Azure GPT-5 Nano quote when OpenRouter serves it", () => {
         const model = "openai/gpt-5-nano";
-        expect(TEXT_SERVICES[model].fallbacks).toEqual([`${model}:openai`]);
-        expect(TEXT_SERVICES[`${model}:openai`]).toMatchObject({
-            provider: "openai",
+        const route = `${model}:openrouter:azure`;
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+        expect(primary).toMatchObject({
+            paidOnly: true,
+            priceMultiplier: 1,
+            fallbacks: [route],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            paidOnly: true,
             priceMultiplier: 1,
             hidden: true,
+            fallbackOnly: true,
         });
         const billed = calculateUsageBilling({
             model,
@@ -1380,11 +1389,11 @@ describe("static provider fallbacks", () => {
                 promptCachedTokens: 200,
                 completionTextTokens: 100,
             },
-            servedBy: TEXT_SERVICES[`${model}:openai`],
-            quotedBy: TEXT_SERVICES[model],
+            servedBy: fallback,
+            quotedBy: primary,
         });
-        expect(billed.cost.totalCost).toBeCloseTo(0.000091, 12);
-        expect(billed.price.totalPrice).toBe(0.00006825);
+        expect(billed.cost.totalCost).toBeCloseTo(0.00009706, 12);
+        expect(billed.price.totalPrice).toBe(0.000091);
     });
 
     it("prices Claude Haiku 5.5 on AWS exactly as on Anthropic, including the long-context tier", () => {

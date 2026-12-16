@@ -73,8 +73,8 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2025-10-07").getTime(),
         // Provider retires this route on 2027-02-09.
-        priceMultiplier: 0.75,
-        paidOnly: false,
+        priceMultiplier: 1,
+        paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.05),
             promptCachedTokens: perMillion(0.005),

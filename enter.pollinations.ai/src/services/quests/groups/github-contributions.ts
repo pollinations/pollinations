@@ -15,19 +15,20 @@ import {
     type QuestUser,
     questToCard,
 } from "../types.ts";
+import legacyRewardLabels from "./legacy-reward-labels.json";
 
 /**
  * GitHub contribution rewards are checked lazily against GitHub itself. There
  * is no local GitHub mirror and no materialized quest table.
  *
- * Amounts come only from labels, which only maintainers can add. A PR merged
- * into main earns its own reward-N label, else the higher of the bounty of the
- * community quest issue it closes and its category. Contributors a maintainer
- * credits as co-authors of the maintainer's merged PR earn the same. Every
- * issue a merged PR closes earns its author its own reward-N label, else its
- * category, also when they fixed it themselves; a reward-N label on a community
- * quest issue is its PR bounty instead. A category label sets the category; no
- * label is Solid, 3 or 1. A PR merged, or an issue fixed, before
+ * Amounts come only from category labels, which only maintainers can add. A
+ * PR merged into main earns the higher of the bounty of the community quest
+ * issue it closes and its category. A quest's bounty is its category's PR
+ * amount. Contributors a maintainer credits as co-authors of the maintainer's
+ * merged PR earn the same. Every issue a merged PR closes earns its author its
+ * category, also when they fixed it themselves. No label is Solid, 3 or 1.
+ * Items closed while exact reward-N labels existed keep those amounts from a
+ * frozen snapshot, legacy-reward-labels.json. A PR merged, or an issue fixed, before
  * LOWER_REWARDS_START keeps the old rule: its quest's bounty, else 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
  * else the default, and quest PRs merged before REWARDS_START earn the quest's
@@ -53,14 +54,31 @@ const CATEGORY_REWARDS = new Map([
     ["reward-substantial", { pr: 10, issue: 3 }],
     ["reward-major", { pr: 25, issue: 7 }],
 ]);
-// The highest category label's amount, else Solid.
-function categoryReward(labels: { name: string }[], kind: "pr" | "issue") {
-    const amounts = labels.flatMap(
-        ({ name }) => CATEGORY_REWARDS.get(name)?.[kind] ?? [],
+// The highest category label's amount, or 0 without one.
+function categoryLabelReward(
+    labels: { name: string }[],
+    kind: "pr" | "issue",
+): number {
+    return Math.max(
+        0,
+        ...labels.flatMap(
+            ({ name }) => CATEGORY_REWARDS.get(name)?.[kind] ?? [],
+        ),
     );
-    if (amounts.length) return Math.max(...amounts);
-    return kind === "pr" ? PR_REWARD : ISSUE_REPORT_REWARD;
 }
+// The highest category label's amount, else Solid.
+const categoryReward = (labels: { name: string }[], kind: "pr" | "issue") =>
+    categoryLabelReward(labels, kind) ||
+    (kind === "pr" ? PR_REWARD : ISSUE_REPORT_REWARD);
+// Exact reward-N labels were replaced by categories. Each closed issue or PR
+// that carried one keeps its amount, by number; 0 for any other.
+const LEGACY_LABEL_REWARDS = new Map(
+    Object.entries(legacyRewardLabels).flatMap(([amount, numbers]) =>
+        numbers.map((number) => [number, Number(amount)] as const),
+    ),
+);
+const legacyLabelReward = (number: number) =>
+    LEGACY_LABEL_REWARDS.get(number) ?? 0;
 const prReward = (mergedAt: string) =>
     mergedAt < LOWER_REWARDS_START ? EARLY_PR_REWARD : PR_REWARD;
 const issueReward = (fixedAt: string, labels: { name: string }[]) =>
@@ -99,8 +117,6 @@ const ISSUE_REPORT_EXCLUDED_TITLE =
 const REPO_OWNER = "pollinations";
 const REPO_NAME = "pollinations";
 const REPO = `${REPO_OWNER}/${REPO_NAME}`;
-// The amounts of the reward-N labels; any other reward-N label is ignored.
-const REWARD_AMOUNTS = [0.25, 0.5, 1, 3, 5, 10, 15, 25, 50];
 // An approved app submission can close a quest. The bot opens that catalog PR
 // on an auto/app-<issue>- branch and credits the submitter as commit co-author.
 // A GitHub user also owns the login "pollinations-ai", so the type must be Bot.
@@ -475,15 +491,6 @@ async function githubToken(env: CloudflareBindings): Promise<string> {
     );
 }
 
-// The highest reward-N label, or 0 without one.
-function labelReward(labels: { name: string }[]): number {
-    const names = new Set(labels.map((label) => label.name));
-    return Math.max(
-        0,
-        ...REWARD_AMOUNTS.filter((amount) => names.has(`reward-${amount}`)),
-    );
-}
-
 // Pull a short human description out of the issue body: prefer a Goal/Scope
 // section, else compact the whole body. Mirrors the legacy Actions extractor.
 function extractDescription(body: string): string {
@@ -565,7 +572,9 @@ function toDerivedQuestIssue(
     appPublishPayees: Map<number, number[]>,
 ): DerivedQuestIssue {
     const body = issue.body ?? "";
-    const rewardAmount = labelReward(issue.labels.nodes);
+    const rewardAmount =
+        legacyLabelReward(issue.number) ||
+        categoryLabelReward(issue.labels.nodes, "pr");
     // Only the published per-merge wording on maintainer-owned quests opts in.
     const rewardPerPr =
         MAINTAINER_ASSOCIATIONS.includes(issue.authorAssociation) &&
@@ -777,10 +786,10 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
                 id: `github:reported_issue:${issue.number}`,
                 title: `Reported issue #${issue.number}: ${issue.title}`,
                 url: issue.url,
-                // A quest's label is its PR bounty, not the report's reward.
+                // A quest's old label was its PR bounty, not the report's reward.
                 rewardAmount:
                     (!issue.labels.nodes.some(({ name }) => name === "QUEST") &&
-                        labelReward(issue.labels.nodes)) ||
+                        legacyLabelReward(issue.number)) ||
                     issueReward(fixedAt, issue.labels.nodes),
             },
             userId: user.id,
@@ -1027,7 +1036,7 @@ export async function evaluateUser(
         ),
     ]);
 
-    // A PR's own reward-N label wins, then the higher of the highest quest
+    // A PR's snapshot amount wins, then the higher of the highest quest
     // bounty and the PR's category.
     const quests = new Map(issues.map((issue) => [issue.issueNumber, issue]));
     const historical = new Map<number, PrRewardCandidate>();
@@ -1168,7 +1177,7 @@ export async function evaluateUser(
                 quest: {
                     ...definition,
                     rewardAmount:
-                        labelReward(labels) ||
+                        legacyLabelReward(pr.number) ||
                         (pr.mergedAt < LOWER_REWARDS_START
                             ? quest?.rewardAmount || EARLY_PR_REWARD
                             : Math.max(

@@ -63,6 +63,7 @@ jobs:
       media: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'media') || steps.filter.outputs.media == 'true' }}
       infra_watch: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'infra-watch') || steps.filter.outputs.infra_watch == 'true' }}
       zonos: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos == 'true' }}
+      zonos_image: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos_image == 'true' }}
       mcp_apps: ${{ steps.mcp-apps.outputs.apps || '[]' }}
     steps:
       - name: Checkout code
@@ -96,6 +97,9 @@ jobs:
               - '.github/scripts/production-d1-schema.py'
             zonos:
               - 'operations/infrastructure/gpu/zonos/**'
+            # Probe-only fixes use the already deployed private service.
+            zonos_image:
+              - 'operations/infrastructure/gpu/zonos/{Dockerfile,weights.sha256,start.sh,decode-reference.sh,speech.mjs,worker.js,wrangler.jsonc}'
             gen:
               - 'gen.pollinations.ai/**'
               # Bundled into Gen's code-agent outbound Worker.
@@ -448,12 +452,21 @@ jobs:
           node-version: '24'
       - run: npm ci
       - name: Build ZONOS without deployment credentials
+        if: needs.changes.outputs.zonos_image == 'true'
         run: docker build --provenance=false -t "pollinations-zonos:$GITHUB_SHA" operations/infrastructure/gpu/zonos
-      - name: Publish and verify private ZONOS speech before Gen
+      - name: Publish private ZONOS
+        if: needs.changes.outputs.zonos_image == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
         run: bash operations/infrastructure/gpu/zonos/deploy.sh
+
+      # Gen has access to the existing Vast VPC. The registry publisher does not.
+      - name: Verify private Cloudflare and Vast speech before Gen
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: node operations/infrastructure/gpu/zonos/check.mjs
 
   deploy-gen:
     # Gen calls Enter through a service binding. Publish the target first

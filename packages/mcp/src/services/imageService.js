@@ -29,6 +29,11 @@ async function generateImage(params, context) {
         size: params.size,
         resolution: params.resolution,
         quality: params.quality,
+        output_format: params.output_format,
+        frame_count: params.frame_count,
+        frame_duration_ms: params.frame_duration_ms,
+        background: params.background,
+        aspect_ratio: params.aspect_ratio,
         response_format: "url",
         user: params.user,
         image: params.image,
@@ -167,6 +172,13 @@ const imageParamsSchema = {
         .enum(["standard", "hd", "low", "medium", "high", "auto"])
         .optional()
         .describe("Image quality"),
+    output_format: z.enum(["png", "webp", "gif"]).optional(),
+    frame_count: z.number().int().min(2).max(16).optional(),
+    frame_duration_ms: z.number().int().min(20).max(2000).optional(),
+    background: z.enum(["auto", "opaque", "transparent"]).optional(),
+    aspect_ratio: z
+        .enum(["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"])
+        .optional(),
     user: z.string().optional().describe("End-user identifier"),
     image: z
         .union([z.string(), z.array(z.string())])

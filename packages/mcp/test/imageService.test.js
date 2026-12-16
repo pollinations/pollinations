@@ -118,3 +118,45 @@ test("generateVideo forwards separate reference media lists", async (t) => {
         assert.equal(requestUrl.searchParams.has(key), false);
     }
 });
+
+test("generateImage forwards documented GIF and background controls", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const requests = [];
+    globalThis.fetch = async (_input, init) => {
+        requests.push(JSON.parse(init.body));
+        return Response.json({
+            data: [
+                { url: "https://media.example/gif", media_type: "image/gif" },
+            ],
+        });
+    };
+    const [, , , generateImage] = imageTools.find(
+        ([name]) => name === "generateImage",
+    );
+    const schema = z.object(shape);
+    const options = {
+        output_format: "gif",
+        frame_count: 8,
+        frame_duration_ms: 120,
+        background: "opaque",
+        aspect_ratio: "16:9",
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    await generateImage(schema.parse({ prompt: "a bee", ...options }), context);
+    await generateImage(schema.parse({ prompt: "a bee" }), context);
+    for (const [key, value] of Object.entries(options)) {
+        assert.equal(requests[0][key], value);
+        assert.equal(Object.hasOwn(requests[1], key), false);
+    }
+    assert.equal(
+        schema.safeParse({ prompt: "a bee", frame_count: 17 }).success,
+        false,
+    );
+    assert.equal(
+        schema.safeParse({ prompt: "a bee", frame_duration_ms: 19 }).success,
+        false,
+    );
+});

@@ -2355,7 +2355,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             text={
                 isGenerating ? busyLabel : result ? againLabel : generateLabel
             }
-            options={[generateLabel, againLabel, busyLabel]}
+            // "again" repeats the label unless it starts with "Generate".
+            options={[...new Set([generateLabel, againLabel, busyLabel])]}
         />
     );
     const connectLabel = `Connect to ${generateLabel[0].toLowerCase()}${generateLabel.slice(1)}`;

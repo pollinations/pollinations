@@ -2875,6 +2875,7 @@ test("a published security advisory pays each credited finder by its severity, o
         ghsa_id,
         state: "published" as const,
         severity,
+        published_at: "2026-12-16T14:00:00Z",
         credits: [{ id: githubId, type: "finder", state: "accepted" }],
         ...rest,
     });
@@ -2883,6 +2884,14 @@ test("a published security advisory pays each credited finder by its severity, o
         advisory("GHSA-dddd-dddd-dddd", "low"),
         advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
             credits: [{ id: githubId, type: "reporter", state: "accepted" }],
+        }),
+        advisory("GHSA-eeee-eeee-eeee", "high"),
+        // Published before the new amounts: the old ones, whenever claimed.
+        advisory("GHSA-jjjj-jjjj-jjjj", "medium", {
+            published_at: "2026-12-16T13:59:59Z",
+        }),
+        advisory("GHSA-kkkk-kkkk-kkkk", "critical", {
+            published_at: "2026-12-14T23:36:00Z",
         }),
         // Unpublished, unrated, someone else's, a pending credit,
         // or a credit for fixing it: nothing.
@@ -2907,9 +2916,12 @@ test("a published security advisory pays each credited finder by its severity, o
 
     const advisoryRewards = () => checkPrRewards(user.id, "github:advisory:");
     const paid = [
-        { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 10 },
-        { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 25 },
+        { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 7 },
+        { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 30 },
         { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
+        { questId: "github:advisory:GHSA-eeee-eeee-eeee", pollenAmount: 15 },
+        { questId: "github:advisory:GHSA-jjjj-jjjj-jjjj", pollenAmount: 10 },
+        { questId: "github:advisory:GHSA-kkkk-kkkk-kkkk", pollenAmount: 25 },
     ];
     expect(await advisoryRewards()).toEqual(paid);
 
@@ -2924,8 +2936,9 @@ test("a published security advisory pays each credited finder by its severity, o
     );
     if (pending) pending.credits[0].state = "accepted";
     expect(await advisoryRewards()).toEqual([
-        ...paid,
-        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 25 },
+        ...paid.slice(0, 4),
+        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 15 },
+        ...paid.slice(4),
     ]);
 });
 

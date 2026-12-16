@@ -1,6 +1,7 @@
 import { UpstreamError, upstreamRequestId } from "@shared/error.ts";
 import { getImageEnv } from "../env.ts";
 import { sleep } from "../util.ts";
+import { fetchFalQueueRead } from "./falQueue.ts";
 import { fetchUpstream } from "./fetchUpstream.ts";
 
 const origin = "https://myceli-prod-img-2-eastus2.services.ai.azure.com";
@@ -52,7 +53,7 @@ export async function runAzureFalVideo(
         });
     const resultUrl = `${base}/requests/${encodeURIComponent(id)}`;
     while (true) {
-        const poll = await fetchUpstream(`${resultUrl}/status`, {
+        const poll = await fetchFalQueueRead(`${resultUrl}/status`, {
             headers,
             redirect: "manual",
             errorLabel: "Azure fal video status check failed",
@@ -66,7 +67,7 @@ export async function runAzureFalVideo(
         }
         await sleep(3000);
     }
-    const response = await fetchUpstream(resultUrl, {
+    const response = await fetchFalQueueRead(resultUrl, {
         headers,
         redirect: "manual",
         errorLabel: "Azure fal video result fetch failed",

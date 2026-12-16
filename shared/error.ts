@@ -19,6 +19,105 @@ import type { Usage } from "./registry/registry.ts";
 import { readResponseText } from "./response-bytes.ts";
 import { getRoutePath } from "./util.ts";
 
+export const KNOWN_ERROR_STATUS_CODES = [
+    400, 401, 402, 403, 404, 405, 408, 409, 410, 413, 415, 422, 426, 429, 500,
+    502, 503, 504,
+] as const;
+
+export type ErrorStatusCode = (typeof KNOWN_ERROR_STATUS_CODES)[number];
+
+// Must stay above ErrorResponseSchema: that schema calls
+// createErrorResponseSchema(400) at module load, which reads this table.
+const STATUS_DETAILS: Record<
+    ErrorStatusCode,
+    { code: string; message: string }
+> = {
+    400: {
+        code: "BAD_REQUEST",
+        message:
+            "Something was wrong with the input data, check the details for more info.",
+    },
+    401: {
+        code: "UNAUTHORIZED",
+        message:
+            "Authentication required. Please provide an API key via Authorization header (Bearer token) or ?key= query parameter.",
+    },
+    402: {
+        code: "PAYMENT_REQUIRED",
+        message: "Check the account balance and key budget.",
+    },
+    403: {
+        code: "FORBIDDEN",
+        message:
+            "Access denied! You don't have the required permissions for this resource or model.",
+    },
+    404: { code: "NOT_FOUND", message: "Oh no, there's nothing here." },
+    405: {
+        code: "METHOD_NOT_ALLOWED",
+        message:
+            "That HTTP method isn't supported here. Please check the API docs.",
+    },
+    408: {
+        code: "REQUEST_TIMEOUT",
+        message: "The request was not received in time.",
+    },
+    409: {
+        code: "CONFLICT",
+        message:
+            "Something with these details already exists. Maybe update it instead?",
+    },
+    410: { code: "GONE", message: "This resource is no longer available." },
+    413: {
+        code: "PAYLOAD_TOO_LARGE",
+        message:
+            "The request payload is too large. Reduce its size and try again.",
+    },
+    415: {
+        code: "UNSUPPORTED_MEDIA_TYPE",
+        message: "The request media type isn't supported.",
+    },
+    422: {
+        code: "UNPROCESSABLE_ENTITY",
+        message:
+            "Your request looks good, but some required fields are missing or invalid.",
+    },
+    426: {
+        code: "UPGRADE_REQUIRED",
+        message: "This endpoint requires a WebSocket upgrade request.",
+    },
+    429: {
+        code: "RATE_LIMITED",
+        message: "You're making requests too quickly. Please slow down a bit.",
+    },
+    500: {
+        code: "INTERNAL_ERROR",
+        message: "Oh snap, something went wrong on our end. We're on it!",
+    },
+    502: {
+        code: "BAD_GATEWAY",
+        message:
+            "We couldn't reach our backend services. Please try again shortly.",
+    },
+    503: {
+        code: "SERVICE_UNAVAILABLE",
+        message: "We're temporarily down for maintenance. Sorry about that!",
+    },
+    504: {
+        code: "GATEWAY_TIMEOUT",
+        message: "The upstream service did not respond in time.",
+    },
+};
+
+export function getErrorCode(status: number): string {
+    return STATUS_DETAILS[status as ErrorStatusCode]?.code ?? "UNKNOWN_ERROR";
+}
+
+export function getDefaultErrorMessage(status: number): string {
+    return (
+        STATUS_DETAILS[status as ErrorStatusCode]?.message ?? "UNKNOWN_ERROR"
+    );
+}
+
 export type ErrorVariables = {
     error?: Error;
 };
@@ -526,68 +625,14 @@ function createUpstreamErrorResponse(
  * errors (400/413/415/422) as-is since those can reflect user input we failed to
  * validate.
  */
+const REMAP_TO_502 = new Set([401, 402, 403, 404, 409, 410, 429, 524]);
+
 export function remapUpstreamStatus(status: number): ContentfulStatusCode {
     // A timeout waiting on our provider is a gateway failure, not a caller's
     // incomplete request. Keep upstreamStatus separately for retry decisions.
     if (status === 408) return 504;
-    const remapTo502 = new Set([401, 402, 403, 404, 409, 410, 429, 524]);
-    if (remapTo502.has(status)) return 502;
+    if (REMAP_TO_502.has(status)) return 502;
     return status as ContentfulStatusCode;
-}
-
-export function getErrorCode(status: number): string {
-    const codes: Record<number, string> = {
-        400: "BAD_REQUEST",
-        401: "UNAUTHORIZED",
-        402: "PAYMENT_REQUIRED",
-        403: "FORBIDDEN",
-        404: "NOT_FOUND",
-        405: "METHOD_NOT_ALLOWED",
-        408: "REQUEST_TIMEOUT",
-        409: "CONFLICT",
-        410: "GONE",
-        413: "PAYLOAD_TOO_LARGE",
-        415: "UNSUPPORTED_MEDIA_TYPE",
-        422: "UNPROCESSABLE_ENTITY",
-        426: "UPGRADE_REQUIRED",
-        429: "RATE_LIMITED",
-        500: "INTERNAL_ERROR",
-        502: "BAD_GATEWAY",
-        503: "SERVICE_UNAVAILABLE",
-        504: "GATEWAY_TIMEOUT",
-    };
-    return codes[status] || "UNKNOWN_ERROR";
-}
-
-export const KNOWN_ERROR_STATUS_CODES = [
-    400, 401, 402, 403, 404, 405, 408, 409, 410, 413, 415, 422, 426, 429, 500,
-    502, 503, 504,
-] as const;
-
-export type ErrorStatusCode = (typeof KNOWN_ERROR_STATUS_CODES)[number];
-
-export function getDefaultErrorMessage(status: number): string {
-    const messages: Record<number, string> = {
-        400: "Something was wrong with the input data, check the details for more info.",
-        401: "Authentication required. Please provide an API key via Authorization header (Bearer token) or ?key= query parameter.",
-        402: "Check the account balance and key budget.",
-        403: "Access denied! You don't have the required permissions for this resource or model.",
-        404: "Oh no, there's nothing here.",
-        405: "That HTTP method isn't supported here. Please check the API docs.",
-        408: "The request was not received in time.",
-        409: "Something with these details already exists. Maybe update it instead?",
-        410: "This resource is no longer available.",
-        413: "The request payload is too large. Reduce its size and try again.",
-        415: "The request media type isn't supported.",
-        422: "Your request looks good, but some required fields are missing or invalid.",
-        426: "This endpoint requires a WebSocket upgrade request.",
-        429: "You're making requests too quickly. Please slow down a bit.",
-        500: "Oh snap, something went wrong on our end. We're on it!",
-        502: "We couldn't reach our backend services. Please try again shortly.",
-        503: "We're temporarily down for maintenance. Sorry about that!",
-        504: "The upstream service did not respond in time.",
-    };
-    return messages[status] || "UNKNOWN_ERROR";
 }
 
 // Keep the fixed categories used by infra-watch. Exception text, causes and

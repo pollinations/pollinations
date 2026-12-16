@@ -279,6 +279,30 @@ describe("callKlingVideoAPI", () => {
         },
     );
 
+    it("surfaces a failed Azure queue status", async () => {
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY: "test-key",
+            } as CloudflareBindings,
+            ["AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY"],
+        );
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ request_id: "test" }))
+            .mockResolvedValueOnce(Response.json({ status: "FAILED" }));
+        await expect(
+            callKlingVideoAPI(
+                "scene",
+                {
+                    ...baseParams,
+                    model: "kwaivgi/kling-v3.0-pro",
+                    image: ["https://example.com/start.png"],
+                    duration: 3,
+                },
+                "kwaivgi/kling-v3.0-pro",
+            ),
+        ).rejects.toMatchObject({ status: 502 });
+    });
+
     it("honors explicit aspectRatio when dimensions default to square", async () => {
         const requests: ProviderRequest[] = [];
         mockKlingFetch(requests);

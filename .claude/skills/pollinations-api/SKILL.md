@@ -35,7 +35,7 @@ never the key, and writes the key to a private `0600` file, so no credential
 reaches a chat, argument or log (don't run it under `set -x`):
 
 ```bash
-python3 - <<'PYDEVICE' && export POLLINATIONS_API_KEY="$(cat ~/.config/pollinations/agent-key)"
+python3 - <<'PYDEVICE' && POLLINATIONS_API_KEY="$(cat ~/.config/pollinations/agent-key)" && export POLLINATIONS_API_KEY
 import json, os, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 path = Path.home() / '.config/pollinations/agent-key'
@@ -47,7 +47,8 @@ if not path.exists():
     code = post('/api/device/code')
     print('Ask the user to approve:', code['verification_uri_complete'], flush=True)
     token, interval = {'error': 'authorization_pending'}, code['interval']
-    while token.get('error') in ('authorization_pending', 'slow_down'):
+    deadline = time.monotonic() + code['expires_in']
+    while token.get('error') in ('authorization_pending', 'slow_down') and time.monotonic() < deadline:
         interval += 5 if token['error'] == 'slow_down' else 0
         time.sleep(interval)
         token = post('/api/oauth/token', device_code=code['device_code'],
@@ -93,7 +94,7 @@ with
 
 Text (OpenAI-compatible), audio, video and errors are in
 `https://gen.pollinations.ai/docs/llm.txt` (`?section=cli` for one section).
-Every query parameter, such as `instrumental` or `image[0]`, is in
+Every query parameter, such as `instrumental` or `image`, is in
 `https://gen.pollinations.ai/openapi.json`. Both come from the live API. Read
 model IDs, prices and limits from `/v1/models`, `/models`, `/text/models`,
 `/image/models`, `/audio/models` or `/video/models` (no key needed) instead of

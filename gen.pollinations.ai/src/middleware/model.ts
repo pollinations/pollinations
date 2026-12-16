@@ -5,7 +5,10 @@ import {
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
 import { DEFAULT_EMBEDDING_MODEL } from "@shared/registry/embeddings.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
-import { keyAllowsModel } from "@shared/registry/model-permissions.ts";
+import {
+    keyAllowsModel,
+    keyExcludesAgents,
+} from "@shared/registry/model-permissions.ts";
 import { DEFAULT_REALTIME_MODEL } from "@shared/registry/realtime.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
@@ -332,7 +335,9 @@ export function resolveModel(
         // undefined and a private endpoint fails closed — never exposed.
         // Caller-selected models need their own permission. Declared
         // provider routes retain the public model's existing permission.
-        const allowedModels = c.var.auth?.apiKey?.permissions?.models;
+        const keyPermissions = c.var.auth?.apiKey?.permissions;
+        const allowedModels = keyPermissions?.models;
+        const excludeAgents = keyExcludesAgents(keyPermissions);
         const resolved = await resolveModelDefinition(
             model,
             eventType,
@@ -340,6 +345,7 @@ export function resolveModel(
             c.var.auth?.user?.id,
             options?.supportedEndpoint,
             (entry) =>
+                !(excludeAgents && entry.info.agent) &&
                 keyAllowsModel(
                     allowedModels,
                     entry.id,

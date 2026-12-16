@@ -51,8 +51,10 @@ import { PermissionRequiredError } from "@shared/http/permission-required-error.
 import { validator } from "@shared/middleware/validator.ts";
 import { actionRateLimit } from "@shared/rate-limit.ts";
 import {
+    EXCLUDE_AGENTS_PERMISSION,
     filterKnownModelPermissions,
     keyAllowsModelPermissions,
+    keyExcludesAgents,
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -169,6 +171,12 @@ const CreateKeySchema = z.object({
         .describe(
             "Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models",
         ),
+    excludeAgents: z
+        .boolean()
+        .optional()
+        .describe(
+            "Exclude agent models from this key's model access. When true, the key can use text models but not agents.",
+        ),
     pollenBudget: z
         .number()
         .min(0)
@@ -219,6 +227,7 @@ const CreateKeySchema = z.object({
 // Same fields as creation; omitted fields stay unchanged and null clears.
 const UpdateKeySchema = CreateKeySchema.pick({
     allowedModels: true,
+    excludeAgents: true,
     pollenBudget: true,
     questPollenOnly: true,
     accountPermissions: true,
@@ -346,6 +355,15 @@ async function requireKeyWithinCallerKey(
     if (!callerKey) return;
     const db = c.env.DB;
     const permissions = parsePermissions(key.permissions);
+    if (
+        keyExcludesAgents(callerKey.permissions) &&
+        !keyExcludesAgents(permissions)
+    ) {
+        throw new HTTPException(403, {
+            message:
+                "An API key that excludes agents can only manage keys that exclude agents",
+        });
+    }
     const within =
         !(callerKey.questPollenOnly && !key.questPollenOnly) &&
         (await grantFromCallerKey(
@@ -390,6 +408,14 @@ function signInToManage(c: RefusalContext, id: string, reason: string) {
 
 // The JSON shape of a key in the list and update responses; never the hash.
 function formatKey(key: typeof apikeyTable.$inferSelect) {
+    const permissions = parsePermissions(key.permissions);
+    const publicPermissions = permissions
+        ? Object.fromEntries(
+              Object.entries(permissions).filter(
+                  ([name]) => name !== EXCLUDE_AGENTS_PERMISSION,
+              ),
+          )
+        : null;
     return {
         id: key.id,
         name: key.name,
@@ -398,7 +424,8 @@ function formatKey(key: typeof apikeyTable.$inferSelect) {
         createdAt: key.createdAt,
         expiresAt: key.expiresAt,
         lastRequest: key.lastRequest,
-        permissions: parsePermissions(key.permissions),
+        permissions: publicPermissions,
+        excludeAgents: keyExcludesAgents(permissions),
         metadata: parseMetadata(key.metadata),
         pollenBalance: key.pollenBalance,
         questPollenOnly: key.questPollenOnly,
@@ -2107,6 +2134,7 @@ export const accountRoutes = new Hono<Env>()
                 type,
                 expiresIn,
                 allowedModels,
+                excludeAgents,
                 pollenBudget,
                 questPollenOnly,
                 accountPermissions,
@@ -2133,6 +2161,19 @@ export const accountRoutes = new Hono<Env>()
             // The calling key's model and expiry limits carry over unless the
             // request sets narrower ones.
             const callerKey = c.var.auth.apiKey;
+            const callerExcludesAgents = keyExcludesAgents(
+                callerKey?.permissions,
+            );
+            const keyExcludeAgents =
+                excludeAgents === undefined
+                    ? callerExcludesAgents
+                    : excludeAgents;
+            if (callerExcludesAgents && !keyExcludeAgents) {
+                throw new HTTPException(403, {
+                    message:
+                        "An API key that excludes agents can only create keys that exclude agents",
+                });
+            }
             const inheritedModels =
                 allowedModels === undefined
                     ? callerKey?.permissions?.models
@@ -2179,6 +2220,7 @@ export const accountRoutes = new Hono<Env>()
                 type,
                 expiresAt: keyExpiresAt,
                 allowedModels: keyModels,
+                excludeAgents: keyExcludeAgents,
                 pollenBudget,
                 // A child key can't spend what its creator can't.
                 questPollenOnly:
@@ -2256,6 +2298,7 @@ export const accountRoutes = new Hono<Env>()
             const {
                 name,
                 allowedModels,
+                excludeAgents,
                 pollenBudget,
                 questPollenOnly,
                 accountPermissions,
@@ -2341,6 +2384,22 @@ export const accountRoutes = new Hono<Env>()
                 if (account) permissions.account = account;
                 else delete permissions.account;
             }
+            if (excludeAgents !== undefined) {
+                if (excludeAgents) {
+                    permissions[EXCLUDE_AGENTS_PERMISSION] = ["true"];
+                } else {
+                    delete permissions[EXCLUDE_AGENTS_PERMISSION];
+                }
+            }
+            if (
+                keyExcludesAgents(callerKey?.permissions) &&
+                !keyExcludesAgents(permissions)
+            ) {
+                throw new HTTPException(403, {
+                    message:
+                        "An API key that excludes agents can only manage keys that exclude agents",
+                });
+            }
             const metadataPatch = Object.fromEntries(
                 Object.entries({
                     description,
@@ -2412,7 +2471,8 @@ export const accountRoutes = new Hono<Env>()
                         }),
                         ...(expiresAt !== undefined && { expiresAt }),
                         ...((allowedModels !== undefined ||
-                            accountPermissions !== undefined) && {
+                            accountPermissions !== undefined ||
+                            excludeAgents !== undefined) && {
                             permissions: Object.keys(permissions).length
                                 ? JSON.stringify(permissions)
                                 : null,
@@ -2717,6 +2777,11 @@ export const accountRoutes = new Hono<Env>()
                                                 ),
                                         })
                                         .describe("API key permissions"),
+                                    excludeAgents: z
+                                        .boolean()
+                                        .describe(
+                                            "Whether this key excludes agent models",
+                                        ),
                                     pollenBudget: z
                                         .number()
                                         .nullable()
@@ -2802,6 +2867,7 @@ export const accountRoutes = new Hono<Env>()
                 models: apiKey.permissions?.models ?? null,
                 account: apiKey.permissions?.account ?? null,
             };
+            const excludeAgents = keyExcludesAgents(apiKey.permissions);
 
             const byopApp = apiKey.byopClientKeyId
                 ? {
@@ -2819,6 +2885,7 @@ export const accountRoutes = new Hono<Env>()
                 expiresAt,
                 expiresIn,
                 permissions,
+                excludeAgents,
                 pollenBudget: apiKey.pollenBalance ?? null,
                 questPollenOnly: apiKey.questPollenOnly ?? false,
                 // Server-attested identity. Downstream services (media catalog)

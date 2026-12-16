@@ -33,6 +33,15 @@ import {
  * `/alpha/decisions` needs `decision`. Catalog listings pass no endpoint and
  * show each model under its own category only.
  */
+export const EXCLUDE_AGENTS_PERMISSION = "excludeAgents";
+
+/** True when a key's permissions exclude agent models. */
+export function keyExcludesAgents(
+    permissions?: Record<string, string[]> | null,
+): boolean {
+    return permissions?.[EXCLUDE_AGENTS_PERMISSION]?.includes("true") ?? false;
+}
+
 export function keyAllowsModel(
     models: readonly string[] | null | undefined,
     id: string,

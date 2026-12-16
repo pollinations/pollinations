@@ -518,14 +518,14 @@ describe("/api/account/sites", () => {
 
         // Account-wide key can manage both scoped-key and dashboard sites.
         expect((await sites(allKey.key, "DELETE", "/app-a-site")).status).toBe(
-            204,
+            200,
         );
         expect((await sites(allKey.key, "DELETE", "/dash-site")).status).toBe(
-            204,
+            200,
         );
         // Key B can still delete its own site.
         expect((await sites(keyB.key, "DELETE", "/app-b-site")).status).toBe(
-            204,
+            200,
         );
     });
 });

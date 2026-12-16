@@ -17,8 +17,12 @@ import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
-import { requireFunds } from "@/utils/refusals.ts";
-import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
+import { paidFallbackRefusal, requireFunds } from "@/utils/refusals.ts";
+import {
+    explainsFailure,
+    type FallbackCandidate,
+    fallbackCandidates,
+} from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
@@ -157,6 +161,7 @@ export async function requireModelAttemptAccess(
 ): Promise<void> {
     const model = c.var.model;
     const callerList = model?.requested.includes(",");
+    const primary = fallbackCandidates(model)[0];
     if (candidate.definition && callerList) {
         await checkBalance(
             c.var,
@@ -165,12 +170,27 @@ export async function requireModelAttemptAccess(
             true,
         );
     }
+    // A paid-only fallback behind a Quest model runs only for callers who can
+    // spend paid credit. Quest credit still pays first, as for the model asked for.
+    // Reads the wallet live: the admission balance can predate the primary attempt.
+    const userId = c.var.auth?.user?.id;
+    if (
+        !callerList &&
+        userId &&
+        candidate.entry &&
+        candidate.definition?.paidOnly &&
+        !primary.definition?.paidOnly &&
+        (c.var.auth.apiKey?.questPollenOnly ||
+            (await getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId))
+                .packBalance <= 0)
+    ) {
+        throw explainsFailure(paidFallbackRefusal(c));
+    }
     await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
     if (!callerList && c.var.walletHold) return;
-    const quote = callerList ? candidate : fallbackCandidates(model)[0];
-    await reserveAttemptFunds(c, quote);
+    await reserveAttemptFunds(c, callerList ? candidate : primary);
 }
 
 export async function requireGenerationAccess(

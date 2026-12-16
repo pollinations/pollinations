@@ -1349,3 +1349,28 @@ for (const failAzure of [false, true]) {
         });
     });
 }
+
+test("Luna Decisions tells a quest-only caller why its OpenAI fallback did not run", async ({
+    mocks,
+}) => {
+    mocks.decisions.state.failAzure = true;
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model: "openai/gpt-6-luna-decisions",
+        state: "Invoice overdue",
+        questions: { overdue: questions.overdue },
+    });
+    // Azure's own status stays.
+    expect(response.status).toBe(503);
+    const { error } = (await response.json()) as {
+        error: { message: string; fixUrl: string };
+    };
+    expect(error.message).toContain("backup route needs paid credit");
+    expect(error.fixUrl).toContain("/top-up");
+    await wait();
+    expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+    ]);
+});

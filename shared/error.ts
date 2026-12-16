@@ -498,11 +498,32 @@ function providerRetryAfter(error: UpstreamError): string | undefined {
     return undefined;
 }
 
+const skippedFallbacks = new WeakMap<object, PaymentRequiredError>();
+
+/** A fallback skipped for payment after `failure`; its error response explains why. */
+export function noteSkippedFallback(
+    failure: unknown,
+    refusal: PaymentRequiredError,
+): void {
+    if (failure && typeof failure === "object")
+        skippedFallbacks.set(failure, refusal);
+}
+
 function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
     timestamp: string,
 ): ErrorResponse {
+    const message =
+        error.errorCode === "context_length_exceeded"
+            ? "The input exceeds the model’s context window. Shorten it before retrying."
+            : error.errorCode === "provider_rate_limit"
+              ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
+              : publicErrorMessage(error, status);
+    // Text wraps the provider's failure, keeping it as the cause.
+    const skipped =
+        skippedFallbacks.get(error) ??
+        skippedFallbacks.get(error.cause as object);
     return createErrorResponse(error, status, timestamp, {
         details: {
             name: error.name,
@@ -511,12 +532,8 @@ function createUpstreamErrorResponse(
             upstreamBody: error.responseBody,
         },
         code: error.errorCode,
-        message:
-            error.errorCode === "context_length_exceeded"
-                ? "The input exceeds the model’s context window. Shorten it before retrying."
-                : error.errorCode === "provider_rate_limit"
-                  ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
-                  : undefined,
+        message: skipped ? `${message} ${skipped.message}` : message,
+        fixUrl: skipped?.fixUrl,
     });
 }
 

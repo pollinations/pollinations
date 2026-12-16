@@ -50,6 +50,8 @@ Requests refused before generation incur no charge. Read `error.message` for the
 
 For text output, budget errors can appear as a chat reply with zero usage. Structured JSON and audio requests retain the HTTP error.
 
+For models that accept quest credit, it pays first, even when a fallback serves the request. When such a model's main provider fails, some fallback routes run only for accounts with paid credit the key may spend. Without it, the request returns the provider's error, whose message says the fallback needs paid credit and whose `error.fixUrl` links to the fix.
+
 A realtime provider can return its own HTTP status and body when it refuses a WebSocket upgrade. Browsers hide this response from the WebSocket client.
 
 ### Output token limits and billing

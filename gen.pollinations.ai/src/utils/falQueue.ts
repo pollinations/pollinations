@@ -1,18 +1,31 @@
 import { UpstreamError } from "@shared/error.ts";
+import { z } from "zod";
 import { sleep } from "../image/util.ts";
 import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
 
 const DEFAULT_POLL_MS = 3_000;
 const READ_RETRIES = 2;
 
-export interface FalQueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
+const FalQueueSubmissionSchema = z.object({
+    status_url: z.string().min(1),
+    response_url: z.string().min(1),
+});
 
-export interface FalQueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
+const FalQueueStatusSchema = z.object({
+    status: z.enum(["IN_QUEUE", "IN_PROGRESS", "COMPLETED", "FAILED"]),
+    error: z.string().optional(),
+});
+
+function parseFalQueue<T>(
+    schema: z.ZodType<T>,
+    value: unknown,
+    message: string,
+): T {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) {
+        throw UpstreamError.fromProvider(502, { message });
+    }
+    return parsed.data;
 }
 
 export async function readFalQueueJson<T>(
@@ -121,15 +134,14 @@ export async function runFalQueueJob({
         ...(signal ? { signal } : {}),
         errorLabel: `${label} submission failed`,
     });
-    const submission = await readFalQueueJson<FalQueueSubmission>(
-        submissionResponse,
+    const submission = parseFalQueue(
+        FalQueueSubmissionSchema,
+        await readFalQueueJson<unknown>(
+            submissionResponse,
+            `${label} returned an invalid submission`,
+        ),
         `${label} returned an invalid submission`,
     );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: `${label} returned an invalid submission`,
-        });
-    }
 
     if (initialDelayMs > 0) {
         await sleep(pollDelay(deadline, label, initialDelayMs));
@@ -140,19 +152,18 @@ export async function runFalQueueJob({
             submission.status_url,
             `${label} status check failed`,
         );
-        const status = await readFalQueueJson<FalQueueStatus>(
-            statusResponse,
+        const status = parseFalQueue(
+            FalQueueStatusSchema,
+            await readFalQueueJson<unknown>(
+                statusResponse,
+                `${label} returned an invalid status`,
+            ),
             `${label} returned an invalid status`,
         );
         if (status.status === "COMPLETED") break;
         if (status.status === "FAILED") {
             throw UpstreamError.fromProvider(502, {
                 message: status.error || `${label} generation failed`,
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: `${label} returned an invalid status`,
             });
         }
         await sleep(pollDelay(deadline, label, pollMs));

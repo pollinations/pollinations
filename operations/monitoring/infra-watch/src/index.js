@@ -26,6 +26,7 @@ import {
     serial,
     withTimeout,
 } from "./delivery.js";
+import { appendIncidents, severity } from "./incident-log.js";
 import {
     allow,
     ask,
@@ -274,6 +275,8 @@ export class Watch extends DurableObject {
 
     async run() {
         const now = Date.now();
+        const events = [];
+        const timestamp = Math.floor(now / 1000);
         const saved = (await this.ctx.storage.get("state")) ?? {};
         let found;
         // Sign-up bursts per email domain; null when the read failed, so
@@ -316,15 +319,26 @@ export class Watch extends DurableObject {
                 this.env,
                 this.ctx.storage,
                 now,
-                (title, text) =>
-                    this.writes(() =>
+                async (title, text, count = 0) => {
+                    const receipt = await this.writes(() =>
                         post(this.env, {
                             title,
                             text,
                             color: 0xe24b4a,
                             ping: true,
                         }),
-                    ),
+                    );
+                    if (receipt?.id)
+                        events.push({
+                            timestamp,
+                            incident_id: receipt.id,
+                            event: "alert",
+                            kind: count ? "D1_ACCESS" : "D1_AUDIT_UNAVAILABLE",
+                            severity: "critical",
+                            audit_events: count,
+                        });
+                    return receipt;
+                },
             ).catch(() => console.error("D1 audit check failed")),
         ]);
         const hosts = { public: pub, upstream: up };
@@ -596,6 +610,14 @@ export class Watch extends DurableObject {
                     return update(this.env, id, card);
                 });
                 if (!delivered) failed++;
+                events.push({
+                    timestamp: Math.floor(incident.closedAt / 1000),
+                    incident_id: id,
+                    event: "recovered",
+                    kind: incident.kind,
+                    severity: "resolved",
+                    duration_seconds: Math.round(lasted(incident) / 1000),
+                });
                 if (closing) notes.push({ key, id, moment: "closed" });
                 continue;
             }
@@ -624,6 +646,14 @@ export class Watch extends DurableObject {
                 Object.assign(incident, {
                     messageId: saved.id,
                     text: cardText(card),
+                    severity: severity[card.color],
+                });
+                events.push({
+                    timestamp,
+                    incident_id: saved.id,
+                    event: "opened",
+                    kind: incident.kind,
+                    severity: incident.severity,
                 });
                 await this.ctx.storage.put(`lines:${saved.id}`, {
                     lines: [],
@@ -696,6 +726,16 @@ export class Watch extends DurableObject {
                 options.checking = pending || due;
             }
             const card = compactCard(key, incident, options);
+            const level = severity[card.color];
+            if (incident.severity && incident.severity !== level)
+                events.push({
+                    timestamp,
+                    incident_id: id,
+                    event: "severity_changed",
+                    kind: incident.kind,
+                    severity: level,
+                });
+            incident.severity = level;
             if (cardText(card) !== incident.text) {
                 if (await this.writes(() => update(this.env, id, card)))
                     incident.text = cardText(card);
@@ -714,6 +754,9 @@ export class Watch extends DurableObject {
             reviewsRetired: retiredReviews.complete,
             unposted,
         });
+        const token = this.env.TINYBIRD_INFRA_WATCH_APPEND_TOKEN;
+        if (token && events.length && this.env.DRY_RUN !== "1")
+            this.ctx.waitUntil(appendIncidents(token, events));
         if (publicModels)
             this.cycle ??= this.community(gen, publicModels, now)
                 .catch(async (error) => {

@@ -2249,14 +2249,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-26b-a4b-it": {
     "cost": {
-      "completionTextTokens": 0.0000003587,
-      "promptImageTokens": 0.00000007385,
-      "promptTextTokens": 0.00000007385,
+      "completionTextTokens": 0.000000123435,
+      "promptCachedTokens": 0.0000000091152,
+      "promptImageTokens": 0.00000003376,
+      "promptTextTokens": 0.00000003376,
     },
     "price": {
-      "completionTextTokens": 0.0000003587,
-      "promptImageTokens": 0.00000007385,
-      "promptTextTokens": 0.00000007385,
+      "completionTextTokens": 0.000000123435,
+      "promptCachedTokens": 0.0000000091152,
+      "promptImageTokens": 0.00000003376,
+      "promptTextTokens": 0.00000003376,
     },
   },
   "google/gemma-4-26b-a4b-it:deepinfra": {

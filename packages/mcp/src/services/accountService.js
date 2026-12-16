@@ -83,6 +83,7 @@ const createKey = (
         questPollenOnly,
         redirectUri,
         earnings,
+        description,
     },
     context,
 ) =>
@@ -98,6 +99,7 @@ const createKey = (
             questPollenOnly,
             redirectUris: redirectUri,
             earningsEnabled: earnings,
+            description,
         },
     });
 
@@ -248,6 +250,10 @@ export const accountTools = [
                 .boolean()
                 .optional()
                 .describe("Enable developer earnings (publishable keys)"),
+            description: z
+                .string()
+                .optional()
+                .describe("Note shown with the key"),
         },
         createKey,
     ],

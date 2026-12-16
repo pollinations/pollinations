@@ -213,6 +213,26 @@ describe("keys create --budget validation", () => {
     );
 });
 
+describe("keys create --description", () => {
+    it.each(["nightly deploy", ""])(
+        "forwards description %j",
+        async (description) => {
+            const { fetch } = prepare(null);
+            await keysCommand.parseAsync(
+                ["create", "--name", "test", "--description", description],
+                { from: "user" },
+            );
+
+            const [, init] = fetch.mock.calls[0];
+            expect(JSON.parse(String(init.body))).toEqual({
+                name: "test",
+                type: "secret",
+                description,
+            });
+        },
+    );
+});
+
 describe("keys revoke", () => {
     it("emits the revoked key id as JSON", async () => {
         const { fetch, stdout } = prepare(null);

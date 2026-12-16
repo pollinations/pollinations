@@ -218,6 +218,7 @@ const create = addKeyLimitOptions(
         "Allowed BYOP redirect URI(s) for publishable app keys",
     )
     .option("--earnings", "Enable developer earnings for publishable app keys")
+    .option("--description <text>", "Note shown with the key")
     .option(
         "--permissions <perms...>",
         'Account permissions (e.g. profile usage). "keys" lets the new key create keys.',
@@ -250,6 +251,9 @@ Examples:
             if (opts.questPollenOnly === true) body.questPollenOnly = true;
             if (opts.redirectUri) body.redirectUris = opts.redirectUri;
             if (opts.earnings === true) body.earningsEnabled = true;
+            if (opts.description !== undefined) {
+                body.description = opts.description;
+            }
 
             const created = await gen<CreateKeyResponse>("/account/keys", {
                 apiKey: key,

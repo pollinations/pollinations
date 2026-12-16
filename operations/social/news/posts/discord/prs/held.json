@@ -69,16 +69,6 @@
         "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
-    "23084": {
-      "merge_sha": "2a0864eccb5bc83f7fba33e801f3aa45c9d9f5a6",
-      "merged_at": "2026-12-16T00:20:46Z",
-      "required": []
-    },
-    "23085": {
-      "merge_sha": "5f15cc1eb2b1ee864c8a8b1895700718adf9b31d",
-      "merged_at": "2026-12-16T00:21:40Z",
-      "required": []
-    },
     "23152": {
       "merge_sha": "af260fb4bdabaf463e3589c704b8b1d9bb45d305",
       "merged_at": "2026-12-15T21:36:07Z",

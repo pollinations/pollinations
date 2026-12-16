@@ -2960,6 +2960,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000001875,
     },
   },
+  "meta/llama-4-maverick:openrouter:parasail-fp8": {
+    "cost": {
+      "completionTextTokens": 0.000001055,
+      "promptCachedTokens": 0.00000017935,
+      "promptTextTokens": 0.00000036925,
+    },
+    "price": {
+      "completionTextTokens": 0.00000079125,
+      "promptCachedTokens": 0.0000001345125,
+      "promptTextTokens": 0.0000002769375,
+    },
+  },
   "meta/llama-4-scout": {
     "cost": {
       "completionTextTokens": 0.0000003,

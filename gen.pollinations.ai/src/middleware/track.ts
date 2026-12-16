@@ -1952,6 +1952,7 @@ const ContentFilterResultHeadersSchema = z
     }));
 
 type ErrorData = {
+    upstreamStatus?: number;
     errorResponseCode?: string;
     errorSource?: string;
     errorMessage?: string;
@@ -1968,8 +1969,15 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
         explicitCode = error.errorCode;
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
+    // Failed fallback attempts can carry the status on a plain service error.
+    const upstreamStatus =
+        error instanceof UserImageError
+            ? undefined
+            : (error as { upstreamStatus?: number } | undefined)
+                  ?.upstreamStatus;
     const category = error ? errorCategory(error) : "other";
     return {
+        upstreamStatus,
         // Prefer the error's explicit code (e.g. content_policy_violation) so
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),

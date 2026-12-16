@@ -5178,6 +5178,12 @@ const TEXT_BASE_SERVICES = {
     },
     "qwen/qwen3guard-gen-8b": {
         supportedParameters: CHAT_PARAMETERS.qwenGuard,
+        supportedEndpoints: [
+            "/v1/chat/completions",
+            "/text",
+            "/text/{prompt}",
+            "/v1/moderations",
+        ],
         aliases: ["qwen3guard-gen-8b", "qwen-safety"],
         provider: "ovhcloud",
         publisher: "Qwen",

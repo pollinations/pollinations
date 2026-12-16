@@ -1310,11 +1310,6 @@ export const accountRoutes = new Hono<Env>()
         }),
         async (c) => {
             await c.var.auth.requireAuthorization();
-            if (c.var.auth.agentRun) {
-                throw new HTTPException(403, {
-                    message: "Agent runs can't access the account profile.",
-                });
-            }
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
             const includeProfilePII = hasAccountPermission(apiKey, "profile");

@@ -16,7 +16,14 @@ const ALLOWED_SAME_ORIGIN_PREFIXES = [
     "/alpha/audio/",
 ] as const;
 
-const ALLOWED_SAME_ORIGIN_EXACT = new Set(["/models", "/account/balance"]);
+const ALLOWED_SAME_ORIGIN_EXACT = new Set([
+    "/models",
+    "/account/balance",
+    "/account/profile",
+    "/account/apps",
+    "/account/key",
+    "/account/key/usage",
+]);
 
 const BLOCKED_EXTERNAL_SUFFIXES = [
     ".pollinations.ai",

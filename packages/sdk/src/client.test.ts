@@ -553,6 +553,7 @@ describe("audio inputs", () => {
             instrumental: true,
             instructions: "calm",
             responseFormat: "wav" as const,
+            safe: true,
         };
         await newClient().audio("lofi beats", options);
         await newClient().audioSpeech("hello", { ...options, speed: 1.5 });
@@ -562,14 +563,26 @@ describe("audio inputs", () => {
             instrumental: "true",
             instructions: "calm",
             response_format: "wav",
+            safe: "true",
         });
         expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
             input: "hello",
             instrumental: true,
             instructions: "calm",
             response_format: "wav",
+            safe: true,
             speed: 1.5,
         });
+    });
+
+    it("sends safe in the chat body", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse({ choices: [{ message: { content: "ok" } }] }),
+        );
+        await newClient().chat([{ role: "user", content: "hi" }], {
+            safe: true,
+        });
+        expect(bodyOf(fetchMock.mock.calls[0]).safe).toBe(true);
     });
 
     it("sends a reference video in the speech body", async () => {

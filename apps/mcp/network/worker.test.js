@@ -540,6 +540,22 @@ test("HTTP stops redirect loops and never reads HEAD or binary bodies", async (t
     assert.equal((await probe("https://example.com", "GET")).preview, null);
     assert.equal((await probe("https://example.com", "HEAD")).preview, null);
 });
+test("HTTP previews SVG and JSON Lines text responses", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) => {
+        if (url.pathname === "/icon.svg")
+            return new Response("<svg></svg>", {
+                headers: { "content-type": "IMAGE/SVG+XML; charset=utf-8" },
+            });
+        return new Response('{"ok":true}', {
+            headers: { "content-type": "application/x-ndjson" },
+        });
+    });
+    const svg = await probe("https://example.com/icon.svg", "GET");
+    assert.equal(svg.preview.truncated, false);
+    assert.equal(svg.preview.text, "<svg></svg>");
+    const lines = await probe("https://example.com/events", "GET");
+    assert.match(lines.preview.text, /"ok":true/);
+});
 test("tool schemas reject oversized inputs before I/O", async (t) => {
     const client = await clientFor(t);
     for (const [name, args] of [

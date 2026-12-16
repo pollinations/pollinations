@@ -6970,5 +6970,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.000005,
     },
   },
+  "zyphra/zonos3-mini:vast": {
+    "cost": {
+      "completionAudioTokens": 0.00000016,
+    },
+    "price": {
+      "completionAudioTokens": 0.000005,
+    },
+  },
 }
 `;

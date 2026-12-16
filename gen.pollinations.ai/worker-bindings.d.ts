@@ -18,6 +18,7 @@ interface CloudflareBindings {
     VISUALS_MCP: Fetcher;
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
+    ZONOS3_CONTAINER?: Fetcher;
     ZONOS3_VPC?: Fetcher;
     BETTER_AUTH_SECRET: string;
     TINYBIRD_INGEST_TOKEN: string;

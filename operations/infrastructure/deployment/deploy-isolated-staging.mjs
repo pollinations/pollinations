@@ -304,6 +304,7 @@ function deployApi(name) {
         ...(name === "gen" && {
             services: [
                 { binding: "ENTER", service: "enter" },
+                { binding: "ZONOS3_CONTAINER", service: "pollinations-zonos" },
                 ...mcp.map((worker) => worker.service),
                 { binding: "MEDIA_SCHEMA", service: "media" },
                 {

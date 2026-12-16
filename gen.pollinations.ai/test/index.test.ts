@@ -159,6 +159,28 @@ describe("gen worker routing", () => {
         );
     });
 
+    it("accepts either GPU token during a rotation", async () => {
+        const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
+        const status = async (token: string) =>
+            (
+                await fetchWorker("/register", rotating, {
+                    headers: { authorization: `Bearer ${token}` },
+                })
+            ).status;
+
+        expect(await status("new-token")).toBe(200);
+        expect(await status("old-token")).toBe(200);
+        expect(await status("new-token, old-token")).toBe(401);
+        expect(await status(env.PLN_GPU_TOKEN)).toBe(401);
+
+        const blank = await fetchWorker("/register", rotating, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", token: " " }),
+        });
+        expect(blank.status).toBe(401);
+    });
+
     it("accepts a 28 MiB inline-image chat body before authentication", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",

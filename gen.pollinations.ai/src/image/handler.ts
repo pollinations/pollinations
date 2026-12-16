@@ -39,7 +39,7 @@ import {
     type StreamedVideoGenerationResult,
     type VideoGenerationResult,
 } from "./createAndReturnVideos.ts";
-import { getImageEnv, syncImageEnv } from "./env.ts";
+import { getGpuTokens, syncImageEnv } from "./env.ts";
 import { setKleinVpcBinding } from "./models/fluxKleinModel.ts";
 import {
     CommunityReferenceParamsSchema,
@@ -564,10 +564,12 @@ async function isAuthorizedRegisterRequest(
     c: ImageContext,
     body: Record<string, unknown>,
 ): Promise<boolean> {
-    const expected = getImageEnv("PLN_GPU_TOKEN");
     const presented = extractRegisterToken(c, body);
-    if (!expected || !presented) return false;
-    return secretEquals(presented, expected);
+    if (!presented) return false;
+    const matches = await Promise.all(
+        getGpuTokens().map((token) => secretEquals(presented, token)),
+    );
+    return matches.includes(true);
 }
 
 export async function handleRegisterServer(c: ImageContext): Promise<Response> {

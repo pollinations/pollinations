@@ -55,7 +55,7 @@ async def send_heartbeat():
             url = f"https://{public_ip}"
             service_type = os.getenv("SERVICE_TYPE", "zimage")
             register_url = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
-            token = os.getenv("PLN_GPU_TOKEN", "")
+            token = os.getenv("PLN_GPU_TOKEN", "").split(",")[0]
             headers = {"Authorization": f"Bearer {token}"} if token else {}
             async with aiohttp.ClientSession() as session:
                 async with session.post(
@@ -124,6 +124,7 @@ def calc_time(start, end, msg):
 # Global model instances (initialized in lifespan)
 pipe = None
 heartbeat_task = None
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 SAFETY_EXTRACTOR = None
 SAFETY_MODEL = None
@@ -238,7 +239,7 @@ def verify_backend_token(
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

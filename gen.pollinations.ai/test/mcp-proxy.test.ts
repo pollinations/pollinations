@@ -1867,4 +1867,47 @@ test("model-restricted keys reach an MCP server only when its server ID is liste
     });
     expect((await post(withComputer, "computer")).status).toBe(200);
     expect((await post(withComputer, "composio")).status).toBe(403);
+
+    const { key: unrestricted } = await createTestApiKey({
+        allowedModels: null,
+        user: { tierBalance: 1 },
+    });
+    expect((await post(unrestricted, "computer")).status).toBe(200);
+    expect((await post(unrestricted, "composio")).status).toBe(200);
+});
+
+test("agent runs inherit their parent key's model list on MCP servers", async () => {
+    const callAsAgent = async (
+        allowedModels: string[] | null,
+        serverId: string,
+    ) => {
+        const parent = await createTestApiKey({
+            allowedModels,
+            user: { tierBalance: 1 },
+        });
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: parent.id,
+            parentRequestId: crypto.randomUUID(),
+            agentModelId: "community/alice/helper",
+        });
+        return SELF.fetch(`https://gen.pollinations.ai/mcp/${serverId}`, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        });
+    };
+
+    const refused = await callAsAgent(["text"], "ffmpeg");
+    expect(refused.status).toBe(403);
+    const body = await refused.json<{
+        error: { message: string; fixUrl: string };
+    }>();
+    expect(body.error.message).toContain("MCP server 'ffmpeg' is not allowed");
+    expect(body.error.fixUrl).toContain("model=ffmpeg");
+
+    expect((await callAsAgent(["text", "ffmpeg"], "ffmpeg")).status).toBe(200);
 });

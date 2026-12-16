@@ -83,6 +83,7 @@ export type FalQueueJobOptions = {
     headers: Record<string, string>;
     label: string;
     pollMs?: number;
+    initialDelayMs?: number;
     deadline?: number;
     retryReads?: boolean;
 };
@@ -97,6 +98,7 @@ export async function runFalQueueJob({
     headers,
     label,
     pollMs = DEFAULT_POLL_MS,
+    initialDelayMs = 0,
     deadline,
     retryReads = false,
 }: FalQueueJobOptions): Promise<Response> {
@@ -127,6 +129,10 @@ export async function runFalQueueJob({
         throw UpstreamError.fromProvider(502, {
             message: `${label} returned an invalid submission`,
         });
+    }
+
+    if (initialDelayMs > 0) {
+        await sleep(pollDelay(deadline, label, initialDelayMs));
     }
 
     while (true) {

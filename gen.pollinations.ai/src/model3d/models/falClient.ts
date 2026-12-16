@@ -68,6 +68,7 @@ export async function runFalJobResponse(
             headers: { Authorization: `Key ${apiKey}` },
             label: "fal.ai 3D",
             pollMs: POLL_INTERVAL_MS,
+            initialDelayMs: POLL_INTERVAL_MS,
         });
     } catch (error) {
         if (error instanceof UpstreamError) {

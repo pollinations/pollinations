@@ -56,6 +56,15 @@ import {
     modalityBgVar,
     modalityTextColor,
 } from "@pollinations/ui/gen";
+import {
+    isConnectionDropped,
+    type Reconnect,
+    useClipDurations,
+    useLinkedParams,
+    useMediaQueue,
+    useRun,
+} from "@pollinations/ui/hooks";
+import { useReferenceUploads } from "@pollinations/ui/hooks/sdk";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -67,7 +76,6 @@ import {
     useMemo,
     useRef,
     useState,
-    useSyncExternalStore,
 } from "react";
 import {
     calculatePerPollen,
@@ -88,7 +96,6 @@ import {
     type ConnectDrafts,
     saveConnectDraft,
     selectTaskDraft,
-    type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
@@ -130,10 +137,8 @@ import {
     audioTaskForModel,
     generatePlaygroundAudio,
     isVideo,
-    type ReferenceUploads,
     supportsAudioLength,
     transcriptionControls,
-    uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
 import { RunAnnouncement } from "./RunAnnouncement";
@@ -146,6 +151,8 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
+import { type LinkedMedia, useLinkedResult } from "./use-linked-result";
+import { useModelStats } from "./use-model-stats";
 import {
     videoDurationMode,
     videoOptions,
@@ -154,28 +161,8 @@ import {
 
 const RECONNECT_ATTEMPTS = 3;
 
-// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
-// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
-// 4xx/5xx answers arrive as PollinationsError and are never resent.
-const connectionDropped = (error: unknown) =>
-    error instanceof TypeError &&
-    /failed to fetch|load failed|network ?error/i.test(error.message);
-
-// A phone that locks its screen suspends the page and drops the request, so
-// reconnect once the visitor is back rather than while the network is down.
-const pageVisible = () =>
-    new Promise<void>((resolve) => {
-        const check = () => {
-            if (document.visibilityState !== "visible") return;
-            document.removeEventListener("visibilitychange", check);
-            resolve();
-        };
-        document.addEventListener("visibilitychange", check);
-        check();
-    });
-
 function errorMessage(error: unknown, canReuseSeed: boolean): string {
-    if (connectionDropped(error))
+    if (isConnectionDropped(error))
         return canReuseSeed
             ? "The connection dropped. Generate again without changing the model, prompt, or settings to reuse the same seed."
             : "The connection dropped before Play received a result. Check your connection before trying again.";
@@ -401,46 +388,19 @@ function mediaResult(
     };
 }
 
+function linkedMediaResult(media: LinkedMedia): PlaygroundResult {
+    const kind = (["audio", "video"] as const).find((type) =>
+        media.contentType.startsWith(`${type}/`),
+    );
+    return kind ? mediaResult(kind, media) : imageResult(media);
+}
+
 /**
  * One media link from an agent's reply, fetched like any other result so it
  * gets the same panel. A link that cannot load stays a plain link.
  */
 function AgentMedia({ url }: { url: string }) {
-    const [result, setResult] = useState<PlaygroundResult | null>();
-    useEffect(() => {
-        let objectUrl: string | undefined;
-        let active = true;
-        const request = new AbortController();
-        fetch(url, {
-            credentials: "omit",
-            referrerPolicy: "no-referrer",
-            signal: request.signal,
-        })
-            .then(async (response) => {
-                if (!response.ok) throw new Error(response.statusText);
-                const media = {
-                    buffer: await response.arrayBuffer(),
-                    contentType: response.headers.get("content-type") ?? "",
-                };
-                const kind = (["audio", "video"] as const).find((type) =>
-                    media.contentType.startsWith(`${type}/`),
-                );
-                const next = kind
-                    ? mediaResult(kind, media)
-                    : imageResult(media);
-                if ("url" in next) objectUrl = next.url;
-                if (active) setResult(next);
-                else if (objectUrl) URL.revokeObjectURL(objectUrl);
-            })
-            .catch(() => {
-                if (active) setResult(null);
-            });
-        return () => {
-            active = false;
-            request.abort();
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-        };
-    }, [url]);
+    const result = useLinkedResult(url, linkedMediaResult);
     if (result === undefined)
         return <LoadingStatus>Loading media…</LoadingStatus>;
     if (result === null) return <InlineLink href={url}>{url}</InlineLink>;
@@ -1257,19 +1217,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const dimensionsLabelId = useId();
     const { apiKey, isLoggedIn, isHydrated, error: authError } = useAuthState();
     const { login } = useAuthActions();
-    const session = useMemo(
+    const client = useMemo(
         () =>
-            apiKey
-                ? {
-                      client: new Pollinations({
-                          apiKey,
-                          baseUrl: API_BASE_URL,
-                      }),
-                      referenceUrls: new WeakMap() as ReferenceUploads,
-                  }
-                : null,
+            apiKey ? new Pollinations({ apiKey, baseUrl: API_BASE_URL }) : null,
         [apiKey],
     );
+    const { uploads: referenceUrlCache, upload: uploadFile } =
+        useReferenceUploads(client);
+    const session = client
+        ? { client, referenceUrls: referenceUrlCache }
+        : null;
     const catalog = useModelCatalog({
         baseUrl: API_BASE_URL,
         enabled: isHydrated,
@@ -1278,12 +1235,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const urlSearch = useSearch({ from: "/play" });
     const navigate = useNavigate({ from: "/play" });
     // A URL with Play keys wins; a bare /play restores the last inputs.
-    const [params, setParams] = useState<PlaySearch>(() =>
-        PLAY_SEARCH_KEYS.some((key) => urlSearch[key] !== undefined)
-            ? Object.fromEntries(
-                  PLAY_SEARCH_KEYS.map((key) => [key, urlSearch[key]]),
-              )
-            : (lastInputs ?? {}),
+    const { params, setParams, setParam } = useLinkedParams<PlaySearch>(
+        PLAY_SEARCH_KEYS,
+        urlSearch,
+        lastInputs,
     );
     const legacyGif =
         params.task === "gif" || (!params.task && params.tab === "gif");
@@ -1328,24 +1283,19 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             rotateVisualSeed(previous, category, next),
         );
     }
-    function setParam(key: keyof PlaySearch, value: string) {
-        setParams((previous) => ({ ...previous, [key]: value }));
-    }
     const [referenceImages, setReferenceImages] = useState<File[]>(
         restored?.referenceImages ?? [],
     );
-    const [referenceQueue, setReferenceQueue] = useState<VideoReference[]>(
-        restored?.videoReferences ?? [],
+    const {
+        queue: referenceQueue,
+        setQueue: setReferenceQueue,
+        byMedia: videoReferences,
+        add: addReferences,
+        remove: removeReference,
+    } = useMediaQueue<UploadMedia>(
+        UPLOAD_MEDIA_ORDER,
+        restored?.videoReferences,
     );
-    const videoReferences = useMemo(() => {
-        const grouped: Record<UploadMedia, File[]> = {
-            image: [],
-            video: [],
-            audio: [],
-        };
-        for (const { media, file } of referenceQueue) grouped[media].push(file);
-        return grouped;
-    }, [referenceQueue]);
     const [recordingAudio, setRecordingAudio] = useState(false);
     const [recordingVideo, setRecordingVideo] = useState(false);
     const recording = recordingAudio || recordingVideo;
@@ -1354,12 +1304,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     );
     const linkedModelRef = useRef(selectedModel);
     const { runStore } = task;
-    const { result, running, error, notice } = useSyncExternalStore(
-        runStore.subscribe,
-        runStore.get,
-    );
-    const isGenerating = running !== null;
-    const [stats, setStats] = useState<ModelRunStat[]>();
+    const {
+        result,
+        running,
+        error,
+        notice,
+        isRunning: isGenerating,
+        run: startRun,
+    } = useRun(runStore, { attempts: RECONNECT_ATTEMPTS });
+    const stats = useModelStats(API_BASE_URL);
     const responseRef = useRef<HTMLDivElement>(null);
     const statusId = useId();
     const clipStatusId = useId();
@@ -1591,15 +1544,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         task.id,
     ]);
 
-    useEffect(() => {
-        fetch(`${API_BASE_URL}/models/stats`, {
-            signal: AbortSignal.timeout(5000),
-        })
-            .then((response) => response.json())
-            .then(({ data }) => setStats(data ?? []))
-            .catch(() => setStats([]));
-    }, []);
-
     // A new run brings its response area into view.
     useEffect(() => {
         if (isGenerating)
@@ -1699,7 +1643,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         isAgent ? currentModel?.id : undefined,
         async (file) => {
             if (!session) throw new Error("Connect to attach images.");
-            return uploadReference(session.client, file, session.referenceUrls);
+            return uploadFile(file);
         },
         linkImages,
     );
@@ -1778,29 +1722,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     });
     const selectedAudioClips =
         currentModel?.category === "video" ? videoReferences.audio : audioFiles;
-    const [clipDurations, setClipDurations] = useState(
-        () => new Map<File, number | null>(),
-    );
-    useEffect(() => {
-        setClipDurations(
-            (previous) =>
-                new Map(
-                    [...previous].filter(([file]) =>
-                        selectedAudioClips.includes(file),
-                    ),
-                ),
-        );
-    }, [selectedAudioClips]);
-    const rememberClipDuration = useCallback(
-        (file: File, seconds: number | null) => {
-            setClipDurations((previous) =>
-                previous.get(file) === seconds
-                    ? previous
-                    : new Map(previous).set(file, seconds),
-            );
-        },
-        [],
-    );
+    const { durations: clipDurations, remember: rememberClipDuration } =
+        useClipDurations(selectedAudioClips);
     const inputConstraints = currentModel?.audioInputConstraints;
     const onClipDuration =
         inputConstraints?.min_seconds ||
@@ -2112,10 +2035,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             value,
             maxFiles,
             onChange(files: File[]) {
-                const added = files
-                    .slice(value.length)
-                    .map((file) => ({ id: crypto.randomUUID(), media, file }));
-                setReferenceQueue((previous) => [...previous, ...added]);
+                addReferences(media, files.slice(value.length));
             },
         };
     }
@@ -2134,59 +2054,25 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.start(activeCategory);
-        // Resending the identical request joins the generation still running
-        // or returns its cached file, so a reconnect is billed once.
-        const reconnecting = async <T,>(send: () => Promise<T>) => {
-            for (let attempt = 1; ; attempt++) {
-                try {
-                    return await send();
-                } catch (err) {
-                    if (
-                        !connectionDropped(err) ||
-                        attempt === RECONNECT_ATTEMPTS
-                    )
-                        throw err;
-                    runStore.set({
-                        notice: `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
-                    });
-                    await new Promise((resolve) =>
-                        setTimeout(resolve, attempt * 2000),
-                    );
-                    await pageVisible();
-                }
-            }
-        };
-
         let canReuseSeed = false;
-        try {
+        const send = async (
+            reconnect: Reconnect,
+        ): Promise<PlaygroundResult | undefined> => {
             const { client } = session;
             if (decisionRequest) {
                 const { answers } = await client.decision(decisionRequest);
                 const answer = answers.decision;
                 if (answer?.type !== decisionRequest.questions.decision.type)
                     throw new Error("The model returned an unexpected answer.");
-                runStore.set({
-                    result: {
-                        type: "decision",
-                        answer,
-                        question:
-                            decisionRequest.questions.decision.instructions,
-                    },
-                });
-                return;
+                return {
+                    type: "decision",
+                    answer,
+                    question: decisionRequest.questions.decision.instructions,
+                };
             }
             const uploadFiles = (files: File[]) =>
-                reconnecting(() =>
-                    Promise.all(
-                        files.map((file) =>
-                            uploadReference(
-                                client,
-                                file,
-                                session.referenceUrls,
-                            ),
-                        ),
-                    ),
+                reconnect(() =>
+                    Promise.all(files.map((file) => uploadFile(file))),
                 );
             const referenceUrls = acceptsImageParam
                 ? await uploadFiles(referenceImages)
@@ -2194,7 +2080,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
             if (currentModel.category === "3d") {
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.model3d(trimmedPrompt, {
                         model: currentModel.id,
                         referenceImage: referenceUrls.length
@@ -2204,9 +2090,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         seed: requestSeed,
                     }),
                 );
-                runStore.set({ result: model3dResult(response) });
                 setModel3dSeed(randomGenerationSeed());
-                return;
+                return model3dResult(response);
             }
 
             if (currentModel.category === "video") {
@@ -2218,7 +2103,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     ),
                 );
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.video(trimmedPrompt, {
                         audio:
                             videoConfig.sound === "optional"
@@ -2239,14 +2124,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                runStore.set({ result: mediaResult("video", response) });
                 advanceVisualSeed("video");
-                return;
+                return mediaResult("video", response);
             }
 
             if (currentModel.category === "image") {
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.image(trimmedPrompt, {
                         model: currentModel.id,
                         ...imageSize,
@@ -2259,14 +2143,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                runStore.set({
-                    result: imageResult(
-                        response,
-                        formatInfo?.mode === "default" ? undefined : format,
-                    ),
-                });
                 advanceVisualSeed("image");
-                return;
+                return imageResult(
+                    response,
+                    formatInfo?.mode === "default" ? undefined : format,
+                );
             }
 
             if (currentModel.category === "audio") {
@@ -2285,25 +2166,22 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             : undefined,
                     },
                 );
-                runStore.set({
-                    result:
-                        response.type === "text"
-                            ? response
-                            : response.type === "stems"
-                              ? {
-                                    type: "stems",
-                                    url: URL.createObjectURL(response.archive),
-                                    filename: "stems.zip",
-                                }
-                              : mediaResult("audio", response),
-                });
-                return;
+                return response.type === "text"
+                    ? response
+                    : response.type === "stems"
+                      ? {
+                            type: "stems",
+                            url: URL.createObjectURL(response.archive),
+                            filename: "stems.zip",
+                        }
+                      : mediaResult("audio", response);
             }
-        } catch (err) {
-            runStore.set({ error: errorMessage(err, canReuseSeed) });
-        } finally {
-            runStore.set({ running: null, notice: null });
-        }
+        };
+        await startRun(activeCategory, send, {
+            retryNotice: (attempt, attempts) =>
+                `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt} of ${attempts})…`,
+            errorMessage: (error) => errorMessage(error, canReuseSeed),
+        });
     }
 
     const editsImage =
@@ -2541,11 +2419,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     onClipDuration={
                         item.media === "audio" ? onClipDuration : undefined
                     }
-                    onRemove={() =>
-                        setReferenceQueue((previous) =>
-                            previous.filter((entry) => entry !== item),
-                        )
-                    }
+                    onRemove={() => removeReference(item)}
                 />
             ),
     );

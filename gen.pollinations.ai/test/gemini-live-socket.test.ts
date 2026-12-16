@@ -8,6 +8,19 @@ import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 
+type WebSocketResponse = Response & { webSocket?: WebSocket };
+
+async function expectUpgradeClose(response: Response) {
+    expect(response.status).toBe(101);
+    const client = (response as WebSocketResponse).webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    const closed = new Promise<CloseEvent>((resolve) => {
+        client.addEventListener("close", resolve, { once: true });
+    });
+    client.accept();
+    return closed;
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 const model = "google/gemini-3.8-live";
@@ -187,7 +200,7 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
     },
 );
 
-test("Gemini Live rejects a quest credit balance before upgrading", async () => {
+test("Gemini Live closes a quest-only upgrade with a readable balance reason", async () => {
     const { key } = await createTestApiKey({
         name: "gemini-live-quest-only",
         user: { packBalance: 0, tierBalance: 1 },
@@ -204,13 +217,14 @@ test("Gemini Live rejects a quest credit balance before upgrading", async () => 
         env,
         ctx,
     );
+    const closed = await expectUpgradeClose(response);
+    expect(closed.code).toBe(4402);
+    expect(closed.reason).toContain("balance");
     await waitOnExecutionContext(ctx);
-    expect(response.status).toBe(402);
-    expect(response.webSocket).toBeNull();
     expect(token).not.toHaveBeenCalled();
 });
 
-test("Gemini Live returns 503 before upgrade when the Vertex project is missing", async () => {
+test("Gemini Live closes with a readable reason when the Vertex project is missing", async () => {
     const { key } = await createTestApiKey({
         name: "missing-vertex-project",
         user: { packBalance: 1, tierBalance: 0 },
@@ -227,8 +241,9 @@ test("Gemini Live returns 503 before upgrade when the Vertex project is missing"
         { ...env, GOOGLE_PROJECT_ID: "" },
         ctx,
     );
+    const closed = await expectUpgradeClose(response);
+    expect(closed.code).toBe(1011);
+    expect(closed.reason).toContain("Vertex realtime provider");
     await waitOnExecutionContext(ctx);
-    expect(response.status).toBe(503);
-    expect(response.webSocket).toBeNull();
     expect(token).not.toHaveBeenCalled();
 });

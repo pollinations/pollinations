@@ -69,6 +69,7 @@ import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
 import { serveSite } from "./sites.ts";
+import { closeRealtimeUpgradeErrors } from "./utils/realtime-upgrade-close.ts";
 
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
@@ -414,7 +415,11 @@ export default {
                         .onError(handleError)
                         .fetch(request, env, ctx);
                 }
-                return serveSite(request, env) ?? app.fetch(request, env, ctx);
+                const site = serveSite(request, env);
+                if (site) return site;
+                return Promise.resolve(app.fetch(request, env, ctx)).then(
+                    (response) => closeRealtimeUpgradeErrors(request, response),
+                );
             },
         ),
     scheduled: (controller, env, ctx) =>

@@ -27,7 +27,8 @@ import {
  * earns its author 1, also when they fixed it themselves. A PR merged, or an
  * issue fixed, before LOWER_REWARDS_START keeps the old 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
- * else 3, and quest PRs merged before REWARDS_START earn the quest's label.
+ * else the default, and quest PRs merged before REWARDS_START earn the quest's
+ * label.
  * Security reports arrive privately; once a maintainer publishes the advisory,
  * each credited finder earns the amount for its severity.
  */
@@ -1032,6 +1033,7 @@ export async function evaluateUser(
                 .map((pr) => pr.mergedAt)
                 .sort()[0];
             return {
+                mergedAt: wonAt ?? "",
                 quest: {
                     ...quest,
                     rewardAmount:
@@ -1050,10 +1052,7 @@ export async function evaluateUser(
             labelAmount: labelReward(pr.labels.nodes),
         })),
         ...historicalCandidates,
-        // Oldest merge first: PRs closing one quest share its reward id, and
-        // the first proposal recorded keeps its amount, so the merge that made
-        // it claimable sets it.
-    ].sort((a, b) => a.pr.mergedAt.localeCompare(b.pr.mergedAt));
+    ];
     const legacyIds = new Set<string>();
     for (const { closes } of candidates) {
         if (!closes.some((number) => quests.get(number)?.rewardPerPr)) continue;
@@ -1120,6 +1119,7 @@ export async function evaluateUser(
                   };
         return [
             {
+                mergedAt: pr.mergedAt,
                 quest: {
                     ...definition,
                     rewardAmount:
@@ -1131,11 +1131,16 @@ export async function evaluateUser(
             },
         ];
     });
+    // Oldest merge first: proposals for one quest share its reward id, and the
+    // first one recorded keeps its amount, so the merge that made the reward
+    // claimable sets it.
+    const mergeProposals = [...issueProposals, ...prProposals]
+        .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))
+        .map(({ quest, userId }) => ({ quest, userId }));
 
     return {
         proposals: [
-            ...issueProposals,
-            ...prProposals,
+            ...mergeProposals,
             ...reportedIssues,
             ...advisories,
             // The old one-time reward for a PR merged before REWARDS_START.

@@ -22,13 +22,13 @@ const logOps = debug("pollinations:kling:ops");
 
 const KLING_MODELS = {
     "kwaivgi/kling-v3.0-std": "v3/standard",
-    "kwaivgi/kling-v3.0-pro": "v3/pro",
+    "kwaivgi/kling-v3.0-pro:fal": "v3/pro",
     "kwaivgi/kling-v4.0-flash": "v4/flash",
 } as const;
 type KlingModel = keyof typeof KLING_MODELS;
 const KLING_UNIT_PRICES = {
     "kwaivgi/kling-v3.0-std": 0.14,
-    "kwaivgi/kling-v3.0-pro": 0.14,
+    "kwaivgi/kling-v3.0-pro:fal": 0.14,
     "kwaivgi/kling-v4.0-flash": 0.094,
 } as const;
 interface KlingResult {
@@ -42,9 +42,7 @@ interface KlingResult {
 export async function callKlingVideoAPI(
     prompt: string,
     safeParams: ImageParams,
-    model:
-        | KlingModel
-        | "kwaivgi/kling-v3.0-pro:azure" = "kwaivgi/kling-v3.0-std",
+    model: KlingModel | "kwaivgi/kling-v3.0-pro" = "kwaivgi/kling-v3.0-std",
 ): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const isFlash = model === "kwaivgi/kling-v4.0-flash";
@@ -86,7 +84,7 @@ export async function callKlingVideoAPI(
     }
 
     const operation = isImageToVideo ? "image-to-video" : "text-to-video";
-    const azure = model === "kwaivgi/kling-v3.0-pro:azure";
+    const azure = model === "kwaivgi/kling-v3.0-pro";
     let resultResponse: Response;
     let requestId: string | undefined;
     if (azure) {
@@ -122,15 +120,16 @@ export async function callKlingVideoAPI(
     // Azure's queue can omit usage. Prefer reported duration when available.
     let billedSeconds = result.video.duration ?? duration;
     if (!azure || resultResponse.headers.has("x-fal-billable-units")) {
-        const baseModel = azure ? "kwaivgi/kling-v3.0-pro" : model;
-        const rates = IMAGE_SERVICES[baseModel].cost;
+        const falModel = azure ? "kwaivgi/kling-v3.0-pro:fal" : model;
+        const rates = IMAGE_SERVICES[falModel].cost;
         const audioRate =
             generateAudio && "completionAudioSeconds" in rates
                 ? Number(rates.completionAudioSeconds ?? 0)
                 : 0;
-        const rate = rates.completionVideoSeconds + audioRate;
-        const unitPrice =
-            KLING_UNIT_PRICES[azure ? "kwaivgi/kling-v3.0-pro" : model];
+        const videoRate = rates.completionVideoSeconds;
+        if (!videoRate) throw new Error("Missing Kling video rate");
+        const rate = videoRate + audioRate;
+        const unitPrice = KLING_UNIT_PRICES[falModel];
         billedSeconds = Number(
             ((falBillableUnits(resultResponse) * unitPrice) / rate).toFixed(9),
         );

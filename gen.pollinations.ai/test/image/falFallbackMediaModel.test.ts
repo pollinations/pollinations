@@ -106,6 +106,84 @@ afterEach(() => {
 });
 
 describe("Fal fallback media models", () => {
+    it("falls back to fal for Kling Pro on Azure 503 at the existing paid price", async () => {
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY: "test-azure-key",
+            } as CloudflareBindings,
+            ["AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY"],
+        );
+        const model = "kwaivgi/kling-v3.0-pro";
+        const fallback = "kwaivgi/kling-v3.0-pro:fal";
+        const primary = IMAGE_SERVICES[model];
+        const backup = IMAGE_SERVICES[fallback];
+        expect(primary).toMatchObject({
+            paidOnly: true,
+            provider: "azure",
+            fallbacks: [fallback],
+        });
+        expect(backup).toMatchObject({
+            paidOnly: true,
+            provider: "fal",
+            fallbackOnly: true,
+        });
+
+        const requests = mockFal({ video: { url: MEDIA_URL } }, 200, 3.6, 0.14);
+        vi.mocked(fetch).mockImplementationOnce(async (input) => {
+            expect(String(input)).toBe(
+                "https://myceli-prod-img-2-eastus2.services.ai.azure.com/providers/falai/v1/kling/v3/pro/text-to-video",
+            );
+            return Response.json(
+                { error: "Azure unavailable" },
+                { status: 503 },
+            );
+        });
+
+        const pending = withModelFallback(
+            [
+                { id: model, definition: primary },
+                { id: fallback, definition: backup },
+            ],
+            ({ id }) =>
+                createAndReturnVideo("a windmill", {
+                    ...baseParams,
+                    model: id as ImageParams["model"],
+                    duration: 3,
+                    resolution: "1080p",
+                    aspectRatio: "16:9",
+                }),
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+        const { result, index } = await pending;
+        expect(index).toBe(1);
+        expect(result.trackingData.actualModel).toBe(fallback);
+        expect(
+            requests.some(
+                ({ url }) =>
+                    url ===
+                    "https://queue.fal.run/fal-ai/kling-video/v3/pro/text-to-video",
+            ),
+        ).toBe(true);
+        const { usage } = result.trackingData;
+        expect(
+            calculateUsageBilling({ model, usage, servedBy: primary }),
+        ).toMatchObject({
+            price: { totalPrice: 0.504 },
+            cost: { totalCost: expect.closeTo(0.5544, 8) },
+        });
+        expect(
+            calculateUsageBilling({
+                model,
+                usage,
+                servedBy: backup,
+                quotedBy: primary,
+            }),
+        ).toMatchObject({
+            price: { totalPrice: 0.504 },
+            cost: { totalCost: expect.closeTo(0.504, 8) },
+        });
+    });
+
     it.each([
         [undefined, "16:9", false, 1024, 1024, 5, "16:9"],
         [10, "9:16", true, 1080, 720, 10, "3:2"],

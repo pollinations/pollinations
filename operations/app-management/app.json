@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Polli Chat",
+    "url": "https://arpitgoswami.github.io/pollinations-app",
+    "description": "A clean, fast AI chat app. Sign in with Pollinations, pick a model, chat. Streaming replies, markdown, code highlighting, chat history, light/dark themes. Hosted on GitHub Pages.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "arpitgoswami",
+    "githubUserId": "71710858",
+    "repositoryUrl": "https://github.com/arpitgoswami/pollinations-app",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-16",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23277",
+    "approvedDate": "2026-12-16",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9d0eed4d-97d5-4533-a5e8-427ddafb4ebc"
+  },
+  {
     "emoji": "📚",
     "name": "Two Frames",
     "url": "https://rekty.github.io/fieldglass",

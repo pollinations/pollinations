@@ -4,9 +4,9 @@
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 #
 # Then install the rest:
-diffusers>=0.38.0
-transformers<5
-accelerate
+diffusers>=0.42.1
+transformers>=5.15.0
+accelerate>=1.15.0
 peft
 safetensors
 huggingface-hub

@@ -255,11 +255,6 @@ remote = true
 binding = "ZONOS3_CONTAINER"
 service = "pollinations-zonos"
 
-[[env.production.vpc_networks]]
-binding = "ZONOS3_VPC"
-tunnel_id = "0eb4c30b-3f12-453f-ad43-f0c6e810ee72"
-remote = true
-
 [[env.production.d1_databases]]
 remote = true
 binding = "DB"

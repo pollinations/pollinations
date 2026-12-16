@@ -3824,13 +3824,10 @@ async function dispatchAudioGeneration(
                 }),
             );
         case "zyphra/zonos3-mini":
-        case "zyphra/zonos3-mini:vast":
             return withSafetyHeaders(
                 c,
                 await generateZonosSpeech(
-                    model === "zyphra/zonos3-mini"
-                        ? c.env.ZONOS3_CONTAINER
-                        : c.env.ZONOS3_VPC,
+                    c.env.ZONOS3_CONTAINER,
                     text,
                     voice,
                     responseFormat,

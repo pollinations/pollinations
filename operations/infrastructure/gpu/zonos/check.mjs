@@ -7,9 +7,9 @@ import { experimental_readRawConfig, getPlatformProxy } from "wrangler";
 const { rawConfig } = experimental_readRawConfig({
     config: resolve("gen.pollinations.ai/wrangler.toml"),
 });
-const production = process.env.CLOUDFLARE_ACCOUNT_ID === rawConfig.account_id;
-const { services, vpc_networks } = rawConfig.env.production;
-const service = services.find((s) => s.binding === "ZONOS3_CONTAINER");
+const service = rawConfig.env.production.services.find(
+    (s) => s.binding === "ZONOS3_CONTAINER",
+);
 assert(service);
 const configPath = resolve(process.env.RUNNER_TEMP, "zonos-check.json");
 writeFileSync(
@@ -20,16 +20,11 @@ writeFileSync(
         workers_dev: false,
         preview_urls: false,
         services: [{ ...service, remote: true }],
-        ...(production && {
-            vpc_networks: vpc_networks.filter(
-                (v) => v.binding === "ZONOS3_VPC",
-            ),
-        }),
     }),
 );
 const proxy = await getPlatformProxy({ configPath, persist: false });
 const text = "The sun is out, and our train leaves the station at noon.";
-async function speech(binding, format, reference) {
+async function speech(format, reference) {
     const body = new FormData();
     body.set("text", text);
     body.set("format", format);
@@ -41,18 +36,14 @@ async function speech(binding, format, reference) {
     const payload = await encoded.arrayBuffer();
     const start = Date.now();
     const send = () =>
-        proxy.env[binding].fetch("http://127.0.0.1:1920/speech", {
+        proxy.env.ZONOS3_CONTAINER.fetch("http://127.0.0.1:1920/speech", {
             method: "POST",
             body: payload.slice(0),
             headers: Object.fromEntries(encoded.headers),
         });
     let response = await send();
     // Newly created apps may briefly have no placement. Only the release probe retries.
-    if (
-        binding === "ZONOS3_CONTAINER" &&
-        !reference &&
-        response.status === 503
-    ) {
+    if (!reference && response.status === 503) {
         console.warn(
             "ZONOS placement unavailable on first probe, checking again in 30 seconds",
         );
@@ -75,7 +66,7 @@ async function speech(binding, format, reference) {
         );
     else assert(bytes.length % 2 === 0 && bytes.some((b) => b !== 0));
     console.log(
-        binding,
+        "ZONOS3_CONTAINER",
         format,
         reference ? "reference" : "alloy",
         audio.size,
@@ -86,12 +77,8 @@ async function speech(binding, format, reference) {
     return audio;
 }
 try {
-    for (const binding of production
-        ? ["ZONOS3_VPC", "ZONOS3_CONTAINER"]
-        : ["ZONOS3_CONTAINER"]) {
-        const clip = await speech(binding, "mp3");
-        await speech(binding, "pcm", clip);
-    }
+    const clip = await speech("mp3");
+    await speech("pcm", clip);
 } finally {
     await proxy.dispose();
 }

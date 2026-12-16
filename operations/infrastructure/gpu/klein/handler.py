@@ -51,6 +51,17 @@ pipe = Flux2KleinPipeline.from_pretrained(
 ).to("cuda")
 logger.info("Model loaded and ready!")
 
+# Off until a canary shows the compiled output matches eager and VRAM stays in budget.
+COMPILE_TRANSFORMER = os.getenv("COMPILE_TRANSFORMER", "").strip().lower() in {"1", "true", "yes"}
+if COMPILE_TRANSFORMER:
+    # Compile each repeated transformer block (regional compilation), then run
+    # one small generation, called like /generate, so the compile finishes
+    # before the server answers /health.
+    pipe.transformer.compile_repeated_blocks(mode="default", dynamic=True)
+    warmup_start = time.time()
+    pipe(prompt="warmup", width=256, height=256, guidance_scale=4.0, num_inference_steps=4)
+    logger.info("Compile warmup took %.2fs", time.time() - warmup_start)
+
 app = FastAPI()
 
 
@@ -89,7 +100,7 @@ class ImageRequest(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": MODEL_ID}
+    return {"status": "ok", "model": MODEL_ID, "compile_transformer": COMPILE_TRANSFORMER}
 
 
 @app.post("/generate")

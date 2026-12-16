@@ -2249,14 +2249,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-26b-a4b-it": {
     "cost": {
-      "completionTextTokens": 0.0000003587,
-      "promptImageTokens": 0.00000007385,
-      "promptTextTokens": 0.00000007385,
+      "completionTextTokens": 0.000000123435,
+      "promptCachedTokens": 0.0000000091152,
+      "promptImageTokens": 0.00000003376,
+      "promptTextTokens": 0.00000003376,
     },
     "price": {
-      "completionTextTokens": 0.0000003587,
-      "promptImageTokens": 0.00000007385,
-      "promptTextTokens": 0.00000007385,
+      "completionTextTokens": 0.000000123435,
+      "promptCachedTokens": 0.0000000091152,
+      "promptImageTokens": 0.00000003376,
+      "promptTextTokens": 0.00000003376,
     },
   },
   "google/gemma-4-26b-a4b-it:deepinfra": {
@@ -3526,10 +3528,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "mirelo/sfx-2.0": {
     "cost": {
-      "completionVideoSeconds": 0.01,
+      "completionVideoSeconds": 0.015,
     },
     "price": {
-      "completionVideoSeconds": 0.01,
+      "completionVideoSeconds": 0.015,
     },
   },
   "mistralai/mistral-large-3": {
@@ -3756,6 +3758,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.000000225,
       "promptImageTokens": 0.00000225,
       "promptTextTokens": 0.00000225,
+    },
+  },
+  "nace-ai/drex-max-v2": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000004,
+      "promptImageTokens": 0.00000004,
+      "promptTextTokens": 0.00000004,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000004,
+      "promptImageTokens": 0.00000004,
+      "promptTextTokens": 0.00000004,
+    },
+  },
+  "nace-ai/drex-max-v2:openrouter:deepinfra": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.0000000633,
+      "promptImageTokens": 0.0000000633,
+      "promptTextTokens": 0.0000000633,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.0000000633,
+      "promptImageTokens": 0.0000000633,
+      "promptTextTokens": 0.0000000633,
     },
   },
   "nvidia/asset-harvester": {
@@ -5627,20 +5657,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.00001,
     },
   },
-  "qwen/qwen3-vl-235b-a22b-thinking": {
-    "cost": {
-      "completionReasoningTokens": 0.000004,
-      "completionTextTokens": 0.000004,
-      "promptImageTokens": 0.0000004,
-      "promptTextTokens": 0.0000004,
-    },
-    "price": {
-      "completionReasoningTokens": 0.000004,
-      "completionTextTokens": 0.000004,
-      "promptImageTokens": 0.0000004,
-      "promptTextTokens": 0.0000004,
-    },
-  },
   "qwen/qwen3-vl-30b-a3b-instruct": {
     "cost": {
       "completionTextTokens": 0.0000006,
@@ -6418,14 +6434,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "upstage/solar-mini-4-5": {
     "cost": {
-      "completionTextTokens": 0.0000000422,
-      "promptCachedTokens": 0.000000001055,
-      "promptTextTokens": 0.00000001055,
+      "completionTextTokens": 0.0000001266,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.00000003165,
     },
     "price": {
-      "completionTextTokens": 0.0000000422,
-      "promptCachedTokens": 0.000000001055,
-      "promptTextTokens": 0.00000001055,
+      "completionTextTokens": 0.0000001266,
+      "promptCachedTokens": 0.000000003165,
+      "promptTextTokens": 0.00000003165,
     },
   },
   "vllm-sr/d3": {
@@ -6947,6 +6963,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "zyphra/zonos3-mini": {
+    "cost": {
+      "completionAudioTokens": 0.00000016,
+    },
+    "price": {
+      "completionAudioTokens": 0.000005,
+    },
+  },
+  "zyphra/zonos3-mini:vast": {
     "cost": {
       "completionAudioTokens": 0.00000016,
     },

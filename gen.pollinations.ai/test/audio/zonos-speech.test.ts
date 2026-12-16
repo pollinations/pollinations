@@ -17,6 +17,14 @@ const model = "zyphra/zonos3-mini";
 it("limits ZONOS speech to the paid POST endpoint and meters input bytes", () => {
     const definition = AUDIO_SERVICES[model];
     expect(definition.paidOnly).toBe(true);
+    expect(definition.provider).toBe("cloudflare");
+    expect(definition.fallbacks).toEqual([`${model}:vast`]);
+    expect(AUDIO_SERVICES["zyphra/zonos3-mini:vast"]).toMatchObject({
+        hidden: true,
+        fallbackOnly: true,
+        provider: "vast",
+        paidOnly: true,
+    });
     expect(definition.supportedEndpoints).toEqual(["/v1/audio/speech"]);
     expect(definition.priceUnits.completionAudioTokens.unit).toBe("byte");
     const usage = createAudioTokenUsage(
@@ -35,9 +43,9 @@ it("rejects unsupported encodings and reports an unbound backend as unavailable"
     ).rejects.toMatchObject({ status: 503 });
 });
 
-workerTest(
-    "POST /v1/audio/speech forwards a ZONOS reference to the GPU",
-    async ({ paidApiKey }) => {
+workerTest.for([false, true])(
+    "forwards ZONOS reference audio through the private binding (fallback %s)",
+    async (fallback, { paidApiKey }) => {
         const referenceUrl = "https://media.pollinations.ai/test-voice";
         const referenceBytes = new Uint8Array([1, 2, 3]);
         const outputBytes = new Uint8Array([4, 5, 6]);
@@ -61,7 +69,7 @@ workerTest(
         const binding = {
             async fetch(url: string, init: RequestInit) {
                 const form = await new Request(url, init).formData();
-                expect(form.get("text")).toBe("Hello");
+                expect(form.get("text")).toBe(fallback ? "Fallback" : "Hello");
                 expect(form.get("format")).toBe("mp3");
                 const reference = form.get("reference_audio") as File;
                 expect(reference.type).toBe("audio/wav");
@@ -82,13 +90,14 @@ workerTest(
                     },
                     body: JSON.stringify({
                         model,
-                        input: "Hello",
+                        input: fallback ? "Fallback" : "Hello",
                         reference_audio: referenceUrl,
                     }),
                 }),
                 withInlineGenerationCoordinator({
                     ...env,
-                    ZONOS3_VPC: binding,
+                    ZONOS3_CONTAINER: fallback ? undefined : binding,
+                    ZONOS3_VPC: fallback ? binding : undefined,
                 }),
                 ctx,
             );

@@ -63,7 +63,11 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
 import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
-import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
+import {
+    modelStatsRoutes,
+    modelStatusRoutes,
+    publicStatsRoutes,
+} from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
@@ -153,7 +157,11 @@ function llmsTxt(c: Context<Env>): Response {
     return new Response(
         `# Pollinations
 
-> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. API calls use a Pollinations key.
+> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. Most API calls use a Pollinations key; a first image needs no account.
+
+## First call, no account
+
+- [Free image, no key and no sign-in](https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768): The Free API Classic route. One image per 45 seconds per IP, scaled to fit within a 768x768 area while preserving the requested aspect ratio, served by the sana model.
 
 ## Start here
 
@@ -332,6 +340,7 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", jobRoutes)
     .route("/", modelStatusRoutes)
     .route("/", modelStatsRoutes)
+    .route("/", publicStatsRoutes)
     .route(
         "/",
         // The Messages route already counted this request against the edge

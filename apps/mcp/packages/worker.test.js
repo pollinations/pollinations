@@ -669,6 +669,7 @@ test("PyPI licence comes from the classifiers when the fields hold no name", asy
     for (const [fields, expected] of [
         [{ license: text, classifiers }, "BSD License"],
         [{ license: null, classifiers }, "BSD License"],
+        [{ license: "UNKNOWN", classifiers }, "BSD License"],
         [{ license: "MIT", classifiers }, "MIT"],
         [{ license: text, classifiers: [] }, text],
     ]) {

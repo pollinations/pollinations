@@ -2920,6 +2920,57 @@ it("checks only audit logs, pages past CI, and reports new direct D1 access once
     expect(alerts()[1].text).toContain("dash · failure");
 });
 
+it("alerts on D1 deletion and settings changes even from approved jobs", async () => {
+    const stub = watch();
+    const change = (method, db = auditDb, suffix = "") => ({
+        ...auditEvent(`${db}-${method}`),
+        resource: { id: db },
+        raw: { method, uri: `/accounts/test/d1/database/${db}${suffix}` },
+    });
+    const failed = auditEvent("failed");
+    delete failed.raw;
+    failed.action.description = "Delete D1 Database";
+    failed.action.result = "failure";
+    world.audit = () =>
+        Response.json({
+            success: true,
+            result: [
+                change("GET"),
+                change("DELETE", "staging"),
+                change("DELETE"),
+                change("PUT", auditDb, "/?private"),
+                change("PATCH"),
+                failed,
+            ],
+        });
+    await auditCheck(stub);
+    const alert = world.writes.find(
+        (w) => w.title === "Unexpected production D1 access",
+    );
+    expect(alert.text).toContain("4 new audit events");
+    expect(alert.text).toContain("delete · Cloudflare · api_token · failure");
+    expect(alert.text).toContain("delete · Cloudflare · api_token · success");
+    expect(alert.text.match(/settings ·/g)).toHaveLength(2);
+    expect(alert.text).not.toContain("private");
+});
+
+it("allows one replacement account token during rotation and flags the retired one", async () => {
+    const stub = watch();
+    const next = "d".repeat(32);
+    world.audit = () =>
+        Response.json({
+            success: true,
+            result: [
+                auditEvent("old"),
+                auditEvent("new", { ...accountToken, token_id: next }),
+            ],
+        });
+    await auditCheck(stub, [...ciIds, next].join(","));
+    expect((await stored(stub, "d1-audit")).seen).toEqual([]);
+    await auditCheck(stub, [...ciIds.slice(1), next].join(","));
+    expect((await stored(stub, "d1-audit")).seen).toEqual(["old"]);
+});
+
 it("keeps the previous audit window until Cloudflare and Discord both succeed", async () => {
     const stub = watch();
     world.audit = () => Response.json({ success: true, result: [] });
@@ -2947,6 +2998,23 @@ it("keeps the previous audit window until Cloudflare and Discord both succeed", 
             .map((w) => w.ok),
     ).toEqual([false, true]);
     expect((await stored(stub, "d1-audit")).seen).toEqual(["unknown"]);
+});
+
+it("rejects duplicate, invalid or excess rotation IDs before reading audit logs", async () => {
+    const stub = watch();
+    let reads = 0;
+    world.audit = () => {
+        reads++;
+        return Response.json({ success: true, result: [] });
+    };
+    await auditCheck(stub, [...ciIds, ciIds[0]].join(","));
+    await auditCheck(stub, [...ciIds, "invalid"].join(","));
+    await auditCheck(
+        stub,
+        [...ciIds, "d".repeat(32), "e".repeat(32)].join(","),
+    );
+    expect(reads).toBe(0);
+    expect((await stored(stub, "d1-audit")).failures).toBe(3);
 });
 
 it("reports incomplete audit coverage without acknowledging a partial page", async () => {

@@ -314,6 +314,32 @@ test("generateText forwards the documented completion token limit", async (t) =>
     );
 });
 
+test("generateText forwards safe", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    let sent;
+    globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/text/models"))
+            return Response.json([{ name: "test-model" }]);
+        sent = JSON.parse(init.body);
+        return Response.json({ choices: [{ message: { content: "OK" } }] });
+    };
+    const [, , shape, generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    await generateText(
+        z.object(shape).parse({
+            model: "test-model",
+            messages: [{ role: "user", content: "Hi" }],
+            safe: true,
+        }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    assert.equal(sent.safe, true);
+});
+
 test("generateText preserves caller metadata for endpoint agents", async (t) => {
     const original = globalThis.fetch;
     t.after(() => {

@@ -40,6 +40,7 @@ MAX_PIXELS = int(os.getenv("MAX_PIXELS", str(2048 * 1024)))
 QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "8"))
 SERVICE_TYPE = os.getenv("SERVICE_TYPE", "moss")
 REGISTER_URL = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 
 
@@ -101,7 +102,7 @@ async def send_heartbeat() -> None:
         return
     try:
         url = f"https://{public_ip}"
-        token = BACKEND_TOKEN or os.getenv("PLN_GPU_TOKEN", "")
+        token = (BACKEND_TOKEN or os.getenv("PLN_GPU_TOKEN", "")).split(",")[0]
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -199,8 +200,8 @@ app = FastAPI(title="MOSS-Image-SFT API", lifespan=lifespan)
 def verify_backend_token(
     x_backend_token: str | None = Header(None, alias="x-backend-token"),
 ) -> bool:
-    expected = BACKEND_TOKEN
-    if not expected or not x_backend_token or not hmac.compare_digest(x_backend_token, expected):
+    expected = [t.strip() for t in (BACKEND_TOKEN or "").split(",")]
+    if not x_backend_token or not any(hmac.compare_digest(x_backend_token, token) for token in expected):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

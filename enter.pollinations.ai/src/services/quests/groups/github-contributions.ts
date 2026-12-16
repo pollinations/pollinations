@@ -24,7 +24,8 @@ import {
  * merged into main earns its own label, else the bounty of the community quest
  * issue it closes, else 3. Contributors a maintainer credits as co-authors of
  * the maintainer's merged PR earn the same. Every issue a merged PR closes
- * earns its author 1, also when they fixed it themselves. A PR merged, or an
+ * earns its author its own label, else 1, also when they fixed it themselves;
+ * a label on a community quest issue is its PR bounty instead. A PR merged, or an
  * issue fixed, before LOWER_REWARDS_START keeps the old 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
  * else the default, and quest PRs merged before REWARDS_START earn the quest's
@@ -70,7 +71,7 @@ const REPO_OWNER = "pollinations";
 const REPO_NAME = "pollinations";
 const REPO = `${REPO_OWNER}/${REPO_NAME}`;
 // The amounts of the reward-N labels; any other reward-N label is ignored.
-const REWARD_AMOUNTS = [1, 3, 5, 10, 15, 25, 50];
+const REWARD_AMOUNTS = [0.25, 0.5, 1, 3, 5, 10, 15, 25, 50];
 // An approved app submission can close a quest. The bot opens that catalog PR
 // on an auto/app-<issue>- branch and credits the submitter as commit co-author.
 // A GitHub user also owns the login "pollinations-ai", so the type must be Bot.
@@ -141,7 +142,7 @@ const mergedPrQuest: QuestDefinition = {
 const reportedIssueQuest: QuestDefinition = {
     id: "reported_merged_issue",
     title: "Report an issue that gets fixed",
-    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. App submissions do not count.`,
+    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. A label on the issue can set another amount. App submissions do not count.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each fixed issue is its own reward (github:reported_issue:N).
@@ -413,7 +414,7 @@ query($query:String!,$after:String){
     nodes{
       ... on Issue{
         number title url createdAt author{ ... on User{ databaseId } }
-        labels(first:20){ nodes{ name } }
+        labels(first:100){ nodes{ name } }
         closedByPullRequestsReferences(first:10){
           nodes{ mergedAt repository{ nameWithOwner } }
         }
@@ -747,7 +748,11 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
                 id: `github:reported_issue:${issue.number}`,
                 title: `Reported issue #${issue.number}: ${issue.title}`,
                 url: issue.url,
-                rewardAmount: issueReward(fixedAt),
+                // A quest's label is its PR bounty, not the report's reward.
+                rewardAmount:
+                    (!issue.labels.nodes.some(({ name }) => name === "QUEST") &&
+                        labelReward(issue.labels.nodes)) ||
+                    issueReward(fixedAt),
             },
             userId: user.id,
         });

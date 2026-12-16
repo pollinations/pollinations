@@ -33,10 +33,8 @@ index 20a6048..b5c1f9d 100644
      it("supports mv, rebase, ranges and log formats", async () => {
          const client = await connect("user-git-more");
          const result = await bash(
-@@ -254,7 +254,7 @@ export class Egress extends WorkerEntrypoint {
- 
 diff --git a/apps/mcp/computer/src/index.ts b/apps/mcp/computer/src/index.ts
-index 254215b..72a2d65 100644
+index 254215b..57a2d65 100644
 --- a/apps/mcp/computer/src/index.ts
 +++ b/apps/mcp/computer/src/index.ts
 @@ -99,14 +99,16 @@ export class Egress extends WorkerEntrypoint {

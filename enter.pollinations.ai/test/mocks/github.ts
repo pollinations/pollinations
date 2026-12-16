@@ -55,8 +55,6 @@ export type MockGithubState = {
         number: number;
         authorLogin: string;
         mergedAt: string;
-        // Defaults to mergedAt.
-        createdAt?: string;
         authorId?: number;
         base?: string;
         labels?: string[];
@@ -111,7 +109,6 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         number: pr.number,
         title: `PR ${pr.number}`,
         url: `https://github.com/${REPO}/pull/${pr.number}`,
-        createdAt: pr.createdAt ?? pr.mergedAt,
         mergedAt: pr.mergedAt,
         author: { databaseId: pr.authorId ?? state.user.id },
         labels: {

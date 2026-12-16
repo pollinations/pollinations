@@ -9,9 +9,8 @@ NODE latest_users
 SQL >
     SELECT
         id,
-        ifNull(argMax(github_username, synced_at), '') AS github_username
-    FROM d1_user
-    GROUP BY id
+        ifNull(github_username, '') AS github_username
+    FROM current_d1_user
 
 NODE latest_events
 SQL >

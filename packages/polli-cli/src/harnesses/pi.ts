@@ -21,7 +21,7 @@ import type {
 const ID = "pi";
 const LABEL = "Pi";
 const PROVIDER = "pollinations";
-const DEFAULT_MODEL = "openai/gpt-6-sol";
+const DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 
 export const piAgentDir = (ctx: HarnessContext): string => {
     const configured = ctx.env.PI_CODING_AGENT_DIR;

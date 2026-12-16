@@ -259,8 +259,8 @@ describe("Codex harness", () => {
 
     it("reuses the child key already stored by Codex Router", async () => {
         const result = await codex.on(ctx, {});
-        expect(result.model).toBe("pollinations/openai/gpt-6-sol");
-        expect(readState().models).toEqual(["openai/gpt-6-sol"]);
+        expect(result.model).toBe("pollinations/z-ai/glm-5.3-flash");
+        expect(readState().models).toEqual(["z-ai/glm-5.3-flash"]);
         await codex.on(ctx, {});
         expect(mocks.resolveHarnessKey).toHaveBeenLastCalledWith(
             ctx,

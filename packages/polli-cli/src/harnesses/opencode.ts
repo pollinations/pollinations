@@ -21,7 +21,7 @@ import type {
 const ID = "opencode";
 const LABEL = "OpenCode";
 const PROVIDER = "pollinations";
-const DEFAULT_MODEL = "openai/gpt-6-sol";
+const DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const PROVIDER_NPM = "@ai-sdk/openai-compatible";
 /**
  * OpenCode's config schema requires `limit.output` alongside `limit.context`

@@ -106,6 +106,7 @@ const KEY_IDENTITIES: Record<
         type?: string;
         name?: string | null;
         userId?: string | null;
+        permissions?: { account?: string[] | null } | null;
         byopApp?: { clientKeyId: string } | null;
     }
 > = {
@@ -125,6 +126,22 @@ const KEY_IDENTITIES: Record<
         name: "alice-key",
         userId: "user_alice",
         byopApp: { clientKeyId: "pk_app_1" },
+    },
+    sk_scoped_usage: {
+        valid: true,
+        type: "secret",
+        name: "alice-scoped",
+        userId: "user_alice",
+        permissions: { account: ["usage"] },
+        byopApp: null,
+    },
+    sk_scoped_upload: {
+        valid: true,
+        type: "secret",
+        name: "alice-uploader",
+        userId: "user_alice",
+        permissions: { account: ["usage", "media:upload"] },
+        byopApp: null,
     },
     sk_app_bob: {
         valid: true,
@@ -1347,6 +1364,27 @@ describe("media.pollinations.ai", () => {
         expect(body).toMatchObject({
             error: "Uploading media requires a secret (sk_) API key",
         });
+    });
+
+    it("refuses uploads with agent run tokens", async () => {
+        const { status, body } = await uploadViaForm("ag_alice");
+        expect(status).toBe(403);
+        expect(body).toMatchObject({
+            error: "Uploading media requires a secret (sk_) API key",
+        });
+    });
+
+    it("refuses uploads from keys scoped without media:upload", async () => {
+        const { status, body } = await uploadViaForm("sk_scoped_usage");
+        expect(status).toBe(403);
+        expect(body).toMatchObject({
+            error: "Uploading media requires the 'media:upload' account permission",
+        });
+    });
+
+    it("allows uploads from keys scoped with media:upload", async () => {
+        const { status } = await uploadViaForm("sk_scoped_upload");
+        expect(status).toBe(200);
     });
 
     it("refuses uploads with prepaid keys, which have no account", async () => {

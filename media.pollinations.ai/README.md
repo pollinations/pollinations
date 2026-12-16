@@ -89,7 +89,7 @@ curl -I https://media.pollinations.ai/3f9c1e2a-7b4d-4e2f-9a1c-8d6b5e4f3a2b
 
 ### `POST /upload`
 
-Upload a media file. **Requires API key** via `Authorization: Bearer <key>` header or `?key=<key>` query parameter.
+Upload a media file. **Requires a secret API key** via `Authorization: Bearer <sk_...>` header or `?key=<key>` query parameter. Keys scoped to account permissions also need `media:upload`.
 
 **Request:**
 - `Content-Type: multipart/form-data` with `file` field (optional `tags` field: comma-separated)
@@ -123,6 +123,7 @@ Publishing requires a key attached to a user account.
 
 **Errors:**
 - `400` - No file provided, empty file, invalid JSON/base64, or invalid tags
+- `403` - Not a secret key, or a scoped key without `media:upload`
 - `413` - File too large (max 400 MiB for multipart/raw uploads; 25 MiB of decoded file data for JSON)
 - `429` - Too many requests from one key, IP or account
 

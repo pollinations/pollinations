@@ -76,6 +76,7 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  * - `profile`: read account name and email
  * - `usage`: read full account balance + account-wide usage (key's own
  *   balance and usage are free regardless)
+ * - `media:upload`: upload files to media.pollinations.ai
  * - `keys`: account admin; create, list, and revoke API keys, plus My Models
  *   access where enabled.
  * - `machines`: create and run hosted sandboxes.
@@ -83,6 +84,7 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
 export const CONSENT_PERMISSIONS = [
     "profile",
     "usage",
+    "media:upload",
     "keys",
     "machines",
 ] as const;

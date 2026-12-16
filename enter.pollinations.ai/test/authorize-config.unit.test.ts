@@ -36,9 +36,9 @@ describe("parseScopeList", () => {
 describe("getConsentPermissionChoices", () => {
     // A website never gets account admin; polli's device login and local MCP
     // clients such as Claude Code still can.
-    const requested = new Set(["usage", "keys", "machines"]);
-    const withKeys = ["usage", "keys", "machines"];
-    const withoutKeys = ["usage", "machines"];
+    const requested = new Set(["usage", "media:upload", "keys", "machines"]);
+    const withKeys = ["usage", "media:upload", "keys", "machines"];
+    const withoutKeys = ["usage", "media:upload", "machines"];
 
     it.each([
         {
@@ -184,6 +184,9 @@ describe("getAuthorizeInitialPermissions", () => {
                 .accountPermissions,
         ).toBeNull();
         expect(getPreselectedConsentPermissions(["machines"])).toBeNull();
+        expect(getPreselectedConsentPermissions(["media:upload"])).toEqual([
+            "media:upload",
+        ]);
     });
 
     it("caps the budget a link can pre-fill", () => {

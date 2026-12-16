@@ -4240,6 +4240,8 @@ const TEXT_BASE_SERVICES = {
             completionTextTokens: perMillion(0),
         },
         billing: {
+            // Records Vercel's reported cost if Recursive starts charging.
+            resolveTotalCost: reportedTextCost(1, "vercel"),
             // A token price keeps Quest use bounded by balance: about 10% of
             // the cheapest standard text price (Qwen3.7 Flash, $0.03/$0.13).
             priceFromUsage: {
@@ -4249,7 +4251,7 @@ const TEXT_BASE_SERVICES = {
         },
         title: "Flint 1.1",
         description:
-            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer. Prompts and outputs may be used for training and published in open model weights.",
+            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer. Prompts and outputs may be used to train models, including open-weight releases.",
         inputModalities: ["text"],
         outputModalities: ["text"],
         tools: true,

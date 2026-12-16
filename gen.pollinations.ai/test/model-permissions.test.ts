@@ -538,6 +538,7 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         "qwen/qwen3guard-gen-8b",
         "respan/span-01-lite",
         "vllm-sr/d3",
+        "recursive/flint-v1.1",
     ];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);

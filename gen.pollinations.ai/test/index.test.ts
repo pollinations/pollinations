@@ -1277,8 +1277,30 @@ describe("model status", () => {
         expect(url.searchParams.get("limit")).toBe("5");
         expect(url.searchParams.get("offset")).toBeNull();
         expect(url.searchParams.get("token")).not.toBe("x");
-        expect(init.cf).toEqual({ cacheTtl: 300, cacheEverything: true });
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
     });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
 
     it("rejects pipes outside the public stats allowlist", async () => {
         const upstream = vi.spyOn(globalThis, "fetch");

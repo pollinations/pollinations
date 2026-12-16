@@ -147,13 +147,33 @@ export const modelStatusRoutes = new Hono<Env>().get(
     },
 );
 
-// Public pipes served from our domain, each with the query params it accepts.
-// Callers never see a Tinybird URL or token, and the edge cache shares one
-// Tinybird query per colo every five minutes.
-const PUBLIC_STATS_PIPES: Record<string, string[]> = {
-    weekly_health_stats: ["weeks_back", "start_date"],
-    app_top_weekly: ["limit"],
-    app_directory_public: ["category", "platform", "limit"],
+// Public pipes served from our domain, each with the query params it accepts
+// and their validation, so malformed values get a local 400 instead of a
+// Tinybird error. Callers never see a Tinybird URL or token, and the edge
+// cache shares one Tinybird query per colo every five minutes.
+const intBetween = (min: number, max: number) => (value: string) =>
+    /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max;
+// Round-trips, so impossible dates like 2026-02-30 are rejected too.
+const isDate = (value: string) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return (
+        !Number.isNaN(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value
+    );
+};
+const isShortText = (value: string) => value.length > 0 && value.length <= 64;
+
+const PUBLIC_STATS_PIPES: Record<
+    string,
+    Record<string, (value: string) => boolean>
+> = {
+    weekly_health_stats: { weeks_back: intBetween(1, 12), start_date: isDate },
+    app_top_weekly: { limit: intBetween(1, 255) },
+    app_directory_public: {
+        category: isShortText,
+        platform: isShortText,
+        limit: intBetween(1, 5000),
+    },
 };
 
 export const publicStatsRoutes = new Hono<Env>().get(
@@ -164,10 +184,11 @@ export const publicStatsRoutes = new Hono<Env>().get(
         description: [
             "Anonymous, read-only platform statistics: the response of a public Tinybird pipe, a `data` array of rows plus a `meta` array typing each column.",
             "",
-            "Pipes and their params: `weekly_health_stats` (`weeks_back`, `start_date`), `app_top_weekly` (`limit`), `app_directory_public` (`category`, `platform`, `limit`). Other params are ignored.",
+            "Pipes and their params: `weekly_health_stats` (`weeks_back` 1-12, `start_date` YYYY-MM-DD), `app_top_weekly` (`limit` 1-255), `app_directory_public` (`category`, `platform`, `limit` 1-5000). Other params are ignored; invalid values return 400.",
             "",
-            "Cached for 5 minutes.",
+            "Successful responses are cached for 5 minutes.",
         ].join("\n"),
+        security: [],
         parameters: [
             {
                 name: "pipe",
@@ -184,6 +205,7 @@ export const publicStatsRoutes = new Hono<Env>().get(
                 description:
                     "Raw Tinybird pipe response; upstream errors pass through with their status.",
             },
+            400: { description: "Invalid query param value" },
             404: { description: "Unknown pipe" },
         },
     }),
@@ -195,12 +217,19 @@ export const publicStatsRoutes = new Hono<Env>().get(
         if (!params) return c.json({ error: "Unknown pipe" }, 404);
         const url = new URL(MODEL_ROUTE_HEALTH_URL);
         url.pathname = `/v0/pipes/${pipe}.json`;
-        for (const name of params) {
+        for (const [name, isValid] of Object.entries(params)) {
             const value = c.req.query(name);
-            if (value !== undefined) url.searchParams.set(name, value);
+            if (value === undefined) continue;
+            if (!isValid(value))
+                return c.json({ error: `${name} is invalid` }, 400);
+            url.searchParams.set(name, value);
         }
         const upstream = await fetch(url, {
-            cf: { cacheTtl: 300, cacheEverything: true },
+            // Only successes are cached; a negative TTL skips the cache.
+            cf: {
+                cacheEverything: true,
+                cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+            },
         });
         return new Response(upstream.body, {
             status: upstream.status,

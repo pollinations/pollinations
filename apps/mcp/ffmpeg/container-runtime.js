@@ -1,4 +1,8 @@
 import { FFMPEG_MAX_MEDIA_BYTES } from "./ffmpeg.js";
+import {
+    validateFfmpegArgs,
+    validateFfmpegOutputExtension,
+} from "./validate-args.js";
 
 const WORK_DIR = "/work";
 const MAX_ERROR_LENGTH = 8_000;
@@ -61,6 +65,11 @@ export async function runFfmpeg(
     outputExtension,
     deadlineMs,
 ) {
+    const extensionError = validateFfmpegOutputExtension(outputExtension);
+    if (extensionError) return { ok: false, stderr: extensionError };
+    const argsError = validateFfmpegArgs(args, inputs.length);
+    if (argsError) return { ok: false, stderr: argsError };
+
     const saveError = await saveInputs(runtime, inputs, deadlineMs);
     if (saveError) return { ok: false, stderr: saveError };
 
@@ -80,6 +89,8 @@ export async function runFfmpeg(
             "error",
             "-nostdin",
             "-y",
+            "-protocol_whitelist",
+            "file",
             ...args,
             outputPath,
         ],

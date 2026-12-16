@@ -562,15 +562,34 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         input: UnlistedMediaUpload,
     ): Promise<UnlistedMediaUploadResult> {
         if (!input.userId) return uploadUnlistedMedia(this.env, body, input);
-        if (!input.id) throw new Error("An owned upload needs an ID");
+        const limited = await uploadLimited(this.env, input.userId, body);
+        if (limited) throw new Error(limited.error.message);
+
+        const storedAt = new Date().toISOString();
+        const id = input.id ?? crypto.randomUUID();
+        const ownedInput: UnlistedMediaUpload = {
+            ...input,
+            uploadedBy: input.uploadedBy || input.userId,
+            cacheControl: DELETABLE_CACHE_CONTROL,
+        };
+        if (!this.env.DB) {
+            return uploadUnlistedMedia(
+                this.env,
+                body,
+                ownedInput,
+                storedAt,
+                id,
+            );
+        }
+
         const params = {
-            id: input.id,
+            id,
             ownerUserId: input.userId,
             appKeyId: input.appKeyId ?? null,
             contentType: input.contentType || "application/octet-stream",
             name: storedFileName(input.fileName),
             size: input.size,
-            storedAt: new Date().toISOString(),
+            storedAt,
             tags: [],
         };
         const marker = await deferUploadRecord(this.env, {
@@ -580,14 +599,17 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         const result = await uploadUnlistedMedia(
             this.env,
             body,
-            { ...input, cacheControl: DELETABLE_CACHE_CONTROL },
+            ownedInput,
             params.storedAt,
+            id,
         );
         // A file stored earlier keeps its own version; recording it again
         // changes nothing.
-        const storedAt = (await this.env.MEDIA_BUCKET.head(result.id))
+        const recordedAt = (await this.env.MEDIA_BUCKET.head(result.id))
             ?.customMetadata?.uploadedAt;
-        if (storedAt) await recordUpload(this.env, { ...params, storedAt });
+        if (recordedAt) {
+            await recordUpload(this.env, { ...params, storedAt: recordedAt });
+        }
         await dropUploadMarker(this.env, marker);
         return result;
     }

@@ -752,3 +752,104 @@ test("enables global_fetch_strictly_public in wrangler.jsonc to enforce public-o
         "apps/mcp/ffmpeg/wrangler.jsonc must enable global_fetch_strictly_public",
     );
 });
+
+test("rejects disallowed ffmpeg arguments and output extensions before starting a container", async () => {
+    const cases = [
+        { args: ["-f", "data", "-i", "/etc/hostname"], outputExtension: "ts" },
+        {
+            args: [
+                "-f",
+                "data",
+                "-i",
+                "subfile,,start,0,end,40,,:/etc/os-release",
+            ],
+            outputExtension: "ts",
+        },
+        { args: ["-i", "input1"], outputExtension: "mp4" },
+        { args: ["-f", "lavfi", "-i", "testsrc"], outputExtension: "mp4" },
+        { args: ["-i", "input0", "extra.mp4"], outputExtension: "mp4" },
+        { args: ["-i", "input0", "-an", "extra.mp4"], outputExtension: "mp4" },
+        {
+            args: ["-i", "input0", "-t", "5", "extra.mp4"],
+            outputExtension: "mp4",
+        },
+        {
+            args: ["-i", "input0", "-progress", "/work/p.txt"],
+            outputExtension: "mp4",
+        },
+        {
+            args: ["-i", "input0", "-hls_segment_filename", "/work/seg%03d.ts"],
+            outputExtension: "mp4",
+        },
+        {
+            args: ["-i", "input0", "-protocol_whitelist", "all"],
+            outputExtension: "mp4",
+        },
+        {
+            args: ["-i", "input0", "-vf", "movie=/etc/passwd"],
+            outputExtension: "mp4",
+        },
+        {
+            args: ["-i", "input0", "-f", "tee"],
+            outputExtension: "mp4",
+        },
+        { args: ["-i", "input0"], outputExtension: "m3u8" },
+    ];
+
+    for (const testCase of cases) {
+        const { calls, env, worker } = createHarness();
+        const client = await connect(worker, env, calls);
+        const result = await client.callTool({
+            name: "runFfmpeg",
+            arguments: {
+                sources: [SOURCE],
+                args: testCase.args,
+                outputExtension: testCase.outputExtension,
+            },
+        });
+        assert.equal(
+            result.isError,
+            true,
+            `Expected error for ${JSON.stringify(testCase)}`,
+        );
+        assert.equal(calls.run.length, 0);
+        assert.equal(calls.sourceFetches.length, 0);
+    }
+});
+
+test("passes -protocol_whitelist file when invoking ffmpeg", async () => {
+    const execCalls = [];
+    const runtime = {
+        running: true,
+        async exec(command) {
+            execCalls.push(command);
+            if (command[3] === "tee") {
+                return {
+                    exitCode: Promise.resolve(0),
+                    stderr: new Blob([]).stream(),
+                };
+            }
+            if (command[3] === "prlimit") {
+                return {
+                    exitCode: Promise.resolve(1),
+                    stderr: new Blob(["failed"]).stream(),
+                };
+            }
+            assert.fail(`Unexpected command: ${command.join(" ")}`);
+        },
+    };
+
+    await runFfmpeg(
+        runtime,
+        () => undefined,
+        [new Blob([new Uint8Array([1, 2, 3])]).stream()],
+        ["-i", "input0"],
+        "mp4",
+        Date.now() + 10_000,
+    );
+
+    const ffmpegCmd = execCalls[1];
+    const wlIdx = ffmpegCmd.indexOf("-protocol_whitelist");
+    assert.ok(wlIdx > 0);
+    assert.equal(ffmpegCmd[wlIdx + 1], "file");
+});

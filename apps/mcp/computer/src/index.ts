@@ -107,12 +107,14 @@ export class Computer extends withWorkspace(
             name: "Pollinations Agent",
             email: "agent@pollinations.ai",
         };
+        ownerState: { userId?: string } = {};
     },
     (self) => {
-        const { ctx, env, gitIdentity } = self as unknown as {
+        const { ctx, env, gitIdentity, ownerState } = self as unknown as {
             ctx: DurableObjectState;
             env: Env;
             gitIdentity: GitIdentity;
+            ownerState: { userId?: string };
         };
         // Both backends send their requests through Egress.
         const egress = {
@@ -133,7 +135,11 @@ export class Computer extends withWorkspace(
             // Typed as unknown: comparing Workspace to WorkspaceLike makes tsc
             // recurse through the fs overloads until it gives up.
             assets: (workspace: unknown) =>
-                createMediaAssets(workspace as WorkspaceLike, env.MEDIA),
+                createMediaAssets(
+                    workspace as WorkspaceLike,
+                    env.MEDIA,
+                    () => ownerState.userId,
+                ),
             defaultGitIdentity: gitIdentity,
             backends: [
                 new WorkerShellBackend({
@@ -182,6 +188,10 @@ export class Computer extends withWorkspace(
 
         // Commits are authored as the caller's GitHub account, which GitHub
         // links to the profile; `git config user.name/email` overrides it.
+        const userId = request.headers.get(MCP_USER_ID_HEADER);
+        if (userId) {
+            this.ownerState.userId = userId;
+        }
         const github = request.headers.get(MCP_USER_GITHUB_HEADER);
         if (github) {
             this.gitIdentity.name = github.slice(github.indexOf("+") + 1);

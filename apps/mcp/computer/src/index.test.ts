@@ -450,13 +450,31 @@ describe("computer MCP worker", () => {
         expect(publish.isError).toBe(false);
         const url = publish.text.trim();
         expect(url).toMatch(
-            /^https:\/\/media\.pollinations\.ai\/[0-9a-f-]{36}$/,
+            /^https:\/\/media\.pollinations\.ai\/[0-9a-f]{64}$/,
         );
+        // Publishing the same file again deduplicates to the same URL.
+        const second = await bash(
+            client,
+            "assets publish /workspace/report.html",
+        );
+        expect(second.isError).toBe(false);
+        expect(second.text.trim()).toBe(url);
         const stored = await env.MEDIA.get(url.slice(url.lastIndexOf("/") + 1));
         expect(stored?.headers.get("content-type")).toBe(
             "text/html; charset=utf-8",
         );
         expect(await stored?.text()).toBe(html);
+        await client.close();
+    });
+
+    it("rate-limits repeated assets publish calls per workspace", async () => {
+        const client = await connect("user-publish-limit");
+        const result = await bash(
+            client,
+            "echo hi > /workspace/a.txt && for i in $(seq 1 11); do assets publish /workspace/a.txt || exit 1; done",
+        );
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("Too many asset publishes");
         await client.close();
     });
 

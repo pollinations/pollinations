@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
+import { MCP_USER_ID_HEADER } from "../../../shared/registry/mcp.ts";
 import { validateUserMediaUrl } from "../../../shared/user-media-url.ts";
 import {
     calculateFfmpegCharge,
@@ -13,6 +14,10 @@ import {
     FFMPEG_MAX_MEDIA_BYTES,
     FFMPEG_MAX_RUN_MS,
 } from "./ffmpeg.js";
+import {
+    validateFfmpegArgs,
+    validateFfmpegOutputExtension,
+} from "./validate-args.js";
 
 const MAX_SOURCE_REDIRECTS = 5;
 // Cloudflare Basic has 4 GB of disk. Reserve room for one full output.
@@ -210,7 +215,17 @@ async function probeTool(params, env, dependencies, reportUsage) {
     };
 }
 
-async function runTool(params, env, dependencies, reportUsage) {
+async function runTool(params, env, dependencies, reportUsage, userId) {
+    const extensionError = validateFfmpegOutputExtension(
+        params.outputExtension,
+    );
+    if (extensionError) {
+        throw new ToolFailure(422, extensionError);
+    }
+    const argsError = validateFfmpegArgs(params.args, params.sources.length);
+    if (argsError) {
+        throw new ToolFailure(422, argsError);
+    }
     const output = await inContainer(
         "runFfmpeg",
         params.sources,
@@ -237,6 +252,7 @@ async function runTool(params, env, dependencies, reportUsage) {
                     contentType,
                     fileName: `ffmpeg.${params.outputExtension}`,
                     size: result.bytes,
+                    ...(userId && { userId, uploadedBy: userId }),
                 });
             } catch (error) {
                 throw new ToolFailure(
@@ -269,7 +285,7 @@ async function runTool(params, env, dependencies, reportUsage) {
     };
 }
 
-function buildServer(env, dependencies, reportUsage) {
+function buildServer(env, dependencies, reportUsage, userId) {
     const server = new McpServer(
         { name: "pollinations-ffmpeg-mcp", version: "0.1.0" },
         {
@@ -311,7 +327,7 @@ function buildServer(env, dependencies, reportUsage) {
                     ),
             }),
         },
-        (params) => runTool(params, env, dependencies, reportUsage),
+        (params) => runTool(params, env, dependencies, reportUsage, userId),
     );
     server.registerTool(
         "probeMedia",
@@ -350,12 +366,18 @@ export function createWorker({
             );
             if (requestBody instanceof Response) return requestBody;
 
+            const userId = request.headers.get(MCP_USER_ID_HEADER) || undefined;
             let usage;
             const handler = createMcpHandler(
                 () =>
-                    buildServer(env, dependencies, (reportedUsage) => {
-                        usage = reportedUsage;
-                    }),
+                    buildServer(
+                        env,
+                        dependencies,
+                        (reportedUsage) => {
+                            usage = reportedUsage;
+                        },
+                        userId,
+                    ),
                 {
                     onerror: () => console.error("MCP transport failed"),
                 },

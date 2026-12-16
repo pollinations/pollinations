@@ -29,74 +29,41 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 ## Get a key without copying one into the agent
 
 If `POLLINATIONS_API_KEY` is already set, skip this. Otherwise **ask the user to
-approve device authorization**, then use the [OAuth 2.0 Device Authorization Grant (RFC 8628)](https://www.rfc-editor.org/rfc/rfc8628).
-The user opens the printed URL on their own device; the agent polls at the
-server-provided interval. No credential goes into a chat, command argument,
-URL, public repository, or log. This uses Python's standard library only:
+approve a [device authorization](https://www.rfc-editor.org/rfc/rfc8628)** on
+their own device. The script prints only the approval URL and writes the key to
+a private `0600` file, so no credential reaches a chat, argument or log (don't
+run it under `set -x`):
 
 ```bash
 python3 - <<'PYDEVICE'
 import json, os, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
-
 path = Path.home() / '.config/pollinations/agent-key'
-if path.exists():
-    print('Existing private key file:', path)
-    raise SystemExit(0)
-
-def post(route, fields):
-    request = urllib.request.Request(
-        'https://enter.pollinations.ai' + route,
-        data=urllib.parse.urlencode(fields).encode(),
-        headers={'Content-Type': 'application/x-www-form-urlencoded'},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        return json.load(error)  # Pending approval is an OAuth 400 response.
-
-code = post('/api/device/code', {})
-print('Ask the user to approve:', code['verification_uri_complete'], flush=True)
-interval = code['interval']
-deadline = time.monotonic() + code['expires_in']
-while time.monotonic() < deadline:
-    time.sleep(interval)
-    token = post('/api/oauth/token', {
-        'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
-        'device_code': code['device_code'],
-    })
-    if token.get('error') in ('authorization_pending', 'slow_down'):
-        if token['error'] == 'slow_down':
-            interval += 5
-        continue
-    if token.get('error'):
-        raise SystemExit('Authorization failed: ' + token['error'])
+def post(route, **fields):
+    request = urllib.request.Request('https://enter.pollinations.ai' + route, urllib.parse.urlencode(fields).encode())
+    try: return json.load(urllib.request.urlopen(request, timeout=15))
+    except urllib.error.HTTPError as error: return json.load(error)  # Pending approval is an OAuth 400.
+if not path.exists():
+    code = post('/api/device/code')
+    print('Ask the user to approve:', code['verification_uri_complete'], flush=True)
+    token, interval = {'error': 'authorization_pending'}, code['interval']
+    while token.get('error') in ('authorization_pending', 'slow_down'):
+        interval += 5 if token['error'] == 'slow_down' else 0
+        time.sleep(interval)
+        token = post('/api/oauth/token', device_code=code['device_code'],
+                     grant_type='urn:ietf:params:oauth:grant-type:device_code')
+    if 'access_token' not in token: raise SystemExit(f"Authorization failed: {token.get('error')}")
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, 'w') as file:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
         file.write(token['access_token'])
-    print('Saved to private file:', path)  # Never print the token.
-    break
-else:
-    raise SystemExit('Approval timed out; request a new code.')
+print('Private key file:', path)  # Never print the token.
 PYDEVICE
 export POLLINATIONS_API_KEY="$(cat ~/.config/pollinations/agent-key)"
 ```
 
-Do not run this under shell tracing (`set -x`). Keep that file out of projects;
-its permissions are `0600`. The user can revoke the issued key on the
-[Pollinations keys page](https://enter.pollinations.ai/keys). For all grant
-options and the browser consent details, see
-[Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md#️-clis--headless-apps-device-flow).
-
-### Recover from a rejected saved key
-
-If a request with the saved key returns `401`, get a fresh key:
-
-1. Move `~/.config/pollinations/agent-key` aside (for example to `agent-key.old`).
-2. Unset `POLLINATIONS_API_KEY` in the current shell.
-3. Rerun the device-authorization block above.
+The user can revoke it on the [keys page](https://enter.pollinations.ai/keys).
+If the saved key gets `401`, move the file aside, unset `POLLINATIONS_API_KEY`
+and rerun the block.
 
 ## No one to approve: buy a prepaid key with x402
 
@@ -123,81 +90,12 @@ only when that exact URL is cached; any uncached URL answers
 with
 `-H "Authorization: Bearer $POLLINATIONS_API_KEY"`.
 
-## Text (OpenAI-compatible)
+## Everything else
 
-```python
-from openai import OpenAI
-client = OpenAI(base_url="https://gen.pollinations.ai/v1", api_key="YOUR_API_KEY")
-response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=[{"role": "user", "content": "Hello!"}])
-print(response.choices[0].message.content)
-```
-
-```bash
-curl https://gen.pollinations.ai/v1/chat/completions \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
-```
-
-## Audio
-
-### Speech (one-shot TTS)
-
-```bash
-curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o speech.mp3
-```
-
-### Music and sound effects
-
-The same `GET /audio/{prompt}` route generates music and sound effects when
-`model` names a music or sound-effect model. Without `model` you get speech.
-List the models first; the list needs no key and gives each model's allowed
-`duration` range:
-
-```bash
-curl "https://gen.pollinations.ai/audio/models"
-```
-
-```bash
-# 30-second music clip
-curl "https://gen.pollinations.ai/audio/calm%20piano%20over%20rain?model=google/lyria-3-clip-preview" \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o music.mp3
-
-# 5-second sound effect
-curl "https://gen.pollinations.ai/audio/glass%20breaking?model=elevenlabs/eleven-text-to-sound-v2&duration=5" \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o effect.mp3
-```
-
-- `duration` (seconds): when `/audio/models` lists a range for the model, stay
-  inside it. Some models, including the SFX example above, publish no range;
-  there, treat `duration=5` as a starting value, not a documented limit.
-- `instrumental=true` removes vocals (`elevenlabs/music-v2` and `elevenlabs/music-v2.5` only).
-- These models need a paid balance. A `402` means either the key's own budget
-  is used up or the account's paid balance is too low. Check the key's budget
-  first; top up at [enter.pollinations.ai](https://enter.pollinations.ai/top-up)
-  only if the balance is the cause.
-- Music and sound-effect output is MP3.
-
-## Video
-
-```bash
-curl "https://gen.pollinations.ai/video/sunset%20timelapse?model=google/veo-3.1-fast&duration=4" \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o sunset.mp4
-```
-
-Returns MP4. Use `duration` for length, `aspectRatio` for orientation, and `audio` where the model supports it. Cheapest model is `alibaba/wan-2.2-fast` (~$0.01/sec, fixed 5-second output). For image-to-video, pass a public image URL as `image[0]` (start frame); `image[1]` is the end frame on models that support it. Current video models: `https://gen.pollinations.ai/video/models`.
-
-## Model IDs
-
-- IDs use `publisher/model` names; existing aliases stay valid — match catalog
-  entries against both canonical ID and `aliases`.
-- Catalog metadata uses `publisher` (for example, `OpenAI`), not `brand`.
-- Current IDs: `https://gen.pollinations.ai/models`.
-
-## Full reference
-
-- Plain-text guide: `https://gen.pollinations.ai/docs/llm.txt`
-  (per-section: `?section=cli`, `?section=mcp`).
-- OpenAPI schema: `https://gen.pollinations.ai/openapi.json`.
-- Interactive docs: `https://gen.pollinations.ai/docs`.
+Text (OpenAI-compatible), audio, video, parameters and errors are in
+`https://gen.pollinations.ai/docs/llm.txt`, generated from the live API
+(`?section=cli` for one section; schema at `/openapi.json`). Read model IDs,
+prices and limits from `/v1/models`, `/models`, `/text/models`,
+`/image/models`, `/audio/models` or `/video/models` (no key needed) instead of
+hardcoding them. For an app whose users pay from their own balance, use the
+[bring-your-own-pollen skill](https://gen.pollinations.ai/.well-known/agent-skills/bring-your-own-pollen/SKILL.md).

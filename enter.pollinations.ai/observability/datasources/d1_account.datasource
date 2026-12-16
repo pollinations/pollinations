@@ -21,6 +21,3 @@ ENGINE "MergeTree"
 ENGINE_PARTITION_KEY "toDate(synced_at)"
 ENGINE_SORTING_KEY "synced_at, id"
 ENGINE_TTL "synced_at + toIntervalHour(48)"
-
-FORWARD_QUERY >
-    SELECT toUInt32(count() OVER (PARTITION BY synced_at)) AS snapshot_rows, *

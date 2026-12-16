@@ -7,6 +7,7 @@ import {
 } from "../../image/utils/contentModeration.ts";
 import type { ChatCompletion, RequestData } from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
+import { hasReasoningText } from "./public.ts";
 
 // Without usage, a filtered reply is the provider's rejection, not a missing count.
 const CONTENT_FILTERED_MESSAGE =
@@ -64,7 +65,11 @@ export function hasChatOutput(message?: Record<string, unknown>): boolean {
     );
 }
 
-export function emptyChatError(request: RequestData, endedOnLength: boolean) {
+export function emptyChatError(
+    request: RequestData,
+    endedOnLength: boolean,
+    streamedReasoning = false,
+) {
     return endedOnLength &&
         (request.max_tokens != null || request.max_completion_tokens != null)
         ? ({
@@ -77,7 +82,7 @@ export function emptyChatError(request: RequestData, endedOnLength: boolean) {
               status: 502,
               message:
                   request.stream && endedOnLength
-                      ? "The model reached its output limit before answering. Streamed reasoning text is billable. Retry the request with a higher output limit or lower reasoning effort where supported."
+                      ? `The model reached its output limit before answering. ${streamedReasoning ? "This attempt is billed because the stream included reasoning text." : "This attempt is free because no reasoning text was sent."} Retry the request with a higher output limit or lower reasoning effort where supported.`
                       : "Chat Completions provider returned an empty response. Retry the request.",
               errorCode: "empty_response",
           } as const);
@@ -87,7 +92,7 @@ export type EmptyChatError = ReturnType<typeof emptyChatError>;
 
 // Adapted Responses use their own response.incomplete event for length finishes.
 export function createChatStreamUsageValidator(
-    onEmptyLength?: () => EmptyChatError,
+    onEmptyLength?: (sawReasoning: boolean) => EmptyChatError,
 ) {
     const decoder = new TextDecoder();
     let lastUsage: unknown;
@@ -95,6 +100,7 @@ export function createChatStreamUsageValidator(
     let errorSeen = false;
     let contentFiltered = false;
     let hasOutputOrFailure = false;
+    let sawReasoning = false;
     const finishReasons = new Map<number, string | null>();
     const missingUsage = (message: string) =>
         contentFiltered && !CompletionUsageSchema.safeParse(lastUsage).success
@@ -124,7 +130,8 @@ export function createChatStreamUsageValidator(
                         (reason) => reason === "length",
                     )
                 ) {
-                    const { message, errorCode, status } = onEmptyLength();
+                    const { message, errorCode, status } =
+                        onEmptyLength(sawReasoning);
                     throw new ChatUsageError(message, errorCode, status);
                 }
                 doneSeen = true;
@@ -169,6 +176,7 @@ export function createChatStreamUsageValidator(
                         hasOutputOrFailure = true;
                         break;
                     }
+                    sawReasoning ||= hasReasoningText(choice.delta);
                     const index = choice.index ?? 0;
                     finishReasons.set(
                         index,
@@ -229,7 +237,7 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
 
 export function requireChatStreamUsage(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    onEmptyLength?: () => EmptyChatError,
+    onEmptyLength?: (sawReasoning: boolean) => EmptyChatError,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     return validatedSSEStream(
         body,

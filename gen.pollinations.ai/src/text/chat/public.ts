@@ -74,7 +74,9 @@ export function publicChatChoices(
     }));
 }
 
-function hasReasoningText(delta: Record<string, unknown> | undefined): boolean {
+export function hasReasoningText(
+    delta: Record<string, unknown> | undefined,
+): boolean {
     if (!delta) return false;
     const text = (value: unknown) =>
         typeof value === "string" && value.trim().length > 0;

@@ -493,8 +493,14 @@ async function generateTextResponse(
             const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
-                () => {
-                    const error = emptyChatError(requestData, true);
+                (sawReasoning) => {
+                    // With no reasoning to forward, an unread client cannot change settlement.
+                    if (!sawReasoning) reasoning.resolve(false);
+                    const error = emptyChatError(
+                        requestData,
+                        true,
+                        sawReasoning,
+                    );
                     if (c.var.track)
                         c.var.track.emptyChatError = {
                             ...error,

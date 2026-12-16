@@ -183,7 +183,11 @@ async function chatThroughHandler(
     wire: string | ((request: Request) => Promise<Response>),
     stream = true,
     prompt = `Hello ${crypto.randomUUID()}`,
-    request?: { path: string; body: Record<string, unknown> },
+    request?: {
+        path: string;
+        body: Record<string, unknown>;
+        expectSettlementBeforeRead?: boolean;
+    },
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
@@ -254,6 +258,12 @@ async function chatThroughHandler(
         }),
         context,
     );
+    if (request?.expectSettlementBeforeRead) {
+        // Leave the client branch unread while the tracker consumes its copy.
+        await vi.waitFor(() =>
+            expect(events.some((event) => event.isFinal)).toBe(true),
+        );
+    }
     const text = await response.text();
     await waitOnExecutionContext(context);
     const balance = await getUserBalance(drizzle(env.DB), userId);
@@ -1182,6 +1192,8 @@ data: [DONE]
                     prompt,
                     {
                         path: "/v1/chat/completions",
+                        expectSettlementBeforeRead:
+                            limit == null && !visible && attempt === 0,
                         body: {
                             model,
                             [limitField]: limit,
@@ -1204,6 +1216,11 @@ data: [DONE]
                 ...expected,
                 message: expect.stringContaining(expected.message),
             });
+            if (limit == null) {
+                expect(frames.at(-1)?.error.message).toContain(
+                    visible ? "This attempt is billed" : "This attempt is free",
+                );
+            }
             expect(text).not.toContain("[DONE]");
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);

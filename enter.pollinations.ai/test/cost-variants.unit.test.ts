@@ -899,6 +899,8 @@ describe("selection safety and composition", () => {
             paidOnly: false,
             prices: communityEndpointPrices({
                 promptTextPrice: 1e-6,
+                promptCachedPrice: 1e-6,
+                promptCacheWritePrice: 1e-6,
                 completionTextPrice: 2e-6,
             }),
         };
@@ -917,6 +919,58 @@ describe("selection safety and composition", () => {
         ).toBe("costs more than this model");
     });
 
+    it("counts a fallback's unrated cached and cache-write tokens at its text rate", () => {
+        const primary = {
+            modality: "text" as const,
+            imagePricing: "request" as const,
+            paidOnly: false,
+            // Cached and cache-write prices default to an explicit 0.
+            prices: communityEndpointPrices({
+                promptTextPrice: 1e-6,
+                completionTextPrice: 2e-6,
+            }),
+        };
+        const target = fakeModel({
+            inputModalities: ["text"],
+            outputModalities: ["text"],
+            paidOnly: false,
+        });
+        expect(staticFallbackRejection(primary, target)).toBe(
+            "costs more than this model",
+        );
+        expect(
+            staticFallbackRejection(primary, {
+                ...target,
+                cost: { ...target.cost, promptCachedTokens: 0 },
+            }),
+        ).toBe("costs more than this model");
+        expect(
+            staticFallbackRejection(primary, {
+                ...target,
+                cost: {
+                    ...target.cost,
+                    promptCachedTokens: 0,
+                    promptCacheWriteTokens: 0,
+                },
+            }),
+        ).toBeNull();
+        // A primary that prices them at input covers the target's defaults.
+        expect(
+            staticFallbackRejection(
+                {
+                    ...primary,
+                    prices: communityEndpointPrices({
+                        promptTextPrice: 1e-6,
+                        promptCachedPrice: 1e-6,
+                        promptCacheWritePrice: 1e-6,
+                        completionTextPrice: 2e-6,
+                    }),
+                },
+                target,
+            ),
+        ).toBeNull();
+    });
+
     it("counts a vision fallback's unrated image tokens at its text rate", () => {
         const primary = {
             modality: "text" as const,
@@ -925,6 +979,8 @@ describe("selection safety and composition", () => {
             // promptImagePrice defaults to an explicit 0.
             prices: communityEndpointPrices({
                 promptTextPrice: 1e-6,
+                promptCachedPrice: 1e-6,
+                promptCacheWritePrice: 1e-6,
                 completionTextPrice: 2e-6,
             }),
         };

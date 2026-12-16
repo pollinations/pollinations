@@ -7,6 +7,7 @@ import { mergeFallbacks } from "@shared/registry/merge-fallbacks.ts";
 import { MODEL3D_SERVICES } from "@shared/registry/model3d.ts";
 import {
     calculateUsageBilling,
+    effectiveRates,
     getVisibleAudioModels,
     getVisibleImageModels,
     getVisibleTextModels,
@@ -368,9 +369,11 @@ function expectInheritedRoute(
     });
     expect(route.paidOnly).toBe(parent.paidOnly);
     expect(route.fallbacks).toBeUndefined();
+    // Cached and cache-write tokens are quoted at input when unrated.
+    const quoted = effectiveRates(parent.cost ?? {});
     for (const usageType of Object.keys(route.cost ?? {})) {
         expect(
-            parent.cost,
+            quoted,
             `${routeId}.${usageType} needs a quoted ${parentId} rate`,
         ).toHaveProperty(usageType);
     }

@@ -77,7 +77,7 @@ export const AGENT_FIELD_DESCRIPTIONS = {
     mcp_servers:
         "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
     pricing:
-        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
+        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Cached, cache-write and image input tokens without a listed rate bill at `promptTextTokens`; a listed `"0"` means free. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
 };
 
 export const ModelInfoSchema = z.object({
@@ -355,14 +355,27 @@ type ModelInfoOptions = {
     verified?: boolean;
 };
 
+// Rates that bill at `promptTextTokens` when a sheet leaves them out.
+const INPUT_RATE_DEFAULTS = new Set([
+    "promptCachedTokens",
+    "promptCacheWriteTokens",
+    "promptImageTokens",
+]);
+
 function pricingInfoFromDefinition(
     priceDefinition: PriceDefinition,
 ): Record<string, string> & { currency: "pollen" } {
     const pricing: Record<string, string> & { currency: "pollen" } = {
         currency: "pollen",
     };
+    const hasInputRate = (priceDefinition.promptTextTokens ?? 0) > 0;
     for (const [key, value] of Object.entries(priceDefinition)) {
-        if (typeof value === "number" && value > 0) {
+        if (typeof value !== "number") continue;
+        // An explicit 0 for a rate that would otherwise bill at input is shown.
+        if (
+            value > 0 ||
+            (value === 0 && hasInputRate && INPUT_RATE_DEFAULTS.has(key))
+        ) {
             pricing[key] = toFixedPoint(value);
         }
     }

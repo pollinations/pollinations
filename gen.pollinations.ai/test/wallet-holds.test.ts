@@ -42,6 +42,7 @@ import {
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -1053,9 +1054,7 @@ describe("text requests through the gateway", () => {
             .mockReturnValue(Date.now() + 60_000);
         const first = chat(owner.key, body, env);
         const stub = await vi.waitFor(async () => {
-            const id = (await listDurableObjectIds(namespace)).find(
-                (id) => !existing.has(String(id)),
-            );
+            const [id] = await newJobCoordinatorIds(existing);
             if (!id) throw new Error("Owner has not reached the coordinator");
             const stub = namespace.get(id);
             expect(

@@ -136,6 +136,19 @@ export async function run(env, now = Date.now()) {
         quests,
         now,
     );
+    // Pages can shift while listing everyone, hiding an item; confirm each
+    // closure on the author's own listing before acting on it.
+    if (!author) {
+        const confirmed = new Set();
+        for (const login of new Set(planned.close.map((i) => i.user.login))) {
+            const own = await run(
+                { ...env, AUTHOR: login, DRY_RUN: "true" },
+                now,
+            );
+            for (const i of own.close) confirmed.add(i.number);
+        }
+        planned.close = planned.close.filter((i) => confirmed.has(i.number));
+    }
 
     const nums = (items) =>
         items.map((i) => `#${i.number}`).join(" ") || "none";

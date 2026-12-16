@@ -116,38 +116,38 @@ test("an item waiting more than 30 days is closed", () => {
     );
 });
 
-// A tiny GitHub stand-in: answers the reads, records the writes.
-async function runWith(open, event, failWrites = false) {
+// A tiny GitHub stand-in: answers the reads, records the writes. `hidden` is
+// an item the everyone-listing misses, as when a page shifts mid-listing.
+async function runWith(open, event, { failWrites = false, hidden } = {}) {
     const writes = [];
+    const refs = (i) => ({
+        closingIssuesReferences: {
+            nodes: i.closes.map((number) => ({
+                number,
+                repository: { nameWithOwner: "o/r" },
+            })),
+        },
+    });
+    const read = (path) => {
+        assert.ok(!path.includes("/search/"), "no Search API");
+        if (path === "/graphql")
+            return {
+                data: {
+                    repository: Object.fromEntries(
+                        open.map((i) => [`p${i.number}`, refs(i)]),
+                    ),
+                },
+            };
+        if (path.includes("labels=QUEST")) return [];
+        if (path.includes("creator=")) return open;
+        return open.filter((i) => i.number !== hidden);
+    };
     globalThis.fetch = async (url, { method }) => {
         const path = url.replace("https://api.github.com", "");
-        if (method !== "GET" && path !== "/graphql") {
-            writes.push(`${method} ${path}`);
-            return new Response("{}", { status: failWrites ? 422 : 200 });
-        }
-        const json =
-            path === "/graphql"
-                ? {
-                      data: {
-                          repository: Object.fromEntries(
-                              open
-                                  .filter((i) => i.pull_request)
-                                  .map((i) => [
-                                      `p${i.number}`,
-                                      {
-                                          closingIssuesReferences: {
-                                              nodes: [],
-                                          },
-                                      },
-                                  ]),
-                          ),
-                      },
-                  }
-                : path.includes("labels=QUEST")
-                  ? []
-                  : open;
-        assert.ok(!path.includes("/search/"), "no Search API");
-        return Response.json(json, { status: 200 });
+        if (method === "GET" || path === "/graphql")
+            return Response.json(read(path));
+        writes.push(`${method} ${path}`);
+        return new Response("{}", { status: failWrites ? 422 : 200 });
     };
     const eventPath = join(tmpdir(), `park-event-${process.pid}.json`);
     await writeFile(eventPath, JSON.stringify(event));
@@ -183,5 +183,21 @@ test("a new item that waits gets one note", async () => {
 
 test("a failed write fails the run", async () => {
     const opened = item(1, 1);
-    await assert.rejects(runWith([opened], { issue: opened }, true), /422/);
+    await assert.rejects(
+        runWith([opened], { issue: opened }, { failWrites: true }),
+        /422/,
+    );
+});
+
+test("a closure is confirmed on the author's own listing", async () => {
+    // The daily listing misses issue #1, so PR #3 that fixes it looks like it
+    // waits behind #2.
+    const open = [
+        item(1, 1, { created_at: "2026-11-01T00:00:00Z" }),
+        item(2, 1, { created_at: "2026-11-02T00:00:00Z" }),
+        pr(3, 1, [1]),
+    ];
+    open[2].created_at = "2026-11-03T00:00:00Z";
+    const writes = await runWith(open, {}, { hidden: 1 });
+    assert.ok(!writes.some((w) => w.startsWith("PATCH")), writes.join());
 });

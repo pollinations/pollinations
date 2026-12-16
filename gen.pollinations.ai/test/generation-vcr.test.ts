@@ -1980,10 +1980,11 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
 });
 
 test.for([
-    { model: "openai/gpt-6-astra", questAccess: false },
-    { model: "openai/gpt-6.2-astra", questAccess: false },
-    { model: "openai/gpt-6.3-astra", questAccess: false },
+    { model: "openai/gpt-6-astra", questAccess: true },
+    { model: "openai/gpt-6.2-astra", questAccess: true },
+    { model: "openai/gpt-6.3-astra", questAccess: true },
     { model: "openai/gpt-6.2-sol", questAccess: true },
+    { model: "openai/gpt-5-nano", questAccess: false },
 ])(
     "Quest-only Chat access for $model is $questAccess",
     async ({ model, questAccess }, { mocks }) => {

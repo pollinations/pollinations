@@ -56,7 +56,22 @@ export function sandflowBilling(micros: unknown, paid: boolean) {
     return { units: micros / 1e6, unitCost: 1 };
 }
 
-type Job = {
+type SandflowFailure = { error?: { code?: string } | null };
+
+export function sandflowFailure(
+    failure: SandflowFailure | null,
+    message: string,
+) {
+    if (failure?.error?.code === "input_refused")
+        return new UpstreamError(422, {
+            errorCode: "content_policy_violation",
+            message:
+                "Sandflow declined this input. Try a different prompt or reference image.",
+        });
+    return UpstreamError.fromProvider(502, { message });
+}
+
+type Job = SandflowFailure & {
     id: string;
     status: string;
     files?: { name: string; url: string }[];
@@ -132,6 +147,11 @@ export async function callSandflow(
                     // A broken stream can interrupt a successful response.
                 }
             } else if (response?.status === 429) await limits.backoff(response);
+            if (response?.status === 400 && url.startsWith(`${base}/`))
+                throw sandflowFailure(
+                    await response.json<SandflowFailure>().catch(() => null),
+                    "Sandflow request failed.",
+                );
             const status = response?.ok ? undefined : response?.status;
             const delay = sandflowRetryDelay(status, attempt, operation);
             if (delay === undefined || Date.now() + delay >= limits.deadline)
@@ -213,9 +233,7 @@ export async function callSandflow(
         }
         pending = false;
         if (job.status !== "succeeded")
-            throw UpstreamError.fromProvider(502, {
-                message: "Sandflow generation failed.",
-            });
+            throw sandflowFailure(job, "Sandflow generation failed.");
         const providerBilling = sandflowBilling(
             job.cost?.charged?.usd_micro,
             paid,

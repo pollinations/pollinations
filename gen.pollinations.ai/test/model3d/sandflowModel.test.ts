@@ -6,6 +6,7 @@ import {
 import { expect, test } from "vitest";
 import {
     sandflowBilling,
+    sandflowFailure,
     sandflowInput,
     sandflowRetryDelay,
 } from "../../src/model3d/models/sandflowModel.ts";
@@ -89,4 +90,26 @@ test("retries lost responses and transient errors, but never repeats rejected su
     for (const status of [400, 403, 429])
         expect(sandflowRetryDelay(status, 0, "submit")).toBeUndefined();
     expect(sandflowRetryDelay(404, 0, "read")).toBeUndefined();
+});
+
+test("Sandflow content refusals are client errors without provider details", () => {
+    const failure = {
+        error: { code: "input_refused", message: "private input" },
+    };
+    const error = sandflowFailure(failure, "Generation failed.");
+    expect(error).toMatchObject({
+        status: 422,
+        errorCode: "content_policy_violation",
+    });
+    expect(error.message).not.toContain("private input");
+    expect(error.responseBody).toBeUndefined();
+});
+
+test("unknown and program failures still count as upstream errors", () => {
+    for (const failure of [
+        null,
+        { error: null },
+        { error: { code: "program_failed" } },
+    ])
+        expect(sandflowFailure(failure, "Generation failed.").status).toBe(502);
 });

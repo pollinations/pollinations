@@ -1,4 +1,5 @@
 import type { ModelCategory, ModelInfo } from "@pollinations/sdk";
+import { modelId, useModelCategory } from "../../hooks/use-model-category.ts";
 import { Button } from "../../primitives/Button.tsx";
 import { ChevronIcon } from "../../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../../primitives/Dropdown.tsx";
@@ -32,10 +33,6 @@ export function categoryLabel(category: ModelSelectorCategory): string {
     return CATEGORY_LABELS[category];
 }
 
-function modelId(model: ModelInfo): string {
-    return model.id ?? model.name;
-}
-
 export function ModelSelector({
     models,
     category,
@@ -43,10 +40,11 @@ export function ModelSelector({
     isLoading = false,
     onChange,
 }: ModelSelectorProps) {
-    const filteredModels = models
-        .filter((model) => model.category === category)
-        .sort((a, b) => modelId(a).localeCompare(modelId(b)));
-    const currentModel = models.find((model) => modelId(model) === value);
+    const { models: filteredModels, selected: currentModel } = useModelCategory(
+        models,
+        category,
+        value,
+    );
     const modelLabel = currentModel
         ? (currentModel.title ?? currentModel.name)
         : "Select";

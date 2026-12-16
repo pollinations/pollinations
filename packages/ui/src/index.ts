@@ -123,6 +123,7 @@ export {
 } from "./compositions/ToolCallDetails.tsx";
 export { UploadedFileTile } from "./compositions/UploadedMedia.tsx";
 export { VideoPlayer } from "./compositions/VideoPlayer.tsx";
+export { useScrollLock } from "./hooks/use-scroll-lock.ts";
 export { cn } from "./lib/cn-app.ts";
 export { formatCount } from "./lib/format-count.ts";
 export {
@@ -135,7 +136,6 @@ export {
     periodFromDate,
     periodToWindow,
 } from "./lib/period.ts";
-export { useScrollLock } from "./lib/use-scroll-lock.ts";
 export { BrandMark, type BrandMarkProps } from "./primitives/BrandMark.tsx";
 export {
     Button,

@@ -37,3 +37,33 @@ test("the built Markdown entry renders with its ESM dependencies", () => {
     assert.match(html, /<strong[^>]*>Hello<\/strong>/);
     assert.match(html, /href="https:\/\/example\.test"/);
 });
+
+test("the hooks entry loads no components, Ark UI or react-markdown", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const { dirname, join } = await import("node:path");
+    const seen = new Set();
+    const bare = new Set();
+    async function walk(file) {
+        if (seen.has(file)) return;
+        seen.add(file);
+        const source = await readFile(file, "utf8");
+        for (const [, spec] of source.matchAll(
+            /(?:from|import)\s*["']([^"']+)["']/g,
+        )) {
+            if (spec.startsWith(".")) await walk(join(dirname(file), spec));
+            else bare.add(spec);
+        }
+    }
+    const dist = new URL("../dist/", import.meta.url).pathname;
+    await walk(join(dist, "hooks/index.js"));
+    assert.deepEqual(
+        [...bare].filter(
+            (spec) =>
+                spec.startsWith("@ark-ui") ||
+                spec.startsWith("react-markdown") ||
+                spec.startsWith("remark") ||
+                spec.startsWith("rehype"),
+        ),
+        [],
+    );
+});

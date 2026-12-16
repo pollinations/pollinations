@@ -1072,13 +1072,11 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- OpenRouter (Gemma) ---------------------------------------------------
-    // Novita's Gemma deployments regressed: 26B rejected most requests with
-    // 4xx and 31B's endpoint was degraded. 26B pins DeepInfra FP8, which is
-    // text-only on OpenRouter: image requests 404 there and fall back to the
-    // direct DeepInfra route. 31B moves to Crusoe BF16 at Novita's former rate.
+    // Chutes FP4 accepts image input for 26B. The DeepInfra FP8 route on
+    // OpenRouter rejected image requests. 31B stays pinned to Crusoe BF16.
     "google/gemma-4-26b-a4b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-26b-a4b-it",
-        "deepinfra/fp8",
+        "chutes/fp4",
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
@@ -1124,7 +1122,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
         }),
     "google/gemma-4-26B-A4B-it": () =>
-        createDeepInfraModelConfig({ model: "google/gemma-4-26B-A4B-it" }),
+        createDeepInfraModelConfig({
+            model: "google/gemma-4-26B-A4B-it",
+            requiresBase64ImageUrls: true,
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+        }),
     "google/gemma-4-31B-it": () =>
         createDeepInfraModelConfig({ model: "google/gemma-4-31B-it" }),
     "google/gemma-4-31B-it-turbo": () =>

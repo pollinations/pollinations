@@ -10,12 +10,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply patch
         run: |
-          for f in .apply.b64.*; do cat "$f"; done | tr -d '\n' | base64 -d > .apply.patch
+          curl -fsSL "$(cat .apply.url)" -o .apply.patch
           git apply --index .apply.patch
           rm .apply.patch
           cp .apply.msg /tmp/msg
           git config user.name "GekkeTovie"
           git config user.email "143883097+GekkeTovie@users.noreply.github.com"
-          git rm -q .apply.msg .apply.b64.* .github/workflows/apply-patch.yml
+          git rm -q .apply.msg .apply.url .github/workflows/apply-patch.yml
+          git rm -q .apply.b64.* 2>/dev/null || true
           git commit -F /tmp/msg
           git push

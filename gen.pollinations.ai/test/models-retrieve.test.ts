@@ -665,6 +665,10 @@ test("free=true lists only models that cannot cost credits", async () => {
     expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({
         currency: "pollen",
     });
+    // Unlisted cached and cache-write prices are free here, not billed at input.
+    expect(
+        rest.find((model) => model.name === id("priced"))?.pricing,
+    ).toMatchObject({ promptCachedTokens: "0", promptCacheWriteTokens: "0" });
 });
 
 test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {

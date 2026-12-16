@@ -45,6 +45,12 @@ local queue. `QUEUE_LIMIT=5` is persisted by `setup-vast.sh` and can be
 overridden when provisioning. This absorbs short local bursts before paying
 for Fal while still bounding worst-case queue growth.
 
+`COMPILE_TRANSFORMER=true` compiles each transformer block with
+`torch.compile` (`mode="default"`, `dynamic=True`) and runs a 256×256 warmup
+generation before `/health` answers. It is off by default until a canary shows
+output matching eager, the latency gain and peak VRAM; `/health` reports the
+setting.
+
 Deploy the gen fallback before enabling this queue limit on production workers.
 After updating a worker, verify local saturation returns 503, normal generation
 still succeeds, and production telemetry attributes any overflow to

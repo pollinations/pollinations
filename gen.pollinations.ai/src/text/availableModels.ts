@@ -1420,7 +1420,8 @@ const models: ModelDefinition[] = [
     {
         name: "perplexity/sonar",
         config: portkeyConfig["perplexity/sonar"],
-        transform: perplexityWebSearch,
+        // The stateless Responses adapter rejects `stop` (#22426).
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
         useResponsesApi: true,
     },
     {

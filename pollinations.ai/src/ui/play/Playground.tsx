@@ -245,7 +245,7 @@ const WORKSPACES = [
         operations: ["3d"],
     },
     {
-        label: "Decide",
+        label: "Decision",
         icon: GitBranchIcon,
         category: "decision",
         operations: ["decide"],
@@ -2355,7 +2355,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             text={
                 isGenerating ? busyLabel : result ? againLabel : generateLabel
             }
-            options={[generateLabel, againLabel, busyLabel]}
+            // "again" repeats the label unless it starts with "Generate".
+            options={[...new Set([generateLabel, againLabel, busyLabel])]}
         />
     );
     const connectLabel = `Connect to ${generateLabel[0].toLowerCase()}${generateLabel.slice(1)}`;
@@ -3481,7 +3482,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             fields={apiFields}
                             pendingMessage={
                                 isDecide && !decisionRequest
-                                    ? "Complete the Decide form to see a copyable API request."
+                                    ? "Complete the Decision form to see a copyable API request."
                                     : undefined
                             }
                         />

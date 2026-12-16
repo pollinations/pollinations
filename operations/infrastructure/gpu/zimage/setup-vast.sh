@@ -26,6 +26,7 @@ PORT="${PORT:-10002}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 QUEUE_LIMIT="${QUEUE_LIMIT:-5}"
+COMPILE_TRANSFORMER="${COMPILE_TRANSFORMER:-false}"
 SUDO=""
 [ "$(id -u)" != "0" ] && SUDO="sudo"
 
@@ -45,7 +46,8 @@ esac
 
 log "Installing system packages"
 $SUDO apt-get update -qq
-$SUDO apt-get install -y -qq curl dnsutils git screen python3.12-venv python3.12-dev
+# Triton needs gcc to build its launcher when COMPILE_TRANSFORMER=true.
+$SUDO apt-get install -y -qq curl dnsutils git screen build-essential python3.12-venv python3.12-dev
 
 # CUDA forward-compat libraries can fail on GeForce when the host driver is
 # older than the container toolkit. Use the host driver, as on the Flux Vast
@@ -138,6 +140,7 @@ log "Writing runtime environment to $ENV_FILE"
     printf 'export HF_HUB_CACHE=%q\n' "$MODEL_CACHE/hub"
     printf 'export HF_HUB_DISABLE_XET=%q\n' "$HF_HUB_DISABLE_XET"
     printf 'export QUEUE_LIMIT=%q\n' "$QUEUE_LIMIT"
+    printf 'export COMPILE_TRANSFORMER=%q\n' "$COMPILE_TRANSFORMER"
     printf 'export CUDA_VISIBLE_DEVICES=0\n'
     # cuDNN v8's VAE convolution path segfaults with exit 139 on the tested
     # RTX 5090 / driver 570 / cu128 stack. The legacy API remains GPU-backed

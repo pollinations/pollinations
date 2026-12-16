@@ -64,7 +64,8 @@ async function readAudit(account, env, since, before, signal) {
     for (;;) {
         const response = await fetch(url, {
             signal,
-            redirect: "error",
+            // Workers reject "error"; a redirect is not ok, so it still fails below.
+            redirect: "manual",
             headers: { authorization: `Bearer ${token}` },
         });
         if (!response.ok) throw new Error("audit request failed");
@@ -106,7 +107,9 @@ export async function auditD1(account, env, storage, now, notify) {
         events = await withTimeout(15_000, (signal) =>
             readAudit(account, env, state.through - HOUR, before, signal),
         );
-    } catch {
+    } catch (error) {
+        // Fixed messages only: readAudit never puts request data in them.
+        console.error(`D1 audit read failed: ${error.message}`);
         state.failures = (state.failures ?? 0) + 1;
         if (state.failures >= 3 && !state.warned)
             state.warned = Boolean(

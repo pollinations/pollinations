@@ -4231,18 +4231,25 @@ const TEXT_BASE_SERVICES = {
         publisher: "Recursive",
         category: "text",
         addedDate: new Date("2026-12-05").getTime(),
-        // Free upstream, so billed at zero; Quest access would need a
-        // paid-only exception (model-registry test).
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 1,
         cost: {
-            // Vercel AI Gateway lists $0 input and output (2026-12-05).
+            // Free Recursive alpha on Vercel AI Gateway (2026-12-05), no end
+            // date. Recursive may start charging or end it at any time.
             promptTextTokens: perMillion(0),
             completionTextTokens: perMillion(0),
         },
+        billing: {
+            // A token price keeps Quest use bounded by balance: about 10% of
+            // the cheapest standard text price (Qwen3.7 Flash, $0.03/$0.13).
+            priceFromUsage: {
+                promptTextTokens: perMillion(0.003),
+                completionTextTokens: perMillion(0.013),
+            },
+        },
         title: "Flint 1.1",
         description:
-            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer. Prompts and outputs may be retained by the provider.",
+            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer. Prompts and outputs may be used for training and published in open model weights.",
         inputModalities: ["text"],
         outputModalities: ["text"],
         tools: true,

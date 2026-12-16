@@ -118,6 +118,7 @@ describe("getGenerationModelRegistry", () => {
             "vllm-sr/d3",
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
+            "recursive/flint-v1.1",
         ]);
         const questModels = [];
         for (const id of getModels()) {

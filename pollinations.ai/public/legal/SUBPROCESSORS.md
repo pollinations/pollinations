@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-15**
+**Last updated: 2026-12-16**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -26,6 +26,8 @@ Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, DeepInfra, ElevenLabs, fal
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
+
+Recursive hosts Flint 1.1 requests routed by Vercel AI Gateway. Under its [model terms](https://recursive.com/legal/model-terms), Recursive keeps requests and outputs, uses them for model training, and may publish models trained on them as open weights. Do not send confidential data to this model.
 
 Baseten hosts GLM-5.3, GLM-5.3-Flash, and Kimi K3 requests routed by Microsoft Azure, under Baseten's own data processing terms.
 

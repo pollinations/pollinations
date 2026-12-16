@@ -6060,8 +6060,8 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0,
     },
     "price": {
-      "completionTextTokens": 0,
-      "promptTextTokens": 0,
+      "completionTextTokens": 0.000000013,
+      "promptTextTokens": 0.000000003,
     },
   },
   "reflection/beam-1.0": {

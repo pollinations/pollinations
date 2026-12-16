@@ -2893,10 +2893,11 @@ test("a published security advisory pays each credited finder by its severity, o
         advisory("GHSA-kkkk-kkkk-kkkk", "critical", {
             published_at: "2026-12-14T23:36:00Z",
         }),
-        // Unpublished, unrated, someone else's, a pending credit,
+        // No severity pays as low.
+        advisory("GHSA-ffff-ffff-ffff", null),
+        // Unpublished, someone else's, a pending credit,
         // or a credit for fixing it: nothing.
         advisory("GHSA-cccc-cccc-cccc", "high", { state: "triage" }),
-        advisory("GHSA-ffff-ffff-ffff", null),
         advisory("GHSA-gggg-gggg-gggg", "high", {
             credits: [{ id: 888, type: "finder", state: "accepted" }],
         }),
@@ -2920,6 +2921,7 @@ test("a published security advisory pays each credited finder by its severity, o
         { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 30 },
         { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
         { questId: "github:advisory:GHSA-eeee-eeee-eeee", pollenAmount: 15 },
+        { questId: "github:advisory:GHSA-ffff-ffff-ffff", pollenAmount: 2 },
         { questId: "github:advisory:GHSA-jjjj-jjjj-jjjj", pollenAmount: 10 },
         { questId: "github:advisory:GHSA-kkkk-kkkk-kkkk", pollenAmount: 25 },
     ];
@@ -2936,9 +2938,9 @@ test("a published security advisory pays each credited finder by its severity, o
     );
     if (pending) pending.credits[0].state = "accepted";
     expect(await advisoryRewards()).toEqual([
-        ...paid.slice(0, 4),
+        ...paid.slice(0, 5),
         { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 15 },
-        ...paid.slice(4),
+        ...paid.slice(5),
     ]);
 });
 

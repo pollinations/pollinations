@@ -798,7 +798,8 @@ async function advisoryProposals(token: string, user: QuestUser) {
             advisory.published_at < NEW_ADVISORY_REWARDS_START
                 ? EARLY_ADVISORY_REWARDS
                 : ADVISORY_REWARDS;
-        const rewardAmount = rewards[advisory.severity ?? ""];
+        // An advisory published without a severity pays as low.
+        const rewardAmount = rewards[advisory.severity ?? "low"];
         const credited = advisory.credits_detailed?.some(
             (credit) =>
                 credit.user?.id === user.githubId &&

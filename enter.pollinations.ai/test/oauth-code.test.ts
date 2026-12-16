@@ -387,6 +387,30 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         ).toHaveLength(0);
     }, 30000);
 
+    test("refuses an App Key whose owner was banned after the grant was minted", async ({
+        sessionToken,
+        accountToken,
+    }) => {
+        const app = await createTestApiKey({
+            type: "publishable",
+            metadata: { redirectUris: [REDIRECT_URI] },
+        });
+        const grant = await createApiKeyViaApi(accountToken, {
+            name: "banned-app-grant",
+            consent: { requestedClientId: app.key, redirectUri: REDIRECT_URI },
+        });
+        await env.DB.prepare("UPDATE user SET banned = 1 WHERE id = ?")
+            .bind(app.userId)
+            .run();
+
+        const response = await requestCode(sessionToken, grant.key, app.key);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Unknown client_id");
+        expect(
+            (await env.KV.list({ prefix: "oauth-code:" })).keys,
+        ).toHaveLength(0);
+    }, 30000);
+
     test("full flow: register client, create code, exchange for token", async ({
         sessionToken,
         mocks,

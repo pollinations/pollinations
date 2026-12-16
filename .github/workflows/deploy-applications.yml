@@ -60,9 +60,9 @@ jobs:
             fi
           else
             if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
-              git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+              git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
             else
-              git diff --name-only HEAD~1 HEAD > changed.txt
+              git diff --no-renames --name-only HEAD~1 HEAD > changed.txt
             fi
             APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=all --changed=changed.txt)
             # Cloudflare production deploys MCP Workers in dependency order

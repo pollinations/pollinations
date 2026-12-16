@@ -504,7 +504,7 @@ test("catalog lists the pull request and issue rewards", async ({
         category: "contribute",
         state: "available",
         repeatable: true,
-        rewardAmount: 5,
+        rewardAmount: 3,
         balanceBucket: "tier",
     });
     expect(
@@ -513,7 +513,7 @@ test("catalog lists the pull request and issue rewards", async ({
         category: "contribute",
         state: "available",
         repeatable: true,
-        rewardAmount: 2,
+        rewardAmount: 1,
         balanceBucket: "tier",
         url: "https://github.com/pollinations/pollinations/issues/new/choose",
     });
@@ -2478,7 +2478,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
     expect(rewards).toEqual([{ questId: "github:issue:941" }]);
 });
 
-test("reporters earn 2 credits per issue fixed since the 90-day cutoff, including converted quests", async ({
+test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if opened from 17 Dec 2026, including converted quests", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2515,6 +2515,12 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, includin
         { number: 9111, labels: [], mergedAt: afterLaunch },
         { number: 9112, labels: [], mergedAt: null },
         { number: 9113, labels: [], mergedAt: null },
+        {
+            number: 9114,
+            labels: [],
+            mergedAt: "2026-12-18T00:00:00Z",
+            createdAt: "2026-12-17T00:00:00Z",
+        },
     ];
     for (const issue of issues) {
         mocks.github.state.questIssues.push({
@@ -2523,7 +2529,7 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, includin
             title: excludedTitles[issue.number] ?? `Issue ${issue.number}`,
             html_url: `https://github.com/pollinations/pollinations/issues/${issue.number}`,
             body: "A useful issue report",
-            created_at: "2026-06-20T00:00:00Z",
+            created_at: issue.createdAt ?? "2026-06-20T00:00:00Z",
             updated_at: afterLaunch,
             closed_at: afterLaunch,
             user: {
@@ -2573,10 +2579,11 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, includin
             `quest:github:reported_issue:9108:github:${user.githubId}`,
             `quest:github:reported_issue:9111:github:${user.githubId}`,
             `quest:github:reported_issue:9112:github:${user.githubId}`,
+            `quest:github:reported_issue:9114:github:${user.githubId}`,
         ],
     );
-    expect(reportRewards.map((reward) => reward.pollenAmount)).toEqual([
-        2, 2, 2, 2, 2, 2,
+    expect(reportRewards.map((reward) => reward.pollenAmount).sort()).toEqual([
+        1, 2, 2, 2, 2, 2, 2,
     ]);
     expect(
         reportRewards.every((reward) => reward.balanceBucket === "tier"),
@@ -2592,7 +2599,7 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, includin
         .select({ tierBalance: schema.user.tierBalance })
         .from(schema.user)
         .where(eq(schema.user.id, user.id));
-    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 12);
+    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 13);
 });
 
 test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or before the report pay nothing", async ({
@@ -2687,7 +2694,7 @@ async function checkPrRewards(userId: string, prefix?: string) {
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
 
-test("a merged PR pays its own reward label, else the highest bounty it closes, else 5", async ({
+test("a merged PR pays its own reward label, else the highest bounty it closes, else 5, or 3 if opened from 17 Dec 2026", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2733,6 +2740,15 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         // A quest without a reward label pays 5, still under the quest's id.
         pr(9508, { closingIssues: [9404] }),
         pr(9504, { base: "production" }),
+        // The opening date, not the merge date, sets the default.
+        pr(9511, {
+            createdAt: "2026-12-16T23:59:59Z",
+            mergedAt: "2026-12-18T00:00:00Z",
+        }),
+        pr(9512, {
+            createdAt: "2026-12-17T00:00:00Z",
+            mergedAt: "2026-12-18T00:00:00Z",
+        }),
     );
 
     const prRewards = () => checkPrRewards(user.id);
@@ -2743,6 +2759,8 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         { questId: "github:issue:9404", pollenAmount: 5 },
         { questId: "github:merged_pr:9501", pollenAmount: 5 },
         { questId: "github:merged_pr:9502", pollenAmount: 15 },
+        { questId: "github:merged_pr:9511", pollenAmount: 5 },
+        { questId: "github:merged_pr:9512", pollenAmount: 3 },
     ];
     expect(await prRewards()).toEqual(paid);
 

@@ -28,7 +28,10 @@ import {
     getRegistryModelDefinition,
     type ModelName,
 } from "@shared/registry/registry.ts";
-import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
+import {
+    openaiUsageToUsage,
+    PROVIDER_BILLING_HEADERS,
+} from "@shared/registry/usage-headers.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
 import {
@@ -61,6 +64,7 @@ import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
+    isRetryableFallbackError,
 } from "../src/fallback.ts";
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
@@ -69,7 +73,10 @@ import {
     handlePromptAgentResponsesRequest,
     PromptAgentResponsesRequestSchema,
 } from "../src/text/agents/responses.ts";
-import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
+import {
+    requireChatCompletionUsage,
+    requireChatStreamUsage,
+} from "../src/text/chat/usage.ts";
 import { responsesToChatStream } from "../src/text/responses/chatResponse.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
@@ -2457,6 +2464,124 @@ describe("tracking observability", () => {
         },
     );
 
+    it("records a free generation whose provider receipt is zero", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "sandflow/dust-v1-9b";
+        const upstream = new Response("glb", {
+            headers: {
+                "content-type": "model/gltf-binary",
+                ...buildTrackingHeaders(model, {
+                    actualModel: model,
+                    usage: { completionImageTokens: 1 },
+                    providerBilling: { units: 0, unitCost: 1 },
+                }),
+            },
+        });
+        const balanceBefore = await getUserBalance(
+            drizzle(env.DB),
+            trackingUser.id,
+        );
+        const ctx = createExecutionContext();
+        const response = await createTrackedResponseApp(
+            "generate.image",
+            upstream,
+            model,
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "POST",
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(200);
+        // Without this event the catalog sees only the model's failures.
+        expect(tinybirdRequests).toHaveLength(1);
+        await expect(tinybirdRequests[0].json()).resolves.toMatchObject({
+            modelUsed: model,
+            responseStatus: 200,
+            totalCost: 0,
+            totalPrice: 0,
+        });
+        expect(await getUserBalance(drizzle(env.DB), trackingUser.id)).toEqual(
+            balanceBefore,
+        );
+    });
+
+    it.each([
+        ["missing", undefined],
+        ["empty", ""],
+        ["blank", " "],
+    ])("rejects a provider receipt with %s units", async (_name, units) => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "minimax/minimax-h3-max-turbo";
+        const headers = new Headers({
+            "content-type": "video/mp4",
+            ...buildTrackingHeaders(model, {
+                actualModel: model,
+                usage: { completionVideoSeconds: 5 },
+            }),
+            [PROVIDER_BILLING_HEADERS.unitCost]: "0.025",
+        });
+        if (units !== undefined)
+            headers.set(PROVIDER_BILLING_HEADERS.units, units);
+        const balanceBefore = await getUserBalance(
+            drizzle(env.DB),
+            trackingUser.id,
+        );
+        const ctx = createExecutionContext();
+        const run = async () => {
+            await createTrackedResponseApp(
+                "generate.image",
+                new Response("video", { headers }),
+                model,
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream", {
+                    method: "POST",
+                }),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+        };
+        // An incomplete receipt must never price a paid generation at zero.
+        await expect(run()).rejects.toThrow("Invalid provider billing receipt");
+        expect(tinybirdRequests).toHaveLength(0);
+        expect(await getUserBalance(drizzle(env.DB), trackingUser.id)).toEqual(
+            balanceBefore,
+        );
+    });
+
     it("records JSON error usage as provider cost without a wallet debit", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -4121,9 +4246,13 @@ describe("trackResponse modelUsed", () => {
 });
 
 describe("trackResponse missing usage", () => {
-    it.each([false, true])(
-        "classifies content_filter without changing usage billing (usage present: %s)",
-        async (hasUsage) => {
+    it.each([
+        [false, true],
+        [false, false],
+        [true, true],
+    ])(
+        "classifies content_filter without changing usage billing (usage present: %s, [DONE] sent: %s)",
+        async (hasUsage, done) => {
             const event = {
                 model: "openai/gpt-5.4-nano",
                 choices: [{ delta: {}, finish_reason: "content_filter" }],
@@ -4136,16 +4265,29 @@ describe("trackResponse missing usage", () => {
                     : null,
             };
             const upstream = new Blob([
-                `data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`,
+                `data: ${JSON.stringify(event)}\n\n${done ? "data: [DONE]\n\n" : ""}`,
             ]).stream();
-            const tracking = await trackResponse(
-                "generate.text",
-                requestTrackingFixture(true),
-                new Response(requireChatStreamUsage(upstream), {
-                    headers: { "content-type": "text/event-stream" },
-                }),
-                candidateFixture(),
-            );
+            const [client, tracked] = requireChatStreamUsage(upstream).tee();
+            const [clientBody, tracking] = await Promise.all([
+                new Response(client).text(),
+                trackResponse(
+                    "generate.text",
+                    requestTrackingFixture(true),
+                    new Response(tracked, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+                    candidateFixture(),
+                ),
+            ]);
+            // The client sees the same rejection that tracking records.
+            expect(clientBody).not.toContain("usage_missing");
+            if (hasUsage) expect(clientBody).toContain("data: [DONE]");
+            else {
+                expect(clientBody).toContain(
+                    '"code":"content_policy_violation"',
+                );
+                expect(clientBody).not.toContain("[DONE]");
+            }
             expect(tracking.responseStatus).toBe(hasUsage ? 200 : 422);
             expect(tracking.isBilledUsage).toBe(hasUsage);
             expect(tracking.errorTracking?.errorResponseCode).toBe(
@@ -4155,6 +4297,29 @@ describe("trackResponse missing usage", () => {
             else expect(tracking.cost?.totalCost).toBe(0);
         },
     );
+
+    it("rejects a filtered JSON completion without usage as a content policy error", () => {
+        let error: unknown;
+        try {
+            requireChatCompletionUsage({
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: null },
+                        finish_reason: "content_filter",
+                    },
+                ],
+            } as Parameters<typeof requireChatCompletionUsage>[0]);
+        } catch (caught) {
+            error = caught;
+        }
+        expect(error).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+        });
+        // A moderation rejection must not move on to another provider.
+        expect(isRetryableFallbackError(error)).toBe(false);
+    });
 
     it("does not bill earlier usage when the stream subsequently fails validation", async () => {
         const event = {

@@ -23,8 +23,7 @@ type Tier = keyof typeof PUBLIC_URLS.enter;
 const TIERS = Object.keys(PUBLIC_URLS.enter) as Tier[];
 
 /**
- * The gen <-> enter sibling of an origin on the same tier (staging.gen ->
- * staging.enter). Unknown origins such as localhost map to production.
+ * The gen <-> enter sibling of an origin on the same tier. Unknown origins such as localhost map to production.
  */
 export function siblingOrigin(origin: string, to: "gen" | "enter"): string {
     const from = to === "gen" ? "enter" : "gen";

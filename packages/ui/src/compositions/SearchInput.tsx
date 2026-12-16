@@ -1,0 +1,42 @@
+import { cn } from "../lib/cn.ts";
+import { Input } from "../primitives/Input.tsx";
+import { SearchIcon } from "../primitives/icons/index.tsx";
+
+export type SearchInputProps = {
+    label: string;
+    placeholder?: string;
+    value: string;
+    onChange: (value: string) => void;
+    trimOnBlur?: boolean;
+    className?: string;
+};
+
+export function SearchInput({
+    label,
+    placeholder = `${label}…`,
+    value,
+    onChange,
+    trimOnBlur,
+    className,
+}: SearchInputProps) {
+    return (
+        <div className={cn("polli:relative", className)}>
+            <SearchIcon
+                aria-hidden="true"
+                className="polli:pointer-events-none polli:absolute polli:left-4 polli:top-1/2 polli:z-10 polli:size-4 polli:-translate-y-1/2 polli:text-theme-text-muted"
+            />
+            <Input
+                value={value}
+                placeholder={placeholder}
+                aria-label={label}
+                autoComplete="off"
+                className="polli-search polli:w-full polli:pl-10 polli:pr-4"
+                onChange={(event) => onChange(event.currentTarget.value)}
+                onBlur={() => {
+                    if (trimOnBlur && value !== value.trim())
+                        onChange(value.trim());
+                }}
+            />
+        </div>
+    );
+}

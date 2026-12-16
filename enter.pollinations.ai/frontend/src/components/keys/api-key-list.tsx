@@ -22,7 +22,6 @@ import {
 import { formatDistanceToNowStrict } from "date-fns";
 import type { FC } from "react";
 import { useState } from "react";
-import { config } from "../../config.ts";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
@@ -366,11 +365,7 @@ export const ApiKeyList: FC<
             <Section
                 title="Keys"
                 id="api-keys"
-                action={
-                    !config.isolatedStaging && (
-                        <CopyDocs section={secret ? "api" : "byop"} />
-                    )
-                }
+                action={<CopyDocs section={secret ? "api" : "byop"} />}
             >
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex flex-wrap gap-1.5">
@@ -445,26 +440,25 @@ export const ApiKeyList: FC<
                             </p>
                         </>
                     )}
-                    {/* The CLI defaults to production. */}
-                    {!config.isolatedStaging && (
-                        <div className="flex items-start gap-1.5">
-                            <CodeIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                                <span>From your terminal:</span>
-                                <div className="w-fit min-w-0 max-w-full">
-                                    <CopyField
-                                        label="Copy CLI command"
-                                        value={
-                                            secret
-                                                ? "polli keys create --name my-bot"
-                                                : "polli keys create --name my-app --type publishable"
-                                        }
-                                        size="sm"
-                                    />
-                                </div>
+                    {/* The same Create from a terminal, in the catalog's small
+                        copy pill. */}
+                    <div className="flex items-start gap-1.5">
+                        <CodeIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <span>From your terminal:</span>
+                            <div className="w-fit min-w-0 max-w-full">
+                                <CopyField
+                                    label="Copy CLI command"
+                                    value={
+                                        secret
+                                            ? "polli keys create --name my-bot"
+                                            : "polli keys create --name my-app --type publishable"
+                                    }
+                                    size="sm"
+                                />
                             </div>
                         </div>
-                    )}
+                    </div>
                 </div>
             </Section>
             <DeleteConfirmation

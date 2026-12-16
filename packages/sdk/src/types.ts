@@ -266,7 +266,7 @@ export interface TextGenerateOptions extends RequestOptions {
     frequencyPenalty?: number;
     /** Presence penalty -2 to 2 */
     presencePenalty?: number;
-    /** Enable streaming response (default: false) */
+    /** @deprecated Ignored. Use `textStream()` or `generateTextStream()` for streaming. */
     stream?: boolean;
 }
 
@@ -345,7 +345,7 @@ export interface ChatOptions extends RequestOptions {
     stop?: string | string[];
     /** Seed for reproducible generation */
     seed?: number;
-    /** Enable streaming response (default: false) */
+    /** @deprecated Ignored. Use `chatStream()` for streaming. */
     stream?: boolean;
     /** Include usage stats in streaming response */
     streamOptions?: { include_usage?: boolean };
@@ -530,16 +530,22 @@ export interface AudioGenerateOptions extends RequestOptions {
     duration?: number;
     /** Seed for reproducibility */
     seed?: number;
+    /** Output format; defaults and supported formats depend on the model */
+    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Music without vocals (ElevenLabs Music v2 and v2.5) */
+    instrumental?: boolean;
+    /** Emotion or style for models that follow one, such as Gemini TTS */
+    instructions?: string;
+    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
+    referenceVideo?: string;
 }
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
-    /** Output format; defaults and supported formats depend on the model */
-    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Speech speed, 0.25 to 4 (`openai/tts-1` and `openai/tts-1-hd`) */
+    speed?: number;
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
-    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
-    referenceVideo?: string;
 }
 
 export interface AudioSpeechWithTimestampsOptions extends RequestOptions {
@@ -575,6 +581,8 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+    /** Output format for voice-changer. Default: "mp3" */
+    responseFormat?: "mp3" | "opus" | "aac" | "wav" | "pcm";
 }
 
 /** Multipart options for the stem separation endpoint. */
@@ -785,6 +793,168 @@ export interface UploadResponse {
 }
 
 // ============================================================================
+// Responses (POST /v1/responses)
+// ============================================================================
+
+/** A function the model may call; you run it and send its output back. */
+export interface ResponsesFunctionTool {
+    type: "function";
+    name: string;
+    description?: string;
+    /** JSON Schema of the arguments */
+    parameters?: Record<string, unknown>;
+    strict?: boolean | null;
+}
+
+export interface ResponsesFunctionCall {
+    type: "function_call";
+    id?: string;
+    /** Send this back in the matching `function_call_output` */
+    call_id: string;
+    name: string;
+    /** JSON-encoded arguments */
+    arguments: string;
+    status?: string;
+}
+
+export interface ResponsesFunctionCallOutput {
+    type: "function_call_output";
+    call_id: string;
+    output: string | unknown[];
+}
+
+export interface ResponsesOutputMessage {
+    type: "message";
+    id?: string;
+    role: "assistant";
+    status?: string;
+    content: (
+        | { type: "output_text"; text: string; annotations?: unknown[] }
+        | { type: "refusal"; refusal: string }
+    )[];
+}
+
+export interface ResponsesReasoning {
+    type: "reasoning";
+    id?: string;
+    summary?: unknown[];
+    content?: unknown[];
+    /** Returned with `include: ["reasoning.encrypted_content"]` */
+    encrypted_content?: string | null;
+}
+
+export type ResponsesOutputItem =
+    | ResponsesOutputMessage
+    | ResponsesFunctionCall
+    | ResponsesFunctionCallOutput
+    | ResponsesReasoning;
+
+export interface ResponsesInputMessage {
+    type?: "message";
+    role: "user" | "assistant" | "system" | "developer";
+    content:
+        | string
+        | (
+              | { type: "input_text"; text: string }
+              | { type: "input_image"; image_url: string; detail?: string }
+          )[];
+}
+
+/** An input message, or an item from an earlier `output` */
+export type ResponsesInputItem = ResponsesInputMessage | ResponsesOutputItem;
+
+/** Options for the Responses API (POST /v1/responses) */
+export interface ResponsesOptions extends RequestOptions {
+    /** Text model or agent */
+    model?: string;
+    /** The prompt, or the whole conversation: the API keeps no state */
+    input: string | ResponsesInputItem[];
+    instructions?: string;
+    tools?: ResponsesFunctionTool[];
+    toolChoice?:
+        | "auto"
+        | "none"
+        | "required"
+        | { type: "function"; name: string };
+    parallelToolCalls?: boolean;
+    reasoning?: {
+        effort?: ChatOptions["reasoningEffort"];
+        summary?: "auto" | "concise" | "detailed";
+    };
+    /** `["reasoning.encrypted_content"]` keeps reasoning across turns */
+    include?: string[];
+    /** Output format, for example `{ format: { type: "json_object" } }` */
+    text?: Record<string, unknown>;
+    /** Maximum generated tokens, including reasoning */
+    maxOutputTokens?: number;
+    temperature?: number;
+    topP?: number;
+}
+
+export interface ResponsesUsage {
+    input_tokens: number;
+    input_tokens_details?: { cached_tokens?: number | null } | null;
+    output_tokens: number;
+    output_tokens_details?: { reasoning_tokens?: number | null } | null;
+    total_tokens: number;
+}
+
+/** Response object of the Responses API */
+export interface ResponsesResult {
+    id: string;
+    object: "response";
+    created_at?: number;
+    model: string;
+    status: "completed" | "incomplete" | "failed" | "in_progress" | "queued";
+    output: ResponsesOutputItem[];
+    usage: ResponsesUsage | null;
+    error?: { code?: string | null; message?: string } | null;
+    incomplete_details?: { reason?: string } | null;
+}
+
+/**
+ * Native streaming events. Providers also send types that are not listed; to
+ * check for one, cast first: `(event.type as string) === "response.queued"`.
+ * An open member here would make `delta` and `response` unknown after a check.
+ */
+export type ResponsesEvent =
+    | {
+          type:
+              | "response.created"
+              | "response.in_progress"
+              | "response.completed"
+              | "response.incomplete"
+              | "response.failed";
+          response: ResponsesResult;
+      }
+    | {
+          type: "response.output_item.added" | "response.output_item.done";
+          output_index: number;
+          item: ResponsesOutputItem;
+      }
+    | {
+          type:
+              | "response.output_text.delta"
+              | "response.refusal.delta"
+              | "response.reasoning.delta"
+              | "response.reasoning_text.delta"
+              | "response.reasoning_summary_text.delta"
+              | "response.function_call_arguments.delta";
+          item_id: string;
+          output_index: number;
+          /** Which content part of the item the text belongs to */
+          content_index?: number;
+          delta: string;
+      }
+    | {
+          type: "error";
+          code?: string | null;
+          message?: string;
+          /** Some providers nest the code and message here */
+          error?: { code?: string | null; message?: string };
+      };
+
+// ============================================================================
 // Decisions (TypeSafe / Jev)
 // ============================================================================
 
@@ -924,6 +1094,10 @@ export interface AccountProfile {
     name?: string | null;
     /** Only returned when the API key has the `profile` permission */
     email?: string | null;
+    /** Whether the account may manage community endpoints */
+    communityEndpointsAllowed: boolean;
+    /** Whether Discord account connections are available */
+    discordAvailable: boolean;
 }
 
 /** Account balance */
@@ -976,6 +1150,8 @@ export interface AccountQuestsResponse {
 
 /** Usage record */
 export interface UsageRecord {
+    /** API key id for this request, if returned by the server. */
+    api_key_id?: string | null;
     timestamp: string;
     /** Next page: pass as `before_event_id`, with `timestamp` as `before` */
     cursor_event_id: string;
@@ -1043,6 +1219,10 @@ export interface DailyUsageOptions {
 
 /** Daily usage summary */
 export interface DailyUsageRecord {
+    /** API key id for this usage bucket, if returned by the server. */
+    api_key_id?: string;
+    /** Display name of the API key, or null for an unnamed key. */
+    api_key?: string | null;
     date: string;
     model: string;
     meter_source: string;

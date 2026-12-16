@@ -67,6 +67,7 @@ def clamp_dims(w, h):
 
 
 pipe = None
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 
 
@@ -98,7 +99,7 @@ async def send_heartbeat():
     # keeping the old key lets this worker join the pool before the gen routing
     # change deploys. See VALID_TYPES in gen's availableServers.ts.
     service_type = os.getenv("SERVICE_TYPE", "sana")
-    token = os.getenv("PLN_GPU_TOKEN", "")
+    token = os.getenv("PLN_GPU_TOKEN", "").split(",")[0]
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     # Gen drops a worker after 180s. A hung heartbeat must not consume that lease.
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
@@ -167,7 +168,7 @@ app = FastAPI(title="DreamShaper-8 LCM", lifespan=lifespan)
 
 
 def verify_backend_token(x_backend_token: str = Header(None, alias="x-backend-token")):
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

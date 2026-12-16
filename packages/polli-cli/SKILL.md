@@ -23,6 +23,8 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
 
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
+
 For agent-assisted login, use `polli --json auth login --no-browser`. Read stderr while the command runs and show the user the verification URL and user code so they can review access. On approval, stdout contains one JSON result: `{"authenticated":true}`. Tokens are stored locally and never included in that result.
 
 ## Quick reference
@@ -41,6 +43,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Generate video | `polli gen video "<prompt>" --output out.mp4` |
 | Generate a 3D model | `polli gen 3d "<prompt>" --output out.glb` (or `--image <url>` for image-only models) |
 | Embed text | `polli gen embeddings "<text>" ["<text2>" ...]` (one vector per line; also reads stdin) |
+| Typed decision | `polli gen decide request.json --json` (`{"state": ..., "questions": {"team": {"type": "choice", "instructions": "...", "criteria": {"billing": null, "support": null}}}}`; types `choice`, `score`, `noul`; also reads stdin) |
 | Change a voice | `polli gen audio-voice-change talk.mp3 --voice nova` |
 | Isolate speech | `polli gen audio-isolate interview.mp4` (strips music/noise) |
 | Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
@@ -72,7 +75,7 @@ One-time: `polli auth login` (device-flow; creates a key with `profile`, `usage`
 `printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token`. Verify
 with `polli auth status` (or `polli whoami`).
 Override the stored key for a single command with `--key <key>`, or set `POLLINATIONS_API_KEY` in the environment.
-Prefix any command with `POLLINATIONS_ENV=staging` to use staging; it keeps its own login, so run `POLLINATIONS_ENV=staging polli auth login` once. An exported `POLLINATIONS_API_KEY` wins over both logins.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 ## Recipes
 
@@ -152,6 +155,8 @@ polli gen video "a spacecraft landing on mars" --model veo --duration 8 --audio 
 polli gen video "a spacecraft landing on mars" --model alibaba/wan-2.2-fast --duration 5 --output mars.mp4
 ```
 Cheapest path: `--model alibaba/wan-2.2-fast` at ~$0.01/sec, **fixed 5-second output** (any `--duration` value is ignored — you always pay for and receive 5 sec). For image-to-video, pass `--image <url>` with a **public HTTPS URL** (local file paths and 404/rate-limited hosts will fail with a server error).
+
+For video models that support guidance media, pass public URLs with `--reference-images`, `--reference-videos`, or `--reference-audios`. These are separate from the start/end frames sent with `--image`. `--estimate` does not support guidance inputs.
 
 **Flag support varies per model and is not enforced client-side.** `--duration`, `--aspect-ratio`, and `--audio` are forwarded to the server but may be silently ignored — verified on `wan-fast` where duration is locked to 5s, `--aspect-ratio 9:16` still returns 16:9, and `--audio` produces no audio track. Always inspect the output (`file`, `ffprobe`) before trusting a flag worked. Check `polli models --type video --json` for per-model capabilities.
 

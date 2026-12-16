@@ -9,9 +9,9 @@ export const ROUTE_META: Record<string, RouteMeta> = {
             "One OpenAI-compatible API for image, text, video, audio, 3D, realtime and embedding models, plus agents and MCP tools. Open source, pay as you go.",
     },
     "/play": {
-        title: "AI Playground: Images, Video, Audio and Chat | pollinations.ai",
+        title: "AI Playground: Images, Video, Audio, 3D and Chat | pollinations.ai",
         description:
-            "Chat with agents or generate images, video and audio in your browser using your own balance.",
+            "Chat with agents or generate images, video, audio and 3D models in your browser using your own balance.",
     },
     "/apps": {
         title: "Apps Built with Pollinations | pollinations.ai",

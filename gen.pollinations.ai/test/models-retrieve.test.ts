@@ -665,6 +665,10 @@ test("free=true lists only models that cannot cost credits", async () => {
     expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({
         currency: "pollen",
     });
+    // Unlisted cached and cache-write prices are free here, not billed at input.
+    expect(
+        rest.find((model) => model.name === id("priced"))?.pricing,
+    ).toMatchObject({ promptCachedTokens: "0", promptCacheWriteTokens: "0" });
 });
 
 test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {
@@ -1042,7 +1046,16 @@ test("lists and retrieves the same audio input contracts", async () => {
         audio_input_constraints: model?.audio_input_constraints,
         transcription_options: model?.transcription_options,
     });
-    const expected = [
+    const musicFields = {
+        ...audioFields(),
+        max_reference_audios: 1,
+        audio_input_constraints: { min_seconds: 10, max_seconds: 600 },
+    };
+    const audioModels = [
+        ["elevenlabs/music-v2", musicFields],
+        ["elevenlabs/music-v2.5", musicFields],
+        // The Voice Changer API accepted a clip over the documented five minutes.
+        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
         // Rejects language and prompt.
         [
             "microsoft/mai-transcribe-2",
@@ -1057,6 +1070,9 @@ test("lists and retrieves the same audio input contracts", async () => {
             { ...audioFields(), transcription_options: ["language"] },
         ],
         ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+    ] as const;
+    const expected = [
+        ...audioModels,
         [
             "bytedance/seedance-2.0",
             {
@@ -1080,17 +1096,16 @@ test("lists and retrieves the same audio input contracts", async () => {
                 },
             },
         ],
-        // Unverified limits stay unspecified.
-        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
     ] as const;
-    for (const path of ["/models", "/v1/models"]) {
+    for (const path of ["/models", "/v1/models", "/audio/models"]) {
         const response = await fetchWorker(path);
         expect(response.status).toBe(200);
         const body = (await response.json()) as
             | ModelInfo[]
             | { data: (ModelInfo & { id: string })[] };
         const entries = Array.isArray(body) ? body : body.data;
-        for (const [id, fields] of expected) {
+        const listed = path === "/audio/models" ? audioModels : expected;
+        for (const [id, fields] of listed) {
             const entry = entries.find(
                 (m) => ("id" in m ? m.id : m.name) === id,
             );
@@ -1389,22 +1404,26 @@ test("returns 404 when API key permissions exclude the model", async ({
     expect(allowed.status).toBe(200);
 });
 
-test("hides paid-only models from callers without paid balance", async ({
-    apiKey,
-    paidApiKey,
-}) => {
-    const withoutBalance = await fetchWorker("/v1/models/krea", {
-        headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    expect(withoutBalance.status).toBe(404);
+test.for([
+    ["krea", "krea/krea-2-medium"],
+    ["gpt-5-nano", "openai/gpt-5-nano"],
+] as const)(
+    "hides paid-only model %s from callers without paid balance",
+    async ([alias, model], { apiKey, paidApiKey }) => {
+        const path = `/v1/models/${alias}`;
+        const withoutBalance = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        expect(withoutBalance.status).toBe(404);
 
-    const withBalance = await fetchWorker("/v1/models/krea", {
-        headers: { Authorization: `Bearer ${paidApiKey}` },
-    });
-    expect(withBalance.status).toBe(200);
-    const body = (await withBalance.json()) as { id: string };
-    expect(body.id).toBe("krea/krea-2-medium");
-});
+        const withBalance = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${paidApiKey}` },
+        });
+        expect(withBalance.status).toBe(200);
+        const body = (await withBalance.json()) as { id: string };
+        expect(body.id).toBe(model);
+    },
+);
 
 test("shows Grok 4.6 to callers without paid balance", async ({ apiKey }) => {
     const response = await fetchWorker("/v1/models/grok-4.6", {

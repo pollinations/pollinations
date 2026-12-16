@@ -66,7 +66,6 @@ import {
     releaseFunds,
     reserveFunds,
     reserveKeyBudget,
-    takeKeyReservation,
     UNSIZED_HOLD,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
@@ -912,7 +911,6 @@ async function settleRealtimeSession(
             userId: tracking.identity.userId,
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-            apiKeyReservedAmount: takeKeyReservation(tracking.walletHold),
             byopClientKeyId: tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
@@ -921,7 +919,7 @@ async function settleRealtimeSession(
             questPollenOnly: tracking.questPollenOnly,
             walletHoldId: tracking.walletHold?.id,
         }).catch(async (error) => {
-            // Settlement already gave the key back; the hold goes too.
+            // Releasing the hold gives back its wallet and key budget.
             await releaseSessionHold(c, tracking);
             throw error;
         });
@@ -999,14 +997,7 @@ async function fundSession(
                 hold.renewedAt = Date.now();
             }
             if (keyShort) {
-                await reserveKeyBudget(
-                    c,
-                    hold,
-                    Math.min(
-                        hold.amount,
-                        Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
-                    ),
-                );
+                await reserveKeyBudget(c, hold, hold.amount, spent);
             }
         }
     } catch (error) {

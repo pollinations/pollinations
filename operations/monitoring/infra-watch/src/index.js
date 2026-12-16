@@ -15,6 +15,7 @@ import {
     WINDOW_MINUTES,
 } from "./community.js";
 import { compactCard } from "./compact.js";
+import { auditD1 } from "./d1-audit.js";
 import {
     discordIds,
     edit,
@@ -310,6 +311,21 @@ export class Watch extends DurableObject {
             this.tinybird("infra_watch_sign_in"),
             this.memory(now),
             this.lockouts(saved.open?.lockout?.info.accounts),
+            auditD1(
+                CLOUDFLARE_ACCOUNT,
+                this.env,
+                this.ctx.storage,
+                now,
+                (title, text) =>
+                    this.writes(() =>
+                        post(this.env, {
+                            title,
+                            text,
+                            color: 0xe24b4a,
+                            ping: true,
+                        }),
+                    ),
+            ).catch(() => console.error("D1 audit check failed")),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.

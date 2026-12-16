@@ -73,8 +73,8 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2025-10-07").getTime(),
         // Provider retires this route on 2027-02-09.
-        priceMultiplier: 0.75,
-        paidOnly: false,
+        priceMultiplier: 1,
+        paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.05),
             promptCachedTokens: perMillion(0.005),
@@ -1560,7 +1560,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-12-14").getTime(),
-        paidOnly: false,
+        paidOnly: true,
         priceMultiplier: 1,
         perUserRpm: 60,
         // Fireworks standard serverless rates (2026-12-15).
@@ -2145,6 +2145,32 @@ const TEXT_BASE_SERVICES = {
         contextLength: 65536,
         isSpecialized: true,
     },
+    "nace-ai/drex-max-v2": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Nace.AI",
+        category: "decision",
+        addedDate: new Date("2026-12-11").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(0.04),
+            promptCachedTokens: perMillion(0.04),
+            promptImageTokens: perMillion(0.04),
+            completionTextTokens: 0,
+        },
+        title: "Drex Max v2",
+        description:
+            "Answer up to 16 yes/no, multiple-choice, or ordinal questions about text or images in one pass.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 262144,
+        isSpecialized: true,
+    },
     "liquid/d1.3-ultra": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2208,6 +2234,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $0.40 per
             // million input and $1.60 per million output tokens.
             promptTextTokens: perMillion(0.4),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(1.6),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2234,6 +2262,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $2.00 per
             // million input and $5.50 per million output tokens.
             promptTextTokens: perMillion(2),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(5.5),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2260,6 +2290,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $3.60 per
             // million input and $12.00 per million output tokens.
             promptTextTokens: perMillion(3.6),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(12),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2286,6 +2318,8 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-11-01): $5.50 per
             // million input and $20.00 per million output tokens.
             promptTextTokens: perMillion(5.5),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(20),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2310,8 +2344,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             // InferencePort /v1/models list price (2026-10-02): $0.75 per
-            // million input and output tokens, no cache discount.
+            // million input and output tokens.
             promptTextTokens: perMillion(0.75),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(0.75),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2336,8 +2372,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             // InferencePort /v1/models list price (2026-10-02): $0.75 per
-            // million input and output tokens, no cache discount.
+            // million input and output tokens.
             promptTextTokens: perMillion(0.75),
+            // Listed input_cache_read is 0 (2026-12-15).
+            promptCachedTokens: 0,
             completionTextTokens: perMillion(0.75),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -3483,12 +3521,12 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-04").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter launch rates through December 15 (UTC), including the
-        // 5.5% credit fee. Settlement uses the actual provider receipt.
+        // OpenRouter's 70%-off rates as of December 16, including the 5.5%
+        // credit fee. Settlement uses the actual provider receipt.
         cost: {
-            promptTextTokens: perMillion(0.01) * 1.055,
-            promptCachedTokens: perMillion(0.001) * 1.055,
-            completionTextTokens: perMillion(0.04) * 1.055,
+            promptTextTokens: perMillion(0.03) * 1.055,
+            promptCachedTokens: perMillion(0.003) * 1.055,
+            completionTextTokens: perMillion(0.12) * 1.055,
         },
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Solar Mini 4.5",

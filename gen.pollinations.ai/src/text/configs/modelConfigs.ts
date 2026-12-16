@@ -255,6 +255,27 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         },
     }),
+    "nace-ai/drex-max-v2": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            model: "nace-ai/drex-max-v2",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["nace-ai"] } },
+            },
+        }),
+    "nace-ai/drex-max-v2:openrouter:deepinfra": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "nace-ai/drex-max-v2",
+        defaultOptions: {
+            provider: {
+                only: ["deepinfra"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
@@ -437,15 +458,15 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.cognitiveservices.azure.com/openai/deployments/gpt-5.4-nano/chat/completions?api-version=2024-12-01-preview",
             azureOpenAIParameters,
         ),
-    "gpt-5-nano-openai": () => ({
-        provider: "openai",
-        model: "gpt-5-nano-2025-08-07",
-        authKey: textEnvironmentValue("OPENAI_API_KEY"),
-        directEndpoint: "https://api.openai.com/v1/chat/completions",
-        responsesEndpoint: "https://api.openai.com/v1/responses",
-        serviceTier: "default",
-        ...azureOpenAIParameters,
-    }),
+    "gpt-5-nano-openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "openai/gpt-5-nano-2025-08-07",
+            serviceTier: "default",
+            ...azureOpenAIParameters,
+            defaultOptions: {
+                provider: { only: ["azure"], allow_fallbacks: false },
+            },
+        }),
     "gpt-5-nano-2025-08-07": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),

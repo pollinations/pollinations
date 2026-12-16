@@ -86,8 +86,9 @@ describe("provider transform passthrough", () => {
 });
 
 describe("stop parameter support", () => {
-    // GPT routes (Chat and Responses, including fallbacks) and Grok 4.6/4.7
-    // reject `stop` outright, so the request must not carry it (#22426).
+    // GPT routes (Chat and Responses), Grok 4.6/4.7 and Perplexity Sonar
+    // reject `stop`, so the request must not carry it (#22426). GPT fallbacks
+    // drop it too, so stop behaves the same on every GPT route.
     it.each([
         "openai",
         "openai/gpt-5.4",
@@ -109,6 +110,7 @@ describe("stop parameter support", () => {
         "x-ai/grok-4.7",
         "x-ai/grok-4.7:azure:datazone",
         "x-ai/grok-4.7:xai",
+        "perplexity/sonar",
     ])("drops stop for %s", async (modelName) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);

@@ -69,7 +69,6 @@ import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
 import {
     releaseFunds,
     settleAfterDisconnect,
-    takeKeyReservation,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
 import {
@@ -462,7 +461,6 @@ async function charge(
         userId: c.var.auth.requireUser().id,
         apiKeyId: c.var.auth.apiKey?.id,
         apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-        apiKeyReservedAmount: takeKeyReservation(hold),
         byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
         modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
         questPollenOnly: c.var.auth.apiKey?.questPollenOnly,

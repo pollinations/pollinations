@@ -2,11 +2,17 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.58] - 2026-12-15
+## [5.1.0-alpha.59] - 2026-12-16
 
 ### Fixed
 
 - `realtimeUrl()` preserves `ws://` base URLs instead of rewriting them to `wss://` (#23066 by @Likemea).
+
+## [5.1.0-alpha.58] - 2026-12-15
+
+### Fixed
+
+- `PolliProvider` trims trailing slashes from `enterUrl` so `/authorize`, `/api/oauth/token`, and derived `apiBaseUrl` never contain double slashes (#23068 by @Likemea).
 
 ## [5.1.0-alpha.57] - 2026-12-15
 

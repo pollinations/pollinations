@@ -1,7 +1,7 @@
 import { test as base } from "vitest";
 import { createTestApiKey } from "./api-keys.ts";
 
-export const RESTRICTED_TEXT_TEST_MODEL = "openai/gpt-5-nano" as const;
+export const RESTRICTED_TEXT_TEST_MODEL = "x-ai/grok-4.6" as const;
 export const RESTRICTED_IMAGE_TEST_MODEL =
     "black-forest-labs/flux.1-schnell" as const;
 /** The restricted fixture key's categories; audio, video and the rest are denied. */

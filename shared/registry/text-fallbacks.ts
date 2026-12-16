@@ -64,9 +64,13 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-5-nano": {
-        "openai/gpt-5-nano:openai": {
-            provider: "openai",
-            priceMultiplier: 1,
+        "openai/gpt-5-nano:openrouter:azure": {
+            provider: "openrouter",
+            cost: {
+                promptTextTokens: perMillion(0.05) * 1.055,
+                promptCachedTokens: perMillion(0.01) * 1.055,
+                completionTextTokens: perMillion(0.4) * 1.055,
+            },
         },
     },
     "qwen/qwen3-coder-30b-a3b-instruct": {
@@ -83,6 +87,18 @@ export const TEXT_FALLBACKS = {
         "perplexity/pplx-decider-v1.2:perplexity": {
             provider: "perplexity",
             priceMultiplier: 1,
+        },
+    },
+    "nace-ai/drex-max-v2": {
+        "nace-ai/drex-max-v2:openrouter:deepinfra": {
+            provider: "openrouter",
+            // OpenRouter's $0.06/M input rate plus the 5.5% credit-purchase fee.
+            cost: {
+                promptTextTokens: perMillion(0.06) * 1.055,
+                promptCachedTokens: perMillion(0.06) * 1.055,
+                promptImageTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: 0,
+            },
         },
     },
     "liquid/d1.3-ultra": {
@@ -254,6 +270,7 @@ export const TEXT_FALLBACKS = {
             addedDate: new Date("2026-12-06").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.03) * 1.055,
+                promptCachedTokens: perMillion(0.02) * 1.055,
                 completionTextTokens: perMillion(0.15) * 1.055,
             },
         },
@@ -1153,6 +1170,8 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.5),
                 promptCachedTokens: perMillion(0.1),
+                // Explicit 5-minute cache writes cost 1.25x input (1-hour: 2x).
+                promptCacheWriteTokens: perMillion(0.625),
                 completionTextTokens: perMillion(2.2),
             },
         },

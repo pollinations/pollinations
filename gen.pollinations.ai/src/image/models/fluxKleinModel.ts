@@ -2,7 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import debug from "debug";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
-import { getImageEnv } from "../env.ts";
+import { getGpuTokens, getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -77,7 +77,7 @@ export const callFluxKleinAPI = async (
         const headers: Record<string, string> = {
             "Content-Type": "application/json",
         };
-        const backendToken = getImageEnv("PLN_GPU_TOKEN");
+        const backendToken = getGpuTokens()[0];
         if (backendToken) {
             headers["x-backend-token"] = backendToken;
         }

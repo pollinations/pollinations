@@ -1692,6 +1692,9 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     for (const doiInput of [
         "10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
+        "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
         assert.notEqual(doiRes.isError, true, JSON.stringify(doiRes));
@@ -1710,7 +1713,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 6);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {
@@ -2115,6 +2118,44 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("1"), [1, 12]);
     assert.deepEqual(read("C.1"), [17, 18]);
     assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("rfc_section finds indented top-level headings of older RFCs", () => {
+    const text = [
+        "     RFC #  822",
+        "",
+        "     1.  INTRODUCTION ...........................................    1",
+        "",
+        "         1.1.  Scope ............................................    1",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS .................................    3",
+        "",
+        "     1.  INTRODUCTION",
+        "",
+        "         1.1.  SCOPE",
+        "",
+        "              This standard specifies a syntax.",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "             This specification uses ABNF.",
+        "",
+        "     A.  EXAMPLES",
+        "",
+        "             Example text.",
+        "",
+        "     B.  SIMPLE FIELD PARSING",
+        "",
+        "             Parse text.",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1"), [9, 14]);
+    assert.deepEqual(read("1.1"), [11, 14]);
+    assert.deepEqual(read("2"), [15, 18]);
+    assert.deepEqual(read("A"), [19, 22]);
 });
 
 test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {

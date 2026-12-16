@@ -1,11 +1,10 @@
-import {
-    Button,
-    CheckIcon,
-    ChevronIcon,
-    Dropdown,
-    DropdownItem,
-} from "@pollinations/ui";
 import type { KeyboardEvent, ReactNode } from "react";
+import { cn } from "../lib/cn.ts";
+import { Button } from "../primitives/Button.tsx";
+import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
+import { Dropdown } from "../primitives/Dropdown.tsx";
+import { DropdownItem } from "../primitives/DropdownItem.tsx";
+import { CheckIcon } from "../primitives/icons/index.tsx";
 
 function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (
@@ -24,7 +23,7 @@ function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     );
     if (items.length === 0) return;
 
-    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    const currentIndex = items.indexOf(event.target as HTMLElement);
     const nextIndex =
         event.key === "Home"
             ? 0
@@ -38,24 +37,29 @@ function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     items[nextIndex]?.focus();
 }
 
+export type SortMenuProps<T extends string> = {
+    label: string;
+    labels: Partial<Record<T, string>>;
+    value: NoInfer<T>;
+    onChange: (sort: T) => void;
+    /** Reserve a fixed width for icon-only triggers. */
+    compact?: boolean;
+    children: ReactNode;
+};
+
 export function SortMenu<T extends string>({
     label,
     labels,
     value,
     onChange,
+    compact,
     children,
-}: {
-    label: string;
-    labels: Partial<Record<T, string>>;
-    value: T;
-    onChange: (sort: T) => void;
-    children: ReactNode;
-}) {
+}: SortMenuProps<T>) {
     const selectedLabel = labels[value] ?? value.replaceAll("-", " ");
     return (
         <Dropdown
             align="end"
-            className="catalog-filter-menu w-48 p-1"
+            className="polli:mt-1.5 polli:w-48 polli:p-1"
             trigger={(open) => (
                 <Button
                     type="button"
@@ -63,11 +67,19 @@ export function SortMenu<T extends string>({
                     intent="neutral"
                     aria-label={`${label} by ${selectedLabel}`}
                     title={`Sort: ${selectedLabel}`}
-                    className="w-20 shrink-0 justify-center gap-1 px-2"
+                    className={cn(
+                        "polli:min-h-10 polli:shrink-0",
+                        compact
+                            ? "polli:w-20 polli:gap-1 polli:px-2"
+                            : "polli:gap-2 polli:px-3",
+                    )}
                 >
                     <span
                         aria-hidden="true"
-                        className="inline-flex w-11 items-center justify-center gap-1"
+                        className={cn(
+                            "polli:inline-flex polli:items-center polli:justify-center polli:gap-1",
+                            compact && "polli:w-11",
+                        )}
                     >
                         {children}
                     </span>
@@ -80,7 +92,7 @@ export function SortMenu<T extends string>({
                     role="menu"
                     aria-label={label}
                     onKeyDown={handleSortMenuKeyDown}
-                    className="flex flex-col"
+                    className="polli:flex polli:flex-col"
                 >
                     {(Object.keys(labels) as T[]).map((option) => (
                         <DropdownItem
@@ -92,12 +104,12 @@ export function SortMenu<T extends string>({
                                 onChange(option);
                                 close();
                             }}
-                            className="catalog-filter-option"
+                            className="polli:min-h-8 polli:rounded-md polli:px-2.5 polli:py-1.5 polli:font-normal"
                         >
                             {labels[option]}
                             <CheckIcon
                                 aria-hidden="true"
-                                className={`ml-auto h-3.5 w-3.5 shrink-0 ${value === option ? "" : "invisible"}`}
+                                className={`polli:ml-auto polli:size-3.5 polli:shrink-0 ${value === option ? "" : "polli:invisible"}`}
                             />
                         </DropdownItem>
                     ))}

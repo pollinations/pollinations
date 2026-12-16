@@ -1,9 +1,8 @@
-import { Heading, InlineLink, Surface } from "@pollinations/ui";
+import { Heading, InlineLink, SearchInput, Surface } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { memo, useEffect, useRef, useState } from "react";
 import { genDocsUrl } from "../../config.ts";
-import { CatalogSearchInput } from "../catalog-search-input.tsx";
 import { PriceExamples } from "../models/price-examples.tsx";
 import styles from "./help.module.css";
 import { HelpContacts, HelpLayout, HelpRow } from "./help-layout.tsx";
@@ -97,7 +96,8 @@ export function Help() {
             className="flex items-center gap-3 max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:h-16 max-lg:bg-app-bg max-sm:px-4"
         >
             <div className="min-w-0 flex-1 max-lg:ml-(--menu-space)">
-                <CatalogSearchInput
+                <SearchInput
+                    trimOnBlur
                     label="Search help"
                     value={query}
                     onChange={updateQuery}

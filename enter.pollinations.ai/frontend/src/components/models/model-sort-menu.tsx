@@ -1,5 +1,9 @@
-import { AccountIcon, ClockIcon, TrendUpIcon } from "@pollinations/ui";
-import { SortMenu } from "../sort-menu.tsx";
+import {
+    AccountIcon,
+    ClockIcon,
+    SortMenu,
+    TrendUpIcon,
+} from "@pollinations/ui";
 import type { ModelSort } from "./model-search.ts";
 
 const MODEL_SORT_LABELS = {
@@ -19,6 +23,7 @@ export function ModelSortMenu({
 }) {
     return (
         <SortMenu
+            compact
             label="Sort models"
             labels={MODEL_SORT_LABELS}
             value={sort}

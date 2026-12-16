@@ -124,7 +124,6 @@ describe("reasoning_effort model wiring", () => {
         "minimax-m2.7",
         "step-3.5-flash",
         "step-flash",
-        "qwen-vision-pro",
         "qwen3.8-2.4t-a95b",
         "kimi-code",
         "meta/muse-spark-open",

@@ -2249,14 +2249,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-26b-a4b-it": {
     "cost": {
-      "completionTextTokens": 0.0000003587,
-      "promptImageTokens": 0.00000007385,
-      "promptTextTokens": 0.00000007385,
+      "completionTextTokens": 0.000000123435,
+      "promptCachedTokens": 0.0000000091152,
+      "promptImageTokens": 0.00000003376,
+      "promptTextTokens": 0.00000003376,
     },
     "price": {
-      "completionTextTokens": 0.0000003587,
-      "promptImageTokens": 0.00000007385,
-      "promptTextTokens": 0.00000007385,
+      "completionTextTokens": 0.000000123435,
+      "promptCachedTokens": 0.0000000091152,
+      "promptImageTokens": 0.00000003376,
+      "promptTextTokens": 0.00000003376,
     },
   },
   "google/gemma-4-26b-a4b-it:deepinfra": {
@@ -2760,22 +2762,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "kwaivgi/kling-v3.0-pro": {
     "cost": {
-      "completionAudioSeconds": 0.056,
-      "completionVideoSeconds": 0.112,
+      "completionAudioSeconds": 0.0616,
+      "completionVideoSeconds": 0.1232,
     },
     "price": {
       "completionAudioSeconds": 0.056,
       "completionVideoSeconds": 0.112,
     },
   },
-  "kwaivgi/kling-v3.0-pro:azure": {
+  "kwaivgi/kling-v3.0-pro:fal": {
     "cost": {
-      "completionAudioSeconds": 0.0616,
-      "completionVideoSeconds": 0.1232,
+      "completionAudioSeconds": 0.056,
+      "completionVideoSeconds": 0.112,
     },
     "price": {
-      "completionAudioSeconds": 0.0616,
-      "completionVideoSeconds": 0.1232,
+      "completionAudioSeconds": 0.056,
+      "completionVideoSeconds": 0.112,
     },
   },
   "kwaivgi/kling-v3.0-std": {
@@ -2956,6 +2958,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "price": {
       "completionTextTokens": 0.00000075,
       "promptTextTokens": 0.0000001875,
+    },
+  },
+  "meta/llama-4-maverick:openrouter:parasail-fp8": {
+    "cost": {
+      "completionTextTokens": 0.000001055,
+      "promptCachedTokens": 0.00000017935,
+      "promptTextTokens": 0.00000036925,
+    },
+    "price": {
+      "completionTextTokens": 0.00000079125,
+      "promptCachedTokens": 0.0000001345125,
+      "promptTextTokens": 0.0000002769375,
     },
   },
   "meta/llama-4-scout": {
@@ -5653,20 +5667,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionAudioTokens": 0.00001,
-    },
-  },
-  "qwen/qwen3-vl-235b-a22b-thinking": {
-    "cost": {
-      "completionReasoningTokens": 0.000004,
-      "completionTextTokens": 0.000004,
-      "promptImageTokens": 0.0000004,
-      "promptTextTokens": 0.0000004,
-    },
-    "price": {
-      "completionReasoningTokens": 0.000004,
-      "completionTextTokens": 0.000004,
-      "promptImageTokens": 0.0000004,
-      "promptTextTokens": 0.0000004,
     },
   },
   "qwen/qwen3-vl-30b-a3b-instruct": {

@@ -33,7 +33,8 @@ import {
  * else the default, and quest PRs merged before REWARDS_START earn the quest's
  * label.
  * Security reports arrive privately; once a maintainer publishes the advisory,
- * each credited finder earns the amount for its severity.
+ * each credited finder earns the amount for its severity. One published
+ * before NEW_ADVISORY_REWARDS_START keeps the old amounts.
  */
 
 const PR_REWARD = 3;
@@ -69,10 +70,20 @@ const issueReward = (fixedAt: string, labels: { name: string }[]) =>
 // The maintainer sets an advisory's severity before publishing it.
 const ADVISORY_REWARDS: Record<string, number> = {
     low: 2,
+    medium: 7,
+    high: 15,
+    critical: 30,
+};
+// What an advisory published before NEW_ADVISORY_REWARDS_START earns. Those
+// were claimable at the old amounts, so they keep them whenever they are
+// checked or claimed.
+const EARLY_ADVISORY_REWARDS: Record<string, number> = {
+    low: 2,
     medium: 10,
     high: 25,
     critical: 25,
 };
+const NEW_ADVISORY_REWARDS_START = "2026-12-16T14:00:00Z";
 // PRs merged before this earn the old one-time first-PR reward instead. Same
 // date as REWARDS_START in apps/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
@@ -173,7 +184,7 @@ const reportedIssueQuest: QuestDefinition = {
 const securityReportQuest: QuestDefinition = {
     id: "security_report",
     title: "Report a security vulnerability",
-    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical. Accept GitHub's credit on the advisory to get it.`,
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, $${ADVISORY_REWARDS.high} for high, or $${ADVISORY_REWARDS.critical} for critical. Accept GitHub's credit on the advisory to get it.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).
@@ -783,6 +794,7 @@ type PublishedAdvisory = {
     summary: string;
     html_url: string;
     severity: string | null;
+    published_at: string;
     credits_detailed:
         | { user: { id: number } | null; type: string; state: string }[]
         | null;
@@ -800,7 +812,12 @@ async function advisoryProposals(token: string, user: QuestUser) {
         `/repos/${REPO}/security-advisories?state=published&per_page=100`,
     );
     return advisories.flatMap((advisory) => {
-        const rewardAmount = ADVISORY_REWARDS[advisory.severity ?? ""];
+        const rewards =
+            advisory.published_at < NEW_ADVISORY_REWARDS_START
+                ? EARLY_ADVISORY_REWARDS
+                : ADVISORY_REWARDS;
+        // An advisory published without a severity pays as low.
+        const rewardAmount = rewards[advisory.severity ?? "low"];
         const credited = advisory.credits_detailed?.some(
             (credit) =>
                 credit.user?.id === user.githubId &&

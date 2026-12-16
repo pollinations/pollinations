@@ -1,9 +1,13 @@
 import { UpstreamError } from "@shared/error.ts";
 import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import {
+    falQueueRemainingMs,
+    readFalQueueJson,
+    runFalQueueJob,
+} from "../../utils/falQueue.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { videoBody } from "../utils/videoBody.ts";
@@ -35,39 +39,11 @@ const H3_MAX_RESOLUTIONS = {
     "1080p": "1080P",
 } as const;
 
-interface H3QueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface H3QueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
-
 interface H3Result {
     video?: {
         url?: string;
         content_type?: string;
     };
-}
-
-async function readJson<T>(response: Response, message: string): Promise<T> {
-    try {
-        return (await response.json()) as T;
-    } catch {
-        throw UpstreamError.fromProvider(502, { message });
-    }
-}
-
-function remainingTime(deadline: number, title: string): number {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-        throw UpstreamError.fromProvider(504, {
-            message: `${title} generation timed out`,
-        });
-    }
-    return remaining;
 }
 
 async function callFalH3API(
@@ -93,11 +69,13 @@ async function callFalH3API(
             `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpointId)}`,
             {
                 headers: authorization,
-                signal: AbortSignal.timeout(remainingTime(deadline, title)),
+                signal: AbortSignal.timeout(
+                    falQueueRemainingMs(deadline, title),
+                ),
                 errorLabel: `${title} pricing lookup failed`,
             },
         );
-        const pricing = await readJson<{
+        const pricing = await readFalQueueJson<{
             prices?: {
                 endpoint_id: string;
                 unit_price: number;
@@ -121,53 +99,13 @@ async function callFalH3API(
         }
         unitCost = price.unit_price;
     }
-    const submissionResponse = await fetchUpstream(endpoint, {
-        method: "POST",
-        headers: { ...authorization, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
-        errorLabel: `${title} submission failed`,
-    });
-    const submission = await readJson<H3QueueSubmission>(
-        submissionResponse,
-        `${title} returned an invalid submission`,
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: `${title} returned an invalid submission`,
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchUpstream(submission.status_url, {
-            headers: authorization,
-            signal: AbortSignal.timeout(remainingTime(deadline, title)),
-            errorLabel: `${title} status check failed`,
-        });
-        const status = await readJson<H3QueueStatus>(
-            statusResponse,
-            `${title} returned an invalid status`,
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || `${title} generation failed`,
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: `${title} returned an invalid status`,
-            });
-        }
-        await sleep(
-            Math.min(H3_POLL_INTERVAL_MS, remainingTime(deadline, title)),
-        );
-    }
-
-    const resultResponse = await fetchUpstream(submission.response_url, {
+    const resultResponse = await runFalQueueJob({
+        endpoint,
+        body,
         headers: authorization,
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
-        errorLabel: `${title} result fetch failed`,
+        label: title,
+        pollMs: H3_POLL_INTERVAL_MS,
+        deadline,
     });
     const billableUnits = Number(
         resultResponse.headers.get("x-fal-billable-units"),
@@ -180,7 +118,7 @@ async function callFalH3API(
             message: `${title} returned invalid billing units`,
         });
     }
-    const result = await readJson<H3Result>(
+    const result = await readFalQueueJson<H3Result>(
         resultResponse,
         `${title} returned an invalid result`,
     );
@@ -191,7 +129,7 @@ async function callFalH3API(
     }
 
     const videoResponse = await fetchUpstream(result.video.url, {
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
+        signal: AbortSignal.timeout(falQueueRemainingMs(deadline, title)),
         errorLabel: `Failed to download ${title} output`,
     });
     return {

@@ -1,8 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
+import {
+    falQueueRemainingMs,
+    readFalQueueJson,
+    runFalQueueJob,
+} from "../../utils/falQueue.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
@@ -42,37 +46,6 @@ interface KreaResponse {
     seed?: number;
 }
 
-interface KreaQueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface KreaQueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
-
-async function readJson<T>(
-    response: Response,
-    invalidMessage: string,
-): Promise<T> {
-    try {
-        return (await response.json()) as T;
-    } catch {
-        throw UpstreamError.fromProvider(502, { message: invalidMessage });
-    }
-}
-
-function remainingTime(deadline: number): number {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-        throw UpstreamError.fromProvider(504, {
-            message: "Krea generation timed out",
-        });
-    }
-    return remaining;
-}
-
 export function resolveKreaAspectRatio(
     safeParams: ImageParams,
 ): KreaAspectRatio {
@@ -107,61 +80,20 @@ export async function callKreaImageAPI(
     }
 
     const deadline = Date.now() + KREA_TIMEOUT_MS;
-    const submissionResponse = await fetchUpstream(KREA_ENDPOINT, {
-        method: "POST",
-        headers: {
-            Authorization: `Key ${apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+    const resultResponse = await runFalQueueJob({
+        endpoint: KREA_ENDPOINT,
+        body: {
             prompt,
             aspect_ratio: resolveKreaAspectRatio(safeParams),
             creativity: "medium",
             seed: safeParams.seed,
-        }),
-        signal: AbortSignal.timeout(remainingTime(deadline)),
-        errorLabel: "Krea submission failed",
-    });
-    const submission = await readJson<KreaQueueSubmission>(
-        submissionResponse,
-        "Krea returned an invalid submission",
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Krea returned an invalid submission",
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchUpstream(submission.status_url, {
-            headers: { Authorization: `Key ${apiKey}` },
-            signal: AbortSignal.timeout(remainingTime(deadline)),
-            errorLabel: "Krea status check failed",
-        });
-        const status = await readJson<KreaQueueStatus>(
-            statusResponse,
-            "Krea returned an invalid status",
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || "Krea generation failed",
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: "Krea returned an invalid status",
-            });
-        }
-        await sleep(Math.min(KREA_POLL_INTERVAL_MS, remainingTime(deadline)));
-    }
-
-    const resultResponse = await fetchUpstream(submission.response_url, {
+        },
         headers: { Authorization: `Key ${apiKey}` },
-        signal: AbortSignal.timeout(remainingTime(deadline)),
-        errorLabel: "Krea result fetch failed",
+        label: "Krea",
+        pollMs: KREA_POLL_INTERVAL_MS,
+        deadline,
     });
-    const result = await readJson<KreaResponse>(
+    const result = await readFalQueueJson<KreaResponse>(
         resultResponse,
         "Krea returned invalid JSON",
     );
@@ -174,7 +106,7 @@ export async function callKreaImageAPI(
     }
 
     const imageResponse = await fetchUpstream(image.url, {
-        signal: AbortSignal.timeout(remainingTime(deadline)),
+        signal: AbortSignal.timeout(falQueueRemainingMs(deadline, "Krea")),
         errorLabel: "Failed to download Krea output",
     });
 

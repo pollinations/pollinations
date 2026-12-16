@@ -11,7 +11,8 @@
  * verify against each model's /api docs page if output extraction fails).
  */
 
-import { sleep } from "../../image/util.ts";
+import { UpstreamError } from "@shared/error.ts";
+import { runFalQueueJob } from "../../utils/falQueue.ts";
 import { getModel3dEnv } from "../env.ts";
 
 const QUEUE_BASE = "https://queue.fal.run";
@@ -26,15 +27,6 @@ export class FalError extends Error {
         super(message);
         this.name = "FalError";
     }
-}
-
-interface FalQueueSubmitResponse {
-    status_url: string;
-    response_url: string;
-}
-
-interface FalQueueStatusResponse {
-    status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED";
 }
 
 export interface FalModelMesh {
@@ -69,28 +61,24 @@ export async function runFalJobResponse(
     opts: RunFalJobOptions,
     apiKey = requireFalApiKey(),
 ): Promise<Response> {
-    const submitted = await falFetch(apiKey, {
-        method: "POST",
-        url: `${QUEUE_BASE}/${opts.endpoint}`,
-        body: opts.input,
-    });
-    const submission = (await submitted.json()) as FalQueueSubmitResponse;
-
-    // Fal still runs and bills a job we stop polling, so wait until it
-    // finishes. The durable generation alarm bounds the wait.
-    while (true) {
-        await sleep(POLL_INTERVAL_MS);
-        const polled = await falFetch(apiKey, {
-            method: "GET",
-            url: submission.status_url,
+    try {
+        return await runFalQueueJob({
+            endpoint: `${QUEUE_BASE}/${opts.endpoint}`,
+            body: opts.input,
+            headers: { Authorization: `Key ${apiKey}` },
+            label: "fal.ai 3D",
+            pollMs: POLL_INTERVAL_MS,
+            initialDelayMs: POLL_INTERVAL_MS,
         });
-        const status = (await polled.json()) as FalQueueStatusResponse;
-        if (status.status === "COMPLETED") {
-            return falFetch(apiKey, {
-                method: "GET",
-                url: submission.response_url,
-            });
+    } catch (error) {
+        if (error instanceof UpstreamError) {
+            throw new FalError(
+                error.message,
+                classifyFalHttpStatus(error.upstreamStatus ?? error.status),
+                error.responseBody,
+            );
         }
+        throw error;
     }
 }
 
@@ -110,36 +98,6 @@ export function extractFalModelMesh(
         );
     }
     return modelMesh;
-}
-
-async function falFetch(
-    apiKey: string,
-    args: {
-        method: "GET" | "POST";
-        url: string;
-        body?: Record<string, unknown>;
-    },
-): Promise<Response> {
-    const headers: Record<string, string> = {
-        Authorization: `Key ${apiKey}`,
-    };
-    if (args.body) headers["Content-Type"] = "application/json";
-
-    const response = await fetch(args.url, {
-        method: args.method,
-        headers,
-        body: args.body ? JSON.stringify(args.body) : undefined,
-    });
-
-    if (!response.ok) {
-        const text = await response.text().catch(() => "<no body>");
-        throw new FalError(
-            `fal.ai ${args.method} ${args.url} failed (HTTP ${response.status}): ${text}`,
-            classifyFalHttpStatus(response.status),
-            text,
-        );
-    }
-    return response;
 }
 
 export function classifyFalHttpStatus(httpStatus: number): number {

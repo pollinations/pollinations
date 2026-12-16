@@ -1,0 +1,73 @@
+diff --git a/apps/mcp/computer/src/index.test.ts b/apps/mcp/computer/src/index.test.ts
+index 20a6048..b5c1f9d 100644
+--- a/apps/mcp/computer/src/index.test.ts
++++ b/apps/mcp/computer/src/index.test.ts
+@@ -551,6 +551,30 @@ describe("computer MCP worker", () => {
+         await client.close();
+     });
+ 
++    it("clears the GitHub author when a later request has no GitHub header", async () => {
++        const first = await connect("user-github-stale", "583231+octocat");
++        const firstCommit = await bash(
++            first,
++            "echo 1 > a.txt && git init . >/dev/null && git add a.txt && git commit -m one >/dev/null",
++            undefined,
++            "/workspace/stale",
++        );
++        expect(firstCommit.isError).toBe(false);
++        await first.close();
++
++        const second = await connect("user-github-stale");
++        const result = await bash(
++            second,
++            "echo 2 > a.txt && git add a.txt && git commit -m two >/dev/null && git log -1 | grep Author",
++            undefined,
++            "/workspace/stale",
++        );
++        expect(result.text).toContain(
++            "Author: Pollinations Agent <agent@pollinations.ai>",
++        );
++        await second.close();
++    });
++
+     it("supports mv, rebase, ranges and log formats", async () => {
+         const client = await connect("user-git-more");
+         const result = await bash(
+@@ -254,7 +254,7 @@ export class Egress extends WorkerEntrypoint {
+ 
+diff --git a/apps/mcp/computer/src/index.ts b/apps/mcp/computer/src/index.ts
+index 254215b..72a2d65 100644
+--- a/apps/mcp/computer/src/index.ts
++++ b/apps/mcp/computer/src/index.ts
+@@ -99,14 +99,16 @@ export class Egress extends WorkerEntrypoint {
+ 
+ type GitIdentity = { name: string; email: string };
+ 
++const DEFAULT_GIT_IDENTITY: GitIdentity = {
++    name: "Pollinations Agent",
++    email: "agent@pollinations.ai",
++};
++
+ export class Computer extends withWorkspace(
+     class extends DurableObject<Env> {
+         // Git reads this object on every commit, so fetch can fill in the
+         // caller's GitHub account after the workspace is built.
+-        gitIdentity: GitIdentity = {
+-            name: "Pollinations Agent",
+-            email: "agent@pollinations.ai",
+-        };
++        gitIdentity: GitIdentity = { ...DEFAULT_GIT_IDENTITY };
+     },
+     (self) => {
+         const { ctx, env, gitIdentity } = self as unknown as {
+@@ -182,6 +184,10 @@ export class Computer extends withWorkspace(
+ 
+         // Commits are authored as the caller's GitHub account, which GitHub
+         // links to the profile; `git config user.name/email` overrides it.
++        // Reset first so a warm object never reuses a previous caller's identity.
++        // Mutate in place: the workspace holds this object as its default.
++        this.gitIdentity.name = DEFAULT_GIT_IDENTITY.name;
++        this.gitIdentity.email = DEFAULT_GIT_IDENTITY.email;
+         const github = request.headers.get(MCP_USER_GITHUB_HEADER);
+         if (github) {
+             this.gitIdentity.name = github.slice(github.indexOf("+") + 1);

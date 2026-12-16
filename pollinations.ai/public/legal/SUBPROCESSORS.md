@@ -25,6 +25,8 @@ Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, Ele
 
 Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
+Chutes hosts Gemma 4 26B requests routed by OpenRouter.
+
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.

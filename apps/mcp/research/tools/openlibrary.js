@@ -114,7 +114,7 @@ export const openLibraryTools = [
             const data = await fetchJsonFn(url);
             const docs = Array.isArray(data.docs) ? data.docs : [];
             return {
-                num_found: data.numFound ?? docs.length,
+                num_found: data.num_found ?? data.numFound ?? docs.length,
                 books: docs.slice(0, limit).map((d) => ({
                     key: d.key ?? null,
                     title: d.title ?? null,
@@ -124,7 +124,11 @@ export const openLibraryTools = [
                     subjects: Array.isArray(d.subject)
                         ? d.subject.slice(0, 5)
                         : [],
-                    url: d.key ? `https://openlibrary.org${d.key}` : null,
+                    url: d.key
+                        ? d.key.startsWith("/")
+                            ? `https://openlibrary.org${d.key}`
+                            : `https://openlibrary.org/works/${d.key}`
+                        : null,
                 })),
             };
         },

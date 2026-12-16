@@ -53,7 +53,7 @@ function validateSourceUrl(value) {
     return validation.url;
 }
 
-async function fetchSource(source, fetchImpl, signal) {
+async function fetchSource(source, fetchImpl, signal, index) {
     let url = validateSourceUrl(source);
     let response;
     for (let redirects = 0; ; redirects += 1) {
@@ -80,7 +80,10 @@ async function fetchSource(source, fetchImpl, signal) {
     const contentLength =
         contentLengthHeader === null ? Number.NaN : Number(contentLengthHeader);
     if (!Number.isSafeInteger(contentLength) || contentLength <= 0) {
-        throw new ToolFailure(502, "Source media size is unavailable");
+        throw new ToolFailure(
+            502,
+            `Source media size is unavailable for source ${index + 1} (${url}): missing or invalid Content-Length header`,
+        );
     }
     if (contentLength > FFMPEG_MAX_MEDIA_BYTES) {
         throw new ToolFailure(413, "Source media exceeds 100 MB");
@@ -121,8 +124,8 @@ async function inContainer(
     try {
         const media = await Promise.race([
             Promise.all(
-                sources.map((source) =>
-                    fetchSource(source, dependencies.fetchImpl, signal),
+                sources.map((source, index) =>
+                    fetchSource(source, dependencies.fetchImpl, signal, index),
                 ),
             ),
             timeout,

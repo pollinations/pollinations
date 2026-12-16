@@ -2775,6 +2775,7 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         [9401, 9505],
         [9402, 9505],
         [9403, 9506],
+        [9404, 9514],
         [9404, 9508],
     ] as const) {
         mocks.github.state.questIssues

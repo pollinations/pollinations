@@ -562,7 +562,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-04").getTime(),
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             promptTextTokens: perMillion(10.0),
             promptCachedTokens: perMillion(1.0),
@@ -731,7 +731,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "OpenAI",
         category: "text",
         addedDate: new Date("2026-11-17").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(8),
@@ -2475,7 +2475,7 @@ const TEXT_BASE_SERVICES = {
         category: "decision",
         addedDate: new Date("2026-10-07").getTime(),
         priceMultiplier: 0.75,
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             // Foundry Decisions: $0.10/M input through 272K tokens.
             // Output is free; cache reads and writes are subsets of input.

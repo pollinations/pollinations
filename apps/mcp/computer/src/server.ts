@@ -101,10 +101,18 @@ async function run(
     onExec: () => void,
 ): Promise<CallToolResult> {
     try {
+        if (signal.aborted) return abortedResult();
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
             .catch(() => undefined);
+        if (signal.aborted) return abortedResult();
         await workspace.fs.mkdir(TMP_DIR, { recursive: true });
+        if (signal.aborted) {
+            await workspace.fs
+                .rm(TMP_DIR, { recursive: true })
+                .catch(() => undefined);
+            return abortedResult();
+        }
         const handle = await workspace.runtime.exec(source, {
             ...options,
             encoding: "utf8",
@@ -115,6 +123,7 @@ async function run(
         onExec();
         const onAbort = () => void handle.kill().catch(() => undefined);
         signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) onAbort();
         try {
             const result = await handle.result();
             return {
@@ -140,6 +149,13 @@ async function run(
             ],
         };
     }
+}
+
+function abortedResult(): CallToolResult {
+    return {
+        isError: true,
+        content: [{ type: "text", text: "Request aborted" }],
+    };
 }
 
 function formatOutput(result: {

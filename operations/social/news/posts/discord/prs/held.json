@@ -29,8 +29,61 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (text)"
       ]
+    },
+    "22810": {
+      "merge_sha": "347622b7ec69ccfc1a1d08be5cf120ddfc0510ed",
+      "merged_at": "2026-12-16T11:52:50Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "22964": {
+      "merge_sha": "35bfec7d828b0dbfc541af81ebfe5d40dd6b63f6",
+      "merged_at": "2026-12-16T12:00:18Z",
+      "required": []
+    },
+    "23274": {
+      "merge_sha": "8a6443ce66159ae7aec47019d60dda93e8ff58a3",
+      "merged_at": "2026-12-16T11:13:50Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "23275": {
+      "merge_sha": "9451521da5f684fa8d82b9ac706a280c98e84a84",
+      "merged_at": "2026-12-16T11:15:44Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "23278": {
+      "merge_sha": "e797019805795e1cf843747d43c454d13644eaa7",
+      "merged_at": "2026-12-16T11:27:57Z",
+      "required": []
+    },
+    "23280": {
+      "merge_sha": "71af8e8c1a5a76f02f7861cfe56e6fda2743fd7d",
+      "merged_at": "2026-12-16T11:44:46Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "23292": {
+      "merge_sha": "1b10babfe4cc536c2c4b74b1b81b6e45bc6511a4",
+      "merged_at": "2026-12-16T12:22:10Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
     }
   },
-  "production": "c42a43b3bb1f079ab2cb88c78a3d3b93d402dd04",
+  "production": "bdd9ebbc4bdc2b09bbd1789ef8e73f07bcbaa27e",
   "master": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57"
 }

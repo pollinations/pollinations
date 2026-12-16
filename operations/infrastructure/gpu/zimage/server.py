@@ -8,7 +8,7 @@ import aiohttp
 import requests
 import numpy as np
 from PIL import Image
-from diffusers import ZImagePipeline
+from diffusers import FlowMatchEulerDiscreteScheduler, ZImagePipeline
 import time
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
@@ -20,8 +20,6 @@ from utility import StableDiffusionSafetyChecker, replace_numpy_with_python, rep
 from transformers import AutoFeatureExtractor
 from dimensions import MAX_FINAL_PIXELS, calculate_generation_dimensions
 from generation_queue import GenerationQueue
-from schedule import DEFAULT_STEPS, make_shifted_tangent_sigmas
-from scheduler import AB2FlowMatchScheduler
 
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TQDM_DISABLE"] = "1"
@@ -87,8 +85,8 @@ async def periodic_heartbeat():
 MODEL_ID = "Tongyi-MAI/Z-Image-Turbo"
 MODEL_CACHE = os.getenv("MODEL_CACHE", "model_cache")
 SAFETY_NSFW_MODEL = "CompVis/stable-diffusion-safety-checker"
-# Diffusers appends terminal 0.0 automatically, so pass the first num_steps sigmas.
-CONFIG_D_SIGMAS = make_shifted_tangent_sigmas(DEFAULT_STEPS)[:-1]
+DEFAULT_STEPS = 7
+DEFAULT_SHIFT = 3.5
 QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "5"))
 
 generate_lock = threading.Lock()
@@ -149,8 +147,7 @@ async def lifespan(app: FastAPI):
             cache_dir=MODEL_CACHE,
             low_cpu_mem_usage=False,  # Faster loading
         ).to("cuda")
-        # CONFIG_D_SIGMAS already includes shift=3.0; keep scheduler shift=1.0 to avoid double-shifting.
-        pipe.scheduler = AB2FlowMatchScheduler(shift=1.0)
+        pipe.scheduler = FlowMatchEulerDiscreteScheduler(shift=DEFAULT_SHIFT)
         if COMPILE_TRANSFORMER:
             # Compile each repeated transformer block (regional compilation), then
             # run one small generation so the compile finishes before /health is up.
@@ -162,7 +159,6 @@ async def lifespan(app: FastAPI):
                     width=256,
                     height=256,
                     num_inference_steps=DEFAULT_STEPS,
-                    sigmas=list(CONFIG_D_SIGMAS),
                     guidance_scale=0.0,
                 )
             calc_time(warmup_start, time.time(), "Compile warmup")
@@ -303,7 +299,6 @@ def generate(
                     width=gen_w,
                     height=gen_h,
                     num_inference_steps=DEFAULT_STEPS,
-                    sigmas=list(CONFIG_D_SIGMAS),
                     guidance_scale=0.0,
                 )
             image = output.images[0]

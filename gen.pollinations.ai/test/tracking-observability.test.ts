@@ -2461,6 +2461,65 @@ describe("tracking observability", () => {
         },
     );
 
+    it("records a free generation whose provider receipt is zero", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "sandflow/dust-v1-9b";
+        const upstream = new Response("glb", {
+            headers: {
+                "content-type": "model/gltf-binary",
+                ...buildTrackingHeaders(model, {
+                    actualModel: model,
+                    usage: { completionImageTokens: 1 },
+                    providerBilling: { units: 0, unitCost: 1 },
+                }),
+            },
+        });
+        const balanceBefore = await getUserBalance(
+            drizzle(env.DB),
+            trackingUser.id,
+        );
+        const ctx = createExecutionContext();
+        const response = await createTrackedResponseApp(
+            "generate.image",
+            upstream,
+            model,
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "POST",
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(200);
+        // Without this event the catalog sees only the model's failures.
+        expect(tinybirdRequests).toHaveLength(1);
+        await expect(tinybirdRequests[0].json()).resolves.toMatchObject({
+            modelUsed: model,
+            responseStatus: 200,
+            totalCost: 0,
+            totalPrice: 0,
+        });
+        expect(await getUserBalance(drizzle(env.DB), trackingUser.id)).toEqual(
+            balanceBefore,
+        );
+    });
+
     it("records JSON error usage as provider cost without a wallet debit", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(

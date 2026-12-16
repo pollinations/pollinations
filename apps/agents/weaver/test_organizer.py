@@ -324,16 +324,12 @@ class RewardCommentTest(unittest.TestCase):
 
     def test_default_reward_is_announced_once_on_opening(self):
         opened, item = {"action": "opened"}, {"created_at": "2026-11-05T00:00:00Z", "user": {"type": "User"}}
-        self.assertTrue(self.post(opened, item).startswith("Earns 🌱 $5 in Quest balance\n"))
-        self.assertTrue(self.post(opened, item, is_pr=False).startswith("Earns 🌱 $2 in Quest balance\n"))
+        self.assertTrue(self.post(opened, item).startswith("Earns 🌱 $3 in Quest balance\n"))
+        self.assertTrue(self.post(opened, item, is_pr=False).startswith("Earns 🌱 $1 in Quest balance\n"))
         # Bots, re-runs (the manual dispatch has no action) and items from before the rollout get none.
         self.assertIsNone(self.post(opened, {**item, "user": {"type": "Bot"}}))
         self.assertIsNone(self.post({}, item))
         self.assertIsNone(self.post(opened, {**item, "created_at": "2026-11-04T23:59:59Z"}))
-        # Items opened from 17 Dec 2026 announce the lower amounts Enter pays for them.
-        lower = {**item, "created_at": "2026-12-17T00:00:00Z"}
-        self.assertTrue(self.post(opened, lower).startswith("Earns 🌱 $3 in Quest balance\n"))
-        self.assertTrue(self.post(opened, lower, is_pr=False).startswith("Earns 🌱 $1 in Quest balance\n"))
 
     def test_app_submissions_access_requests_and_census_responses_get_no_reward_comment(self):
         fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority")}

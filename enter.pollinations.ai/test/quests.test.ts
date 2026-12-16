@@ -2478,7 +2478,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
     expect(rewards).toEqual([{ questId: "github:issue:941" }]);
 });
 
-test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if opened from 17 Dec 2026, including converted quests", async ({
+test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fixed from the 16 Dec 2026 cutoff, including converted quests", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2515,12 +2515,8 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if ope
         { number: 9111, labels: [], mergedAt: afterLaunch },
         { number: 9112, labels: [], mergedAt: null },
         { number: 9113, labels: [], mergedAt: null },
-        {
-            number: 9114,
-            labels: [],
-            mergedAt: "2026-12-18T00:00:00Z",
-            createdAt: "2026-12-17T00:00:00Z",
-        },
+        // Fixed from the cutoff, so it earns the lower amount.
+        { number: 9114, labels: [], mergedAt: "2026-12-16T11:13:50Z" },
     ];
     for (const issue of issues) {
         mocks.github.state.questIssues.push({
@@ -2529,7 +2525,7 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if ope
             title: excludedTitles[issue.number] ?? `Issue ${issue.number}`,
             html_url: `https://github.com/pollinations/pollinations/issues/${issue.number}`,
             body: "A useful issue report",
-            created_at: issue.createdAt ?? "2026-06-20T00:00:00Z",
+            created_at: "2026-06-20T00:00:00Z",
             updated_at: afterLaunch,
             closed_at: afterLaunch,
             user: {
@@ -2694,7 +2690,7 @@ async function checkPrRewards(userId: string, prefix?: string) {
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
 
-test("a merged PR pays its own reward label, else the highest bounty it closes, else 5, or 3 if opened from 17 Dec 2026", async ({
+test("a merged PR pays its own reward label, else the highest bounty it closes, else 5, or 3 if merged from the 16 Dec 2026 cutoff", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2740,15 +2736,9 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         // A quest without a reward label pays 5, still under the quest's id.
         pr(9508, { closingIssues: [9404] }),
         pr(9504, { base: "production" }),
-        // The opening date, not the merge date, sets the default.
-        pr(9511, {
-            createdAt: "2026-12-16T23:59:59Z",
-            mergedAt: "2026-12-18T00:00:00Z",
-        }),
-        pr(9512, {
-            createdAt: "2026-12-17T00:00:00Z",
-            mergedAt: "2026-12-18T00:00:00Z",
-        }),
+        // The merge date sets the default: claimable before the cutoff keeps 5.
+        pr(9511, { mergedAt: "2026-12-16T11:13:49Z" }),
+        pr(9512, { mergedAt: "2026-12-16T11:13:50Z" }),
     );
 
     const prRewards = () => checkPrRewards(user.id);

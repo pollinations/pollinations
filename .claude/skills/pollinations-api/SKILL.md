@@ -123,5 +123,8 @@ Every query parameter, such as `instrumental` or `image`, is in
 `https://gen.pollinations.ai/openapi.json`. Both come from the live API. Read
 model IDs, prices and limits from `/v1/models`, `/models`, `/text/models`,
 `/image/models`, `/audio/models` or `/video/models` (no key needed) instead of
-hardcoding them. For an app whose users pay from their own balance, use the
+hardcoding them. Long video, music and 3D generations can run as async jobs:
+add `Prefer: respond-async` and follow the "Asynchronous Media Jobs" section
+of `llm.txt` for the job id, `Location` and polling steps. For an app whose
+users pay from their own balance, use the
 [bring-your-own-pollen skill](https://gen.pollinations.ai/.well-known/agent-skills/bring-your-own-pollen/SKILL.md).

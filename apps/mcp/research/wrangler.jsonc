@@ -10,17 +10,5 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "enabled": true, "invocation_logs": false }
-  },
-  "env": {
-    "staging": {
-      "name": "pollinations-research-mcp-staging",
-      "workers_dev": false,
-      "preview_urls": false,
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": { "enabled": true, "invocation_logs": false }
-      }
-    }
   }
 }

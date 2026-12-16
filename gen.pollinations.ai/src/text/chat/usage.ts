@@ -1,12 +1,31 @@
 import { UpstreamError } from "@shared/error.ts";
 import { CompletionUsageSchema } from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "../../image/utils/contentModeration.ts";
 import type { ChatCompletion } from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
+
+// Without usage, a filtered reply is the provider's rejection, not a missing count.
+const CONTENT_FILTERED_MESSAGE =
+    "Upstream rejected generation for content policy";
 
 export function requireChatCompletionUsage(completion: ChatCompletion): void {
     if (CompletionUsageSchema.safeParse(completion.usage).success) return;
 
+    if (
+        completion.choices?.some(
+            ({ finish_reason }) => finish_reason === "content_filter",
+        )
+    ) {
+        throw new UpstreamError(CONTENT_POLICY_STATUS, {
+            message: CONTENT_FILTERED_MESSAGE,
+            errorCode: CONTENT_POLICY_ERROR_CODE,
+            requestUrl: completion.upstreamRequestUrl,
+        });
+    }
     throw new UpstreamError(502, {
         message:
             "Chat Completions provider returned an invalid response or omitted usage",
@@ -16,6 +35,12 @@ export function requireChatCompletionUsage(completion: ChatCompletion): void {
 
 export class ChatUsageError extends Error {
     override readonly name = "ChatUsageError";
+    readonly code: string;
+
+    constructor(message: string, code = "usage_missing") {
+        super(message);
+        this.code = code;
+    }
 }
 
 // Tracking reads this off the emitted error event: the validator drops the
@@ -29,6 +54,14 @@ export function createChatStreamUsageValidator() {
     let lastUsage: unknown;
     let doneSeen = false;
     let errorSeen = false;
+    let contentFiltered = false;
+    const missingUsage = (message: string) =>
+        contentFiltered && !CompletionUsageSchema.safeParse(lastUsage).success
+            ? new ChatUsageError(
+                  CONTENT_FILTERED_MESSAGE,
+                  CONTENT_POLICY_ERROR_CODE,
+              )
+            : new ChatUsageError(message);
 
     const parser = createParser({
         onEvent(message) {
@@ -38,9 +71,7 @@ export function createChatStreamUsageValidator() {
                     !errorSeen &&
                     !CompletionUsageSchema.safeParse(lastUsage).success
                 ) {
-                    throw new ChatUsageError(
-                        CHAT_USAGE_MISSING_AT_DONE_MESSAGE,
-                    );
+                    throw missingUsage(CHAT_USAGE_MISSING_AT_DONE_MESSAGE);
                 }
                 doneSeen = true;
                 return;
@@ -53,11 +84,20 @@ export function createChatStreamUsageValidator() {
                 return;
             }
             if (!event || typeof event !== "object") return;
-            const { usage, error } = event as {
+            const { usage, error, choices } = event as {
                 usage?: unknown;
                 error?: unknown;
+                choices?: unknown;
             };
             if (error && typeof error === "object") errorSeen = true;
+            if (
+                Array.isArray(choices) &&
+                choices.some(
+                    (choice) => choice?.finish_reason === "content_filter",
+                )
+            ) {
+                contentFiltered = true;
+            }
             // Some providers append cost/cache metadata after their token totals.
             // It is not a new token count; billing also uses the last complete usage.
             if (
@@ -86,7 +126,7 @@ export function createChatStreamUsageValidator() {
             parser.feed(`${decoder.decode()}\n\n`);
             parser.reset({ consume: true });
             if (!errorSeen && !doneSeen) {
-                throw new ChatUsageError(
+                throw missingUsage(
                     "Chat Completions provider ended without terminal usage",
                 );
             }
@@ -100,7 +140,7 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
             error: {
                 message: error.message,
                 type: "upstream_error",
-                code: "usage_missing",
+                code: error.code,
             },
         })}\n\n`,
     );

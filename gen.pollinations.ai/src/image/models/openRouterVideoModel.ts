@@ -4,7 +4,7 @@ import {
     IMAGE_SERVICES,
 } from "@shared/registry/image.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
@@ -14,6 +14,7 @@ import {
     closestRatioLogSpace,
 } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { rejectVideoDownload, videoBody } from "../utils/videoBody.ts";
 import { fluxVideoAspectRatio } from "./fluxMaxVideoModel.ts";
 
 const logOps = debug("pollinations:openrouter-video:ops");
@@ -98,7 +99,7 @@ function resolveAspectRatio(
 export async function callHappyHorseAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = resolveDuration(safeParams.duration);
     const requestBody: Record<string, unknown> = {
         model: HAPPYHORSE_MODEL,
@@ -119,7 +120,7 @@ export async function callHappyHorseAPI(
         ];
     }
 
-    const { buffer, providerCost } = await generateOpenRouterVideo(
+    const { response, providerCost } = await generateOpenRouterVideo(
         requestBody,
         HAPPYHORSE_POLL_TIMEOUT_MS,
     );
@@ -127,20 +128,20 @@ export async function callHappyHorseAPI(
         providerCost != null &&
         (!Number.isFinite(providerCost) || providerCost < 0)
     ) {
-        throw UpstreamError.fromProvider(502, {
-            message: "OpenRouter returned invalid HappyHorse billing cost",
-        });
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter returned invalid HappyHorse billing cost",
+        );
     }
 
     logOps("HappyHorse generation complete", {
         duration,
         providerCost,
-        bufferSize: buffer.length,
     });
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(response),
         durationSeconds: duration,
         trackingData: {
             actualModel: "alibaba/happyhorse-1.1",
@@ -165,7 +166,7 @@ export async function callHappyHorseAPI(
 export async function callHeyGenVideoAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const requestBody: Record<string, unknown> = {
         model: HEYGEN_VIDEO_MODEL,
@@ -186,7 +187,7 @@ export async function callHeyGenVideoAPI(
         ];
     }
 
-    const { buffer, providerCost } = await generateOpenRouterVideo(
+    const { response, providerCost } = await generateOpenRouterVideo(
         requestBody,
         HEYGEN_POLL_TIMEOUT_MS,
     );
@@ -194,20 +195,20 @@ export async function callHeyGenVideoAPI(
         providerCost != null &&
         (!Number.isFinite(providerCost) || providerCost < 0)
     ) {
-        throw UpstreamError.fromProvider(502, {
-            message: "OpenRouter returned invalid HeyGen billing cost",
-        });
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter returned invalid HeyGen billing cost",
+        );
     }
 
     logOps("HeyGen Video 1 generation complete", {
         duration,
         providerCost,
-        bufferSize: buffer.length,
     });
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(response),
         durationSeconds: duration,
         trackingData: {
             actualModel: "heygen/heygen-video-1:openrouter",
@@ -235,7 +236,7 @@ export function seedanceFlashAspectRatio(params: ImageParams) {
 export async function callOpenRouterSeedance25FlashAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const requestBody: Record<string, unknown> = {
         model: SEEDANCE25_FLASH_MODEL,
@@ -261,7 +262,7 @@ export async function callOpenRouterSeedance25FlashAPI(
         requestBody.input_references = references;
     }
 
-    const { buffer, providerCost, completionTokens } =
+    const { response, providerCost, completionTokens } =
         await generateOpenRouterVideo(
             requestBody,
             SEEDANCE25_FLASH_POLL_TIMEOUT_MS,
@@ -271,14 +272,14 @@ export async function callOpenRouterSeedance25FlashAPI(
         !Number.isFinite(providerCost) ||
         providerCost <= 0
     ) {
-        throw UpstreamError.fromProvider(502, {
-            message:
-                "OpenRouter Seedance 2.5 Flash returned invalid billing cost",
-        });
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter Seedance 2.5 Flash returned invalid billing cost",
+        );
     }
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(response),
         durationSeconds: duration,
         trackingData: {
             actualModel: safeParams.model,
@@ -316,7 +317,7 @@ function openRouterInputReferences(safeParams: ImageParams) {
 export async function callOpenRouterFlux31VideoAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const startImage = safeParams.image?.[0];
     const references = openRouterInputReferences(safeParams);
@@ -347,7 +348,7 @@ export async function callOpenRouterFlux31VideoAPI(
     }
     if (references.length > 0) requestBody.input_references = references;
 
-    const { buffer, providerCost } = await generateOpenRouterVideo(
+    const { response, providerCost } = await generateOpenRouterVideo(
         requestBody,
         FLUX31_POLL_TIMEOUT_MS,
     );
@@ -356,13 +357,14 @@ export async function callOpenRouterFlux31VideoAPI(
         !Number.isFinite(providerCost) ||
         providerCost <= 0
     ) {
-        throw UpstreamError.fromProvider(502, {
-            message: "OpenRouter FLUX 3.1 Video returned invalid billing cost",
-        });
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter FLUX 3.1 Video returned invalid billing cost",
+        );
     }
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(response),
         durationSeconds: duration,
         trackingData: {
             actualModel: safeParams.model,
@@ -388,7 +390,7 @@ export function resolveGrokAspectRatio(
 export async function callOpenRouterGrokVideoAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const resolution = safeParams.resolution ?? "720p";
     const requestBody: Record<string, unknown> = {
@@ -411,7 +413,7 @@ export async function callOpenRouterGrokVideoAPI(
         ];
     }
 
-    const { buffer, providerCost } = await generateOpenRouterVideo(
+    const { response, providerCost } = await generateOpenRouterVideo(
         requestBody,
         GROK_15_POLL_TIMEOUT_MS,
     );
@@ -419,12 +421,10 @@ export async function callOpenRouterGrokVideoAPI(
     logOps("Grok Video Pro generation complete", {
         duration,
         providerCost,
-        bufferSize: buffer.length,
     });
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(response),
         durationSeconds: duration,
         trackingData: {
             actualModel: safeParams.model,
@@ -440,7 +440,7 @@ export async function generateOpenRouterVideo(
     requestBody: Record<string, unknown>,
     pollTimeoutMs: number,
 ): Promise<{
-    buffer: Buffer;
+    response: Response;
     providerCost?: number | null;
     completionTokens?: number;
 }> {
@@ -491,10 +491,9 @@ export async function generateOpenRouterVideo(
         headers: downloadHeaders,
         errorLabel: "Failed to download OpenRouter video",
     });
-    const buffer = Buffer.from(await downloadResponse.arrayBuffer());
 
     return {
-        buffer,
+        response: downloadResponse,
         providerCost: completed.usage?.cost,
         completionTokens: completed.usage?.completion_tokens,
     };

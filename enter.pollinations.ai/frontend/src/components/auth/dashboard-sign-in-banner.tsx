@@ -18,24 +18,23 @@ export function DashboardSignInBanner() {
     return (
         <aside
             aria-label="Sign in to Pollinations.ai"
-            className="flex w-full flex-col px-4 pb-3 sm:px-0 lg:hidden"
+            className="flex min-h-16 items-center justify-between gap-3 pr-4 pl-16"
         >
-            <div className="flex min-h-10 items-center pl-12">
-                <Text size="body" tone="muted">
-                    Start building with Pollinations.
-                </Text>
-            </div>
-            <div className="flex pl-12">
-                <Button
-                    intent="brand"
-                    size="lg"
-                    className="polli:gap-2"
-                    aria-haspopup="dialog"
-                    onClick={() => setOpen(true)}
-                >
-                    Sign in
-                </Button>
-            </div>
+            <Text
+                tone="muted"
+                className="text-balance max-[24rem]:text-sm max-[22rem]:text-xs"
+            >
+                Start building with Pollinations.
+            </Text>
+            <Button
+                intent="brand"
+                size="sm"
+                className="polli:shrink-0"
+                aria-haspopup="dialog"
+                onClick={() => setOpen(true)}
+            >
+                Sign in
+            </Button>
             {open && <DashboardSignInDialog onCancel={() => setOpen(false)} />}
         </aside>
     );

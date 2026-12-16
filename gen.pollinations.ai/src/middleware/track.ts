@@ -20,13 +20,15 @@ import {
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
-import type { ErrorVariables } from "@shared/error.ts";
+import type { ErrorVariables, UpstreamHeaders } from "@shared/error.ts";
 import {
     errorCategory,
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
+    upstreamRequestId,
 } from "@shared/error.ts";
 import {
     getTinybirdDatasourceIngestUrl,
@@ -103,10 +105,7 @@ import {
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
 import { UserImageError } from "@/userImage.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
-import {
-    releaseApiKeyBudgetReservation,
-    requiresPaidBalance,
-} from "@/utils/generation-access.ts";
+import { requiresPaidBalance } from "@/utils/generation-access.ts";
 import {
     type FallbackAttempt,
     type FallbackCandidate,
@@ -142,6 +141,8 @@ type ResponseTrackingData = {
     isFinal?: boolean;
     modelUsed?: string;
     modelProviderUsed?: string;
+    /** The provider's own ID for the call, when it sent one. */
+    upstreamRequestId?: string;
     usage?: Usage;
     cost?: UsageCost;
     price?: UsagePrice;
@@ -176,6 +177,8 @@ export type TrackVariables = {
         /** Ordered upstream calls; one is marked when it settles the request. */
         attempts: FallbackAttempt[];
     };
+    /** The provider's own ID for the call that settled the request. */
+    upstreamRequestId?: string;
 };
 
 export type TrackEnv = {
@@ -330,6 +333,14 @@ export const track = (eventType: EventType) =>
 
         await next();
 
+        // Audio and embeddings handlers return only a Response, so they pass
+        // the provider's ID on an internal header.
+        const headerRequestId = c.res.headers.get(UPSTREAM_REQUEST_ID_HEADER);
+        if (headerRequestId) {
+            c.set("upstreamRequestId", headerRequestId);
+            c.header(UPSTREAM_REQUEST_ID_HEADER, undefined);
+        }
+
         // Detached execution already tracked the provider failure. The outer
         // caller only receives that captured result and must not emit it again.
         if (c.var.track.detachedExecutionTracked) return;
@@ -433,6 +444,9 @@ export const track = (eventType: EventType) =>
                                 modelProviderUsed:
                                     attempt.candidate.definition?.provider ??
                                     requestTracking.modelProvider,
+                                upstreamRequestId: errorUpstreamRequestId(
+                                    attempt.error,
+                                ),
                             },
                             errorTracking: collectErrorData(
                                 status,
@@ -475,15 +489,18 @@ export const track = (eventType: EventType) =>
                               modelUsed: undefined,
                               modelProviderUsed: "pollinations",
                           }
-                        : tracked;
-                if (responseTracking.cacheHit) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                    return;
-                }
-                // trackResponse consumes SSE text and JSON bodies, so for
-                // those endTime marks actual response completion — not
-                // time-to-first-byte. Binary bodies (image/audio) are never
-                // read by tracking, so their endTime stays ~header arrival.
+                        : {
+                              ...tracked,
+                              upstreamRequestId:
+                                  c.var.upstreamRequestId ??
+                                  errorUpstreamRequestId(c.get("error")),
+                          };
+                if (responseTracking.cacheHit) return;
+                // trackResponse consumes SSE text and the JSON bodies it reads
+                // (not timestamped TTS), so for those endTime marks actual
+                // response completion — not time-to-first-byte. Tracking never reads binary media;
+                // a new one is billed once stored, so endTime includes the
+                // storage write.
                 const endTime = new Date();
 
                 // Deduct payer + credit dev before emitting the event so billing
@@ -521,8 +538,6 @@ export const track = (eventType: EventType) =>
                         )
                             ? undefined
                             : c.var.auth?.apiKey?.pollenBalance,
-                        apiKeyReservedAmount:
-                            c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
                         // Without a hold (a free model, an agent's own
                         // price) the usual Quest-then-Paid order applies.
@@ -541,7 +556,6 @@ export const track = (eventType: EventType) =>
                             responseTracking.servedPrice,
                         ),
                     });
-                    c.var.balance.apiKeyReservation = undefined;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
                         c.set("walletHold", undefined);
@@ -663,17 +677,10 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })()
-                .catch(async (error) => {
-                    if (!billingStarted) {
-                        await releaseApiKeyBudgetReservation(c.var, c.env);
-                    }
-                    throw error;
-                })
-                .finally(() => {
-                    clearTimeout(disconnectTimer);
-                    return releaseRequestHold(c);
-                }),
+            })().finally(() => {
+                clearTimeout(disconnectTimer);
+                return releaseRequestHold(c);
+            }),
         );
     });
 
@@ -778,12 +785,18 @@ function withFinalResponseHeaders(
     });
 }
 
-/** Avoid cloning binary streams that tracking never reads. */
+/** Clone only a body tracking reads: an unread clone buffers all of it. */
 function responseForTracking(response: Response): Response {
     const contentType = response.headers.get("content-type") || "";
+    // Failed bodies and cache hits are never read. Timestamped TTS JSON holds
+    // the whole audio; it bills from usage headers.
     const readsBody =
-        contentType.includes("text/event-stream") ||
-        contentType.includes("application/json");
+        response.ok &&
+        response.headers.get("x-cache") !== "HIT" &&
+        response.headers.get("x-pollinations-response-format") !==
+            "audio-with-timestamps" &&
+        (contentType.includes("text/event-stream") ||
+            contentType.includes("application/json"));
     return readsBody ? response.clone() : new Response(null, response);
 }
 
@@ -898,6 +911,7 @@ export async function trackResponse(
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
+                output: billed?.billedOutput,
                 input: { ...pricingInput, ...billed?.billedPricingInput },
             }),
             modelUsed,
@@ -1280,6 +1294,14 @@ function finishReasonError(
 
 // The fallback loop reports the served candidate as "config.targets[N]" via
 // x-fallback-target. A fallback fired whenever N is not the primary index 0.
+/** A failed provider call keeps its response headers on the error. */
+function errorUpstreamRequestId(error: unknown): string | undefined {
+    return upstreamRequestId(
+        (error as { upstreamHeaders?: UpstreamHeaders } | undefined)
+            ?.upstreamHeaders,
+    );
+}
+
 function parseFallbackUsed(response: Response): boolean {
     const target = response.headers.get(FALLBACK_TARGET_HEADER);
     if (!target) return false;
@@ -1558,6 +1580,7 @@ function createTrackingEvent({
         privateRoute,
         modelProviderUsed:
             responseTracking.modelProviderUsed ?? requestTracking.modelProvider,
+        upstreamRequestId: responseTracking.upstreamRequestId,
         costVariant: responseTracking.costVariant,
         fallbackUsed: responseTracking.fallbackUsed,
         isFinal: responseTracking.isFinal ?? true,
@@ -1652,9 +1675,13 @@ function extractUsageHeaders(response: Response): ModelUsage | null {
     if (unitsHeader !== null || unitCostHeader !== null) {
         const units = Number(unitsHeader);
         const unitCost = Number(unitCostHeader);
+        // Zero units is a real receipt: a free run the provider charged
+        // nothing for. Dropping it leaves the model with failures only.
+        // A missing or blank header also converts to 0, so reject it first.
         if (
+            !unitsHeader?.trim() ||
             !Number.isFinite(units) ||
-            units <= 0 ||
+            units < 0 ||
             !Number.isFinite(unitCost) ||
             unitCost <= 0
         ) {
@@ -1674,21 +1701,15 @@ function extractUsageHeaders(response: Response): ModelUsage | null {
     };
 }
 
+/** Reads tracking's own copy, which responseForTracking left empty when unused. */
 async function extractResponseJsonOutput(
     response: Response,
 ): Promise<unknown | undefined> {
-    // Timestamped TTS JSON contains the complete base64 audio. Billing comes
-    // from usage headers, and copying that payload into analytics is wasteful.
-    if (
-        response.headers.get("x-pollinations-response-format") ===
-        "audio-with-timestamps"
-    ) {
-        return undefined;
-    }
     const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) return undefined;
+    if (!response.body || !contentType.includes("application/json"))
+        return undefined;
     try {
-        return await response.clone().json();
+        return await response.json();
     } catch {
         return undefined;
     }

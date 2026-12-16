@@ -28,18 +28,36 @@ export function multipartUploadError(status: 400 | 413, message: string) {
     return Object.assign(new Error(message), { status });
 }
 
-/** Streams one file into R2 in 8 MiB parts, hashing it on the way. */
+/** A response body's chunks; stopping early or failing cancels the stream. */
+export async function* readChunks(body: ReadableStream<Uint8Array>) {
+    const reader = body.getReader();
+    try {
+        while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) return;
+            yield chunk.value;
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+}
+
+/**
+ * Streams one file into R2 in 8 MiB parts, hashing it on the way. A
+ * `destination` writes generated media straight to its own key.
+ */
 export async function stageFile(
     file: AsyncIterable<Uint8Array>,
     bucket: R2Bucket,
     maxSize: number,
+    destination?: { key: string; options: R2PutOptions },
 ): Promise<StagedFile> {
     let part = new Uint8Array(INITIAL_BUFFER_SIZE);
     let partSize = 0;
     let size = 0;
     let upload: R2MultipartUpload | undefined;
     const uploadedParts: R2UploadedPart[] = [];
-    const temporaryKey = `pending/${crypto.randomUUID()}`;
+    const key = destination?.key ?? `pending/${crypto.randomUUID()}`;
     const hash = createHash("sha256");
     let head = new Uint8Array();
 
@@ -59,13 +77,15 @@ export async function stageFile(
                 if (partSize === PART_SIZE) {
                     if (!upload) {
                         head = part.slice(0, 32);
-                        upload =
-                            await bucket.createMultipartUpload(temporaryKey);
+                        upload = await bucket.createMultipartUpload(
+                            key,
+                            destination?.options,
+                        );
                     }
                     uploadedParts.push(
                         await upload.uploadPart(uploadedParts.length + 1, part),
                     );
-                    part = new Uint8Array(INITIAL_BUFFER_SIZE);
+                    // The part is uploaded: refill the same full-size buffer.
                     partSize = 0;
                 }
                 const length = Math.min(
@@ -88,7 +108,13 @@ export async function stageFile(
             }
         }
 
-        if (size === 0) throw multipartUploadError(400, "Empty file");
+        if (size === 0)
+            throw multipartUploadError(
+                400,
+                destination
+                    ? "Refusing to store empty generated media"
+                    : "Empty file",
+            );
         const sha256 = hash.digest("hex");
         if (!upload) {
             const bytes = part.slice(0, partSize);
@@ -104,10 +130,10 @@ export async function stageFile(
             );
         }
         await upload.complete(uploadedParts);
-        return { size, sha256, head, temporaryKey };
+        return { size, sha256, head, temporaryKey: key };
     } catch (error) {
         if (upload) await upload.abort().catch(() => {});
-        await bucket.delete(temporaryKey).catch(() => {});
+        if (!destination) await bucket.delete(key).catch(() => {});
         throw error;
     }
 }

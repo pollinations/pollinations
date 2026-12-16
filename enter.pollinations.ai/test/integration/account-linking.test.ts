@@ -383,6 +383,84 @@ test("checks staging access against the Google email", () => {
     );
 });
 
+async function isolatedSignIn(provider: "github" | "google", emails: string) {
+    const origin = STAGING_WORKERS.enter;
+    const auth = createAuth({
+        ...env,
+        ENVIRONMENT: "staging",
+        BETTER_AUTH_URL: origin,
+        PREVIEW_SERVICE: "enter",
+        STAGING_ALLOWED_GITHUB_IDS: "",
+        STAGING_ALLOWED_EMAILS: emails,
+    } as unknown as Cloudflare.Env);
+    const start = await auth.handler(
+        new Request(`${origin}/api/auth/sign-in/social`, {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            body: JSON.stringify({
+                provider,
+                callbackURL: `${origin}/account`,
+            }),
+        }),
+    );
+    const { url } = (await start.json()) as { url: string };
+    const params = new URL(url).searchParams;
+    expect(params.get("prompt")).toBe("select_account");
+    const state = params.get("state");
+    const cookie = start.headers.get("set-cookie");
+    if (!cookie || !state) throw new Error("Missing staging OAuth state");
+    const callback = await auth.handler(
+        new Request(
+            `${origin}/api/auth/callback/${provider}?code=test-code&state=${state}`,
+            { headers: { Cookie: cookie, Accept: "text/html" } },
+        ),
+    );
+    return callback;
+}
+
+for (const provider of ["github", "google"] as const) {
+    test(`isolated Enter accepts an invited ${provider} account without retaining provider tokens`, async ({
+        mocks,
+    }) => {
+        await mocks.enable(provider, "tinybird");
+        const response = await isolatedSignIn(provider, "test@example.com");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            `${STAGING_WORKERS.enter}/account`,
+        );
+        expect(
+            response.headers.has("set-cookie") &&
+                response.headers.get("set-cookie")?.includes("session_token="),
+        ).toBe(true);
+        const accounts = await drizzle(env.DB)
+            .select({
+                access: accountTable.accessToken,
+                refresh: accountTable.refreshToken,
+                id: accountTable.idToken,
+            })
+            .from(accountTable)
+            .where(eq(accountTable.providerId, provider));
+        expect(accounts.length).toBeGreaterThan(0);
+        for (const account of accounts)
+            expect(account).toEqual({ access: null, refresh: null, id: null });
+    });
+}
+
+test.for(["github", "google"] as const)(
+    "isolated %s refuses uninvited users before issuing a session",
+    async (provider, { mocks }) => {
+        await mocks.enable(provider, "tinybird");
+        const callback = await isolatedSignIn(provider, "other@example.com");
+        expect(callback.status).toBe(302);
+        expect(callback.headers.get("location")).toBe(
+            "/error?error=staging_is_invite-only",
+        );
+        expect(callback.headers.get("set-cookie") ?? "").not.toContain(
+            "session_token=",
+        );
+    },
+);
+
 test("the preview accepts either invite and rechecks an existing session after removal", async ({
     sessionToken,
 }) => {

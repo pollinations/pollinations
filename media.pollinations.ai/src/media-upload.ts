@@ -9,7 +9,6 @@ import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
     matchR2UploadTime,
     putGenerationResult,
-    refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import {
@@ -21,6 +20,7 @@ import { rewriteJsonDataUrls } from "./json-inputs.ts";
 import {
     multipartUploadError,
     putStagedMultipartUpload,
+    readChunks,
     readMultipart,
     stageFile,
 } from "./multipart-upload.ts";
@@ -252,7 +252,8 @@ export async function readMedia(
 
     // Range requests need the full size before fetching bytes, so read the
     // metadata first and ask R2 for only the wanted slice. Plain GETs keep
-    // their single-operation path.
+    // one foreground read (Sunburst PNGs add a three-byte read; aged hits may
+    // refresh in the background).
     if (method === "GET" && rangeHeader) {
         const meta = await env.MEDIA_BUCKET.head(id);
         if (!meta) return null;
@@ -297,15 +298,17 @@ export async function readMedia(
         return new Response(null, { headers });
     }
     const stored = object as R2ObjectBody;
-    if (!renew) return new Response(stored.body, { headers });
-    const body = refreshR2ObjectTtl(
-        env.MEDIA_BUCKET,
-        id,
-        stored,
-        (promise) => ctx.waitUntil(promise),
-        (error) => console.error("Media TTL refresh failed", error),
-    );
-    return new Response(body, { headers });
+    if (
+        renew &&
+        Date.now() - stored.uploaded.getTime() >= DEFAULT_R2_TTL_REFRESH_AGE_MS
+    ) {
+        ctx.waitUntil(
+            refreshAgedMedia(env, id).catch((error) =>
+                console.error("Media TTL refresh failed", error),
+            ),
+        );
+    }
+    return new Response(stored.body, { headers });
 }
 
 /**
@@ -400,7 +403,7 @@ async function mediaHeaders(
             : disposition,
     });
     // Generated files replay the headers gen chose for them. Only the trusted
-    // put() below writes header_* metadata; uploads never do.
+    // put() and putStream() below write header_* metadata; uploads never do.
     for (const [key, value] of Object.entries(object.customMetadata ?? {})) {
         if (key.startsWith("header_")) headers.set(key.slice(7), value);
     }
@@ -711,20 +714,50 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         );
     }
 
-    /** Trusted generation write; the caller selects headers safe for public replay. */
+    /**
+     * Trusted write of an output Gen already holds in memory. The bytes cross
+     * RPC as one value: reading a streamed RPC body here sometimes got the
+     * call killed as hung.
+     */
+    async putBytes(
+        id: string,
+        bytes: Uint8Array,
+        headers: Headers,
+        requestId?: string,
+    ): Promise<void> {
+        const options = generationMediaOptions(id, headers);
+        if (!bytes.byteLength)
+            throw new Error("Refusing to store empty generated media");
+        await putGenerationResult(
+            this.env.MEDIA_BUCKET,
+            id,
+            bytes,
+            options,
+            "MEDIA_BUCKET",
+            requestId,
+        );
+    }
+
+    /** Trusted write of a provider stream of unknown length; the caller selects headers safe for public replay. */
     async put(
         id: string,
         response: Response,
         requestId?: string,
     ): Promise<void> {
         const options = generationMediaOptions(id, response.headers);
-        const body = await response.arrayBuffer();
-        if (!body.byteLength)
+        if (!response.body)
             throw new Error("Refusing to store empty generated media");
+        const { bytes } = await stageFile(
+            readChunks(response.body),
+            this.env.MEDIA_BUCKET,
+            Infinity,
+            { key: id, options },
+        );
+        if (!bytes) return;
         await putGenerationResult(
             this.env.MEDIA_BUCKET,
             id,
-            body,
+            bytes,
             options,
             "MEDIA_BUCKET",
             requestId,

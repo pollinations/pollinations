@@ -82,7 +82,7 @@ to that app. For rollback, restore the previous Azure source and restart the app
 Set `DISCORD_INTERACTION_PORT` to a different port for each app to start its
 HTTP handler. Keep the generation API key in the app's
 private environment. For staging, set `POLLINATIONS_BASE_URL` to
-`https://staging.gen.pollinations.ai`.
+`https://gen.pollinations.dev` and use a staging key. Only production publishes images to the public feed.
 
 On a running Azure sandbox, share each app's port using
 `PUT /alpha/e2b/sandboxes/{id}/ports/{port}` with

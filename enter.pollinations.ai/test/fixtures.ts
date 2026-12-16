@@ -119,6 +119,7 @@ export const createApiKeyViaApi = async (
         pollenBudget?: number | null;
         accountPermissions?: string[];
         questPollenOnly?: boolean;
+        consent?: { redirectOrigin: string };
     },
 ) => {
     await expireKeyCreationCooldown();
@@ -136,7 +137,11 @@ export const createApiKeyViaApi = async (
     if (!response.ok) {
         throw new Error(`Failed to create API key: ${await response.text()}`);
     }
-    const key = (await response.json()) as { id: string; key: string };
+    const key = (await response.json()) as {
+        id: string;
+        key: string;
+        metadata: Record<string, unknown>;
+    };
     await expireKeyCreationCooldown();
     return key;
 };

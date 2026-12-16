@@ -88,7 +88,8 @@ How to read a status row:
 - Latencies are in milliseconds; times are UTC.
 - A platform-drop alert lists the models whose traffic fell the most: now10 is the last 10 minutes, baseline10 the average 10 minutes before.
 - An alert without a model is about the platform: gen or one of its hostnames, Enter (API keys, sign-in, billing), the status data, payments, a background job or feed, the community monitor or a legacy bridge. Start with recent_errors without a model.
-- EARLY_ERRORS counts server errors without a model label and D1 errors. r2 counts confirmed failures to save generation results to Cloudflare R2; d1 counts Enter database failures. A missing model label does not tell you when the request failed. Attribute impact on API keys, sign-in or billing only with evidence from those services. worst is the failed requests of the worst minute, worstOk the requests served in that minute and worstSeconds how many of its seconds had a failure; failures and ok are the same counts over the 30-minute window. minutes lists the bad minutes (":MM"): a steady rhythm points at a scheduled job. severe is false for a lone small burst, which pings nobody. route is the worst minute's most frequent route, firstAt and lastAt the first and last bad minute (epoch ms).
+
+For D1_PRESSURE, EARLY_ERRORS and JOB_STALE only your latest line is shown. Give one short diagnosis that adds evidence beyond the card. An error on a generation route alone does not establish a storage failure. Use the measured cause and do not infer sign-in or billing impact. If no additional evidence is available, return an empty response.
 
 Your answer is added as one line to the incident's card, under the alert's panel and your previous lines. Reply with one line of plain text, at most two short sentences and under 250 characters:
 - open: the verdict (an outage, a provider fault, our fault, a single caller, or unclear), then the cause, naming the provider and the kind of error.
@@ -155,7 +156,7 @@ const TOOL_SPECS = [
     },
 ];
 
-// Model cards use measured timeline entries. Sign-up bursts use account facts.
+// These alerts report measurements directly, without generated notes.
 export const investigates = (key, kind) =>
     !modelOf(key) &&
     !["SIGNUP_BURST", "MEMORY_EXCEEDED", "LOCKOUT", "SOURCE_DOWN"].includes(

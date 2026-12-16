@@ -1,4 +1,8 @@
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
 import debug from "debug";
@@ -8,7 +12,7 @@ import {
     recordLatency,
     type ServerType,
 } from "./availableServers.ts";
-import { getImageEnv } from "./env.ts";
+import { getGpuTokens, getImageEnv } from "./env.ts";
 import { callAlibabaImage } from "./models/alibabaImageModel.ts";
 import {
     callAzureFlux2,
@@ -241,8 +245,8 @@ export const callSelfHostedServer = async (
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...(getImageEnv("PLN_GPU_TOKEN") && {
-                        "x-backend-token": getImageEnv("PLN_GPU_TOKEN"),
+                    ...(getGpuTokens()[0] && {
+                        "x-backend-token": getGpuTokens()[0],
                     }),
                 },
                 body: JSON.stringify(body),
@@ -870,6 +874,7 @@ const callGPTImageWithEndpoint = async (
         trackingData: {
             actualModel: safeParams.model,
             usage,
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 };

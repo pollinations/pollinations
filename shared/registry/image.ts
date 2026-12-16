@@ -24,9 +24,13 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
-// aspectRatio values these models accept; params.ts rejects the rest.
-const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
-export const LTX_ASPECT_RATIOS = ["16:9", "9:16"] as const;
+// The same shapes can be strict (aspectRatios) or selectable without
+// restricting requests (selectableAspectRatios). Keep adapter snapping order intact.
+const VIDEO_ORIENTATIONS = ["16:9", "9:16"] as const;
+const VIDEO_BASIC = [...VIDEO_ORIENTATIONS, "1:1"] as const;
+const VIDEO_STANDARD = [...VIDEO_BASIC, "4:3", "3:4"] as const;
+const VIDEO_ULTRAWIDE = [...VIDEO_STANDARD, "21:9"] as const;
+export const LTX_ASPECT_RATIOS = VIDEO_ORIENTATIONS;
 export const MINIMAX_H3_MAX_ASPECT_RATIOS = [
     "21:9",
     "16:9",
@@ -47,13 +51,8 @@ export const FLUX31_VIDEO_ASPECT_RATIOS = [
 ] as const;
 // Text-to-video's aspect_ratio enum; image-to-video has no such field and
 // instead follows the supplied start image.
-export const KLING_ASPECT_RATIOS = ["16:9", "9:16", "1:1"] as const;
-export const KLING_FLASH_ASPECT_RATIOS = [
-    ...KLING_ASPECT_RATIOS,
-    "4:3",
-    "3:4",
-    "21:9",
-] as const;
+export const KLING_ASPECT_RATIOS = VIDEO_BASIC;
+export const KLING_FLASH_ASPECT_RATIOS = VIDEO_ULTRAWIDE;
 
 // The fal adapter maps each ratio to a fal size preset; adaptive snaps width/height.
 const RECRAFT_FAL_ASPECT_RATIOS = [
@@ -142,6 +141,7 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
         provider: "fal",
         publisher: "HeyGen",
         category: "video",
+        selectableAspectRatios: [],
         addedDate: new Date("2026-11-20").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -172,6 +172,7 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
             "reference_audios",
             "audio_output",
         ],
+        frameConflicts: "images",
         maxReferenceImages: 1,
         maxReferenceVideos: 1,
         // params.ts requires exactly one audio clip plus a photo or video.
@@ -1284,6 +1285,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "google",
         publisher: "Google",
         category: "video",
+        selectableAspectRatios: VIDEO_ORIENTATIONS,
         addedDate: new Date("2025-11-27").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
@@ -1326,7 +1328,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         maxDuration: 8,
         defaultDuration: 4,
@@ -1351,14 +1352,13 @@ const IMAGE_BASE_SERVICES = {
             completionVideoTokens: perMillion(12),
         },
         resolutions: ["720p", "360p", "1080p", "4k"],
-        aspectRatios: GEMINI_OMNI_ASPECT_RATIOS,
+        aspectRatios: VIDEO_ORIENTATIONS,
         title: "Gemini Omni 1.2 Flash",
         description:
             "Create up to 15 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1368,6 +1368,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2025-12-04").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1420,7 +1421,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 2,
         maxDuration: 10,
         defaultDuration: 5,
@@ -1430,6 +1430,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-05-07").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1474,7 +1475,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p"],
         title: "Seedance 2.0",
         description:
-            "Create a 720p video with synchronized sound. Guide it with reference images, video, or audio.",
+            "Create 720p video with synchronized sound. With a reference video, leave the aspect ratio, dimensions and duration unset to let the model choose the length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1485,7 +1486,9 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "images",
+        maxReferenceImages: 9,
+        maxReferenceVideos: 3,
         maxReferenceAudios: 3,
         // Replicate: total 15 s; needs a reference image or video.
         audioInputConstraints: {
@@ -1501,6 +1504,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1541,7 +1545,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
@@ -1552,6 +1555,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1566,7 +1570,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
@@ -1577,6 +1580,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "alibaba",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ORIENTATIONS,
         addedDate: new Date("2026-01-21").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1592,7 +1596,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1603,6 +1606,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_BASIC,
         addedDate: new Date("2026-03-23").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1621,7 +1625,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -1638,6 +1641,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-05-26").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1698,7 +1702,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "1080p"],
         title: "Wan 2.7",
         description:
-            "Create video with sound using opening and closing images or visual references from pictures and clips.",
+            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1708,7 +1712,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_images",
             "reference_videos",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1718,6 +1722,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "alibaba",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-08-25").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1777,7 +1782,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "all",
         maxReferenceAudios: 5,
         // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
         audioInputConstraints: {
@@ -1794,6 +1799,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1851,7 +1857,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // image[] carries the start and end frames only.
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1861,6 +1867,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1918,7 +1925,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // image[] carries the start and end frames only.
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2346,6 +2353,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-03-23").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2360,7 +2368,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2370,6 +2377,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "xai",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-08-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2420,7 +2428,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2430,6 +2437,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "xai",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-10-06").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2480,7 +2488,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2490,6 +2497,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "vercel",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-11-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2572,7 +2580,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
-        maxReferenceImages: 2,
+        frameConflicts: "all",
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2582,6 +2590,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-09").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2652,7 +2661,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p"],
         title: "Seedance 2.5",
         description:
-            "Create a four-second clip with synchronized sound, or use a reference video to guide an edit.",
+            "Create a four-second clip with synchronized sound. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2663,7 +2672,9 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "all",
+        maxReferenceImages: 30,
+        maxReferenceVideos: 10,
         maxReferenceAudios: 10,
         // Replicate: total 30 s; needs a reference image or video.
         audioInputConstraints: {
@@ -2680,6 +2691,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "openrouter",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: [...VIDEO_ULTRAWIDE, "9:21"],
         addedDate: new Date("2026-07-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2693,7 +2705,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2725,7 +2736,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2750,7 +2760,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2776,7 +2785,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 3,
         maxDuration: 20,
         defaultDuration: 5,
@@ -2824,7 +2832,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 6,
         maxDuration: 20,
         defaultDuration: 6,
@@ -2860,7 +2867,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 6,
         maxDuration: 10,
         defaultDuration: 6,
@@ -2906,7 +2912,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
@@ -2991,7 +2996,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
-        maxReferenceImages: 1, // Opening frame only.
+        frameConflicts: "all",
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
@@ -3007,6 +3012,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "HeyGen",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -3048,7 +3054,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3207,7 +3212,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2,
+        frameConflicts: "all",
         maxReferenceAudios: 3,
         // fal reference-to-video: 2-15 s per clip, 15 s total.
         audioInputConstraints: {
@@ -3289,7 +3294,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3344,7 +3348,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "P-Image-Edit",
         description:
-            "Quickly edit a photo by describing what to change, such as a color or background.",
+            "Provide at least one source image and describe what to change, such as the background or colors.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Pollinations route cap.
@@ -3382,6 +3386,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "deepinfra",
         publisher: "Pruna",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-03-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -3421,7 +3426,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 10,
         defaultDuration: 5,
@@ -3468,7 +3472,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["768p", "480p", "1080p", "2k", "4k"],
         title: "P-Video-2-Pro-Replace",
         description:
-            "Use reference photos to replace up to two people in a clip of 10 seconds or less while preserving the scene, motion, and soundtrack.",
+            "Use photos to replace up to two people in a clip of 10 seconds or less. The result keeps the original length, scene, motion and soundtrack.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
         videoCapabilities: [
@@ -3496,7 +3500,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["source"],
         title: "P-Video-2-Pro-Lipsync",
         description:
-            "Dub an existing talking video with supplied speech while preserving the original framing and background.",
+            "Dub a video with new speech while preserving the original framing and background. The clip ends at 60 seconds or when either input ends, whichever comes first.",
         inputModalities: ["video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -3504,7 +3508,6 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
             "audio_output",
         ],
-        maxReferenceImages: 0,
         maxReferenceVideos: 1,
         maxReferenceAudios: 1,
         audioInputConstraints: { requires_reference_visual: true },
@@ -3552,7 +3555,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["1080p", "720p", "2k", "4k"],
         title: "P-Video Upscale Turbo",
         description:
-            "Upscale a clip to 4K, preserve its aspect ratio and audio, and optionally interpolate to 60 fps.",
+            "Upscale a clip to 4K while preserving its length, aspect ratio and audio. Optionally increase the frame rate to 60 fps.",
         inputModalities: ["video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["reference_videos", "audio_output"],
@@ -3567,6 +3570,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Kandinsky Lab",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-10-11").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -3605,7 +3609,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1,
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -3615,13 +3618,14 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Mirelo AI",
         category: "video",
+        selectableAspectRatios: [],
         addedDate: new Date("2026-10-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal's price per returned second: $0.010 during Mirelo's launch
-        // promo, $0.015 from 2026-12-14. Charges use fal's reported seconds at
+        // fal's price per returned second from 2026-12-14, after Mirelo's
+        // launch promo ($0.010) ended. Charges use fal's reported seconds at
         // its live endpoint price.
-        cost: { completionVideoSeconds: 0.01 },
+        cost: { completionVideoSeconds: 0.015 },
         // The output keeps the source video's dimensions.
         resolutions: ["source"],
         title: "Mirelo SFX 2.0",

@@ -369,6 +369,8 @@ function createGenerationMocks() {
                 // Direct chat providers answer like the Portkey gateway.
                 "api.novita.ai": fakeChatProvider,
                 "api.openai.com": fakeChatProvider,
+                "myceli-prod-eastus.cognitiveservices.azure.com":
+                    fakeChatProvider,
             },
             reset: () => {
                 portkeyState.requests = [];
@@ -394,6 +396,7 @@ function createGenerationMocks() {
                     return fakePortkeyResponse(request);
                 },
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
+                "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
                 // Qwen3.7 Plus falls back to Alibaba direct.
                 "dashscope-intl.aliyuncs.com": responsesHandler,
@@ -1637,7 +1640,7 @@ test("chat completions reject a successful envelope without usage", async ({
     paidApiKey,
     mocks,
 }) => {
-    await mocks.enable("tinybird", "portkeyDirect");
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
 
     const { response, wait } = await fetchWorker("/v1/chat/completions", {
         method: "POST",
@@ -2656,8 +2659,8 @@ test.for([
     },
     {
         direction: "adapted to native",
-        primary: "anthropic/claude-haiku-4.5",
-        fallback: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
+        primary: "anthropic/claude-fable-5",
+        fallback: "anthropic/claude-fable-5:openrouter:vertex-global",
         failing: "portkeyDirect",
     },
 ] as const)(
@@ -3522,7 +3525,7 @@ test.for([
         repeatPrimary: false,
     },
     {
-        primary: "openai/gpt-5-nano",
+        primary: "x-ai/grok-4.6",
         target: "qwen/qwen3.7-plus",
         stream: false,
         packBalance: 0,
@@ -3812,7 +3815,7 @@ test.for([false, true])(
                 ttl: 3600,
                 value: {
                     data: [
-                        { model: "openai/gpt-5-nano", avg_cost_usd: 0.01 },
+                        { model: "x-ai/grok-4.6", avg_cost_usd: 0.01 },
                         { model: "qwen/qwen3.7-plus", avg_cost_usd: 0.1 },
                     ],
                 },
@@ -3825,7 +3828,7 @@ test.for([false, true])(
                 authorization: `Bearer ${caller.key}`,
             },
             body: JSON.stringify({
-                model: "qwen3.7-plus,openai-fast",
+                model: "qwen3.7-plus,grok-4.6",
                 stream,
                 messages: [
                     {
@@ -3845,13 +3848,13 @@ test.for([false, true])(
         );
         expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
         expect(mocks.portkeyDirect.state.requests[0]).toMatchObject({
-            model: "gpt-5-nano",
+            model: "grok-4.6",
         });
         const billed = mocks.tinybird.state.events.filter(
             (event) => event.isBilledUsage,
         );
         expect(billed).toHaveLength(1);
-        expect(billed[0].modelUsed).toBe("openai/gpt-5-nano");
+        expect(billed[0].modelUsed).toBe("x-ai/grok-4.6");
         const db = drizzle(env.DB);
         const balance = await getUserBalance(db, caller.userId);
         expect(balance.packBalance).toBe(0);
@@ -3864,7 +3867,7 @@ test("caller-list cannot reach a disallowed choice through its internal fallback
 }) => {
     await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
     const caller = await createTestApiKey({
-        user: { tierBalance: 100 },
+        user: { packBalance: 100 },
         allowedModels: ["openai/gpt-5-nano"],
     });
     const result = await fetchWorker("/v1/chat/completions", {

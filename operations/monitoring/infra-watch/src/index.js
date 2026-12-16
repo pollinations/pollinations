@@ -14,6 +14,8 @@ import {
     servedStreaks,
     WINDOW_MINUTES,
 } from "./community.js";
+import { compactCard } from "./compact.js";
+import { auditD1 } from "./d1-audit.js";
 import {
     discordIds,
     edit,
@@ -47,10 +49,10 @@ import {
     d1Health,
     dailyDigest,
     duration,
-    earlyErrors,
     GEN_HEARTBEATS,
     GPU_POOLS,
     gpuPoolsMissing,
+    groupDatabase,
     HOLD_TTL_SECONDS,
     jobsStale,
     lasted,
@@ -60,13 +62,10 @@ import {
     MEMORY_WORKERS,
     memoryKills,
     modelOf,
-    noteworthy,
     paymentsFailing,
     pings,
-    renderCard,
     STRANDED_HOLD_SECONDS,
     signInFailing,
-    snapshot,
     step,
     waiting,
 } from "./rules.js";
@@ -161,10 +160,15 @@ const enterHealth = (key) =>
             : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
     }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
 
-const show = (label, body) =>
+// Include title-only changes when deciding whether to edit a posted card.
+const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);
+
+const show = (label, body) => {
+    if (!body.embeds.length) return console.log(`[${label}] ${body.content}`);
     console.log(
-        `[${label}] ${body.content} color=#${body.embeds[0].color?.toString(16)}\n${body.embeds[0].description}`,
+        `[${label}] ${body.content} color=#${body.embeds[0].color?.toString(16)}\n${cardText({ title: body.embeds[0].title, text: body.embeds[0].description })}`,
     );
+};
 
 // Local `npm run dev` sets DRY_RUN=1; anywhere else a missing webhook is an
 // error, never a silent dry run. Posts to the infra-watch channel, or the
@@ -307,6 +311,21 @@ export class Watch extends DurableObject {
             this.tinybird("infra_watch_sign_in"),
             this.memory(now),
             this.lockouts(saved.open?.lockout?.info.accounts),
+            auditD1(
+                CLOUDFLARE_ACCOUNT,
+                this.env,
+                this.ctx.storage,
+                now,
+                (title, text) =>
+                    this.writes(() =>
+                        post(this.env, {
+                            title,
+                            text,
+                            color: 0xe24b4a,
+                            ping: true,
+                        }),
+                    ),
+            ).catch(() => console.error("D1 audit check failed")),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -345,7 +364,6 @@ export class Watch extends DurableObject {
         if (enter) found.enter = enter;
         const database = d1Health(d1);
         if (database) Object.assign(found, database);
-        if (early) Object.assign(found, earlyErrors(early));
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
@@ -434,11 +452,12 @@ export class Watch extends DurableObject {
         for (const [key, info] of Object.entries(unposted)) found[key] ??= info;
         if (publicModels && signups != null)
             await trackDomainHolds(
-                this.env.SETUP_HOLDS,
+                this.env,
                 open,
                 found,
                 unposted,
                 sweeps,
+                now,
             );
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
@@ -464,6 +483,7 @@ export class Watch extends DurableObject {
                 }
             }
         }
+        const covered = groupDatabase(found, open, d1, saved.coveredD1, early);
         const next = step({ ...saved, open }, found, now);
         const paymentClose = next.actions.find(
             (a) => a.key === "payments" && a.type === "close",
@@ -551,12 +571,13 @@ export class Watch extends DurableObject {
                     action.type = "close";
                 }
             }
+            const investigate = investigates(key, incident.kind);
             if (action.type === "close") {
                 if (incident.kind === "GPU_MISSING")
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigates(key, incident.kind) && reserve();
+                const closing = investigate && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -568,7 +589,7 @@ export class Watch extends DurableObject {
                         closed: { key, incident },
                     });
                     if (!closing) return this.finish(id);
-                    const card = renderCard(key, incident, {
+                    const card = compactCard(key, incident, {
                         lines,
                         checking: true,
                     });
@@ -581,8 +602,8 @@ export class Watch extends DurableObject {
 
             if (action.type === "open") {
                 incident.pinged = pings(incident, next.state.open);
-                const checking = investigates(key, incident.kind) && reserve();
-                const card = renderCard(key, incident, { checking, now });
+                const checking = investigate && reserve();
+                const card = compactCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));
                 if (!saved?.id) {
                     // Not posted, or no readable receipt to edit it by: the
@@ -594,11 +615,15 @@ export class Watch extends DurableObject {
                     continue;
                 }
                 delete unposted[key];
+                if (key === "early" || incident.kind === "SIGNUP_BURST")
+                    incident.channelId = saved.channel_id;
+                if (investigate) {
+                    incident.noted = { kind: incident.kind };
+                    incident.notedAt = now;
+                }
                 Object.assign(incident, {
                     messageId: saved.id,
-                    text: card.text,
-                    noted: snapshot(incident),
-                    notedAt: now,
+                    text: cardText(card),
                 });
                 await this.ctx.storage.put(`lines:${saved.id}`, {
                     lines: [],
@@ -615,62 +640,72 @@ export class Watch extends DurableObject {
                 continue;
             }
 
-            if (model) {
-                const card = renderCard(key, incident, { now });
-                if (card.text !== incident.text) {
-                    if (
-                        await this.writes(() =>
-                            update(this.env, incident.messageId, card),
-                        )
-                    )
-                        incident.text = card.text;
-                    else failed++;
-                }
-                continue;
+            // Edits don't ping. Retry the mention until Discord accepts it.
+            const release =
+                incident.kind === "SIGNUP_BURST" &&
+                incident.info.hold === "review" &&
+                incident.info.release;
+            if (incident.notifyD1 || (release && !release.notified)) {
+                const notice = release
+                    ? `Signup release needs review for ${incident.info.domain}.`
+                    : "D1 pressure confirmed.";
+                const link = incident.channelId
+                    ? ` <https://discord.com/channels/885844321461485618/${incident.channelId}/${incident.messageId}>`
+                    : "";
+                const sent = await this.writes(() =>
+                    post(this.env, {
+                        ping: true,
+                        notice: `${notice}${link}`,
+                    }),
+                );
+                if (!sent) failed++;
+                else if (release) release.notified = true;
+                else delete incident.notifyD1;
             }
 
-            // Keep the same Discord message throughout the incident.
-            const current = snapshot(incident);
+            // Only a confirmed status change can add an investigation line.
             const id = incident.messageId;
-            const record = await this.record(id);
-            const pending = waiting(record, now);
-            const reason = noteworthy(incident.noted, current);
-            const wanted =
-                Boolean(reason) &&
-                now - incident.notedAt >= NOTE_EVERY_MS &&
-                record.lines.length < MAX_LINES - 1;
-            const due =
-                wanted &&
-                !pending &&
-                investigates(key, incident.kind) &&
-                reserve();
-            if (due) {
-                Object.assign(incident, { noted: current, notedAt: now });
-                await this.ctx.storage.put(`lines:${id}`, {
-                    ...record,
-                    pending: true,
-                    pendingAt: now,
-                });
-                notes.push({
-                    key,
-                    id,
-                    moment: "change",
-                    reason,
-                    info: incident.info,
-                });
+            const options = { now };
+            if (investigate) {
+                const record = await this.record(id);
+                const pending = waiting(record, now);
+                const previous = incident.noted.kind;
+                const due =
+                    previous !== incident.kind &&
+                    !pending &&
+                    now - incident.notedAt >= NOTE_EVERY_MS &&
+                    record.lines.length < MAX_LINES - 1 &&
+                    reserve();
+                if (due) {
+                    incident.noted = { kind: incident.kind };
+                    incident.notedAt = now;
+                    await this.ctx.storage.put(`lines:${id}`, {
+                        ...record,
+                        pending: true,
+                        pendingAt: now,
+                    });
+                    notes.push({
+                        key,
+                        id,
+                        moment: "change",
+                        reason: `status changed from ${previous} to ${incident.kind}`,
+                        info: incident.info,
+                    });
+                }
+                options.lines = record.lines;
+                options.checking = pending || due;
             }
-            const card = renderCard(key, incident, {
-                lines: record.lines,
-                checking: pending || due,
-                now,
-            });
-            if (card.text !== incident.text) {
+            const card = compactCard(key, incident, options);
+            if (cardText(card) !== incident.text) {
                 if (await this.writes(() => update(this.env, id, card)))
-                    incident.text = card.text;
+                    incident.text = cardText(card);
                 else failed++;
             }
         }
 
+        // A failed post must leave the matching burst eligible for retry.
+        next.state.coveredD1 =
+            found.d1 && !next.state.open.d1 ? (saved.coveredD1 ?? []) : covered;
         if (notes.length) await this.ctx.storage.put("ai", ai);
         await this.ctx.storage.put("state", {
             ...next.state,
@@ -1042,11 +1077,11 @@ export class Watch extends DurableObject {
             ],
         ])
             for (const message of messages) {
+                const [incident] = message.incidents;
                 if (!(await post(this.env, message, webhook, linked))) {
                     rejected.add(channel);
                     continue;
                 }
-                const [incident] = message.incidents;
                 for (const k of incident.quiet) state.quiet[k] = now;
                 if (incident.kind === "listings")
                     await this.ctx.storage.put("listings", listings.saved);
@@ -1152,7 +1187,7 @@ export class Watch extends DurableObject {
         const record = await this.record(id);
         if (!record.closed) return true;
         const { key, incident } = record.closed;
-        const card = renderCard(key, incident, { lines: record.lines });
+        const card = compactCard(key, incident, { lines: record.lines });
         if (!(await update(this.env, id, card))) return false;
         await this.ctx.storage.put(`lines:${id}`, { ...record, done: true });
         return true;
@@ -1187,7 +1222,6 @@ export class Watch extends DurableObject {
                 },
                 toolsFor(data, tinybird),
             );
-            if (!text) console.error("investigator: no answer");
         } catch (error) {
             console.error(`investigator: ${error.message}`);
         }
@@ -1217,7 +1251,7 @@ export class Watch extends DurableObject {
                 lines,
                 pending: false,
             });
-            const card = renderCard(key, latest, { lines, now: Date.now() });
+            const card = compactCard(key, latest, { lines, now: Date.now() });
             return update(this.env, id, card);
         });
         if (!done) console.error("investigator: edit failed");

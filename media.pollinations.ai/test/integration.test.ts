@@ -482,6 +482,32 @@ describe("media.pollinations.ai", () => {
         await waitOnExecutionContext(ctx);
     });
 
+    it("keeps the previous generation when a later multipart write breaks", async () => {
+        const id = "a".repeat(64);
+        const ctx = createExecutionContext();
+        const storage = new MediaUpload(ctx, env);
+        await storage.put(id, new Response(TINY_PNG));
+        const multipart = vi.spyOn(env.MEDIA_BUCKET, "createMultipartUpload");
+        let chunks = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (++chunks <= 10)
+                    controller.enqueue(new Uint8Array(1024 * 1024));
+                else controller.error(new Error("Interrupted upload"));
+            },
+        });
+        try {
+            await expect(storage.put(id, new Response(body))).rejects.toThrow(
+                "Interrupted upload",
+            );
+            expect(multipart).toHaveBeenCalledOnce();
+            expect(await (await storage.get(id))?.bytes()).toEqual(TINY_PNG);
+        } finally {
+            multipart.mockRestore();
+            await waitOnExecutionContext(ctx);
+        }
+    });
+
     it.each([
         ["10043", 3],
         ["10012", 1],
@@ -2941,6 +2967,72 @@ describe("media.pollinations.ai", () => {
             await removeFromLibrary(library, "user_alice", null, "u_kept"),
         ).toBeNull();
         expect(removed).toHaveLength(2);
+    });
+
+    it("removing a never-extended generated file twice is an idempotent retry", async () => {
+        const id = "e".repeat(64);
+        const removed: {
+            user: string;
+            app: string;
+            id: string;
+            at: number;
+        }[] = [];
+        const receipts = [
+            {
+                id,
+                stored_at: "2026-01-01T00:00:00.000Z",
+                received_at: Math.floor(Date.now() / 1000) - 100,
+            },
+        ];
+        const removalAt = (user: string, app: string | null) =>
+            Math.max(
+                0,
+                ...removed
+                    .filter(
+                        (row) =>
+                            row.user === user &&
+                            row.id === id &&
+                            (row.app === "" || row.app === app),
+                    )
+                    .map((row) => row.at),
+            );
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                // Stands in for Tinybird: a removal hides earlier receipts.
+                list: async (user: string, app: string | null) =>
+                    user === "user_alice"
+                        ? receipts.filter(
+                              (row) => row.received_at > removalAt(user, app),
+                          )
+                        : [],
+                removals: async (user: string, app: string | null) => {
+                    const at = removalAt(user, app);
+                    return at ? [{ id, removed_at: at }] : [];
+                },
+                remove: async (user: string, app: string | null) => {
+                    removed.push({
+                        user,
+                        app: app ?? "",
+                        id,
+                        at: Math.floor(Date.now() / 1000),
+                    });
+                },
+            },
+        };
+
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        // No Extend row was ever saved, so the retry sees neither a receipt
+        // nor an extension; it must still succeed without a second record.
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(removed).toHaveLength(1);
+        expect(
+            await removeFromLibrary(library, "user_bob", null, id),
+        ).toBeNull();
     });
 
     it("lists a cached file for both recipients and retains only the account that extends it", async () => {

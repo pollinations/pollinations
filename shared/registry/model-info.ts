@@ -77,7 +77,7 @@ export const AGENT_FIELD_DESCRIPTIONS = {
     mcp_servers:
         "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
     pricing:
-        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
+        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Cached, cache-write and image input tokens without a listed rate bill at `promptTextTokens`; a listed `"0"` means free. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
 };
 
 export const ModelInfoSchema = z.object({
@@ -171,7 +171,7 @@ export const ModelInfoSchema = z.object({
         .array(z.enum(ASPECT_RATIOS))
         .optional()
         .describe(
-            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. When a start frame determines the ratio, the model can ignore the selection.",
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. A start frame can override the selection. Some models also accept adaptive or map other ratios to a supported shape.",
         ),
     sizes: z
         .array(z.string())
@@ -218,8 +218,20 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    // 0: the model rejects reference images (image/params.ts).
-    max_reference_images: z.number().int().nonnegative().optional(),
+    max_reference_images: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+            "Maximum input images. For video this limits reference_images only. Use start_frame and end_frame in video_capabilities for keyframes. Omitted when unspecified.",
+        ),
+    frame_conflicts: z
+        .enum(["all", "images"])
+        .optional()
+        .describe(
+            "With a first or last frame, 'all' excludes all reference inputs and 'images' excludes only reference_images. Omitted when no conflict is declared.",
+        ),
     max_reference_videos: z.number().int().positive().optional(),
     max_reference_audios: z.number().int().positive().optional(),
     audio_input_constraints: z
@@ -343,14 +355,27 @@ type ModelInfoOptions = {
     verified?: boolean;
 };
 
+// Rates that bill at `promptTextTokens` when a sheet leaves them out.
+const INPUT_RATE_DEFAULTS = new Set([
+    "promptCachedTokens",
+    "promptCacheWriteTokens",
+    "promptImageTokens",
+]);
+
 function pricingInfoFromDefinition(
     priceDefinition: PriceDefinition,
 ): Record<string, string> & { currency: "pollen" } {
     const pricing: Record<string, string> & { currency: "pollen" } = {
         currency: "pollen",
     };
+    const hasInputRate = (priceDefinition.promptTextTokens ?? 0) > 0;
     for (const [key, value] of Object.entries(priceDefinition)) {
-        if (typeof value === "number" && value > 0) {
+        if (typeof value !== "number") continue;
+        // An explicit 0 for a rate that would otherwise bill at input is shown.
+        if (
+            value > 0 ||
+            (value === 0 && hasInputRate && INPUT_RATE_DEFAULTS.has(key))
+        ) {
             pricing[key] = toFixedPoint(value);
         }
     }
@@ -403,9 +428,9 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
-        aspect_ratios: service.aspectRatios
-            ? [...service.aspectRatios]
-            : undefined,
+        aspect_ratios: (
+            service.aspectRatios ?? service.selectableAspectRatios
+        )?.slice(),
         sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,
@@ -424,6 +449,7 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
+        frame_conflicts: service.frameConflicts,
         max_reference_videos: service.maxReferenceVideos,
         max_reference_audios: service.maxReferenceAudios,
         audio_input_constraints: service.audioInputConstraints,

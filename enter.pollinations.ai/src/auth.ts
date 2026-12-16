@@ -19,7 +19,11 @@ import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { AUTH_TRUSTED_ORIGINS, STAGING_WORKERS } from "@shared/public-urls.ts";
+import {
+    AUTH_TRUSTED_ORIGINS,
+    isIsolatedStaging,
+    STAGING_WORKERS,
+} from "@shared/public-urls.ts";
 import {
     type BetterAuthOptions,
     type BetterAuthPlugin,
@@ -35,13 +39,13 @@ import {
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
 import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
+import { github } from "better-auth/social-providers";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
 import { removeUserSites } from "./services/sites.ts";
-import { STAGING_GATE } from "./staging-client.ts";
 import {
     captureProductEvent,
     referringSource,
@@ -60,20 +64,8 @@ function isDatabaseError(value: unknown): boolean {
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
 
-function oauthRole(
-    user: {
-        id: string;
-        role?: string | null;
-        banned?: boolean | null;
-    },
-    clientId: unknown,
-) {
-    if (user.banned) return "user";
-    const roles = user.role?.split(",").map((role) => role.trim());
-    if (roles?.includes("admin")) return "admin";
-    if (clientId === STAGING_GATE.clientId && roles?.includes("team"))
-        return "team";
-    return "user";
+function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
+    return session?.googleVerified === true && !session.impersonatedBy;
 }
 
 export function createAuth(
@@ -82,9 +74,7 @@ export function createAuth(
     onError?: (message: string) => void,
 ) {
     const db = drizzle(env.DB);
-    const isolatedStaging =
-        env.ENVIRONMENT === "staging" &&
-        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter;
+    const isolatedStaging = isIsolatedStaging(env);
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
     // createAuth is request-scoped. Only the Google callback can set this.
@@ -145,14 +135,23 @@ export function createAuth(
             message: `Only one ${connectableProviders[providerId]} account can be connected.`,
         });
 
-    const assertStagingSignIn = (user: {
-        githubId?: number;
-        email?: string | null;
-    }) => {
+    const assertStagingSignIn = (
+        user: {
+            githubId?: number;
+            email?: string | null;
+        },
+        browserCallback = false,
+    ) => {
         try {
             assertStagingAccess(env, user);
         } catch (error) {
             if (error instanceof StagingAccessDeniedError) {
+                // Profile mapper errors bypass Better Auth's errorURL. Only
+                // the browser callback redirects. Session APIs still return 403.
+                if (isolatedStaging && browserCallback)
+                    throw new APIError("FOUND", undefined, {
+                        Location: "/error?error=staging_is_invite-only",
+                    });
                 throw new APIError("FORBIDDEN", { message: error.message });
             }
             throw error;
@@ -176,9 +175,7 @@ export function createAuth(
         postLogin: {
             page: "/app/sign-in",
             consentReferenceId: () => undefined,
-            shouldRedirect: ({ session }) =>
-                session.googleVerified !== true ||
-                Boolean(session.impersonatedBy),
+            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
         },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
@@ -192,8 +189,10 @@ export function createAuth(
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
         customUserInfoClaims: async ({ user, jwt }) => {
-            const role = oauthRole(user, jwt.client_id);
-            if (role === "user" || typeof jwt.sid !== "string")
+            const admin =
+                typeof user.role === "string" &&
+                user.role.split(",").some((role) => role.trim() === "admin");
+            if (user.banned || !admin || typeof jwt.sid !== "string")
                 return { role: "user" };
             // Also covers access tokens issued before the Google requirement.
             // Check the session that issued this token, never the user's other logins.
@@ -211,10 +210,7 @@ export function createAuth(
                 )
                 .get();
             return {
-                role:
-                    session?.googleVerified && !session.impersonatedBy
-                        ? role
-                        : "user",
+                role: isVerifiedGoogleSession(session) ? "admin" : "user",
             };
         },
     });
@@ -223,6 +219,19 @@ export function createAuth(
         disableDefaultReference: true,
     });
 
+    function recordGithubProfile(
+        profile: { id: string | number; login: string },
+        email?: string | null,
+    ) {
+        const id = Number(profile.id);
+        assertStagingSignIn({ githubId: id, email }, isolatedStaging);
+        githubProfile = { id, username: profile.login };
+    }
+
+    const githubOptions = {
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+    };
     return betterAuth({
         // Always anchor auth (callbacks, cookies, redirects) to the public
         // Pollinations hostname, never the Myceli upstream. The proxy
@@ -358,7 +367,7 @@ export function createAuth(
                 // Recheck the invite even if the cookie predates a removal.
                 if (isolatedStaging && authContext.path === "/get-session") {
                     const user = authContext.context.session?.user;
-                    if (user) assertStagingSignIn({ email: user.email });
+                    if (user) assertStagingSignIn(user);
                     return;
                 }
                 if (authContext.path !== "/callback/:id") return;
@@ -478,7 +487,7 @@ export function createAuth(
                             throw accountAlreadyConnected(account.providerId);
                         }
                         // Developers can inspect this D1. Keep the provider ID
-                        // for future logins without storing Google credentials.
+                        // for future logins without storing provider credentials.
                         if (isolatedStaging) {
                             return {
                                 data: {
@@ -566,17 +575,24 @@ export function createAuth(
         },
         socialProviders: {
             github: {
-                clientId: env.GITHUB_CLIENT_ID,
-                clientSecret: env.GITHUB_CLIENT_SECRET,
+                ...githubOptions,
+                prompt: isolatedStaging ? "select_account" : undefined,
+                // The raw profile does not include GitHub's email verification.
+                // Reuse Better Auth's lookup before admitting an email invite.
+                getUserInfo: isolatedStaging
+                    ? async (tokens) => {
+                          const info =
+                              await github(githubOptions).getUserInfo(tokens);
+                          if (!info) return null;
+                          recordGithubProfile(
+                              info.data,
+                              info.user.emailVerified ? info.user.email : null,
+                          );
+                          return info;
+                      }
+                    : undefined,
                 mapProfileToUser: (profile) => {
-                    assertStagingSignIn({
-                        githubId: Number(profile.id),
-                        email: profile.email,
-                    });
-                    githubProfile = {
-                        id: Number(profile.id),
-                        username: profile.login,
-                    };
+                    recordGithubProfile(profile, profile.email);
                     return {};
                 },
             },
@@ -594,7 +610,7 @@ export function createAuth(
                         profile.email_verified === true
                             ? profile.email.toLowerCase()
                             : undefined;
-                    assertStagingSignIn({ email: profile.email });
+                    assertStagingSignIn({ email: profile.email }, true);
                     return {};
                 },
             },

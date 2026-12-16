@@ -5,16 +5,23 @@ FastAPI server for Z-Image-Turbo (6B parameter text-to-image model from Tongyi-M
 ## Performance
 
 - **1024×1024** (768×768 Config D: 6-step AB2 + single-stage shifted-tangent sigmas + Lanczos): ~1.27 s on RTX 5090 (~47.4 RPM sustained)
-- **VRAM**: ~22.6 GB peak (`MAX_GEN_PIXELS=589824`, `MAX_FINAL_PIXELS=2359296`)
+- The [RTX 5090 canary](https://github.com/pollinations/pollinations/pull/22686#issuecomment-7705376061)
+  peaked at **22.61 GB** VRAM for 1024×1024 and **26.12 GB** under mixed
+  load including 1536×1536 and wide images.
 
 ## Vast.ai deployment
 
-Production migration uses a verified single-GPU Vast instance with at least
-24GB VRAM and 80GB disk. RTX 5090 workers require the CUDA 12.8+ PyTorch
+Use the validated 32 GB RTX 5090 with at least 80 GB of disk on Vast.
+The mixed-size peak exceeds 24 GB. RTX 5090 workers require the CUDA 12.8+ PyTorch
 runtime installed by `setup-vast.sh`; the older cu124 Dockerfile is not
 Blackwell-compatible. The setup also disables cuDNN's v8 API because its VAE
 decode path exits with signal 11 on the tested RTX 5090 / driver 570 stack;
-the legacy cuDNN API keeps the decode GPU-accelerated and stable. Larger requests generate up to `768×768` (`MAX_GEN_PIXELS=589824`) using 6-step variable-step 2nd-order Adams-Bashforth (AB2) with single-stage shifted-tangent sigmas (`shift=3.0`, `slope=1.6`) and Lanczos upscaling to the requested size (up to `1536×1536`).
+the legacy cuDNN API keeps the decode GPU-accelerated and stable.
+
+Config D uses six variable-step Adams-Bashforth (AB2) steps with a single-stage
+shifted-tangent schedule (`shift=3.0`, `slope=1.6`). It generates up to
+589,824 pixels (768×768) and uses Lanczos for larger outputs up to 2,359,296
+pixels (1536×1536 or equivalent area).
 
 Create a remotely managed Cloudflare Tunnel whose public hostname routes to
 `http://localhost:10002`, then provision each worker with the same tunnel token
@@ -38,10 +45,16 @@ local queue. `QUEUE_LIMIT=5` is persisted by `setup-vast.sh` and can be
 overridden when provisioning. This absorbs short local bursts before paying
 for Fal while still bounding worst-case queue growth.
 
+`COMPILE_TRANSFORMER=true` compiles each transformer block with
+`torch.compile` (`mode="default"`, `dynamic=True`) and runs a 256×256 warmup
+generation before `/health` answers. It is off by default until a canary shows
+output matching eager, the latency gain and peak VRAM; `/health` reports the
+setting.
+
 Deploy the gen fallback before enabling this queue limit on production workers.
 After updating a worker, verify local saturation returns 503, normal generation
 still succeeds, and production telemetry attributes any overflow to
-`zimage-fal`. Only then drain and destroy a redundant Vast connector.
+`tongyi-mai/z-image-turbo:fal`. Only then drain and destroy a redundant Vast connector.
 
 The setup defaults to `HEARTBEAT_ENABLED=false`, which prevents registry
 registration but does not isolate a connector in the shared named tunnel.

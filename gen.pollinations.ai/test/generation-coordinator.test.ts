@@ -12,14 +12,15 @@ import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
-    GenerationJobHead,
+    GenerationJob,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 
-function testJob(key: string, method = "GET"): GenerationJobHead {
+function testJob(key: string, method = "GET"): GenerationJob {
     return {
         cache: { storage: "text", key },
         request: {
@@ -65,16 +66,8 @@ async function runAlarmJob(): Promise<GenerationOutcome> {
     });
 }
 
-// Durable Objects outlive a test within its file, so look only at the
-// coordinators a test created.
-async function newCoordinatorIds(existing: DurableObjectId[]) {
-    const known = new Set(existing.map((id) => id.toString()));
-    return (await listDurableObjectIds(env.GENERATION_COORDINATOR)).filter(
-        (id) => !known.has(id.toString()),
-    );
-}
-
 afterEach(() => {
+    vi.resetAllMocks();
     vi.restoreAllMocks();
 });
 
@@ -175,7 +168,7 @@ describe("GenerationCoordinator", () => {
             let second: Promise<Response>;
             try {
                 await vi.waitFor(() => expect(providers).toEqual(expected));
-                const [id] = await newCoordinatorIds(existing);
+                const [id] = await newJobCoordinatorIds(existing);
                 const stub = env.GENERATION_COORDINATOR.get(id);
                 second = submit();
                 await vi.waitFor(async () =>
@@ -352,13 +345,13 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existing);
+            const ids = await newJobCoordinatorIds(existing);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
                 stub,
                 (_coordinator, state) =>
-                    state.storage.get<GenerationJobHead>("job"),
+                    state.storage.get<GenerationJob>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
             let disconnected: Error | undefined;
@@ -519,7 +512,13 @@ describe("GenerationCoordinator", () => {
                             context,
                         );
                         handoffWriteAttempts = put.mock.calls.length;
-                        expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+                        const [initial, retry] = put.mock.calls;
+                        expect(retry[0]).toBe(initial[0]);
+                        expect(
+                            retry[1] === initial[1],
+                            "retry reuses the upload body",
+                        ).toBe(true);
+                        expect(retry[2]).toEqual(initial[2]);
                         return handoff;
                     }
                     if (url.pathname === "/v0/pipes/public_model_stats.json") {
@@ -578,7 +577,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existingIds);
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -588,7 +587,7 @@ describe("GenerationCoordinator", () => {
                         bodyChunks: number;
                         started: boolean;
                         requestId: string;
-                        cache: GenerationJobHead["cache"];
+                        cache: GenerationJob["cache"];
                     }>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
@@ -630,10 +629,14 @@ describe("GenerationCoordinator", () => {
             const billed = tinybird.state.events.filter(
                 (event) => event.isBilledUsage,
             );
-            expect(billed.map((event) => event.requestId)).toEqual([
-                stored.requestId,
-            ]);
+            // An output that never reached storage is not charged.
+            expect(billed.map((event) => event.requestId)).toEqual(
+                handoffFails ? [] : [stored.requestId],
+            );
             if (handoffFails) {
+                expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(
+                    before,
+                );
                 expect(executions).toBe(1);
                 expect(handoffWriteAttempts).toBe(3);
                 expect(response.ok).toBe(false);
@@ -641,9 +644,8 @@ describe("GenerationCoordinator", () => {
                 expect(tinybird.state.errorEvents).toContainEqual(
                     expect.objectContaining({
                         request_id: stored.requestId,
-                        route_path: expect.stringMatching(
-                            /^\/internal\/generation\//,
-                        ),
+                        // Storage now fails inside the tracked request.
+                        route_path: "/v1/images/edits",
                         message: "put: R2 error (10043)",
                         status: 500,
                     }),
@@ -773,9 +775,6 @@ describe("GenerationCoordinator", () => {
                 );
             },
         );
-        const existingIds = await listDurableObjectIds(
-            env.GENERATION_COORDINATOR,
-        );
         const responses = await Promise.all(
             [1, 2, 3, 4].map((seed) => {
                 const bytes = new Uint8Array(10 * 1024 * 1024);
@@ -808,8 +807,6 @@ describe("GenerationCoordinator", () => {
             await response.arrayBuffer();
         }
         expect(executions).toBe(4);
-        const ids = await newCoordinatorIds(existingIds);
-        expect(ids).toHaveLength(4);
     }, 60_000);
     it("isolates a 38 MiB upload once for concurrent identical requests", async () => {
         const { key, userId } = await createTestApiKey({
@@ -915,7 +912,7 @@ describe("GenerationCoordinator", () => {
         // where the first response can no longer be read, so poll instead.
         await vi.waitFor(() => expect(executions).toBe(1), { timeout: 30_000 });
         let stub: DurableObjectStub | undefined;
-        for (const id of await newCoordinatorIds(existingIds)) {
+        for (const id of await newJobCoordinatorIds(existingIds)) {
             const candidate = env.GENERATION_COORDINATOR.get(id);
             const stored = await runInDurableObject(
                 candidate,
@@ -1634,13 +1631,13 @@ describe("GenerationCoordinator", () => {
                     if (!stored) throw new Error("Job not persisted");
                     const restored = await Reflect.get(
                         coordinator,
-                        "restore",
-                    ).call(coordinator, stored);
+                        "restoreBody",
+                    ).call(coordinator, stored.bodyChunks);
                     return {
                         bodyChunks: stored.bodyChunks,
                         digest: await crypto.subtle.digest(
                             "SHA-256",
-                            restored.request.body,
+                            await new Response(restored).arrayBuffer(),
                         ),
                     };
                 }),
@@ -1666,6 +1663,37 @@ describe("GenerationCoordinator", () => {
             ]),
         ).toEqual([]);
     }, 60_000);
+
+    it("fails a missing stored chunk before execution, billing or cache writes", async () => {
+        const { userId } = await createTestApiKey({ user: { packBalance: 1 } });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const outbound = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("Unexpected fetch"));
+        const job = testJob(crypto.randomUUID(), "POST");
+        job.cache.storage = "media";
+        job.auth.user.id = userId;
+        job.request.url = "https://gen.pollinations.ai/v1/images/generations";
+        job.request.headers = [["content-type", "application/json"]];
+        const stub = env.GENERATION_COORDINATOR.getByName(job.cache.key);
+        await runInDurableObject(stub, async (coordinator, state) => {
+            const result = coordinator.startAndWait(
+                job,
+                new Response('{"prompt":"test"}').body ?? undefined,
+            );
+            await waitForAlarm(state);
+            await state.storage.delete("body:0");
+            await coordinator.alarm();
+            await state.storage.deleteAlarm();
+            expect(await result).toMatchObject({
+                status: "failed",
+                error: { httpStatus: 503 },
+            });
+        });
+        expect(outbound).not.toHaveBeenCalled();
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+        expect(await env.MEDIA.has(job.cache.key)).toBe(false);
+    });
 
     it("persists request bodies larger than one storage value", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);

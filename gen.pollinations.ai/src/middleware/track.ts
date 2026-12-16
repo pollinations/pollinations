@@ -1975,12 +1975,7 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
             ? undefined
             : (error as { upstreamStatus?: number } | undefined)
                   ?.upstreamStatus;
-    const category =
-        upstreamStatus === 429
-            ? "rate_limited"
-            : error
-              ? errorCategory(error)
-              : "other";
+    const category = error ? errorCategory(error) : "other";
     return {
         upstreamStatus,
         // Prefer the error's explicit code (e.g. content_policy_violation) so

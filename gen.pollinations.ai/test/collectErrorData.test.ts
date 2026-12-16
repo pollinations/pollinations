@@ -25,12 +25,21 @@ describe("collectErrorData", () => {
         expect(JSON.stringify(data)).not.toContain("private-marker");
     });
 
-    it("keeps the original 429 on a 502 from the upstream", () => {
-        const error = UpstreamError.fromProvider(429, {
-            message: "Too many requests",
-        });
-
-        expect(collectErrorData(error.status, error)).toMatchObject({
+    it.each([
+        [
+            "wrapped",
+            UpstreamError.fromProvider(429, {
+                message: "Provider refused the request",
+            }),
+        ],
+        [
+            "plain",
+            Object.assign(new Error("Provider refused the request"), {
+                upstreamStatus: 429,
+            }),
+        ],
+    ] as const)("keeps the original 429 on a %s upstream error", (_, error) => {
+        expect(collectErrorData(502, error)).toMatchObject({
             upstreamStatus: 429,
             errorResponseCode: "BAD_GATEWAY",
             errorMessage: "rate_limited",

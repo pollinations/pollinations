@@ -36,6 +36,7 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
     } = params;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -76,6 +77,7 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
     };
 
     const result = await postChatCompletion(requestBody, context);
@@ -369,6 +371,12 @@ const chatParamsSchema = {
         .optional()
         .describe(
             "Response format. Use 'json_object' for JSON output, 'json_schema' for structured data",
+        ),
+    safe: z
+        .union([z.string(), z.boolean()])
+        .optional()
+        .describe(
+            "Enable safety filters: true, or a comma-separated list of features",
         ),
     reasoning_effort: z
         .enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"])

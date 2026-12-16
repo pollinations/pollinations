@@ -1304,12 +1304,8 @@ describe("text requests through the gateway", () => {
                     await provider.close();
                 }
                 await cancelled;
-                // A provider failure fails tracking: nothing is billed.
-                if (outcome === "abort")
-                    await expect(waitOnExecutionContext(ctx)).rejects.toThrow(
-                        "upstream reset",
-                    );
-                else await waitOnExecutionContext(ctx);
+                // A provider reset records an unbilled 502 row and releases the hold.
+                await waitOnExecutionContext(ctx);
                 await vi.advanceTimersByTimeAsync(30_000);
             } finally {
                 vi.useRealTimers();
@@ -1331,8 +1327,7 @@ describe("text requests through the gateway", () => {
             const events = vi
                 .mocked(fetch)
                 .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL);
-            expect(events).toHaveLength(outcome === "abort" ? 0 : 1);
-            if (outcome === "abort") return;
+            expect(events).toHaveLength(1);
             const event = JSON.parse(String(events[0][1]?.body));
             expect(event.totalPrice).toBeCloseTo(charge, 8);
             if (expires)
@@ -1340,6 +1335,12 @@ describe("text requests through the gateway", () => {
                     responseStatus: 499,
                     errorResponseCode: "client_disconnected",
                     isBilledUsage: true,
+                });
+            if (outcome === "abort")
+                expect(event).toMatchObject({
+                    responseStatus: 502,
+                    errorResponseCode: "upstream_stream_error",
+                    isBilledUsage: false,
                 });
         },
     );

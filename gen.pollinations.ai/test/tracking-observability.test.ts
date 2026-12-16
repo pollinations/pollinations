@@ -3938,6 +3938,49 @@ describe("trackResponse modelUsed", () => {
         });
     });
 
+    it("records a thrown stream-read error as an unbilled 502 without billing earlier usage", async () => {
+        const error = {
+            message: "upstream connection reset",
+            type: "upstream_error",
+            code: "upstream_stream_error",
+        };
+        const events = [
+            {
+                choices: [],
+                usage: {
+                    prompt_tokens: 10,
+                    completion_tokens: 20,
+                    total_tokens: 30,
+                },
+            },
+        ];
+        const body = events
+            .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+            .join("");
+        const upstream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode(body));
+                controller.error(new Error(error.message));
+            },
+        });
+        const tracking = await trackResponse(
+            "generate.text",
+            requestTrackingFixture(true),
+            new Response(upstream, {
+                headers: { "content-type": "text/event-stream" },
+            }),
+            candidateFixture(),
+        );
+        expect(tracking).toMatchObject({
+            responseStatus: 502,
+            isBilledUsage: false,
+            errorTracking: {
+                errorResponseCode: "upstream_stream_error",
+                errorMessage: expect.not.stringContaining(error.message),
+            },
+        });
+    });
+
     it("preserves stream-read errors without billing earlier valid usage", async () => {
         const error = {
             message: "upstream connection reset",

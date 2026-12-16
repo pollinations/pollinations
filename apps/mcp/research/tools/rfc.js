@@ -31,12 +31,13 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
         let matchIndex = findHeading(headings);
         if (matchIndex === -1) {
             // Older RFCs such as 1122 and 2328 indent subsection headings. A
-            // blank line before them tells them from a wrapped reference.
+            // blank line before them tells them from a wrapped reference. RFC
+            // 822's grammar headings start with (, *, #, ; or [.
             headings = lines.map((line, i) =>
                 lines[i - 1]?.trim()
                     ? line
                     : line.replace(
-                          /^ +(?=(?:\d+|[A-Z])(?:(?:\.\d+)+\.?|\.)\s+["A-Z])/,
+                          /^ +(?=(?:\d+|[A-Z])(?:(?:\.\d+)+\.?|\.)\s+["(*#;[A-Z])/,
                           "",
                       ),
             );

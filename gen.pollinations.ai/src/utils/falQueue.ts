@@ -1,6 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
-import { sleep } from "../util.ts";
-import { fetchUpstream } from "./fetchUpstream.ts";
+import { sleep } from "../image/util.ts";
+import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
 
 const DEFAULT_POLL_MS = 3_000;
 const READ_RETRIES = 2;

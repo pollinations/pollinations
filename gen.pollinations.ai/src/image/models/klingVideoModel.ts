@@ -5,17 +5,17 @@ import {
     KLING_FLASH_ASPECT_RATIOS,
 } from "@shared/registry/image.ts";
 import debug from "debug";
+import {
+    fetchFalQueueRead,
+    readFalQueueJson,
+    runFalQueueJob,
+} from "../../utils/falQueue.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits } from "../utils/falBillableUnits.ts";
-import {
-    fetchFalQueueRead,
-    readFalQueueJson,
-    runFalQueueJob,
-} from "../utils/falQueue.ts";
 import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:kling:ops");

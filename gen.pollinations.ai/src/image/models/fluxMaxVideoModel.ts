@@ -1,15 +1,15 @@
 import { UpstreamError } from "@shared/error.ts";
 import { FLUX31_VIDEO_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import {
+    fetchFalQueueRead,
+    readFalQueueJson,
+    runFalQueueJob,
+} from "../../utils/falQueue.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
-import {
-    fetchFalQueueRead,
-    readFalQueueJson,
-    runFalQueueJob,
-} from "../utils/falQueue.ts";
 import { videoBody } from "../utils/videoBody.ts";
 
 const FLUX_MAX_MODEL = "black-forest-labs/flux-3-max";

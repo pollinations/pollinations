@@ -128,17 +128,25 @@ test("gemini-search resolves to the dedicated search variant", () => {
     );
 });
 
-test("public prices follow provider costs and multipliers except the fixed GLM 5.2 tariff", () => {
+test("public prices follow provider costs and multipliers except fixed tariffs", () => {
+    const fixedTariffs: Record<string, object> = {
+        "z-ai/glm-5.2": {
+            promptTextTokens: 1.477 / 1e6,
+            promptCachedTokens: 0.2743 / 1e6,
+            completionTextTokens: 4.642 / 1e6,
+        },
+        // Free upstream alpha, priced so Quest use stays bounded.
+        "recursive/flint-v1.1": {
+            promptTextTokens: 0.003 / 1e6,
+            completionTextTokens: 0.013 / 1e6,
+        },
+    };
     for (const model of getModels()) {
         const cost = getCostDefinition(model);
         const price = getPriceDefinition(model);
         if (!cost || !price) continue; // no cost block → nothing billed
-        if (model === "z-ai/glm-5.2") {
-            expect(price).toEqual({
-                promptTextTokens: 1.477 / 1e6,
-                promptCachedTokens: 0.2743 / 1e6,
-                completionTextTokens: 4.642 / 1e6,
-            });
+        if (fixedTariffs[model]) {
+            expect(price).toEqual(fixedTariffs[model]);
             continue;
         }
         const { priceMultiplier } = getRegistryModelDefinition(model);

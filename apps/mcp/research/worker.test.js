@@ -1692,6 +1692,9 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     for (const doiInput of [
         "10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
+        "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
         assert.notEqual(doiRes.isError, true, JSON.stringify(doiRes));
@@ -1710,7 +1713,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 6);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {

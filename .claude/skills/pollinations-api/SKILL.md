@@ -53,7 +53,7 @@ if not path.exists():
         time.sleep(interval)
         token = post('/api/oauth/token', device_code=code['device_code'],
                      grant_type='urn:ietf:params:oauth:grant-type:device_code')
-    if 'access_token' not in token: raise SystemExit(f"Authorization failed: {token.get('error')}")
+    if 'access_token' not in token: raise SystemExit(f"Authorization failed: {token.get('error')}; rerun for a new code.")
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
         file.write(token['access_token'])

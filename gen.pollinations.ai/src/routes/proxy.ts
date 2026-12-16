@@ -113,6 +113,7 @@ import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
@@ -618,7 +619,9 @@ export const proxyRoutes = new Hono<Env>()
             const visible = await resolveVisibleModelEntry(c, modelId);
             if (!visible) {
                 throw new HTTPException(404, {
-                    message: `Model '${modelId}' not found`,
+                    message:
+                        getRetiredModelMessage(modelId) ??
+                        `Model '${modelId}' not found`,
                 });
             }
             // Same permission and paid-only semantics as the list endpoint.

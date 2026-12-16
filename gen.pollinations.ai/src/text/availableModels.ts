@@ -711,12 +711,6 @@ const models: ModelDefinition[] = [
         transform: stripReasoning,
     },
     {
-        name: "qwen/qwen3-vl-235b-a22b-thinking",
-        config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
-        // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
         name: "stepfun/step-3.5-flash",
         config: portkeyConfig["stepfun/step-3.5-flash"],
         transform: mandatoryReasoning,

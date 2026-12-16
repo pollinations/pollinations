@@ -1676,20 +1676,6 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes Qwen Vision Pro directly to Alibaba without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "qwen-vision-pro",
-        });
-
-        expect(result.options.model).toBe("qwen3-vl-235b-a22b-thinking");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
-        });
-        expect(result.options.provider).toBeUndefined();
-    });
-
     it("pins Mistral Small 4's backup to its quoted standard ZDR endpoint", () => {
         const result = resolveModelConfig(messages, {
             model: "mistralai/mistral-small-4:openrouter",

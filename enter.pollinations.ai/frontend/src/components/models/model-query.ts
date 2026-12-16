@@ -1,5 +1,6 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
+import type { ModelCategory } from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
 
 export type ModelAccess = "paid" | "quest" | "free";
@@ -403,4 +404,70 @@ export function matchesModelQuery(
 
     const searchableText = getSearchableText(model);
     return query.terms.every((term) => searchableText.includes(term));
+}
+
+/** Set the query's `source:` filter, leaving every other word as typed. */
+export function setModelQuerySource(
+    query: string,
+    source: ModelSource,
+): string {
+    return query
+        .split(/\s+/)
+        .map((token) =>
+            token.toLowerCase().startsWith("source:")
+                ? `source:${source}`
+                : token,
+        )
+        .join(" ");
+}
+
+export type ModelMatchesElsewhere = {
+    count: number;
+    source?: ModelSource;
+    category: ModelCategory;
+};
+
+/**
+ * Where a search that found nothing does have matches: first the other
+ * categories, then the other source. Every other filter still applies.
+ */
+export function findModelsElsewhere(
+    models: ModelPrice[],
+    query: ParsedModelQuery,
+    category: ModelCategory,
+): ModelMatchesElsewhere | undefined {
+    const current = getExplicitModelQuerySource(query);
+    const other: ModelSource | undefined =
+        current === "official"
+            ? "community"
+            : current === "community"
+              ? "official"
+              : undefined;
+
+    const places: {
+        source?: ModelSource;
+        category: ModelCategory;
+    }[] = [{ source: current, category: "all" }];
+    if (other) {
+        places.push(
+            { source: other, category },
+            { source: other, category: "all" },
+        );
+    }
+
+    for (const place of places) {
+        const filters = query.filters.map((filter) =>
+            filter.key === "source" && place.source
+                ? { ...filter, value: place.source }
+                : filter,
+        );
+        const count = models.filter(
+            (model) =>
+                !model.agent &&
+                (place.category === "all" || model.type === place.category) &&
+                matchesModelQuery(model, { terms: query.terms, filters }),
+        ).length;
+        if (count > 0) return { ...place, count };
+    }
+    return undefined;
 }

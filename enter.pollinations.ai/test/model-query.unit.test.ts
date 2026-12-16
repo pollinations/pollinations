@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     ensureModelQueryDefaults,
+    findModelsElsewhere,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
     getModelQueryFilterTokens,
@@ -11,6 +12,7 @@ import {
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    setModelQuerySource,
 } from "../frontend/src/components/models/model-query.ts";
 import type { ModelPrice } from "../frontend/src/components/models/types.ts";
 
@@ -553,5 +555,54 @@ describe("getModelQuerySuggestions", () => {
             terms: ["type:image"],
             filters: [],
         });
+    });
+});
+
+describe("findModelsElsewhere", () => {
+    const models = [
+        model({ name: "anthropic/claude", type: "text" }),
+        model({
+            name: "community/someone/painter",
+            type: "image",
+            community: true,
+        }),
+        model({ name: "community/someone/claude-clone", community: true }),
+    ];
+    const find = (query: string, category: "all" | "text" | "image") =>
+        findModelsElsewhere(models, parseModelQuery(query), category);
+
+    it("looks in the other categories before the other source", () => {
+        expect(find("source:official claude", "image")).toEqual({
+            count: 1,
+            source: "official",
+            category: "all",
+        });
+    });
+
+    it("looks in the other source, keeping the category when it can", () => {
+        expect(find("source:official painter", "image")).toEqual({
+            count: 1,
+            source: "community",
+            category: "image",
+        });
+        expect(find("source:official painter", "text")).toEqual({
+            count: 1,
+            source: "community",
+            category: "all",
+        });
+    });
+
+    it("keeps the other filters and offers nothing when nothing matches", () => {
+        expect(find("source:official nothing", "all")).toBeUndefined();
+        expect(find("publisher:nobody claude", "image")).toBeUndefined();
+    });
+
+    it("switches only the source token", () => {
+        expect(
+            setModelQuerySource(
+                "Source:official status:all claude",
+                "community",
+            ),
+        ).toBe("source:community status:all claude");
     });
 });

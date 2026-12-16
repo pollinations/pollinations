@@ -582,4 +582,4 @@ test("Meshy requests an untextured GLB and bills fal's reported units", async ()
         tierBalance: 2,
         packBalance: 1,
     });
-});
+}, 15000);

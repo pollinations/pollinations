@@ -144,7 +144,8 @@ function resolveModelEntry(
     // private models aren't discoverable by probing.
     const community = entry.communityEndpoint;
     const ownerUserId =
-        community?.visibility === "public"
+        community?.visibility === "public" ||
+        community?.visibility === "unlisted"
             ? undefined
             : (community?.ownerUserId ?? entry.definition.ownerUserId);
     if (ownerUserId !== undefined && ownerUserId !== callerUserId) {

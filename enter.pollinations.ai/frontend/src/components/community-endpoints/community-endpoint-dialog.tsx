@@ -378,7 +378,7 @@ export function CommunityEndpointDialog({
     // keyed off the LIVE form value so flipping Visibility to Public in place
     // reveals the test + pricing section immediately. Private models are free
     // at runtime but retain their saved public pricing.
-    const isShared = form.visibility === "public" && !isEndpointAgent;
+    const isShared = form.visibility !== "private" && !isEndpointAgent;
     const returnedFields = isShared
         ? returnedPriceFields(testState, form.modality, form.imagePricing)
         : [];
@@ -398,7 +398,8 @@ export function CommunityEndpointDialog({
     );
     const hasValidPerUserRpm = isValidPerUserRpm(form.perUserRpm);
     const cancelsPendingChange =
-        Boolean(endpoint?.pending) && form.visibility === "private";
+        Boolean(endpoint?.pending) &&
+        (form.visibility === "private" || form.visibility === "unlisted");
     // First-time publishing of an external endpoint re-observes its billed
     // buckets, so it needs a successful test. A model already public or queued
     // for publication has server-validated pricing, so re-editing it does not
@@ -407,6 +408,7 @@ export function CommunityEndpointDialog({
     const isPublicOrPending =
         isEdit &&
         (endpoint?.visibility === "public" ||
+            endpoint?.visibility === "unlisted" ||
             endpoint?.pending?.visibility === "public");
     const needsTest = isShared && !isPublicOrPending;
     const testRequirementMet =
@@ -630,7 +632,7 @@ export function CommunityEndpointDialog({
                             />
                         </AuthInfoCard>
                     )}
-                    {form.visibility === "public" && (
+                    {form.visibility !== "private" && (
                         <Alert intent="advisory" title="Public provider duties">
                             Requests are sent to your endpoint. You are
                             responsible for securing caller data and disclosing

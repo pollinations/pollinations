@@ -6,6 +6,7 @@ import {
     COMMUNITY_ENDPOINT_VISIBILITIES,
     CodeAgentConfigSchema,
     CodeAgentInputSchema,
+    type CommunityEndpointVisibility,
     communityModelId,
     isCommunityEndpointOwnerAllowed,
     PROMPT_AGENT_BASE_URL_PLACEHOLDER,
@@ -324,7 +325,7 @@ async function requireAgentWriteAccess(
     db: Db,
     ownerUserId: string,
     name: string,
-    visibility: "private" | "public",
+    visibility: CommunityEndpointVisibility,
     currentId?: string,
 ): Promise<string | null> {
     const owner = await db.query.user.findFirst({
@@ -334,7 +335,7 @@ async function requireAgentWriteAccess(
     // Old standalone agents could exist before an owner linked GitHub. Keep
     // those preserved private rows editable after migration; creating a new
     // callable listing or publishing still requires a stable owner slug.
-    if (!owner?.githubUsername && (!currentId || visibility === "public")) {
+    if (!owner?.githubUsername && (!currentId || visibility !== "private")) {
         throw new HTTPException(400, {
             message:
                 "Connect GitHub on your account page to create or publish an agent.",
@@ -446,7 +447,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Create Agent",
             description:
-                "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository, and public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
+                "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository. Unlisted agents are callable by id without a catalog listing; public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
             responses: {
                 429: {
                     description:
@@ -619,7 +620,8 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 typeof schema.communityEndpoint.$inferInsert
             > = {
                 visibility: data.visibility,
-                ...(data.visibility === "private" && {
+                ...((data.visibility === "private" ||
+                    data.visibility === "unlisted") && {
                     pendingVisibility: null,
                     pendingAt: null,
                 }),

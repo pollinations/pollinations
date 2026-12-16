@@ -33,7 +33,7 @@ import {
 import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
-import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
+import { IMAGE_DIMENSIONS_HEADER, MAX_SEED } from "@/schemas/image.ts";
 import { inlineImageIdentity } from "@/userImage.ts";
 
 /** The most reference images any image model takes in one edit. */
@@ -228,7 +228,7 @@ async function parseEditInput(c: Context): Promise<{
         );
         if (!seed.success)
             throw new UpstreamError(400, {
-                message: "seed must be an integer between -1 and 2147483647",
+                message: `seed must be an integer between -1 and ${MAX_SEED}`,
             });
 
         const size = CreateImageEditRequestSchema.shape.size.safeParse(
@@ -584,7 +584,7 @@ export async function handleImageGeneration(c: Context<Env>) {
         // only after the cache lookup: the identity above stays stable so a
         // retry shares the first generation instead of billing a second one.
         ...(resolved.seed === undefined
-            ? { seed: Math.floor(Math.random() * 2147483647) }
+            ? { seed: Math.floor(Math.random() * MAX_SEED) }
             : {}),
         ...collectPassthrough(body, "image"),
         model,

@@ -5,7 +5,7 @@ import { BooleanQueryParamSchema } from "./text.ts";
 
 const QUALITIES = ["low", "medium", "high", "hd", "auto"] as const;
 // Maximum seed value - use INT32_MAX for compatibility with strict providers like Vertex AI
-const MAX_SEED_VALUE = 2147483647; // INT32_MAX (2^31 - 1)
+export const MAX_SEED = 2147483647; // INT32_MAX (2^31 - 1)
 
 export const IMAGE_DIMENSIONS_HEADER = "X-Image-Dimensions";
 export const FLUX_SIZE_DESCRIPTION =
@@ -49,7 +49,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .number()
         .int()
         .min(-1)
-        .max(MAX_SEED_VALUE)
+        .max(MAX_SEED)
         .optional()
         .default(0)
         .meta({

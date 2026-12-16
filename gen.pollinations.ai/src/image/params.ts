@@ -12,6 +12,7 @@ import {
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { z } from "zod";
 import { normalizeSeed, parseBooleanLike, SENTINEL_SEED } from "@/util.ts";
+import { MAX_SEED } from "../schemas/image.ts";
 import { DATA_URI_PATTERN } from "../userImage.ts";
 import { getDefaultSideLength } from "./models.js";
 
@@ -20,8 +21,6 @@ const allowedModels = Object.keys(IMAGE_SERVICES) as [
     ...ImageModelName[],
 ];
 const validQualities = ["low", "medium", "high", "hd", "auto"] as const;
-// Maximum seed value - use INT32_MAX for compatibility with strict providers like Vertex AI
-const MAX_SEED = 2147483647; // INT32_MAX (2^31 - 1)
 
 // Same tokens as the text route (1/yes/on); unrecognized values stay false.
 const sanitizedBoolean = z

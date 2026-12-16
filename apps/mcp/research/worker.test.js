@@ -2120,6 +2120,44 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("C.2"), [19, 19]);
 });
 
+test("rfc_section finds indented top-level headings of older RFCs", () => {
+    const text = [
+        "     RFC #  822",
+        "",
+        "     1.  INTRODUCTION ...........................................    1",
+        "",
+        "         1.1.  Scope ............................................    1",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS .................................    3",
+        "",
+        "     1.  INTRODUCTION",
+        "",
+        "         1.1.  SCOPE",
+        "",
+        "              This standard specifies a syntax.",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "             This specification uses ABNF.",
+        "",
+        "     A.  EXAMPLES",
+        "",
+        "             Example text.",
+        "",
+        "     B.  SIMPLE FIELD PARSING",
+        "",
+        "             Parse text.",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1"), [9, 14]);
+    assert.deepEqual(read("1.1"), [11, 14]);
+    assert.deepEqual(read("2"), [15, 18]);
+    assert.deepEqual(read("A"), [19, 22]);
+});
+
 test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {
     const text = [
         "Appendix A.  Example Messages",

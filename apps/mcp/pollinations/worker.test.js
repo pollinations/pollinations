@@ -12,6 +12,7 @@ const EXPECTED_TOOLS = [
     "changeVoice",
     "createEmbeddings",
     "createKey",
+    "decide",
     "deleteSite",
     "deploySite",
     "generate3D",

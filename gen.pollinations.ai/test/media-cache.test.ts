@@ -12,7 +12,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { GenerationCacheVariables } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
-import { audioCache, imageCache } from "@/middleware/media-cache.ts";
+import {
+    audioCache,
+    imageCache,
+    imageExecutionCache,
+} from "@/middleware/media-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
@@ -118,6 +122,170 @@ async function consumeAndWait(result: Awaited<ReturnType<typeof dispatch>>) {
 }
 
 describe("media cache", () => {
+    it("hands the only output to R2 and stops pulling while a part is blocked", async () => {
+        const bucket = env.TEST_MEDIA_BUCKET;
+        const create = bucket.createMultipartUpload.bind(bucket);
+        const gate = Promise.withResolvers<void>();
+        const blocked = Promise.withResolvers<void>();
+        // The first part's upload waits, so the source must stop being read.
+        const multipart = vi
+            .spyOn(bucket, "createMultipartUpload")
+            .mockImplementation(async (key, options) => {
+                const upload = await create(key, options);
+                return {
+                    key: upload.key,
+                    uploadId: upload.uploadId,
+                    async uploadPart(number, part, partOptions) {
+                        if (number === 1) {
+                            blocked.resolve();
+                            await gate.promise;
+                        }
+                        return upload.uploadPart(number, part, partOptions);
+                    },
+                    complete: (parts) => upload.complete(parts),
+                    abort: () => upload.abort(),
+                } as R2MultipartUpload;
+            });
+        const key = "b".repeat(64);
+        const ctx = createExecutionContext();
+        const media = new MediaUpload(ctx, {
+            MEDIA_BUCKET: bucket,
+            DB: env.DB,
+            MAX_FILE_SIZE: "104857600",
+        });
+        let pulls = 0;
+        let write: Promise<void> | undefined;
+        const source = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                controller.enqueue(new Uint8Array(256 * 1024));
+                if (++pulls === 64) controller.close();
+            },
+        });
+        const app = new Hono<TestEnv>()
+            .use(async (context, next) => {
+                context.set("log", testLog);
+                context.set("generationExecution", {
+                    cacheKey: key,
+                    registerCacheWrite: (promise) => {
+                        write = promise;
+                    },
+                });
+                await next();
+            })
+            .get(
+                "/",
+                imageExecutionCache,
+                () =>
+                    new Response(source, {
+                        headers: {
+                            "content-type": "video/mp4",
+                            "x-usage-test": "1",
+                            "set-cookie": "discard",
+                        },
+                    }),
+            );
+        const pending = app.fetch(
+            new Request("https://gen.pollinations.ai/"),
+            { ...env, MEDIA: media as unknown as typeof env.MEDIA },
+            ctx,
+        );
+        try {
+            await blocked.promise;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(pulls).toBeLessThan(40);
+            expect(await media.has(key)).toBe(false);
+        } finally {
+            gate.resolve();
+            multipart.mockRestore();
+        }
+        expect((await pending).body).toBeNull();
+        expect(write).toBeDefined();
+        const result = await media.get(key);
+        expect(result?.headers.get("x-content-size")).toBe(
+            String(16 * 1024 * 1024),
+        );
+        expect(result?.headers.get("x-usage-test")).toBe("1");
+        expect(result?.headers.has("set-cookie")).toBe(false);
+        await result?.body?.cancel();
+        await waitOnExecutionContext(ctx);
+    });
+
+    it.each([
+        ["as bytes", 1024, "putBytes"],
+        [
+            "over the RPC cap as a known-length stream",
+            16 * 1024 * 1024 + 1,
+            "putStream",
+        ],
+    ] as const)("stores an in-memory output %s", async (_, size, method) => {
+        const key = (method === "putBytes" ? "c" : "d").repeat(64);
+        const ctx = createExecutionContext();
+        const media = new MediaUpload(ctx, {
+            MEDIA_BUCKET: env.TEST_MEDIA_BUCKET,
+            DB: env.DB,
+            MAX_FILE_SIZE: "104857600",
+        });
+        const used = vi.spyOn(media, method);
+        const put = vi.spyOn(media, "put");
+        const bytes = new Uint8Array(size).fill(7);
+        const app = new Hono<TestEnv>()
+            .use(async (context, next) => {
+                context.set("log", testLog);
+                context.set("requestId", "test-request");
+                context.set("generationExecution", {
+                    cacheKey: key,
+                    registerCacheWrite: () => {},
+                });
+                await next();
+            })
+            .get("/", imageExecutionCache, (context) => {
+                context.set("generationMediaBytes", bytes);
+                return new Response(null, {
+                    headers: { "content-type": "image/jpeg" },
+                });
+            });
+        const response = await app.fetch(
+            new Request("https://gen.pollinations.ai/"),
+            { ...env, MEDIA: media as unknown as typeof env.MEDIA },
+            ctx,
+        );
+        expect(response.body).toBeNull();
+        expect(used).toHaveBeenCalledOnce();
+        expect(put).not.toHaveBeenCalled();
+        const stored = await media.get(key);
+        if (!stored) throw new Error("Output was not stored");
+        const digest = async (data: BufferSource) =>
+            new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+        expect(await digest(await stored.arrayBuffer())).toEqual(
+            await digest(bytes),
+        );
+        await waitOnExecutionContext(ctx);
+    });
+
+    it("ignores caller-supplied internal cache fields on public media reads", async () => {
+        const { app } = createMediaCacheApp(imageCache, "image/png");
+        const env = createMediaCacheEnv();
+        const path = "/media/example?model=flux";
+        const first = await dispatch(
+            app,
+            path,
+            {
+                headers: { authorization: "Bearer test-key" },
+            },
+            env,
+        );
+        expect(await consumeAndWait(first)).toBe("origin:1");
+
+        const replay = await dispatch(
+            app,
+            `${path}&__caller_list_key=one&__caller_list_key=two&__request_body=ignored&__model_cache=ignored`,
+            undefined,
+            env,
+        );
+        expect(await consumeAndWait(replay)).toBe("origin:1");
+        expect(replay.response.headers.get("X-Cache")).toBe("HIT");
+    });
+
     it.each(["key", "session"])(
         "caches caller lists per %s while repeats by the same caller rejoin",
         async (mode) => {
@@ -180,49 +348,70 @@ describe("media cache", () => {
         },
     );
 
-    it("misses a caller list's cached answer once the key loses that model", async () => {
-        let originHits = 0;
-        let permitted = ["pruna", "flux"];
-        const app = new Hono<TestEnv>()
-            .use("*", async (c, next) => {
-                c.set("log", testLog);
-                c.set("requestId", "same-request");
-                // resolveModel drops the models the key may no longer use.
-                const [resolved, ...alternates] = permitted;
-                c.set("model", {
-                    requested: "pruna,flux",
-                    resolved,
-                    definition: {},
-                    fallbackEntries: alternates.map((id) => ({
-                        id,
+    it.each(["pruna,flux", "community/owner/primary"])(
+        "misses the cached answer for %s when the key loses a model",
+        async (requested) => {
+            let originHits = 0;
+            const callerList = requested.includes(",");
+            let permitted = callerList
+                ? ["pruna", "flux"]
+                : [requested, "flux"];
+            const app = new Hono<TestEnv>()
+                .use("*", async (c, next) => {
+                    c.set("log", testLog);
+                    c.set("requestId", "same-request");
+                    // resolveModel drops the models the key may no longer use.
+                    const [resolved, ...alternates] = permitted;
+                    c.set("model", {
+                        requested,
+                        filteredFallbacks:
+                            !callerList && alternates.length === 0,
+                        resolved,
                         definition: {},
-                    })),
-                } as unknown as ModelVariables["model"]);
-                c.set("auth", {
-                    apiKey: { id: "key-1" },
-                    requireModelAccess: () => {},
-                } as AuthVariables["auth"]);
-                await next();
-            })
-            .get(
-                "/media/:prompt",
-                imageCache,
-                (c) =>
-                    new Response(`${c.var.model?.resolved}:${++originHits}`, {
-                        headers: { "Content-Type": "image/png" },
-                    }),
-            );
-        const env = createMediaCacheEnv();
-        const request = () =>
-            dispatch(app, "/media/list?model=pruna,flux", {}, env);
+                        fallbackEntries: alternates.map((id) => ({
+                            id,
+                            definition: {},
+                        })),
+                    } as unknown as ModelVariables["model"]);
+                    c.set("auth", {
+                        apiKey: { id: c.req.header("x-test-caller") },
+                        requireModelAccess: () => {},
+                    } as AuthVariables["auth"]);
+                    await next();
+                })
+                .get(
+                    "/media/:prompt",
+                    imageCache,
+                    (c) =>
+                        new Response(
+                            `${c.var.model?.resolved}:${++originHits}`,
+                            {
+                                headers: { "Content-Type": "image/png" },
+                            },
+                        ),
+                );
+            const env = createMediaCacheEnv();
+            const request = (key = "key-1") =>
+                dispatch(
+                    app,
+                    `/media/list?model=${requested}`,
+                    { headers: { "x-test-caller": key } },
+                    env,
+                );
 
-        const first = await request();
-        expect(await consumeAndWait(first)).toBe("pruna:1");
-        permitted = ["flux"];
-        const second = await request();
-        expect(await consumeAndWait(second)).toBe("flux:2");
-        expect(second.response.headers.get("X-Cache")).toBe("MISS");
-    });
+            const first = await request();
+            expect(await consumeAndWait(first)).toBe(`${permitted[0]}:1`);
+            permitted = callerList ? ["flux"] : [requested];
+            const second = await request();
+            expect(await consumeAndWait(second)).toBe(`${permitted[0]}:2`);
+            expect(second.response.headers.get("X-Cache")).toBe("MISS");
+            if (!callerList) {
+                const shared = await request("key-2");
+                expect(await consumeAndWait(shared)).toBe(`${permitted[0]}:2`);
+                expect(shared.response.headers.get("X-Cache")).toBe("HIT");
+            }
+        },
+    );
 
     it("uses an opaque full-request hash, including long prompt suffixes", async () => {
         const prefix = "x".repeat(2000);

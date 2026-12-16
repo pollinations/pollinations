@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     attachRouteHealth,
     mergeModelHealth,
@@ -39,6 +39,7 @@ export function useModelMonitor(aggregationWindow = "60m") {
         catalog: null,
     });
     const error = healthError || catalogError;
+    const healthRequest = useRef(null);
 
     // Fetch model list from gen.pollinations.ai
     const fetchModels = useCallback(async () => {
@@ -62,7 +63,6 @@ export function useModelMonitor(aggregationWindow = "60m") {
         } catch (err) {
             console.error("Failed to fetch model catalog:", err);
             setEndpointStatus({ catalog: false });
-            setModels([]);
             setCatalogError("Failed to fetch model catalog");
         }
     }, []);
@@ -71,21 +71,29 @@ export function useModelMonitor(aggregationWindow = "60m") {
     // row per model alongside the routes that make it up, so the headline and
     // its breakdown can never disagree about the same window.
     const fetchRouteStats = useCallback(async () => {
+        healthRequest.current?.abort();
+        const controller = new AbortController();
+        healthRequest.current = controller;
         try {
             const minutes =
                 WINDOW_MINUTES[aggregationWindow] || WINDOW_MINUTES["60m"];
             const url = `${MODEL_ROUTE_HEALTH_URL}?minutes=${minutes}&traffic=regular`;
-            const response = await fetch(url);
+            const response = await fetch(url, { signal: controller.signal });
 
             if (!response.ok) {
                 throw new Error(`Model status API error: ${response.status}`);
             }
 
             const data = await response.json();
-            setRouteStats(data.data || []);
+            if (!Array.isArray(data?.data)) {
+                throw new Error("Health response did not contain a data array");
+            }
+            if (controller.signal.aborted) return;
+            setRouteStats(data.data);
             setLastUpdated(new Date());
             setHealthError(null);
         } catch (err) {
+            if (controller.signal.aborted) return;
             console.error("Failed to fetch model health stats:", err);
             setHealthError("Failed to fetch health stats");
         }
@@ -111,7 +119,10 @@ export function useModelMonitor(aggregationWindow = "60m") {
     useEffect(() => {
         refresh();
         const interval = setInterval(refresh, pollInterval);
-        return () => clearInterval(interval);
+        return () => {
+            clearInterval(interval);
+            healthRequest.current?.abort();
+        };
     }, [refresh, pollInterval]);
 
     return {

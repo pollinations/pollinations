@@ -22,6 +22,7 @@ import {
     useRef,
     useState,
 } from "react";
+import { genDocsUrl } from "../../config.ts";
 import { CopyDocs } from "../copy-docs.tsx";
 import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
 import { McpServerList } from "./mcp-server-list.tsx";
@@ -531,9 +532,10 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                     </div>
                 )}
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                    <div className="catalog-search min-w-0 flex-1 basis-full sm:basis-[240px]">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-[240px]">
                         <div>
                             <EditableCombobox
+                                search
                                 value={visibleSearch}
                                 options={searchOptions}
                                 onChange={setVisibleSearch}
@@ -610,7 +612,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         Avoid sensitive data.
                     </strong>{" "}
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <InlineLink href="https://gen.pollinations.ai/docs/tag/safety">
+                        <InlineLink href={genDocsUrl("/tag/safety")}>
                             Privacy filter
                         </InlineLink>
                         <span aria-hidden="true">·</span>

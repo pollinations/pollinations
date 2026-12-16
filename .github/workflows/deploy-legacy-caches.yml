@@ -40,6 +40,8 @@ permissions:
 
 jobs:
   check:
+    outputs:
+      revision: ${{ steps.legacy.outputs.revision }}
     runs-on: ubuntu-latest
     steps:
       - name: Check branch and inputs
@@ -67,6 +69,15 @@ jobs:
             [ "$SYNC_SECRETS" != true ] || fail "Run sync_secrets and version separately."
           fi
 
+      - name: Resolve the protected master branch once for both Workers
+        id: legacy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/branches/master" --jq 'select(.protected) | .commit.sha')
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
   deploy:
     needs: check
     runs-on: ubuntu-latest
@@ -84,7 +95,8 @@ jobs:
       - name: Checkout legacy master
         uses: actions/checkout@v5
         with:
-          ref: master
+          ref: ${{ needs.check.outputs.revision }}
+          persist-credentials: false
 
       - name: Show legacy revision
         run: git log -1 --format='%h %s'

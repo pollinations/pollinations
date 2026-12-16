@@ -65,6 +65,7 @@ import logoRecursive from "../../brand/organizations/recursive.svg";
 import logoReflection from "../../brand/organizations/reflection.svg";
 import logoRespan from "../../brand/organizations/respan.svg";
 import logoRunpod from "../../brand/organizations/runpod.svg";
+import logoSandflow from "../../brand/organizations/sandflow.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
 import logoSesame from "../../brand/organizations/sesame.svg";
 import logoSonilo from "../../brand/organizations/sonilo.svg";
@@ -154,6 +155,7 @@ const logos: Record<string, string> = {
     "Reflection": logoReflection,
     "Respan": logoRespan,
     "RunPod": logoRunpod,
+    "Sandflow": logoSandflow,
     "Scaleway": logoScaleway,
     "Sesame": logoSesame,
     "Sonilo": logoSonilo,

@@ -522,7 +522,7 @@ it.each([
         const { response, text, calls, balance, events } =
             await chatThroughHandler(
                 "openai/gpt-5-nano",
-                ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+                ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
                 JSON.stringify({
                     error: {
                         message: "Network connection lost.",
@@ -774,14 +774,14 @@ const chatProtocolCases = [
     {
         path: "/v1/chat/completions",
         model: "openai/gpt-5-nano" as const,
-        host: ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        host: ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
         limit: 60,
         limitField: "max_tokens",
     },
     {
         path: "/v1/messages",
         model: "openai/gpt-5-nano" as const,
-        host: ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        host: ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
         limit: 1,
         limitField: "max_tokens",
     },
@@ -796,7 +796,7 @@ const chatProtocolCases = [
 
 it("keeps a stop-truncated empty answer as a 200 completion", async () => {
     const model = "openai/gpt-5-nano";
-    const host = ["myceli-prod-eastus.openai.azure.com", "api.openai.com"];
+    const host = ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"];
     const wire = JSON.stringify({
         id: "stop-truncated",
         object: "chat.completion",
@@ -971,14 +971,14 @@ it.each([
         const prompt = `Default budget ${crypto.randomUUID()}`;
         const { response, text, calls, events } = await chatThroughHandler(
             model,
-            ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+            ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
             async (request) => {
                 const body = (await request.json()) as Record<string, unknown>;
                 expect(
                     body.max_tokens ?? body.max_completion_tokens,
                 ).toBeUndefined();
                 const content =
-                    new URL(request.url).hostname === "api.openai.com"
+                    new URL(request.url).hostname === "openrouter.ai"
                         ? fallbackAnswer
                         : "";
                 return Response.json({
@@ -1036,9 +1036,9 @@ it("falls back from a failed completion and only bills the successful provider",
     const model = "openai/gpt-5-nano";
     const { response, text, calls, events } = await chatThroughHandler(
         model,
-        ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
         async (request) => {
-            const fallback = new URL(request.url).hostname === "api.openai.com";
+            const fallback = new URL(request.url).hostname === "openrouter.ai";
             return Response.json({
                 id: "failed-primary",
                 object: "chat.completion",
@@ -1069,7 +1069,11 @@ it("falls back from a failed completion and only bills the successful provider",
         events.filter((event) => event.eventType === "generate.text"),
     ).toEqual([
         expect.objectContaining({ responseStatus: 502, isBilledUsage: false }),
-        expect.objectContaining({ responseStatus: 200, isBilledUsage: true }),
+        expect.objectContaining({
+            responseStatus: 200,
+            isBilledUsage: true,
+            modelProviderUsed: "openrouter",
+        }),
     ]);
 });
 
@@ -1239,6 +1243,7 @@ it.each([
                 model,
                 [
                     "myceli-prod-eastus.openai.azure.com",
+                    "myceli-prod-eastus-b.openai.azure.com",
                     "bedrock-runtime.us-east-1.amazonaws.com",
                     "api.openai.com",
                 ],

@@ -5,7 +5,7 @@ export type RejectedFile = { file: File; reason: RejectReason };
 export type PartitionOptions = {
     maxFiles: number;
     maxSizeBytes: number;
-    /** Comma-separated list: mime ("image/png"), wildcard ("image/*"), or extension (".webp"). */
+    /** Comma-separated list: mime ("image/png"), wildcard ("image/*"), extension (".webp"), or match-all. */
     accept?: string;
 };
 
@@ -22,6 +22,9 @@ function matchesAccept(file: File, accept: string | undefined): boolean {
         .filter(Boolean);
     if (tokens.length === 0) return true;
     return tokens.some((token) => {
+        // "*/*" (and a bare "*") is the file-input wildcard: it accepts every
+        // file, so the drop guard must not reject what the input allows.
+        if (token === "*/*" || token === "*") return true;
         if (token.startsWith(".")) {
             return file.name.toLowerCase().endsWith(token.toLowerCase());
         }

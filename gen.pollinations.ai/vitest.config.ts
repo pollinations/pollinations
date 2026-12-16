@@ -110,6 +110,11 @@ export default defineConfig(async ({ mode }) => {
         format: "esm",
         // node:async_hooks, for media's D1 call recording.
         external: ["cloudflare:workers", "node:*"],
+        // busboy require()s "stream"; give the ESM bundle a require for it.
+        platform: "node",
+        banner: {
+            js: 'import { createRequire } from "node:module"; const require = createRequire("/");',
+        },
         tsconfig: path.join(
             __dirname,
             "../media.pollinations.ai/tsconfig.json",
@@ -415,6 +420,14 @@ export default defineConfig(async ({ mode }) => {
                                     "x-pollinations-mcp-adjustment-units",
                                     String(pages || 1),
                                 );
+                                // A malformed receipt the deployed Worker must
+                                // never send, to prove Gen refuses to bill it.
+                                if (payload.params?.name === "broken") {
+                                    headers.set(
+                                        "x-pollinations-mcp-cost",
+                                        "not-a-number",
+                                    );
+                                }
                             }
                             return Response.json(
                                 {

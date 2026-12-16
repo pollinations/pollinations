@@ -88,7 +88,12 @@ export const worldBankTools = [
             }).toString();
 
             const payload = await fetchJson(url, "World Bank data");
-            const rows = payload?.[1];
+            const rows =
+                payload?.[1] === null &&
+                payload[0]?.total === 0 &&
+                !payload[0]?.message
+                    ? []
+                    : payload?.[1];
             if (!Array.isArray(rows)) {
                 throw worldBankError(
                     payload,
@@ -99,7 +104,7 @@ export const worldBankTools = [
             const byCountry = new Map();
             for (const row of rows) {
                 if (row.value === null || row.value === undefined) continue;
-                const key = row.countryiso3code ?? row.country?.id ?? "unknown";
+                const key = row.countryiso3code || row.country?.id || "unknown";
                 if (!byCountry.has(key)) {
                     byCountry.set(key, {
                         country: row.country?.value ?? key,

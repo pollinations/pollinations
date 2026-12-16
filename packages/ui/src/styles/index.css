@@ -148,6 +148,22 @@
     box-shadow: none;
 }
 
+/* Cap the radius so wrapped filters keep the same ends as a single row. */
+.polli-search {
+    min-height: 2.5rem;
+    border-radius: var(--polli-radius-card);
+    background-color: var(--polli-color-bg-subtle);
+    border-color: transparent;
+}
+
+.polli-input.polli-search {
+    padding-block: 0.375rem;
+}
+
+.polli-search > .polli-input {
+    padding-block: 0.125rem;
+}
+
 .polli-input-shell:focus-within {
     border-color: var(--polli-color-border);
     outline: 2px solid var(--polli-color-focus);

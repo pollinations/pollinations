@@ -10,6 +10,7 @@ import {
 import {
     createErrorResponseSchema,
     ensureUpstreamOk,
+    errorCategory,
     getErrorCodesForStatus,
     handleError,
     UpstreamError,
@@ -112,13 +113,14 @@ describe("error observability", () => {
         expect(body).not.toContain("D1_TYPE_ERROR");
         expect(body).not.toContain("Failed query");
         expect(requests).toHaveLength(1);
-        const event = (await requests[0].json()) as { stack: string };
-        expect(event.stack).toContain("D1_TYPE_ERROR");
-        expect(event.stack).not.toContain("Failed query");
+        const event = await requests[0].json();
+        expect(event).toMatchObject({ message: "D1_ERROR" });
+        expect(event).not.toHaveProperty("stack");
+        expect(JSON.stringify(event)).not.toContain("Failed query");
     });
 
     it.each(["error", "string", "long"])(
-        "logs a bounded %s cause only in internal telemetry",
+        "excludes the %s cause and stack from telemetry",
         async (kind) => {
             const cause =
                 kind === "string"
@@ -169,16 +171,12 @@ describe("error observability", () => {
             expect(body).not.toContain("original failure");
             expect(body).not.toContain("retryable");
             expect(requests).toHaveLength(1);
-            const event = (await requests[0].json()) as {
-                stack: string;
-                message: string;
-            };
-            expect(event.message).toBe("Temporarily unavailable");
-            expect(event.stack).toContain("original failure");
-            expect(event.stack).not.toContain("must-not-be-serialized");
-            expect(event.stack.length).toBeLessThanOrEqual(12_003);
-            if (kind !== "string")
-                expect(event.stack).toContain("retryable=true");
+            const event = await requests[0].json();
+            expect(event).toMatchObject({ message: "overloaded" });
+            expect(event).not.toHaveProperty("stack");
+            expect(JSON.stringify(event)).not.toMatch(
+                /original failure|wrapper stack|must-not-be-serialized/,
+            );
         },
     );
 
@@ -609,52 +607,16 @@ describe("error observability", () => {
             status: 502,
             error_code: "BAD_GATEWAY",
             error_class: "UpstreamError",
+            message: "upstream_error",
             upstream_host: "portkey.test",
-            upstream_body: "application/json",
             model_requested: "openai",
             resolved_model_requested: "openai/gpt-5.4-nano",
-            request_inputs: expect.any(String),
         });
-        expect(
-            JSON.parse(tinybirdPayload.request_inputs as string),
-        ).toMatchObject({
-            body: {
-                model: "openai",
-                stream: true,
-                messages: [
-                    {
-                        role: "user",
-                        content: [
-                            { type: "text", text: "test" },
-                            {
-                                type: "image_url",
-                                image_url: {
-                                    url: "https://example.com/a.png",
-                                },
-                            },
-                            {
-                                type: "input_audio",
-                                input_audio: {
-                                    data: "abc",
-                                    format: "mp3",
-                                },
-                            },
-                        ],
-                    },
-                    { role: "assistant", content: "hello" },
-                ],
-                tools: [
-                    {
-                        type: "function",
-                        function: { name: "lookup" },
-                    },
-                ],
-                tool_choice: "auto",
-                response_format: { type: "json_object" },
-                max_tokens: 256,
-                temperature: 0.7,
-            },
-        });
+        expect(tinybirdPayload).not.toHaveProperty("request_inputs");
+        expect(tinybirdPayload).not.toHaveProperty("upstream_body");
+        expect(JSON.stringify(tinybirdPayload)).not.toMatch(
+            /application\/json|example.com|unexpected content type/,
+        );
         expect(tinybirdPayload).not.toHaveProperty("upstream_status");
     });
 
@@ -710,20 +672,16 @@ describe("error observability", () => {
         >;
         expect(tinybirdPayload).toMatchObject({
             kind: "server_error",
-            route_path: "/unmatched",
+            route_path: "unmatched",
             status: 500,
             error_class: "Error",
-            request_inputs: JSON.stringify({
-                query: {
-                    x: "1",
-                    key: "[redacted]",
-                    token: "[redacted]",
-                },
-            }),
         });
+        expect(JSON.stringify(tinybirdPayload)).not.toMatch(
+            /sk_secret|secret_token|\/unmatched/,
+        );
     });
 
-    it("redacts credential fields from request bodies in error telemetry", async () => {
+    it("excludes free text, credentials, path values and queries from error telemetry", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
@@ -733,7 +691,7 @@ describe("error observability", () => {
         );
 
         const app = new Hono<Env>();
-        app.post("/body-error", () => {
+        app.post("/body-error/:prompt", () => {
             throw new Error("body failure");
         });
         app.onError(handleError);
@@ -741,11 +699,14 @@ describe("error observability", () => {
         const ctx = createExecutionContext();
         const response = await app.fetch(
             new Request(
-                "https://gen.pollinations.ai/body-error?api_key=query_secret",
+                "https://gen.pollinations.ai/body-error/path_secret?api_key=query_secret",
                 {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({
+                        messages: [
+                            { role: "user", content: "free_text_secret" },
+                        ],
                         bearerToken: "sk_body_secret",
                         authorization: "Bearer body_secret",
                         nested: {
@@ -783,37 +744,11 @@ describe("error observability", () => {
             string,
             unknown
         >;
-        const requestInputsText = tinybirdPayload.request_inputs as string;
-        expect(requestInputsText).not.toContain("sk_body_secret");
-        expect(requestInputsText).not.toContain("body_secret");
-        expect(requestInputsText).not.toContain("nested_api_secret");
-        expect(requestInputsText).not.toContain("nested_api_key_secret");
-        expect(requestInputsText).not.toContain("nested_token_secret");
-        expect(requestInputsText).not.toContain("array_key_secret");
-        expect(requestInputsText).not.toContain("array_access_secret");
-        expect(requestInputsText).not.toContain("array_access_token_secret");
-        expect(JSON.parse(requestInputsText)).toMatchObject({
-            query: {
-                api_key: "[redacted]",
-            },
-            body: {
-                bearerToken: "[redacted]",
-                authorization: "[redacted]",
-                nested: {
-                    api_key: "[redacted]",
-                    apiKey: "[redacted]",
-                    token: "[redacted]",
-                    keep: "visible",
-                },
-                items: [
-                    {
-                        key: "[redacted]",
-                        access_token: "[redacted]",
-                        accessToken: "[redacted]",
-                    },
-                ],
-            },
-        });
+        expect(tinybirdPayload.route_path).toBe("/body-error/:prompt");
+        expect(tinybirdPayload).not.toHaveProperty("request_inputs");
+        expect(JSON.stringify(tinybirdPayload)).not.toMatch(
+            /_secret|body failure|visible/,
+        );
     });
 
     it("does not require logger middleware state for 5xx errors", async () => {
@@ -924,8 +859,47 @@ describe("error observability", () => {
         expect(tinybirdRequests).toHaveLength(2);
         for (const request of tinybirdRequests) {
             const payload = (await request.json()) as Record<string, unknown>;
-            expect(payload.message).toBe(leaked);
+            expect(payload.message).toBe("D1_ERROR");
+            expect(JSON.stringify(payload)).not.toContain("params:");
         }
+    });
+
+    it.each([
+        ["D1 DB is overloaded. Requests queued for too long.", "overloaded"],
+        [
+            "D1 DB is overloaded. Too many resources consumed within a 10 second window",
+            "resource_limit",
+        ],
+        ["D1 DB reset because its code was updated.", "reset"],
+        ["D1 DB exceeded its CPU time limit and was reset.", "reset"],
+        ["Network connection lost.", "network"],
+        ["no such column: reset", undefined],
+    ])("labels the D1 failure %j without its query text", (message, kind) => {
+        const d1 = new Error(`D1_ERROR: ${message}`);
+        const label = kind ? `D1_ERROR: ${kind}` : "D1_ERROR";
+        expect(errorCategory(d1)).toBe(label);
+        // Drizzle puts the SQL and bound params in the wrapping message;
+        // params that read like another D1 failure must not change the label.
+        for (const param of ["secret", "was reset", "requests queued"]) {
+            const drizzle = new Error(
+                `Failed query: select * from t where p = ?\nparams: ${param}`,
+                { cause: d1 },
+            );
+            expect(errorCategory(drizzle)).toBe(label);
+        }
+    });
+
+    it.each([
+        [
+            "The Workers runtime canceled this request because it detected that your Worker's code had hung and would never generate a response. Refer to: https://developers.cloudflare.com/workers/observability/errors/",
+            "worker_hung",
+        ],
+        [
+            "Refusing to store empty generated media",
+            "Refusing to store empty generated media",
+        ],
+    ])("names the Media write failure %j", (message, label) => {
+        expect(errorCategory(new Error(message))).toBe(label);
     });
 
     it("asks clients to retry later when D1 is overloaded", async () => {
@@ -1170,18 +1144,9 @@ describe("error observability", () => {
             upstream_host: "portkey.test",
             upstream_status: 429,
         });
-        expect(JSON.parse(tinybirdPayload.upstream_headers as string)).toEqual({
-            authorization: "[redacted]",
-            "content-type": "application/json",
-            "set-cookie": "[redacted]",
-            "x-debug-detail": "x".repeat(600),
-            "x-generation-id": "gen-openrouter-test",
-            "x-portkey-last-used-option-index": "config.targets[1]",
-            "x-portkey-provider": "openrouter",
-            "x-portkey-retry-attempt-count": "2",
-            "x-portkey-trace-id": "portkey-trace-test",
-        });
-        expect(tinybirdPayload.upstream_headers).not.toContain(
+        expect(tinybirdPayload.message).toBe("rate_limited");
+        expect(tinybirdPayload).not.toHaveProperty("upstream_headers");
+        expect(JSON.stringify(tinybirdPayload)).not.toContain(
             "must-not-be-recorded",
         );
     });

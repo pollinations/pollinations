@@ -1,16 +1,10 @@
 import { createBalanceCheckResult } from "@shared/billing/balance.ts";
 import {
-    atomicAdjustApiKeyBalance,
-    atomicReserveApiKeyBalance,
-} from "@shared/billing/deduction.ts";
-import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
     mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
-import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -23,7 +17,7 @@ import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
-import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
+import { requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
@@ -43,15 +37,15 @@ type GenerationAccessEnv = {
 };
 
 /**
- * The Quest balance pays only where each attempt's cost is set aside before
- * the provider runs. Live voice holds a running amount instead and stays
- * paid-only. Admission and settlement must use the same policy.
+ * The Quest balance pays only where the route holds funds before the provider
+ * runs (per-attempt holds or a running realtime session hold). Admission and
+ * settlement must use the same policy.
  */
 export function requiresPaidBalance(
     modelPaidOnly = false,
-    reservesAttempts = false,
+    reservesFunds = false,
 ): boolean {
-    return modelPaidOnly || !reservesAttempts;
+    return modelPaidOnly || !reservesFunds;
 }
 
 export async function checkBalance(
@@ -63,23 +57,21 @@ export async function checkBalance(
     > = vars.model,
     /** Every provider call on this route reserves its cost first. */
     reservesAttempts = false,
+    /** The route holds funds before the provider runs (including realtime sessions). */
+    reservesFunds = reservesAttempts,
 ): Promise<void> {
     const { auth, balance, log } = vars;
     if (!auth.user?.id) return;
 
     const isPaidOnly = requiresPaidBalance(
         model.definition.paidOnly,
-        reservesAttempts,
+        reservesFunds,
     );
     const user = auth.user;
     // A legacy API request on its own model skips wallet and key-budget
     // admission: no balance read or refill, and no key budget reserved. The
-    // balance loaded at sign-in only labels the usage event's meter. An
-    // earlier model in a caller's list may have reserved key budget; this
-    // one is never charged against it, so that reservation goes back.
+    // balance loaded at sign-in only labels the usage event's meter.
     if (mayOverdraw(user.id, auth.apiKey?.id, model.resolved)) {
-        balance.apiKeyBudgetEstimate = undefined;
-        await releaseApiKeyBudgetReservation(vars, env);
         balance.balanceCheckResult = createBalanceCheckResult(
             {
                 tierBalance: user.tierBalance ?? 0,
@@ -123,7 +115,7 @@ export async function checkBalance(
         async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
-            reservesFunds: reservesAttempts,
+            reservesFunds,
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&
@@ -135,9 +127,6 @@ export async function checkBalance(
         userBalance,
         isPaidOnly,
     );
-    if (typeof auth.apiKey?.pollenBalance === "number") {
-        balance.apiKeyBudgetEstimate = Math.max(0, estimatedCost);
-    }
 }
 
 /**
@@ -163,34 +152,6 @@ export async function requireAccountFunds(
     return reserveFunds(c, false, price, balances);
 }
 
-export async function reserveApiKeyBudget(
-    vars: GenerationAccessVariables,
-    env: CloudflareBindings,
-): Promise<void> {
-    const apiKeyId = vars.auth.apiKey?.id;
-    const amount = vars.balance.apiKeyBudgetEstimate;
-    if (!apiKeyId || amount === undefined) return;
-
-    const db = drizzle(env.DB);
-    const reserved = vars.balance.apiKeyReservation?.amount ?? 0;
-    // D1 stores eight decimals. Keep the reservation and its delta at that
-    // precision so an exact-budget key never has to reserve a fraction twice.
-    const target = roundPollenLedgerAmount(amount);
-    if (vars.balance.apiKeyReservation && target <= reserved) return;
-    const reservation = await atomicReserveApiKeyBalance(
-        db,
-        apiKeyId,
-        roundPollenLedgerAmount(target - reserved),
-    );
-    if (!reservation.ok) {
-        throw keyReservationFailed({ var: vars, env }, amount);
-    }
-    vars.balance.apiKeyReservation = {
-        apiKeyId,
-        amount: target,
-    };
-}
-
 /** Catalog routes keep the existing quote; a caller choice must afford its own. */
 export async function requireModelAttemptAccess(
     c: Context<Env>,
@@ -205,7 +166,6 @@ export async function requireModelAttemptAccess(
             { resolved: candidate.id, definition: candidate.definition },
             true,
         );
-        await reserveApiKeyBudget(c.var, c.env);
     }
     await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,
@@ -213,97 +173,17 @@ export async function requireModelAttemptAccess(
     if (!callerList && c.var.walletHold) return;
     const quote = callerList ? candidate : fallbackCandidates(model)[0];
     await reserveAttemptFunds(c, quote);
-    await reserveKeyBudgetForHold(c, quote);
 }
-
-/**
- * A key with a budget reserves what its wallet just set aside. For an attempt
- * priced only after it runs, a key with less left gives what it has, down to
- * the attempt's least cost: the key budget limits the user's spending, the
- * wallet hold limits ours. If the key cannot cover it, the wallet hold goes
- * back before the refusal.
- */
-async function reserveKeyBudgetForHold(
-    c: Context<Env>,
-    candidate: FallbackCandidate,
-): Promise<void> {
-    const hold = c.var.walletHold;
-    const userId = hold && c.var.auth?.user?.id;
-    if (
-        !hold ||
-        !userId ||
-        typeof c.var.auth.apiKey?.pollenBalance !== "number"
-    )
-        return;
-    const cost = c.var.attemptCost?.(candidate);
-    const keyLeft = c.var.auth.apiKey.pollenBalance;
-    c.var.balance.apiKeyBudgetEstimate =
-        typeof cost === "number"
-            ? hold.amount
-            : Math.min(
-                  hold.amount,
-                  Math.max(
-                      keyLeft,
-                      withByopMarkup(
-                          cost?.atLeast ?? 0,
-                          Boolean(c.var.auth.apiKey.byopMarkupApplies),
-                      ),
-                  ),
-              );
-    try {
-        await reserveApiKeyBudget(c.var, c.env);
-    } catch (error) {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-        c.set("walletHold", undefined);
-        throw error;
-    }
-}
-
-export async function releaseApiKeyBudgetReservation(
-    vars: GenerationAccessVariables,
-    env: CloudflareBindings,
-): Promise<void> {
-    const reservation = vars.balance.apiKeyReservation;
-    if (!reservation) return;
-
-    const db = drizzle(env.DB);
-    const { ok } = await atomicAdjustApiKeyBalance(
-        db,
-        reservation.apiKeyId,
-        -reservation.amount,
-    );
-    if (!ok) {
-        throw new Error(
-            `API key budget release affected 0 rows for ${reservation.apiKeyId}`,
-        );
-    }
-    vars.balance.apiKeyReservation = undefined;
-}
-
-export const apiKeyBudgetReservation = createMiddleware<GenerationAccessEnv>(
-    async (c, next) => {
-        // A caller's list reserves as each model is tried, so a reservation
-        // that fails skips only that model.
-        if (!c.var.model.requested.includes(",")) {
-            await reserveApiKeyBudget(c.var, c.env);
-        }
-        try {
-            await next();
-        } catch (error) {
-            await releaseApiKeyBudgetReservation(c.var, c.env);
-            throw error;
-        }
-    },
-);
 
 export async function requireGenerationAccess(
     vars: GenerationAccessVariables,
     env: CloudflareBindings,
     reservesAttempts = false,
+    reservesFunds = reservesAttempts,
 ): Promise<void> {
     vars.auth.requireUser();
     vars.auth.requireModelAccess();
-    await checkBalance(vars, env, vars.model, reservesAttempts);
+    await checkBalance(vars, env, vars.model, reservesAttempts, reservesFunds);
 }
 
 /**

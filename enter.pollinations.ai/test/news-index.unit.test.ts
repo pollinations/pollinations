@@ -7,7 +7,7 @@ import {
     type ModelNews,
     newsDaily,
     visibleModelNews,
-} from "../frontend/src/components/news-faq/news-index.ts";
+} from "../frontend/src/components/news/news-index.ts";
 
 function news(overrides: Partial<ModelNews>): ModelNews {
     return {
@@ -228,6 +228,21 @@ describe("model news cards", () => {
             text: "Upload up to 400 MiB through the media store.",
             link: { label: "Media store", href: "https://example.com" },
         });
+        // A link after a bullet list closes the item too.
+        expect(
+            itemLink(
+                "A fee.\n\n- **$1** each\n\n[Read the docs](https://example.com/d).",
+            ),
+        ).toEqual({
+            text: "A fee.\n\n- **$1** each",
+            link: { label: "Read the docs", href: "https://example.com/d" },
+        });
+        // A link wrapped onto its own line stays in its sentence.
+        expect(
+            itemLink(
+                "Download it from\n[the media store](https://example.com).",
+            ).text,
+        ).toBe("Download it from\nthe media store.");
     });
 
     it("puts the endpoint summary first in the API row details", () => {

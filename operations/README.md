@@ -33,6 +33,55 @@ degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
 can share an address, so that count also includes other callers. The probe
 status and refusal counts together help interpret the alert.
 
+### Direct production D1 access
+
+Infra Watch checks [Cloudflare Audit Logs v2](https://developers.cloudflare.com/api/accounts/logs/audit/methods/list/)
+every five minutes. It pings the maintainers in Discord for direct queries
+(including raw queries) outside the three approved account tokens, and for
+imports, exports and restores. Worker binding calls are outside this log.
+Review the linked events in Cloudflare, including failed attempts. Compare
+the UTC times with the existing D1 alerts. Never replay a query.
+
+To enable, provision `CLOUDFLARE_AUDIT_TOKEN` with only **Audit Logs Read**
+on the production account and set `D1_AUDIT_TOKEN_IDS` to the three
+comma-separated Cloudflare token IDs for migrations, fraud and username sync.
+Use IDs, never token values or names. Update these IDs on rotation.
+On first start it checks the preceding hour. After three failed checks it
+pings once and retries from the last successful window.
+
+### Memory and request limits
+
+Memory kills of the Gen and Enter production Workers come from Cloudflare's
+Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
+Read). The first kill in 30 minutes opens an orange alert, red at three
+within 10 minutes. An account refused at the paid request limit in the last 30
+minutes that now has five wallet holds 10 to 20 minutes old (holds stop
+counting at 20 minutes; the refusal and the holds can belong to different
+requests) opens a lockout alert, red at three accounts. Release the `infra_watch_request_limit` endpoint before
+the monitoring Worker. Both cards retain peak impact and a timeline of
+changes after recovery. Infra Watch rechecks unresolved holds even when
+refusals leave the 30-minute window. Three consecutive failed reads open
+an alert for the affected check. During a shared Tinybird outage, the
+analytics card covers lockout checks. If only the lockout endpoint stays
+down, its warning opens as soon as analytics recovers. A failed read
+cannot clear an existing incident.
+
+### Signup domain releases
+
+After approving a release, set `release:<domain>` to exactly `released` in
+production Enter’s `SETUP_HOLDS` KV namespace. Any marker exempts new signups.
+Only this exact value lets Infra Watch clear existing restrictions. It waits
+two minutes and for pending sweeps, then checks 500 signups per minute. After
+three consecutive failures on a page it pings maintainers and keeps retrying.
+
+If the card asks for review, check the marker first. If the original burst
+start is missing, existing accounts stay restricted. Leave the approved marker
+in place and send the incident link to a maintainer. Check the original
+signup events in Tinybird against the incident and privately identify affected
+accounts. Use a separately reviewed repair scoped to verified account IDs,
+checking the domain and any manual restrictions first. Never guess a start
+time or run a domain-wide update from a personal Wrangler session.
+
 ### Rate-limit refusals
 
 In Cloudflare Workers Analytics Engine, run this query to see which route and
@@ -44,12 +93,20 @@ each second, then samples one in 100 on average for that limiter. Field
 Limiters named `shadow:…` never refused anything: they record what a limiter
 in measurement mode would have refused. Use `blob3 LIKE 'shadow:%'` to read them.
 
+Enter and Gen also sample final HTTP 401, 403 and 429 responses under
+`blob3 LIKE 'response:%'`. These rows have the Analytics Engine timestamp,
+registered route (`blob2`), server request ID (`blob5`), salted IP hash when
+available (`blob6`) and status (`double2`). Use `SUM(_sample_interval * double3)`
+for estimated response counts. They contribute zero to limiter totals. A
+response status alone does not identify which layer denied the request.
+
 ```sql
 SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
        SUM(_sample_interval * double1) AS refusals
 FROM rate_limit_refusals
 WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
   AND blob3 NOT LIKE 'shadow:%'
+  AND blob3 NOT LIKE 'response:%'
 GROUP BY blob1, blob2, blob3, blob4
 ORDER BY refusals DESC
 LIMIT 50

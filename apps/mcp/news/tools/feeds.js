@@ -6,6 +6,23 @@ import { getText } from "../fetch.js";
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+// An empty element such as <description/> must not hide a later candidate.
+const firstText = (...values) =>
+    values
+        .flatMap(array)
+        .map(text)
+        .find((value) => value?.trim());
+// Keep inline Atom XHTML in document order: escape its child markup so the
+// parser returns it as one text value instead of a key-ordered object.
+// Atom allows it in content, summary and title, optionally prefixed
+// (<atom:summary>); the close tag must carry the same prefix.
+const escapeXmlText = (value) =>
+    value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeInlineXhtml = (xml) =>
+    xml.replace(
+        /(<((?:[A-Za-z_][\w.-]*:)?(?:content|summary|title))\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/\2>)/gi,
+        (_, open, _tag, inner, close) => open + escapeXmlText(inner) + close,
+    );
 const cutCharacters = (value, limit) => {
     const characters = [...value];
     return characters.length > limit
@@ -16,7 +33,13 @@ const parser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
     parseAttributeValue: false,
-    removeNSPrefix: true,
+    // Drop namespace prefixes, so <atom:link> reads as <link>, except for these
+    // extensions: <media:description> is a photo caption and <itunes:title>
+    // a shorter title, and neither may replace the feed's own element.
+    transformTagName: (name) =>
+        /^(?:media|itunes|googleplay):/.test(name)
+            ? name
+            : name.slice(name.indexOf(":") + 1),
     // Also decodes numeric references such as &#8217;, which WordPress feeds
     // use for apostrophes and quotes.
     htmlEntities: true,
@@ -34,7 +57,8 @@ const link = (value, base) => {
         (v) =>
             typeof v === "string" || !v["@_rel"] || v["@_rel"] === "alternate",
     );
-    const href = typeof selected === "string" ? selected : selected?.["@_href"];
+    // An RSS <link> with any attribute, even xmlns, is an object holding text.
+    const href = selected?.["@_href"] ?? text(selected);
     if (!href) return undefined;
     try {
         const url = new URL(href, xmlBase(selected, base));
@@ -46,6 +70,16 @@ const link = (value, base) => {
     }
 };
 
+const guidPermalink = (guid) => {
+    if (
+        guid?.["@_isPermaLink"] !== undefined &&
+        guid["@_isPermaLink"] !== "true"
+    )
+        return undefined;
+    // RSS permalink GUIDs are absolute; never resolve an opaque ID as a path.
+    return link(guid, undefined);
+};
+
 export function parseFeed(xml, base, limit) {
     if (
         /<!DOCTYPE|<!ENTITY/i.test(xml) ||
@@ -55,7 +89,7 @@ export function parseFeed(xml, base, limit) {
             "Feed must be valid XML without DTDs or custom entities.",
         );
     }
-    const parsed = parser.parse(xml);
+    const parsed = parser.parse(escapeInlineXhtml(xml));
     // RSS 1.0 (RDF) keeps the channel and its items as separate children of
     // the RDF root; feed_discover already recognizes the format.
     const rdf = parsed.RDF;
@@ -64,21 +98,30 @@ export function parseFeed(xml, base, limit) {
     const rootBase = xmlBase(root, xmlBase(parsed.rss ?? rdf, base));
     const entries = array(root.item ?? root.entry ?? rdf?.item);
     return {
-        title: text(root.title),
+        title: firstText(root.title, root["itunes:title"]),
         link: link(root.link, rootBase),
         entries: entries.slice(0, limit).map((entry) => ({
-            title: text(entry.title),
-            link: link(entry.link, xmlBase(entry, rootBase)),
+            title: firstText(
+                entry.title,
+                entry["itunes:title"],
+                entry["media:title"],
+            ),
+            link:
+                link(entry.link, xmlBase(entry, rootBase)) ??
+                (parsed.rss ? guidPermalink(entry.guid) : undefined),
             published: text(
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
             summary: cutCharacters(
-                text(
-                    entry.description ??
-                        entry.encoded ??
-                        entry.summary ??
-                        entry.content,
+                firstText(
+                    entry.description,
+                    entry.encoded,
+                    entry.summary,
+                    entry.content,
+                    entry["itunes:summary"],
+                    entry["googleplay:description"],
+                    entry["media:description"],
                 ) ?? "",
                 2000,
             ),

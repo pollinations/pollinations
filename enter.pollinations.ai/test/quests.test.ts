@@ -2578,6 +2578,12 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
             labels: [{ name: "reward-major" }, { name: "reward-3" }],
             mergedAt: "2026-12-16T12:00:00Z",
         },
+        // A quest's category is its PR bounty, not the report's reward.
+        {
+            number: 9122,
+            labels: [{ name: "QUEST" }, { name: "reward-major" }],
+            mergedAt: "2026-12-16T12:00:00Z",
+        },
         // Fixed before the cutoff, a category label changes nothing.
         {
             number: 9121,
@@ -2650,13 +2656,14 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
             `quest:github:reported_issue:9119:github:${user.githubId}`,
             `quest:github:reported_issue:9120:github:${user.githubId}`,
             `quest:github:reported_issue:9121:github:${user.githubId}`,
+            `quest:github:reported_issue:9122:github:${user.githubId}`,
         ],
     );
     expect(
         reportRewards
             .map((reward) => reward.pollenAmount)
             .sort((a, b) => a - b),
-    ).toEqual([0.25, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 7, 7]);
+    ).toEqual([0.25, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 7, 7]);
     expect(
         reportRewards.every((reward) => reward.balanceBucket === "tier"),
     ).toBe(true);
@@ -2671,7 +2678,7 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
         .select({ tierBalance: schema.user.tierBalance })
         .from(schema.user)
         .where(eq(schema.user.id, user.id));
-    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 34.25);
+    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 35.25);
 });
 
 test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or before the report pay nothing", async ({

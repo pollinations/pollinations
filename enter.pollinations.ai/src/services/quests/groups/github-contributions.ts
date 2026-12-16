@@ -780,17 +780,17 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
             )
             .sort()[0];
         if (!fixedAt) continue;
+        // A quest's label is its PR bounty, not the report's reward.
+        const isQuest = issue.labels.nodes.some(({ name }) => name === "QUEST");
         proposals.push({
             quest: {
                 ...reportedIssueQuest,
                 id: `github:reported_issue:${issue.number}`,
                 title: `Reported issue #${issue.number}: ${issue.title}`,
                 url: issue.url,
-                // A quest's old label was its PR bounty, not the report's reward.
                 rewardAmount:
-                    (!issue.labels.nodes.some(({ name }) => name === "QUEST") &&
-                        legacyLabelReward(issue.number)) ||
-                    issueReward(fixedAt, issue.labels.nodes),
+                    (!isQuest && legacyLabelReward(issue.number)) ||
+                    issueReward(fixedAt, isQuest ? [] : issue.labels.nodes),
             },
             userId: user.id,
         });

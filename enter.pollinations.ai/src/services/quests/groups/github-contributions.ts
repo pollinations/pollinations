@@ -20,13 +20,15 @@ import {
  * GitHub contribution rewards are checked lazily against GitHub itself. There
  * is no local GitHub mirror and no materialized quest table.
  *
- * Amounts come only from reward-N labels, which only maintainers can add. A PR
- * merged into main earns its own label, else the bounty of the community quest
- * issue it closes, else 3. Contributors a maintainer credits as co-authors of
- * the maintainer's merged PR earn the same. Every issue a merged PR closes
- * earns its author its own label, else 1, also when they fixed it themselves;
- * a label on a community quest issue is its PR bounty instead. A PR merged, or an
- * issue fixed, before LOWER_REWARDS_START keeps the old 5 or 2.
+ * Amounts come only from labels, which only maintainers can add. A PR merged
+ * into main earns its own reward-N label, else the higher of the bounty of the
+ * community quest issue it closes and its category. Contributors a maintainer
+ * credits as co-authors of the maintainer's merged PR earn the same. Every
+ * issue a merged PR closes earns its author its own reward-N label, else its
+ * category, also when they fixed it themselves; a reward-N label on a community
+ * quest issue is its PR bounty instead. A category label sets the category; no
+ * label is Normal, 3 or 1. A PR merged, or an issue fixed, before
+ * LOWER_REWARDS_START keeps the old rule: its quest's bounty, else 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
  * else the default, and quest PRs merged before REWARDS_START earn the quest's
  * label.
@@ -42,12 +44,28 @@ const ISSUE_REPORT_REWARD = 1;
 const EARLY_PR_REWARD = 5;
 const EARLY_ISSUE_REPORT_REWARD = 2;
 const LOWER_REWARDS_START = "2026-12-16T11:13:50Z";
+// Category labels set the reward of a PR or issue. No label pays as Normal;
+// reward-normal marks an item as classified.
+const CATEGORY_REWARDS = new Map([
+    ["reward-trivial", { pr: 0.5, issue: 0.25 }],
+    ["reward-normal", { pr: PR_REWARD, issue: ISSUE_REPORT_REWARD }],
+    ["reward-substantial", { pr: 10, issue: 3 }],
+    ["reward-major", { pr: 25, issue: 7 }],
+]);
+// The highest category label's amount, else Normal.
+function categoryReward(labels: { name: string }[], kind: "pr" | "issue") {
+    const amounts = labels.flatMap(
+        ({ name }) => CATEGORY_REWARDS.get(name)?.[kind] ?? [],
+    );
+    if (amounts.length) return Math.max(...amounts);
+    return kind === "pr" ? PR_REWARD : ISSUE_REPORT_REWARD;
+}
 const prReward = (mergedAt: string) =>
     mergedAt < LOWER_REWARDS_START ? EARLY_PR_REWARD : PR_REWARD;
-const issueReward = (fixedAt: string) =>
+const issueReward = (fixedAt: string, labels: { name: string }[]) =>
     fixedAt < LOWER_REWARDS_START
         ? EARLY_ISSUE_REPORT_REWARD
-        : ISSUE_REPORT_REWARD;
+        : categoryReward(labels, "issue");
 // The maintainer sets an advisory's severity before publishing it.
 const ADVISORY_REWARDS: Record<string, number> = {
     low: 2,
@@ -293,7 +311,7 @@ type CoAuthoredCommitsData = {
 type PrRewardCandidate = {
     pr: MergedPr;
     closes: number[];
-    labelAmount: number;
+    labels: { name: string }[];
 };
 
 type ReportedIssueNode = {
@@ -752,7 +770,7 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
                 rewardAmount:
                     (!issue.labels.nodes.some(({ name }) => name === "QUEST") &&
                         labelReward(issue.labels.nodes)) ||
-                    issueReward(fixedAt),
+                    issueReward(fixedAt, issue.labels.nodes),
             },
             userId: user.id,
         });
@@ -992,7 +1010,8 @@ export async function evaluateUser(
         ),
     ]);
 
-    // A PR's own label wins, then the highest quest bounty, then the default.
+    // A PR's own reward-N label wins, then the higher of the highest quest
+    // bounty and the PR's category.
     const quests = new Map(issues.map((issue) => [issue.issueNumber, issue]));
     const historical = new Map<number, PrRewardCandidate>();
     for (const issue of issues) {
@@ -1005,7 +1024,7 @@ export async function evaluateUser(
                 historical.set(winner.number, {
                     pr: winner,
                     closes: [issue.issueNumber],
-                    labelAmount: 0,
+                    labels: [],
                 });
             }
         }
@@ -1054,7 +1073,7 @@ export async function evaluateUser(
             closes: pr.closingIssuesReferences.nodes
                 .filter((issue) => issue.repository.nameWithOwner === REPO)
                 .map((issue) => issue.number),
-            labelAmount: labelReward(pr.labels.nodes),
+            labels: pr.labels.nodes,
         })),
         ...historicalCandidates,
     ];
@@ -1085,7 +1104,7 @@ export async function evaluateUser(
                   first && first.mergedAt <= pr.mergedAt ? first : pr,
               undefined,
           );
-    const prProposals = candidates.flatMap(({ pr, closes, labelAmount }) => {
+    const prProposals = candidates.flatMap(({ pr, closes, labels }) => {
         const prId = `github:merged_pr:${pr.number}`;
         if (
             earned.has(prId) ||
@@ -1128,9 +1147,13 @@ export async function evaluateUser(
                 quest: {
                     ...definition,
                     rewardAmount:
-                        labelAmount ||
-                        quest?.rewardAmount ||
-                        prReward(pr.mergedAt),
+                        labelReward(labels) ||
+                        (pr.mergedAt < LOWER_REWARDS_START
+                            ? quest?.rewardAmount || EARLY_PR_REWARD
+                            : Math.max(
+                                  quest?.rewardAmount ?? 0,
+                                  categoryReward(labels, "pr"),
+                              )),
                 },
                 userId: user.id,
             },

@@ -73,7 +73,7 @@ export interface ImageGenerateOptions extends RequestOptions {
 
 /** Options for image editing (POST /v1/images/edits) */
 export interface ImageEditOptions extends RequestOptions {
-    /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
+    /** Image model to use (server default: 'openai/gpt-image-1-mini') */
     model?: ImageModel;
     /** Source image URLs or local files for editing */
     image?: string | Blob | Array<string | Blob>;
@@ -1038,7 +1038,7 @@ export interface DecisionUsage {
 
 /** Options for requesting a decision (POST /alpha/decisions) */
 export interface DecisionOptions extends RequestOptions {
-    /** Decision model to use (default: 'typesafe/jev-1.13') */
+    /** Decision model to use (default: 'typesafe/jev-1.14') */
     model?: string;
     /** The facts/context to decide on */
     state: DecisionContent;
@@ -1076,7 +1076,7 @@ export interface AuthorizeOptions {
     models?: string[];
     /** Remaining budget in US dollars. Omit to use the default. */
     budget?: number;
-    /** Key lifetime in days (default: 30) */
+    /** Key lifetime in days (default: 7) */
     expiry?: number;
     /** Account permissions to request */
     permissions?: AccountPermission[];

@@ -1,84 +1,79 @@
 // One item per person at a time: the oldest open issue or PR of each person
-// gets the REVIEW label, and newer ones wait unlabelled. Once a day the next
-// one gets the label if the active one was merged or closed, so people put
-// their best work first. An issue and the PR that fixes it count as one.
-// Nothing is closed.
+// gets the REVIEW label, and newer ones wait unlabelled. A daily run checks
+// every open item, so the next one gets the label within a day of the active
+// one being merged or closed. An issue and the earliest PR that fixes it count
+// as one. An item still waiting 30 days after it was opened is closed.
 
 import { readFile } from "node:fs/promises";
 
-export const LIMIT = 1;
 export const LABEL = "REVIEW";
-
 const API = "https://api.github.com";
+const CLOSE_AFTER_MS = 30 * 86_400_000;
 const TEAM = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-const PARK_NOTE =
+// GitHub lists some of the team as Contributor; same as TEAM_IDS in
+// apps/agents/weaver/organizer.py.
+const TEAM_IDS = new Set([5099901, 36901823, 74301576, 158852059, 34513273]);
+const PUBLISHER_ACCESS = /^\[Community(?: Model)? Publisher Access\]/i;
+const WAIT_NOTE =
     "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do.";
-// GitHub's closing keywords, as in "Fixes #123".
-const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+#(\d+)/gi;
+const CLOSE_NOTE =
+    "Thanks for this! We review one open issue or PR per person at a time, and this one has waited 30 days behind your earlier one, so we're closing it to keep the queue short. Please reopen it once your earlier one is merged or closed.";
 
 const hasLabel = (item, name) =>
-    item.labels.some((label) => (label.name ?? label) === name);
+    item.labels.some((label) => label.name === name);
 
-// App submissions and publisher-access requests have their own queues.
-export function isExempt(item) {
+// The team, bots, app submissions, publisher-access requests and quest work
+// (a QUEST item, or a PR that closes a QUEST issue) have their own queues.
+export function isExempt(item, quests) {
     return (
         TEAM.has(item.author_association) ||
+        TEAM_IDS.has(item.user.id) ||
         item.user.type === "Bot" ||
         hasLabel(item, "APP-SUBMISSION") ||
+        hasLabel(item, "QUEST") ||
+        item.closes.some((number) => quests.has(number)) ||
         item.title.startsWith("[App Submission]") ||
-        item.title.startsWith("[Community Publisher Access]")
+        PUBLISHER_ACCESS.test(item.title)
     );
 }
 
-// The open issue of the same person that a PR closes, if any.
-export function fixedIssue(item, issueNumbers) {
-    if (!item.pull_request) return undefined;
-    for (const match of (item.body ?? "").matchAll(CLOSES)) {
-        if (issueNumbers.has(Number(match[1]))) return Number(match[1]);
+// The oldest item, plus the earliest PR that fixes it or the issue it fixes.
+function activeOf(items) {
+    const [oldest] = items;
+    const partner = oldest.pull_request
+        ? items.find((i) => !i.pull_request && oldest.closes.includes(i.number))
+        : items.find((i) => i.pull_request && i.closes.includes(oldest.number));
+    return new Set([oldest, partner]);
+}
+
+// items: open issues and PRs, each with `closes` (issue numbers a PR closes).
+export function plan(items, quests, now) {
+    const queues = new Map();
+    for (const item of items
+        .filter((i) => !isExempt(i, quests))
+        .sort(
+            (a, b) =>
+                a.created_at.localeCompare(b.created_at) || a.number - b.number,
+        )) {
+        const login = item.user.login;
+        queues.set(login, [...(queues.get(login) ?? []), item]);
     }
-    return undefined;
-}
-
-// Search lags behind events: add the item that just opened. Search results
-// mark PRs with a pull_request key; a pull_request event payload does not.
-export function withEvent(items, event) {
-    const item = event.issue ?? event.pull_request;
-    if (item?.state !== "open") return items;
-    const others = items.filter((other) => other.number !== item.number);
-    return [
-        ...others,
-        event.pull_request ? { ...item, pull_request: {} } : item,
-    ];
-}
-
-export function plan(items, limit = LIMIT) {
-    const counted = items.filter((item) => !isExempt(item));
-    const issues = new Set(
-        counted.filter((item) => !item.pull_request).map((item) => item.number),
-    );
-    const unit = (item) => fixedIssue(item, issues) ?? item.number;
-    const activeUnits = new Set(
-        counted
-            .filter((item) => unit(item) === item.number)
-            .sort(
-                (a, b) =>
-                    a.created_at.localeCompare(b.created_at) ||
-                    a.number - b.number,
-            )
-            .slice(0, limit)
-            .map((item) => item.number),
-    );
-    const isActive = (item) => activeUnits.has(unit(item));
-    return {
-        label: counted.filter(
-            (item) => isActive(item) && !hasLabel(item, LABEL),
-        ),
-        // An earlier item that was reopened takes the label back.
-        unlabel: counted.filter(
-            (item) => !isActive(item) && hasLabel(item, LABEL),
-        ),
-        waiting: counted.filter((item) => !isActive(item)),
-    };
+    const result = { label: [], unlabel: [], close: [], waiting: [] };
+    for (const queue of queues.values()) {
+        const active = activeOf(queue);
+        for (const item of queue) {
+            const labelled = hasLabel(item, LABEL);
+            if (active.has(item)) {
+                if (!labelled) result.label.push(item);
+                continue;
+            }
+            if (labelled) result.unlabel.push(item);
+            if (now - Date.parse(item.created_at) > CLOSE_AFTER_MS)
+                result.close.push(item);
+            else result.waiting.push(item);
+        }
+    }
+    return result;
 }
 
 async function github(token, method, path, body) {
@@ -91,102 +86,110 @@ async function github(token, method, path, body) {
         },
         body: body && JSON.stringify(body),
     });
-    // 422 on label creation means it already exists.
-    if (!response.ok && response.status !== 422)
-        throw new Error(`${method} ${path}: ${response.status}`);
-    return response.status === 204 ? null : response.json();
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`);
+    const data = response.status === 204 ? null : await response.json();
+    if (data?.errors)
+        throw new Error(`${path}: ${JSON.stringify(data.errors)}`);
+    return data;
 }
 
-// A new item is labelled as it opens if it is the person's active one. Waiting
-// items move up only in the daily run (no event), so a closed item frees its
-// place the next day.
-export async function run(env) {
+// Every event run settles only the person who opened the item; a daily run
+// (or a manual run without an author) settles everyone.
+export async function run(env, now = Date.now()) {
     const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo } = env;
     const dryRun = env.DRY_RUN === "true";
     const event = env.GITHUB_EVENT_PATH
         ? JSON.parse(await readFile(env.GITHUB_EVENT_PATH, "utf8"))
         : {};
     const opened = event.issue ?? event.pull_request;
-    // Search returns at most 1,000 results, 100 per page.
-    async function search(query, state = "is:open") {
-        const q = encodeURIComponent(`repo:${repo} ${state} ${query}`);
+    const author = opened?.user.login ?? env.AUTHOR;
+    const list = async (query) => {
         const items = [];
-        for (let page = 1; page <= 10; page++) {
-            const { items: batch } = await github(
+        for (let page = 1; ; page++) {
+            const batch = await github(
                 token,
                 "GET",
-                `/search/issues?q=${q}&per_page=100&page=${page}`,
+                `/repos/${repo}/issues?${query}&per_page=100&page=${page}`,
             );
             items.push(...batch);
-            if (batch.length < 100) break;
+            if (batch.length < 100) return items;
         }
-        return items;
-    }
+    };
+    const open = await list(
+        `state=open${author ? `&creator=${encodeURIComponent(author)}` : ""}`,
+    );
+    const quests = new Set(
+        (await list("state=all&labels=QUEST")).map((i) => i.number),
+    );
+    const closes = await closingIssues(
+        token,
+        repo,
+        open.filter((i) => i.pull_request).map((i) => i.number),
+    );
+    const planned = plan(
+        open.map((i) => ({ ...i, closes: closes.get(i.number) ?? [] })),
+        quests,
+        now,
+    );
 
-    async function settle(author, moveUp) {
-        if (!/^[A-Za-z0-9-]+(\[bot\])?$/.test(author))
-            throw new Error(`Invalid author: ${author}`);
-        const items = withEvent(await search(`author:${author}`), event);
-        const planned = plan(items);
-        // On an opening, only the new item may get the label.
-        const label = moveUp
-            ? planned.label
-            : planned.label.filter((item) => item.number === opened.number);
-        const unlabel = moveUp ? planned.unlabel : [];
-        const waits = planned.waiting.some(
-            (item) => item.number === opened?.number,
+    const nums = (items) =>
+        items.map((i) => `#${i.number}`).join(" ") || "none";
+    const people = new Set(
+        [...planned.waiting, ...planned.close].map((i) => i.user.login),
+    );
+    console.log(
+        `${author ? `@${author}` : "everyone"}: label ${nums(planned.label)}; unlabel ${nums(planned.unlabel)}; close ${nums(planned.close)}; ${planned.waiting.length} waiting, ${people.size} people with items waiting or closing${dryRun ? " (dry run)" : ""}`,
+    );
+    if (dryRun) return planned;
+
+    const issue = (item) => `/repos/${repo}/issues/${item.number}`;
+    for (const item of planned.unlabel)
+        await github(token, "DELETE", `${issue(item)}/labels/${LABEL}`);
+    for (const item of planned.label)
+        await github(token, "POST", `${issue(item)}/labels`, {
+            labels: [LABEL],
+        });
+    for (const item of planned.close) {
+        await github(token, "POST", `${issue(item)}/comments`, {
+            body: CLOSE_NOTE,
+        });
+        const kind = item.pull_request ? "pulls" : "issues";
+        await github(token, "PATCH", `/repos/${repo}/${kind}/${item.number}`, {
+            state: "closed",
+        });
+    }
+    // Only the item just opened gets the note; an existing backlog waits
+    // quietly instead of receiving one comment per item.
+    if (planned.waiting.some((i) => i.number === opened?.number))
+        await github(token, "POST", `${issue(opened)}/comments`, {
+            body: WAIT_NOTE,
+        });
+    return planned;
+}
+
+// GitHub's own closing references (keywords and manual links), same repo only.
+async function closingIssues(token, repo, numbers) {
+    const [owner, name] = repo.split("/");
+    const closes = new Map();
+    for (let i = 0; i < numbers.length; i += 50) {
+        const chunk = numbers.slice(i, i + 50);
+        const fields = chunk.map(
+            (n) =>
+                `p${n}: pullRequest(number: ${n}) { closingIssuesReferences(first: 10) { nodes { number repository { nameWithOwner } } } }`,
         );
-        const list = (some) =>
-            some.map((item) => `#${item.number}`).join(" ") || "none";
-        console.log(
-            `@${author}: label ${list(label)}, unlabel ${list(unlabel)}${dryRun ? " (dry run)" : ""}`,
-        );
-        if (dryRun) return;
-        if (label.length)
-            await github(token, "POST", `/repos/${repo}/labels`, {
-                name: LABEL,
-                color: "0e8a16",
-                description: "The author's one open issue or PR to review now",
-            });
-        for (const item of label)
-            await github(
-                token,
-                "POST",
-                `/repos/${repo}/issues/${item.number}/labels`,
-                { labels: [LABEL] },
-            );
-        for (const item of unlabel)
-            await github(
-                token,
-                "DELETE",
-                `/repos/${repo}/issues/${item.number}/labels/${LABEL}`,
-            );
-        // Only the item just opened gets the note; an existing backlog
-        // waits quietly instead of receiving one comment per item.
-        if (waits)
-            await github(
-                token,
-                "POST",
-                `/repos/${repo}/issues/${opened.number}/comments`,
-                { body: PARK_NOTE },
+        const { data } = await github(token, "POST", "/graphql", {
+            query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }`,
+            variables: { owner, name },
+        });
+        for (const n of chunk)
+            closes.set(
+                n,
+                data.repository[`p${n}`].closingIssuesReferences.nodes
+                    .filter((ref) => ref.repository.nameWithOwner === repo)
+                    .map((ref) => ref.number),
             );
     }
-
-    if (opened) return settle(opened.user.login, false);
-    if (env.AUTHOR) return settle(env.AUTHOR, true);
-    // Daily: people whose labelled item closed lately have a next one to
-    // move up. A manual run without an author settles everyone open.
-    const since = new Date(Date.now() - 2 * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
-    const items =
-        env.GITHUB_EVENT_NAME === "schedule"
-            ? await search(`label:${LABEL} closed:>=${since}`, "is:closed")
-            : await search("");
-    const authors = items
-        .filter((item) => !isExempt(item))
-        .map((item) => item.user.login);
-    for (const author of new Set(authors)) await settle(author, true);
+    return closes;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await run(process.env);

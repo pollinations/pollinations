@@ -4,6 +4,7 @@ import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { isIsolatedStaging } from "@shared/public-urls.ts";
 import {
     hashRateLimitKey,
     limit,
@@ -67,6 +68,8 @@ const PUBLIC_D1_ROUTES = [
     "/api/auth/oauth2/",
     // Also one Tinybird write per request, from a quota billing events share.
     "/api/referral",
+    // Page-view beacons: one Tinybird write each, D1 only when signed in.
+    "/api/analytics/",
 ];
 
 const app = new Hono<Env>()
@@ -199,6 +202,7 @@ export default {
                 });
                 // Track each cleanup separately from the quest board refresh.
                 ctx.waitUntil(deleteExpiredDeviceCodes(env.DB));
+                if (isIsolatedStaging(env)) return;
                 ctx.waitUntil(
                     env.DB.prepare(
                         "DELETE FROM media_extension WHERE rowid IN (SELECT rowid FROM media_extension WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000)",

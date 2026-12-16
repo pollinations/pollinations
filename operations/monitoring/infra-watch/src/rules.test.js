@@ -18,7 +18,6 @@ import {
     memoryKills,
     paymentsFailing,
     pings,
-    releaseCommands,
     STALE_MS,
     signInFailing,
     step,
@@ -888,25 +887,15 @@ test("a burst card says the domain is held and shows how to release it", () => {
         ).text;
     assert.match(card("held"), /QUEST SPENDING RESTRICTED: domain farm\.com/);
     assert.match(card("held"), /Domain hold active; Paid usable/);
-    assert.match(
-        card("held"),
-        /kv key put --binding SETUP_HOLDS --env production --remote 'release:farm\.com' released/,
-    );
+    assert.match(card("held"), /release:farm\.com/);
+    assert.match(card("held"), /SETUP_HOLDS/);
+    assert.doesNotMatch(card("held"), /wrangler|UPDATE user/i);
+    assert.match(card("releasing"), /DOMAIN RELEASE PENDING/);
+    assert.match(card("review"), /Check release marker/);
+    assert.match(card("review"), /README.md#signup-domain-releases/);
     assert.match(card("released"), /RELEASED: domain farm\.com/);
     assert.match(card("released"), /released by a maintainer/);
-    assert.doesNotMatch(card("released"), /kv key put/);
-});
-
-test("release commands clear existing accounts and reject unsafe domains", () => {
-    const commands = releaseCommands("farm.com").join("\n");
-    assert.match(commands, /release:farm\.com/);
-    assert.match(commands, /UPDATE user SET quest_pollen_restricted = 0/);
-    assert.match(commands, /lower\(email\) LIKE '%@farm\.com'/);
-    assert.match(commands, /lower\(email\) LIKE '%\.farm\.com'/);
-    assert.doesNotMatch(
-        releaseCommands("a';rm -rf ~;'.com").join("\n"),
-        /rm -rf/,
-    );
+    assert.doesNotMatch(card("released"), /release:farm/);
 });
 
 test("heartbeat stays quiet while infra-watch checks", () => {

@@ -84,6 +84,29 @@ describe("estimateMediaCost", () => {
         ).toBeCloseTo(0.024);
     });
 
+    it("uses the variant of a resolution that also depends on quality or input", () => {
+        const rates = (price: string) => ({ completionVideoSeconds: price });
+        const model: MediaModel = {
+            name: "tiers",
+            pricing: rates("0.1"),
+            pricing_variants: [
+                { name: "low_2k", label: "Low 2K", pricing: rates("0.2") },
+                { name: "medium_2k", label: "2K", pricing: rates("0.3") },
+                { name: "1080p", label: "1080p", pricing: rates("0.4") },
+                { name: "1080p_image", label: "I2V", pricing: rates("0.5") },
+            ],
+        };
+        const price = (resolution: string, references = 0) =>
+            estimateMediaCost(model, {
+                ...video(1, false, references),
+                resolution,
+            }).total;
+        expect(price("2k")).toBe(0.3);
+        expect(price("1080p")).toBe(0.4);
+        expect(price("1080p", 1)).toBe(0.5);
+        expect(price("720p")).toBe(0.1);
+    });
+
     it("reports no total for token-billed models", () => {
         const model: MediaModel = {
             name: "gpt-image-2",
@@ -193,6 +216,22 @@ describe("--estimate", () => {
             pricing: { currency: "pollen", completionImageTokens: "0.004" },
         },
         {
+            name: "bytedance-seed/seedream-5-5",
+            flat_rate: true,
+            resolutions: ["1k", "2k"],
+            pricing: { currency: "pollen", completionImageTokens: "0.02" },
+            pricing_variants: [
+                {
+                    name: "2k",
+                    label: "2K",
+                    pricing: {
+                        currency: "pollen",
+                        completionImageTokens: "0.035",
+                    },
+                },
+            ],
+        },
+        {
             name: "google/veo-3.1-fast",
             aliases: ["veo"],
             default_duration: 4,
@@ -247,6 +286,31 @@ describe("--estimate", () => {
         expect(urls.map((u) => new URL(u).pathname)).toEqual(["/image/models"]);
         expect(result.model).toBe("tongyi-mai/z-image-turbo");
         expect(result.pollen).toBe(0.004);
+    });
+
+    it("prices the requested resolution at its own rate", async () => {
+        const args = ["a cat", "--model", "bytedance-seed/seedream-5-5"];
+        for (const [resolution, price] of [
+            ["1k", 0.02],
+            ["2k", 0.035],
+        ]) {
+            const { result } = await run(createImageCommand(), [
+                ...args,
+                "--resolution",
+                String(resolution),
+                "--estimate",
+            ]);
+            expect(result.pollen).toBe(price);
+        }
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        await expect(
+            run(createImageCommand(), [
+                ...args,
+                "--resolution",
+                "4k",
+                "--estimate",
+            ]),
+        ).rejects.toThrow("exit 1");
     });
 
     it("uses the API default video model and the requested duration", async () => {

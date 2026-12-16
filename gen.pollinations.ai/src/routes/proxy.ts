@@ -4,6 +4,7 @@ import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import { handleRegisterServer } from "@/image/handler.ts";
+import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import { auth } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
@@ -35,6 +36,7 @@ import {
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
+import { modelListMarkdown } from "./model-list-markdown.ts";
 
 // Wrapper for resolver that enables schema deduplication via $ref
 // Schemas with .meta({ $id: "Name" }) will be extracted to components/schemas
@@ -43,6 +45,7 @@ const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
 
 import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { getPublicOrigin } from "@shared/public-origin.ts";
 import { AUDIO_VOICES } from "@shared/registry/audio.ts";
 import {
     DEFAULT_IMAGE_MODEL,
@@ -110,6 +113,7 @@ import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
@@ -347,7 +351,28 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            return c.json(catalog.map((entry) => entry.info));
+            const models = catalog.map((entry) => entry.info);
+            // An agent picking a model pays for every byte it reads, and the
+            // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
+            // gets one line per model instead; anything else keeps the JSON.
+            // Both bodies depend on Accept, so caches must key on it.
+            c.header("Vary", "Accept", { append: true });
+            if (
+                acceptsMarkdown(
+                    c.req.header("accept") ?? "",
+                    "application/json",
+                )
+            ) {
+                // The list also depends on the key and the model-filter
+                // headers, and Cloudflare ignores Vary, so nothing may store it.
+                c.header("Cache-Control", "no-store");
+                return c.body(
+                    modelListMarkdown(models, getPublicOrigin(c)),
+                    200,
+                    { "Content-Type": "text/markdown; charset=utf-8" },
+                );
+            }
+            return c.json(models);
         },
     ] as const;
 
@@ -436,6 +461,9 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         }),
         ...(entry.info.pricing_adjustments && {
             pricing_adjustments: entry.info.pricing_adjustments,
+        }),
+        ...(entry.info.flat_rate !== undefined && {
+            flat_rate: entry.info.flat_rate,
         }),
         ...(entry.info.is_specialized && { is_specialized: true }),
         top_provider: {
@@ -591,7 +619,9 @@ export const proxyRoutes = new Hono<Env>()
             const visible = await resolveVisibleModelEntry(c, modelId);
             if (!visible) {
                 throw new HTTPException(404, {
-                    message: `Model '${modelId}' not found`,
+                    message:
+                        getRetiredModelMessage(modelId) ??
+                        `Model '${modelId}' not found`,
                 });
             }
             // Same permission and paid-only semantics as the list endpoint.
@@ -803,7 +833,7 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
-                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",

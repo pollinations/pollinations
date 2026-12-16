@@ -66,7 +66,6 @@ import {
     releaseFunds,
     reserveFunds,
     reserveKeyBudget,
-    takeKeyReservation,
     UNSIZED_HOLD,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
@@ -192,7 +191,7 @@ async function connectOpenAIRealtime(
     } else {
         endpoint.searchParams.set("model", deployment);
     }
-    const response = (await fetch(endpoint.toString(), {
+    const response = await connectRealtime(endpoint.toString(), {
         headers: {
             ...(direct
                 ? { Authorization: `Bearer ${apiKey}` }
@@ -203,7 +202,7 @@ async function connectOpenAIRealtime(
             ),
             "Upgrade": "websocket",
         },
-    })) as WebSocketResponse;
+    });
 
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
@@ -287,7 +286,7 @@ async function connectScribeRealtime(
         });
     }
 
-    const response = (await fetch(
+    const response = await connectRealtime(
         buildScribeRealtimeUrl(config, c.var.model.resolved),
         {
             headers: {
@@ -295,7 +294,7 @@ async function connectScribeRealtime(
                 Upgrade: "websocket",
             },
         },
-    )) as WebSocketResponse;
+    );
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
         upstreamSocket.binaryType = "arraybuffer";
@@ -350,19 +349,19 @@ function closeSocket(socket: WebSocket, code?: number, reason?: string): void {
 function forwardMessage(
     source: WebSocket,
     target: WebSocket,
-    validate?: (data: unknown) => string | null,
-    onReject?: () => void,
+    validate: (data: unknown) => string | null,
+    onReject: (error: string) => void,
     transform?: (data: unknown) => unknown,
 ): void {
     source.addEventListener("message", (event) => {
-        const error = validate?.(event.data);
+        if (!isOpen(target)) return;
+        const error = validate(event.data);
         if (error) {
             closeSocket(source, 1008, error);
-            closeSocket(target, 1008, error);
-            onReject?.();
+            onReject(error);
             return;
         }
-        if (isOpen(target)) target.send(transform?.(event.data) ?? event.data);
+        target.send(transform?.(event.data) ?? event.data);
     });
 }
 
@@ -437,6 +436,31 @@ function scribeSession(
         },
     };
 }
+
+const REALTIME_CONNECT_TIMEOUT_MS = 10_000;
+
+/** Bound only the upgrade handshake; the connected socket has no deadline. */
+async function connectRealtime(
+    url: string,
+    init: RequestInit,
+): Promise<WebSocketResponse> {
+    const deadline = new AbortController();
+    const timer = setTimeout(
+        () => deadline.abort(),
+        REALTIME_CONNECT_TIMEOUT_MS,
+    );
+    try {
+        return (await fetch(url, {
+            ...init,
+            signal: deadline.signal,
+        })) as WebSocketResponse;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+// Audio held while the upstream connects or the wallet hold grows.
+const MAX_SCRIBE_QUEUE_FRAMES = 512;
+const MAX_SCRIBE_QUEUE_BYTES = 8 * 1024 * 1024;
 
 const SCRIBE_ERROR_MESSAGE_TYPES = new Set([
     "auth_error",
@@ -887,15 +911,15 @@ async function settleRealtimeSession(
             userId: tracking.identity.userId,
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
-            apiKeyReservedAmount: takeKeyReservation(tracking.walletHold),
             byopClientKeyId: tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
+                true,
             ),
             questPollenOnly: tracking.questPollenOnly,
             walletHoldId: tracking.walletHold?.id,
         }).catch(async (error) => {
-            // Settlement already gave the key back; the hold goes too.
+            // Releasing the hold gives back its wallet and key budget.
             await releaseSessionHold(c, tracking);
             throw error;
         });
@@ -973,14 +997,7 @@ async function fundSession(
                 hold.renewedAt = Date.now();
             }
             if (keyShort) {
-                await reserveKeyBudget(
-                    c,
-                    hold,
-                    Math.min(
-                        hold.amount,
-                        Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
-                    ),
-                );
+                await reserveKeyBudget(c, hold, hold.amount, spent);
             }
         }
     } catch (error) {
@@ -1037,6 +1054,7 @@ function collectBillingEvents(
     c: Context<Env>,
     upstream: WebSocket,
     billing: RealtimeBillingContext,
+    onEvent: (event: Record<string, unknown>) => void,
 ): void {
     const log = c.get("log").getChild("realtime");
     upstream.addEventListener("message", (event) => {
@@ -1058,11 +1076,11 @@ function collectBillingEvents(
                     { model: billing.resolvedModelRequested },
                 );
             }
-            return;
+        } else {
+            const usage = extractInputTranscriptionUsage(eventData);
+            if (usage) addSessionUsage(c, billing, usage);
         }
-
-        const transcriptionUsage = extractInputTranscriptionUsage(eventData);
-        if (transcriptionUsage) addSessionUsage(c, billing, transcriptionUsage);
+        onEvent(asRecord(eventData));
     });
 }
 
@@ -1113,29 +1131,25 @@ function scheduleRealtimeSettlement(
 }
 
 function wireClose(
-    c: Context<Env>,
     source: WebSocket,
-    target: WebSocket,
-    tracking: RealtimeBillingContext,
+    end: (code?: number, reason?: string) => void,
 ): void {
     source.addEventListener("close", (event) => {
         try {
-            closeSocket(target, event.code, event.reason);
             if (event.wasClean && source.readyState !== WebSocket.CLOSED) {
                 const closeCode = normalizeCloseCode(event.code);
                 if (closeCode) source.close(closeCode, event.reason);
                 else source.close();
             }
         } finally {
-            scheduleRealtimeSettlement(c, tracking);
+            end(event.code, event.reason);
         }
     });
     source.addEventListener("error", () => {
         try {
-            closeSocket(target, 1011, "Realtime proxy error");
             closeSocket(source, 1011, "Realtime proxy error");
         } finally {
-            scheduleRealtimeSettlement(c, tracking);
+            end(1011, "Realtime proxy error");
         }
     });
 }
@@ -1153,12 +1167,86 @@ function proxyRealtimeWebSockets(
 
     downstream.binaryType = "arraybuffer";
     tracking.stop = () => endUnfundedSession(c, tracking, downstream, upstream);
-    collectBillingEvents(c, upstream, tracking);
+    const settle = () => scheduleRealtimeSettlement(c, tracking);
+
+    // response.done (or the transcription's completion) is the only usage a
+    // response reports, so a client that leaves mid-response must not take
+    // the bill with it: cancel the response and wait, like Gemini Live, for
+    // its usage before closing upstream and settling. Client requests count
+    // until the provider acknowledges them; acknowledged work is tracked by
+    // id, since out-of-band responses run alongside the conversation's.
+    const [request, start, ends, idOf]: [
+        string,
+        string,
+        string[],
+        (event: Record<string, unknown>) => unknown,
+    ] = allowTranscription
+        ? [
+              "input_audio_buffer.commit",
+              "input_audio_buffer.committed",
+              [
+                  "conversation.item.input_audio_transcription.completed",
+                  "conversation.item.input_audio_transcription.failed",
+              ],
+              (event) => event.item_id,
+          ]
+        : [
+              "response.create",
+              "response.created",
+              ["response.done"],
+              (event) => asRecord(event.response).id,
+          ];
+    let requested = 0;
+    const running = new Set<unknown>();
+    let clientGone = false;
+    let drained = () => {};
+    const cancel = (id: unknown) => {
+        if (!allowTranscription) {
+            sendRealtimeEvent(upstream, {
+                type: "response.cancel",
+                response_id: id,
+            });
+        }
+    };
+    const endClient = (code?: number, reason?: string) => {
+        if (clientGone) return;
+        clientGone = true;
+        const end = () => {
+            closeSocket(upstream, code, reason);
+            settle();
+        };
+        if (!requested && !running.size) return end();
+        for (const id of running) cancel(id);
+        c.executionCtx.waitUntil(
+            new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 15_000);
+                drained = () => {
+                    clearTimeout(timer);
+                    resolve();
+                };
+            }).then(end),
+        );
+    };
+
+    collectBillingEvents(c, upstream, tracking, (event) => {
+        const id = idOf(event);
+        if (event.type === start) {
+            requested = Math.max(0, requested - 1);
+            running.add(id);
+            if (clientGone) cancel(id);
+        } else if (ends.includes(event.type as string)) {
+            running.delete(id);
+            if (!requested && !running.size) drained();
+        }
+    });
+    downstream.addEventListener("message", ({ data }) => {
+        if (asRecord(parseEventData(data)).type === request) requested++;
+    });
     forwardMessage(
         downstream,
         upstream,
         (data) => validateClientRealtimeEvent(data, allowTranscription),
-        () => scheduleRealtimeSettlement(c, tracking),
+        (error) => endClient(1008, error),
         allowTranscription
             ? (data) =>
                   rewriteLiveTranscriptionModel(
@@ -1172,7 +1260,10 @@ function proxyRealtimeWebSockets(
         upstream,
         downstream,
         (data) => validateUpstreamRealtimeEvent(data, allowTranscription),
-        () => scheduleRealtimeSettlement(c, tracking),
+        (error) => {
+            closeSocket(downstream, 1008, error);
+            settle();
+        },
         allowTranscription
             ? (data) =>
                   rewriteLiveTranscriptionModel(
@@ -1183,8 +1274,12 @@ function proxyRealtimeWebSockets(
             : (data) =>
                   rewriteSessionModel(data, deployment, c.var.model.resolved),
     );
-    wireClose(c, downstream, upstream, tracking);
-    wireClose(c, upstream, downstream, tracking);
+    wireClose(downstream, endClient);
+    wireClose(upstream, (code, reason) => {
+        drained();
+        closeSocket(downstream, code, reason);
+        settle();
+    });
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
     if (allowTranscription) {
@@ -1277,12 +1372,28 @@ function proxyScribeOpenAIRealtime(
     const sendQueue = () => {
         for (const input of queue.splice(0)) sendQueuedInput(input);
     };
+    const hold = (input: QueuedScribeInput) => {
+        queue.push(input);
+        const bytes = queue.reduce((n, q) => n + q.payload.length, 0);
+        if (
+            queue.length <= MAX_SCRIBE_QUEUE_FRAMES &&
+            bytes <= MAX_SCRIBE_QUEUE_BYTES
+        ) {
+            return;
+        }
+        queue.length = 0;
+        closed = true;
+        sendRealtimeError(downstream, "Realtime audio queue is full.", "audio");
+        if (upstream) closeSocket(upstream, 1008, "Audio queue full");
+        closeSocket(downstream, 1008, "Audio queue full");
+        scheduleRealtimeSettlement(c, tracking);
+    };
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
         // hold grows, so a session sends no more audio until it is funded.
         if (tracking.funding) {
-            queue.push(input);
+            hold(input);
             return;
         }
         upstream.send(input.payload);
@@ -1457,7 +1568,7 @@ function proxyScribeOpenAIRealtime(
             audioSeconds: inspected.audioSeconds,
         };
         if (upstream && isOpen(upstream)) sendQueuedInput(input);
-        else queue.push(input);
+        else hold(input);
         ensureUpstream();
     };
 
@@ -1603,7 +1714,7 @@ async function reserveSessionFunds(
 ): Promise<void> {
     const hold = await reserveFunds(
         c,
-        requiresPaidBalance(tracking.modelDefinition.paidOnly),
+        requiresPaidBalance(tracking.modelDefinition.paidOnly, true),
         { atLeast: 0 },
     );
     tracking.walletHold = hold && { ...hold, renewedAt: Date.now() };
@@ -1626,8 +1737,9 @@ async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
     if (isPrepaidKey(c.var.auth.apiKey))
         throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
-    // generation route (paidOnly handled by the resolved model definition).
-    await requireGenerationAccess(c.var, c.env);
+    // generation route (paidOnly handled by the resolved model definition,
+    // backed by the running session hold in reserveSessionFunds/fundSession).
+    await requireGenerationAccess(c.var, c.env, false, true);
     return c.var.auth.requireUser().id;
 }
 

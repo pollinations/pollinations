@@ -49,7 +49,6 @@ import {
 import {
     releaseFunds,
     settleAfterDisconnect,
-    takeKeyReservation,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
 
@@ -148,7 +147,6 @@ async function settleUsage(
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            apiKeyReservedAmount: takeKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,

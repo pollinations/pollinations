@@ -1,8 +1,6 @@
 // Plain alert rules over public `/models/status` data, and the incident
 // cards they drive. No AI, no secrets.
 
-import { releaseDomainSql } from "./quest-restrictions.js";
-
 // Analytics for the newest minute lag, so an outage or drop must hold for
 // this many consecutive checks before it opens, and a status change on an
 // open incident must hold as long before it counts.
@@ -776,28 +774,15 @@ export function panel(title, lines, color, { whole = false } = {}) {
 const utc = (ms) =>
     `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-// A release clears current accounts and prevents restrictions on future signups.
-// Commands run from enter.pollinations.ai/; the validated domain is safe in
-// both shell strings and the SQL predicate.
-export function releaseCommands(domain) {
-    try {
-        const sql = releaseDomainSql(domain);
-        return [
-            `npx wrangler kv key put --binding SETUP_HOLDS --env production --remote 'release:${domain}' released`,
-            `npx wrangler d1 execute DB --env production --remote --command "${sql}"`,
-        ];
-    } catch {
-        return ["(no command: unexpected domain, check it by hand)"];
-    }
-}
-
 function commands({ kind, info }) {
-    if (kind !== "SIGNUP_BURST" || info.hold !== "held") return [];
+    if (kind !== "SIGNUP_BURST") return [];
+    if (info.hold === "review" && !info.release)
+        return [
+            "[Check the marker and recover a missing hold start](https://github.com/pollinations/pollinations/blob/main/operations/README.md#signup-domain-releases)",
+        ];
+    if (info.hold !== "held") return [];
     return [
-        `Release the domain and its accounts:
-\`\`\`
-${releaseCommands(info.domain).join("\n")}
-\`\`\``,
+        `To release this domain, set \`release:${info.domain}\` to \`released\` in Cloudflare KV via production Enter’s SETUP_HOLDS binding. Infra Watch clears affected accounts.`,
     ];
 }
 
@@ -982,6 +967,28 @@ function specialCardStatus({ kind, info, closedAt }) {
         };
     }
     if (kind !== "SIGNUP_BURST") return null;
+    if (info.hold === "review" && info.release?.reason)
+        return {
+            status: "RELEASE NEEDS REVIEW",
+            color: COLOR.SIGNUP_BURST,
+            rows: [
+                ["ERROR", info.release.reason],
+                ["QUEST", "Retrying automatically"],
+            ],
+        };
+    if (info.hold === "releasing" || info.hold === "review")
+        return {
+            status: "DOMAIN RELEASE PENDING",
+            color: COLOR.SIGNUP_BURST,
+            rows: [
+                [
+                    "QUEST",
+                    info.hold === "review"
+                        ? "Check release marker and hold start"
+                        : "Clearing affected accounts",
+                ],
+            ],
+        };
     const released = info.hold === "released";
     const status = released
         ? "DOMAIN HOLD RELEASED"

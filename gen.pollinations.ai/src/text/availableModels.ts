@@ -40,7 +40,11 @@ const gptOssEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const grok46Effort = remapReasoningEffort({ none: "low", max: "xhigh" });
+// Grok 4.6/4.7 reject `stop` on Azure and direct xAI (#22426).
+const grok46Transform = pipe(
+    remapReasoningEffort({ none: "low", max: "xhigh" }),
+    omitParameters("stop"),
+);
 const kimiK26Effort = remapReasoningEffort({ xhigh: "max" });
 const inceptionEffort = remapReasoningEffort({
     none: "instant",
@@ -118,6 +122,9 @@ const claudeSonnet46BedrockThinking = createClaudeThinkingTransform(
     { max: "max" },
 );
 
+// Every GPT route rejects `stop`: Azure and OpenAI Chat answer "Unsupported
+// parameter", and the Responses adapter has no equivalent. Dropping it keeps
+// fallbacks between the two consistent (#22426).
 const omitOpenAISampling = omitParameters(
     "temperature",
     "top_p",
@@ -126,6 +133,7 @@ const omitOpenAISampling = omitParameters(
     "presence_penalty",
     "repetition_penalty",
     "seed",
+    "stop",
 );
 const omitClaudeSampling = omitParameters("temperature", "top_p", "top_k");
 
@@ -283,8 +291,8 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: maxToHigh,
     },
     {
-        name: "openai/gpt-5-nano:openai",
-        config: portkeyConfig["gpt-5-nano-openai"],
+        name: "openai/gpt-5-nano:openrouter:azure",
+        config: portkeyConfig["gpt-5-nano-openrouter"],
         transform: omitOpenAISampling,
         reasoningEffortMap: maxToHigh,
     },
@@ -703,12 +711,6 @@ const models: ModelDefinition[] = [
         transform: stripReasoning,
     },
     {
-        name: "qwen/qwen3-vl-235b-a22b-thinking",
-        config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
-        // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
         name: "stepfun/step-3.5-flash",
         config: portkeyConfig["stepfun/step-3.5-flash"],
         transform: mandatoryReasoning,
@@ -775,6 +777,18 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "deepseek/deepseek-v4.1-flash-1214",
+        config: portkeyConfig[
+            "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+        ],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "deepseek/deepseek-v4.1-flash-1214:openrouter",
+        config: portkeyConfig["deepseek/deepseek-v4.1-flash-1214:openrouter"],
+        transform: fireworksThinking,
+    },
+    {
         name: "deepseek/deepseek-v4-flash-vision-exp",
         config: portkeyConfig["deepseek-ai/DeepSeek-V4-Flash-Vision-Exp"],
         transform: fireworksThinking,
@@ -829,22 +843,22 @@ const models: ModelDefinition[] = [
     {
         name: "x-ai/grok-4.6",
         config: portkeyConfig["grok-4.6"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7",
         config: portkeyConfig["grok-4.7"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7:azure:datazone",
         config: portkeyConfig["grok-4.7-datazone"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.7:xai",
         config: portkeyConfig["grok-4.7-xai"],
-        transform: grok46Effort,
+        transform: grok46Transform,
     },
     {
         name: "x-ai/grok-4.6:aws",
@@ -873,13 +887,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "anthropic/claude-haiku-4.5",
-        config: portkeyConfig["claude-haiku-4-5"],
+        config: portkeyConfig["anthropic/claude-haiku-4.5"],
         transform: pipe(claudeManualThinking, preferTemperature),
     },
     {
-        name: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
-        config: portkeyConfig["claude-fast-openrouter-vertex"],
-        transform: claudeManualThinking,
+        name: "anthropic/claude-haiku-4.5:aws",
+        config: portkeyConfig["anthropic/claude-haiku-4.5:aws"],
+        transform: pipe(claudeManualThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-haiku-5.5",
@@ -935,18 +949,22 @@ const models: ModelDefinition[] = [
     },
     {
         name: "anthropic/claude-opus-4.6",
-        config: portkeyConfig["claude-opus-4-6"],
+        config: portkeyConfig["anthropic/claude-opus-4.6"],
+        transform: pipe(claudeAdaptiveThinking, preferTemperature),
+    },
+    {
+        name: "anthropic/claude-opus-4.6:aws",
+        config: portkeyConfig["anthropic/claude-opus-4.6:aws"],
         transform: pipe(claudeAdaptiveThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-opus-4.7",
-        config: portkeyConfig["claude-opus-4-7"],
-        // Opus 4.7/4.8 require adaptive thinking + output_config.effort.
+        config: portkeyConfig["anthropic/claude-opus-4.7"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-4.7:openrouter:vertex-global",
-        config: portkeyConfig["claude-opus-4.7-openrouter-vertex"],
+        name: "anthropic/claude-opus-4.7:aws",
+        config: portkeyConfig["anthropic/claude-opus-4.7:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1272,6 +1290,16 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "nace-ai/drex-max-v2",
+        config: portkeyConfig["nace-ai/drex-max-v2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "nace-ai/drex-max-v2:openrouter:deepinfra",
+        config: portkeyConfig["nace-ai/drex-max-v2:openrouter:deepinfra"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.3-ultra",
         config: portkeyConfig["liquid/d1.3-ultra"],
         useSystemOneApi: true,
@@ -1396,7 +1424,8 @@ const models: ModelDefinition[] = [
     {
         name: "perplexity/sonar",
         config: portkeyConfig["perplexity/sonar"],
-        transform: perplexityWebSearch,
+        // The stateless Responses adapter rejects `stop` (#22426).
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
         useResponsesApi: true,
     },
     {
@@ -1437,11 +1466,6 @@ const models: ModelDefinition[] = [
         name: "subquadratic/subq-savant-1.4",
         config: portkeyConfig["subquadratic/subq-savant-1.4"],
         transform: mandatoryReasoning,
-    },
-    {
-        name: "subquadratic/subq-snap-1.2",
-        config: portkeyConfig["subquadratic/subq-snap-1.2"],
-        useSystemOneApi: true,
     },
     {
         name: "amazon/ergo-1.0",

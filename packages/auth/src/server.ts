@@ -64,7 +64,6 @@ type Flow = {
 export type PollinationsAuthConfig = {
     clientId: string;
     sessionSecret: string;
-    allowTeam?: boolean;
     baseUrl?: string;
     fetch?: typeof fetch;
 };
@@ -221,11 +220,6 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             ),
         );
     }
-    function allowed(role: string) {
-        return (
-            role === "admin" || (config.allowTeam === true && role === "team")
-        );
-    }
 
     async function currentUser(accessToken: string): Promise<Userinfo | null> {
         try {
@@ -352,10 +346,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         }
 
         const user = await currentUser(token.access_token);
-        if (!user || !allowed(user.role))
-            return authError(
-                config.allowTeam ? "team_required" : "admin_required",
-            );
+        if (user?.role !== "admin") return authError("admin_required");
         const maxAge = Math.min(
             SESSION_MAX_AGE_SECONDS,
             typeof token.expires_in === "number" &&
@@ -413,7 +404,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                 session.aud !== new URL(request.url).origin ||
                 !Number.isInteger(session.exp) ||
                 session.exp <= Math.floor(Date.now() / 1000) ||
-                !allowed(session.role)
+                session.role !== "admin"
             ) {
                 return null;
             }
@@ -439,7 +430,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                 if (
                     !current ||
                     current.sub !== session.sub ||
-                    !allowed(current.role)
+                    current.role !== "admin"
                 )
                     return null;
                 session.role = current.role;

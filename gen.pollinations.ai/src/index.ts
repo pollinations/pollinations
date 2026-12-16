@@ -21,6 +21,7 @@ import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
+import { isIsolatedStaging } from "@shared/public-urls.ts";
 import { recordDenial } from "@shared/rate-limit.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
@@ -62,7 +63,11 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
 import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
-import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
+import {
+    modelStatsRoutes,
+    modelStatusRoutes,
+    publicStatsRoutes,
+} from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
@@ -152,7 +157,11 @@ function llmsTxt(c: Context<Env>): Response {
     return new Response(
         `# Pollinations
 
-> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. API calls use a Pollinations key.
+> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. Most API calls use a Pollinations key; a first image needs no account.
+
+## First call, no account
+
+- [Free image, no key and no sign-in](https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768): The Free API Classic route. One image per 45 seconds per IP, scaled to fit within a 768x768 area while preserving the requested aspect ratio, served by the sana model.
 
 ## Start here
 
@@ -167,7 +176,7 @@ function llmsTxt(c: Context<Env>): Response {
 - [API quick start and reference](${origin}/docs/llm.txt): Plain-text API reference and guides.
 - [Interactive API docs](${origin}/docs): Browse endpoints and examples in a browser.
 - [OpenAPI schema](${origin}/openapi.json): Current endpoints and request schemas.
-- [Live model catalog](${origin}/models): Current model IDs and capabilities.
+- [Live model catalog](${origin}/models): Current model IDs and capabilities. Send \`Accept: text/markdown\` for the same list as one line per model.
 - [MCP server catalog](${origin}/mcp): Agent tools and server URLs.
 - [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource): RFC 9728 pointer to the authorization server that issues API keys.
 - [MCP AI Catalog](${origin}/.well-known/ai-catalog.json): SEP-2127 discovery of MCP Server Cards.
@@ -331,6 +340,7 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", jobRoutes)
     .route("/", modelStatusRoutes)
     .route("/", modelStatsRoutes)
+    .route("/", publicStatsRoutes)
     .route(
         "/",
         // The Messages route already counted this request against the edge
@@ -434,6 +444,7 @@ async function runScheduled(
         });
         return;
     }
+    if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.
     ctx.waitUntil(

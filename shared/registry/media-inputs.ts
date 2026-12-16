@@ -1,5 +1,6 @@
 import type { AudioModelName } from "./audio";
 import type { ImageModelName } from "./image";
+import type { Model3dName } from "./model3d";
 
 // Internal rules for inputs that depend on the task or other files. Keep this
 // module browser-safe so Play does not need to bundle the service registry.
@@ -7,6 +8,8 @@ type MediaInputs = {
     duration?: "input" | "prompt" | "auto-with-video";
     maxReferenceSeconds?: number;
     requiresImage?: boolean;
+    /** The prompt once an image is attached. Unset means still required. */
+    promptWithImage?: "optional" | "unused";
 };
 
 export const MEDIA_INPUTS = {
@@ -19,8 +22,12 @@ export const MEDIA_INPUTS = {
     "google/lyria-3.5": { duration: "prompt" },
     "sonilo/sonilo-1.1-sfx": { duration: "input" },
     "prunaai/p-image-edit": { requiresImage: true },
+    "sandflow/dust-v1-9b": { promptWithImage: "unused" },
+    "sandflow/sand3d-instant-v1": { promptWithImage: "unused" },
+    "sandflow/sand3d-object-v1": { promptWithImage: "optional" },
+    "hyper3d/rodin-2.5": { promptWithImage: "optional" },
 } as const satisfies Partial<
-    Record<AudioModelName | ImageModelName, MediaInputs>
+    Record<AudioModelName | ImageModelName | Model3dName, MediaInputs>
 >;
 
 const rules = new Map<string, MediaInputs>(Object.entries(MEDIA_INPUTS));

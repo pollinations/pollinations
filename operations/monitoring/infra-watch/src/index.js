@@ -15,6 +15,7 @@ import {
     WINDOW_MINUTES,
 } from "./community.js";
 import { compactCard } from "./compact.js";
+import { auditD1 } from "./d1-audit.js";
 import {
     discordIds,
     edit,
@@ -310,6 +311,21 @@ export class Watch extends DurableObject {
             this.tinybird("infra_watch_sign_in"),
             this.memory(now),
             this.lockouts(saved.open?.lockout?.info.accounts),
+            auditD1(
+                CLOUDFLARE_ACCOUNT,
+                this.env,
+                this.ctx.storage,
+                now,
+                (title, text) =>
+                    this.writes(() =>
+                        post(this.env, {
+                            title,
+                            text,
+                            color: 0xe24b4a,
+                            ping: true,
+                        }),
+                    ),
+            ).catch(() => console.error("D1 audit check failed")),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -436,11 +452,12 @@ export class Watch extends DurableObject {
         for (const [key, info] of Object.entries(unposted)) found[key] ??= info;
         if (publicModels && signups != null)
             await trackDomainHolds(
-                this.env.SETUP_HOLDS,
+                this.env,
                 open,
                 found,
                 unposted,
                 sweeps,
+                now,
             );
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
@@ -598,7 +615,8 @@ export class Watch extends DurableObject {
                     continue;
                 }
                 delete unposted[key];
-                if (key === "early") incident.channelId = saved.channel_id;
+                if (key === "early" || incident.kind === "SIGNUP_BURST")
+                    incident.channelId = saved.channel_id;
                 if (investigate) {
                     incident.noted = { kind: incident.kind };
                     incident.notedAt = now;
@@ -622,20 +640,27 @@ export class Watch extends DurableObject {
                 continue;
             }
 
-            // An edit keeps the original card, but a newly urgent D1 incident
-            // also needs one explicit mention. Retry only until Discord accepts it.
-            if (incident.notifyD1) {
+            // Edits don't ping. Retry the mention until Discord accepts it.
+            const release =
+                incident.kind === "SIGNUP_BURST" &&
+                incident.info.hold === "review" &&
+                incident.info.release;
+            if (incident.notifyD1 || (release && !release.notified)) {
+                const notice = release
+                    ? `Signup release needs review for ${incident.info.domain}.`
+                    : "D1 pressure confirmed.";
                 const link = incident.channelId
                     ? ` <https://discord.com/channels/885844321461485618/${incident.channelId}/${incident.messageId}>`
                     : "";
                 const sent = await this.writes(() =>
                     post(this.env, {
                         ping: true,
-                        notice: `D1 pressure confirmed.${link}`,
+                        notice: `${notice}${link}`,
                     }),
                 );
-                if (sent) delete incident.notifyD1;
-                else failed++;
+                if (!sent) failed++;
+                else if (release) release.notified = true;
+                else delete incident.notifyD1;
             }
 
             // Only a confirmed status change can add an investigation line.

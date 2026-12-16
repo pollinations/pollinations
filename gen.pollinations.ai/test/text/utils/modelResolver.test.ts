@@ -335,10 +335,10 @@ describe("resolveModelConfig", () => {
             expect(result.options.model).toBe(model);
             expect(result.options.modelConfig).toMatchObject({
                 provider: "azure-openai",
-                "azure-resource-name": "myceli-prod-eastus",
+                "azure-resource-name": "myceli-prod-eastus-b",
                 "azure-deployment-id": model,
                 responsesEndpoint:
-                    "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
             });
             const fallback = resolveModelConfig(messages, {
                 model: `${canonical}:aws`,
@@ -359,10 +359,10 @@ describe("resolveModelConfig", () => {
         expect(primary.options.model).toBe("gpt-5.3-codex");
         expect(primary.options.modelConfig).toMatchObject({
             provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-eastus",
+            "azure-resource-name": "myceli-prod-eastus-b",
             "azure-deployment-id": "gpt-5.3-codex",
             responsesEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
         });
         expect(fallback?.useResponsesApi).toBe(true);
         expect(fallback?.config()).toMatchObject({
@@ -400,16 +400,20 @@ describe("resolveModelConfig", () => {
         ).toThrow("Model configuration not found for: gpt-6-astra");
     });
 
-    it("pins the GPT-5 Nano backup to its exact OpenAI checkpoint and Standard tier", () => {
+    it("pins the GPT-5 Nano Chat fallback to OpenRouter Azure Standard", () => {
         const resolved = resolveModelConfig(messages, {
-            model: "openai/gpt-5-nano:openai",
+            model: "openai/gpt-5-nano:openrouter:azure",
             service_tier: "priority",
         });
-        expect(resolved.options.model).toBe("gpt-5-nano-2025-08-07");
+        expect(resolved.options.model).toBe("openai/gpt-5-nano-2025-08-07");
         expect(resolved.options.service_tier).toBe("default");
+        expect(resolved.options.provider).toEqual({
+            only: ["azure"],
+            allow_fallbacks: false,
+        });
         expect(resolved.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint: "https://api.openai.com/v1/chat/completions",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
             supportsMaxCompletionTokens: true,
             supportsStreamOptions: true,
         });
@@ -437,10 +441,10 @@ describe("resolveModelConfig", () => {
             expect(result.options.model).toBe(model);
             expect(result.options.modelConfig).toMatchObject({
                 provider: "azure-openai",
-                "azure-resource-name": "myceli-prod-eastus",
+                "azure-resource-name": "myceli-prod-eastus-b",
                 "azure-deployment-id": model,
                 responsesEndpoint:
-                    "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
             });
             expect(findModelByName(canonical)?.useResponsesApi).toBe(true);
             expect(findModelByName(`${canonical}:aws`)?.config()).toMatchObject(
@@ -707,7 +711,7 @@ describe("resolveModelConfig", () => {
         expect(resolved.options.model).toBe("gpt-6.1-terra");
         expect(resolved.options.modelConfig).toMatchObject({
             provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-eastus",
+            "azure-resource-name": "myceli-prod-eastus-b",
             "azure-deployment-id": "gpt-6.1-terra",
         });
     });
@@ -748,17 +752,6 @@ describe("resolveModelConfig", () => {
         expect(result.options.modelConfig).toMatchObject({
             provider: "openai",
             model: "subquadratic/subq-savant-1.4",
-        });
-    });
-
-    it("routes SubQ Snap 1.2 to the Vercel decisions endpoint", () => {
-        const result = resolveModelConfig(messages, {
-            model: "subquadratic/subq-snap-1.2",
-        });
-
-        expect(result.options.modelConfig).toMatchObject({
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
-            model: "subquadratic/subq-snap-1.2",
         });
     });
 
@@ -1459,6 +1452,35 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
+    it("routes DeepSeek V4.1 Flash 1214 to Fireworks with a Cloudflare-pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4.1-flash-1214",
+        });
+        const fallback = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4.1-flash-1214:openrouter",
+        });
+
+        expect(primary.options.model).toBe(
+            "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+        );
+        expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+        });
+        expect(primary.options.provider).toBeUndefined();
+        expect(fallback.options.model).toBe(
+            "deepseek/deepseek-v4.1-flash-1214",
+        );
+        expect(fallback.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
+        });
+        expect(fallback.options.provider).toEqual({
+            only: ["cloudflare"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("routes DeepSeek V4.1 Flash 1017 to its Azure deployment with a Fireworks fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "deepseek/deepseek-v4.1-flash-1017",
@@ -1600,7 +1622,7 @@ describe("resolveModelConfig", () => {
             "mistralai/mistral-small-3.2-24b-instruct",
             "deepinfra/fp8",
         ],
-        ["gemma", "google/gemma-4-26b-a4b-it", "deepinfra/fp8"],
+        ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
         ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
@@ -1652,20 +1674,6 @@ describe("resolveModelConfig", () => {
             ignore: ["deepinfra/fp8/priority", "cloudflare"],
             allow_fallbacks: false,
         });
-    });
-
-    it("routes Qwen Vision Pro directly to Alibaba without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "qwen-vision-pro",
-        });
-
-        expect(result.options.model).toBe("qwen3-vl-235b-a22b-thinking");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
-        });
-        expect(result.options.provider).toBeUndefined();
     });
 
     it("pins Mistral Small 4's backup to its quoted standard ZDR endpoint", () => {

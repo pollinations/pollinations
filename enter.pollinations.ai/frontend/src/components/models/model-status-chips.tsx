@@ -1,6 +1,7 @@
 import {
     CardIcon,
     Chip,
+    ShieldCheckIcon,
     SparklesIcon,
     SproutIcon,
     Tooltip,
@@ -169,18 +170,22 @@ export const ModelStatusChips: FC<ModelStatusChipsProps> = ({
             {verified && (
                 <Tooltip
                     triggerAs="span"
-                    content="Official Pollinations agent"
-                    ariaLabel="Official Pollinations agent"
+                    content="Published and run by Pollinations"
+                    ariaLabel="Verified: published and run by Pollinations"
                     tapEnabled
                     displayContents
                 >
-                    <Chip intent="new" size="sm">
+                    <Chip size="sm" data-theme="accent">
+                        <ShieldCheckIcon
+                            aria-hidden="true"
+                            className="size-3"
+                        />
                         Verified
                     </Chip>
                 </Tooltip>
             )}
             {showNew && (
-                <Chip intent="new" size="sm">
+                <Chip intent="info" size="sm">
                     New
                 </Chip>
             )}

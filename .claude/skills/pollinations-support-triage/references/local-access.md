@@ -8,10 +8,10 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
 
 ## Mail coverage
 
-- Use `gog` with explicit `--client` and `--account` on every mail command.
-  Inspect authenticated account metadata to find the Pollinations mailbox;
-  never choose the first/default mailbox. Keep machine-specific account/client
-  configuration outside this shared skill.
+- Use the operator's connected Gmail account. Select the connection explicitly
+  by its verified mailbox address. For `gog`, pass both `--client` and
+  `--account` on every command. Keep connection IDs and local configuration
+  out of the repository.
 - Start with `hello@pollinations.ai`, `billing@pollinations.ai`, historical
   `billing@myceli.ai`, and the active operator's current and historical work
   addresses. For Elliot, include `elliot@pollinations.ai` and `elliot@myceli.ai`.
@@ -27,46 +27,31 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
 
 ## Reply identity
 
-- Identify the active operator from the session and verified account metadata.
-  Always reply from that person's verified `@pollinations.ai` address, regardless
-  of the address that received the message. Elliot uses `elliot@pollinations.ai`;
-  for Thomas, discover and verify his own Pollinations address rather than
-  guessing its local part. Sign with the actual operator's name.
-- Verify the selected mailbox can send as that address. Pass it explicitly with
-  `--from` on draft creation and updates, and display it as From in
-  the preview. Do not default to a shared support alias, a legacy `@myceli.ai`
-  address, or another operator's identity. Do not set Reply-To to a legacy or
-  different address unless the operator explicitly requests it.
-- If the operator or authorized sender is ambiguous or unavailable, ask which
-  existing account/identity to use; continue read-only triage. Do not create an
-  alias or change account settings as part of triage.
-- Read threads without changing unread state. After creating/sending a draft,
-  read it back and verify From, recipient, subject, thread and exact HTML and
-  plain-text content.
-
-## Footer delivery
-
-- Gmail web-composer signatures are not automatically inserted by Gmail API
-  sends. Workspace's **Gmail → Compliance → Append footer** is a separate rule.
-- Rollout configured 2026-10-13: root organization `pollinations.ai` has
-  `Pollinations signature — shared wordmark` enabled for outbound and internal
-  mail. Child organizations inherit it; the earlier Elliot pilot rule is
-  disabled to prevent duplicates. Design B is one 144 × 18 clickable wordmark,
-  with no separate visible URL. Verify current inheritance for the operator;
-  this recorded setup is not a substitute for checking the live setting.
-- Confirm the sender's applicable rule before drafting. For covered senders,
-  including Thomas, omit branding from submitted HTML/plain text and show the
-  Google-added footer separately in the preview. For a sender confirmed to be
-  uncovered, add the linked wordmark inline and include the URL in plain text.
-  Resolve unknown coverage; do not guess and risk a duplicate footer.
-- The shared footer uses this [pinned repository wordmark](https://raw.githubusercontent.com/pollinations/pollinations/7851d688a1ef4c680d437b3b93f4a35c596d2a0e/packages/ui/src/brand/lockup-horizontal-black.png)
-  linked to `https://pollinations.ai`. If the Admin setting changes, match the
-  preview to it. Verify tests at an authorized external recipient; the Sent
-  copy alone does not prove what Google appended.
-- Gmail composer signatures should contain personal details only when using
-  Workspace branding. Preserve the operator's own name and verified sender.
-  Signature/Workspace changes are separate from routine triage.
-  See [Google's footer setup and inheritance documentation](https://knowledge.workspace.google.com/admin/gmail/advanced/add-a-standard-footer-to-outgoing-emails).
+- On first use or after changing accounts, check the active operator's Gmail
+  profile and verified send-as addresses. Each operator needs their own mail
+  access. Check Hello and Billing independently.
+- Reply from the original recipient unless the operator explicitly chooses a
+  different verified sender. Use `hello@pollinations.ai` for Hello and
+  `billing@pollinations.ai` for Billing. For forwarded mail check the original
+  recipient in the customer's headers, not the forwarding address.
+- Keep direct replies in the original mailbox. For Elliot, mail to
+  `elliot@pollinations.ai` stays on that account and mail to
+  `elliot@myceli.ai` stays on Myceli. For every operator, verify their own
+  addresses. Never infer access to a colleague's mailbox.
+- Pass From explicitly and show it in chat. If the recipient is
+  ambiguous or the sender isn't available, keep triage read-only until
+  resolved. Never silently substitute the default account or change Reply-To.
+- Sign replies and forwards with the operator's first name alone above
+  quoted history in both formats. No logo or closing phrase. For example,
+  Thomas answering Billing signs Thomas. Confirm an unclear identity.
+- For new conversations, include the signature once. The Gmail API does
+  not append it. Reuse only the verified signature block from a message
+  the same operator sent from the same address. Exclude quoted history.
+  If none is available, use Gmail's composer. Check the name and Pollinations
+  logo in the signature. Leave signature settings alone.
+- Automated notices use Pollinations alone.
+- Preserve read state. Verify sender, recipients, thread and both bodies after
+  saving a draft and after sending.
 
 ## Production evidence
 

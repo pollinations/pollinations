@@ -10,12 +10,11 @@ export function videoReferenceOptions(
         | "max_reference_audios"
         | "frame_conflicts"
     >,
-    audioLimit = model?.max_reference_audios,
 ) {
     const limits = {
         image: model?.max_reference_images,
         video: model?.max_reference_videos,
-        audio: audioLimit,
+        audio: model?.max_reference_audios,
     };
     return {
         limits,

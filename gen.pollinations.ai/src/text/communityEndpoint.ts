@@ -11,7 +11,10 @@ import {
     normalizeCommunityEndpointBearerToken,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
+import { UpstreamError } from "@shared/error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { limitResponseBytes } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import { HTTPException } from "hono/http-exception";
 import type { RequestData, TransformOptions } from "./types.js";
@@ -38,6 +41,29 @@ export const communityEndpointFetch: typeof fetch = async (input, init) => {
         clearTimeout(timer);
     }
 };
+
+// Whole JSON answers and errors get a smaller cap: JSON.parse can need ~20x a
+// hostile body's size in memory.
+const MAX_COMMUNITY_JSON_BYTES = 2 * 1024 * 1024;
+
+export function limitCommunityBody(
+    fetcher: typeof fetch,
+    stream: boolean,
+): typeof fetch {
+    return async (input, init) => {
+        const response = await fetcher(input, init);
+        return limitResponseBytes(
+            response,
+            stream && response.ok
+                ? MAX_COMMUNITY_MEDIA_RESPONSE_BYTES
+                : MAX_COMMUNITY_JSON_BYTES,
+            () =>
+                UpstreamError.fromProvider(502, {
+                    message: "Community endpoint response is too large",
+                }),
+        );
+    };
+}
 
 type ParentRun = Pick<AgentRunClaims, "depth" | "expiresAt">;
 

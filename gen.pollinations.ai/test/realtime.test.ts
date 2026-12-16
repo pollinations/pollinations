@@ -5,13 +5,13 @@ import {
 } from "cloudflare:test";
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { HOLD_TTL_SECONDS } from "@shared/billing/wallet-holds.ts";
+import { HOLD_TTL_SECONDS, heldFromKey } from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -208,9 +208,14 @@ async function getUserBalances(userId: string) {
     return user;
 }
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function getApiKeyBalance(apiKeyId: string) {
     const [row] = await drizzle(env.DB)
-        .select({ pollenBalance: apiKeyTable.pollenBalance })
+        .select({
+            pollenBalance: sql<
+                number | null
+            >`ROUND(${apiKeyTable.pollenBalance} - ${heldFromKey(apiKeyId)}, 8)`,
+        })
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, apiKeyId));
     return row?.pollenBalance;
@@ -1075,6 +1080,38 @@ test("returns OpenAI errors for invalid Scribe events without billing", async ()
     expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
 });
 
+test("closes a Scribe session whose queued audio overflows", async () => {
+    const session = await openPaidScribeSession({
+        name: "scribe-realtime-queue-overflow-key",
+    });
+    await session.initialClientMessage;
+    // Hold the provider connection so appended audio stays queued.
+    const original = session.upstream.fetchMock.getMockImplementation();
+    let release = () => {};
+    session.upstream.fetchMock.mockImplementation((input, init) =>
+        new Request(input, init).url.includes("elevenlabs")
+            ? new Promise((resolve) => {
+                  release = () => resolve(new Response(null, { status: 503 }));
+              })
+            : (original as typeof fetch)(input, init),
+    );
+    const error = nextJsonMessage(session.client);
+    const closed = nextClose(session.client);
+    const append = JSON.stringify({
+        type: "input_audio_buffer.append",
+        audio: zeroAudioBase64(32),
+    });
+    for (let i = 0; i <= 512; i++) session.client.send(append);
+    await expect(error).resolves.toMatchObject({
+        type: "error",
+        error: { message: "Realtime audio queue is full." },
+    });
+    expect((await closed).code).toBe(1008);
+    release();
+    await closeRealtimeSession(session);
+    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+});
+
 test("sanitizes Scribe provider errors and settles accepted audio", async () => {
     const session = await openPaidScribeSession({
         name: "scribe-realtime-provider-error-key",
@@ -1741,6 +1778,198 @@ test("settles realtime usage against the API key reservation", async () => {
     );
 });
 
+const cachedModalityCharge = 0.0023975 * 0.75;
+
+function responseEvent(type: "response.created" | "response.done", id: string) {
+    const { response } = JSON.parse(cachedModalityUsageEvent);
+    return JSON.stringify({
+        type,
+        response:
+            type === "response.done"
+                ? { ...response, id }
+                : { id, status: "in_progress" },
+    });
+}
+
+function nextUpstreamEvent(server: WebSocket): Promise<unknown> {
+    return Promise.race([
+        nextJsonMessage(server),
+        nextClose(server).then(() => "closed"),
+    ]);
+}
+
+function stillOpen(upstreamEvent: Promise<unknown>): Promise<unknown> {
+    return Promise.race([
+        upstreamEvent,
+        new Promise((resolve) => setTimeout(() => resolve("open"), 50)),
+    ]);
+}
+
+async function closeClient(client: WebSocket) {
+    const closed = nextClose(client);
+    client.close();
+    await closed;
+}
+
+async function expectBilledOnce(
+    session: Pick<PaidRealtimeSession, "ctx" | "upstream" | "userId">,
+    charge: number,
+) {
+    await waitOnExecutionContext(session.ctx);
+    await waitForTinybirdRequests(session.upstream);
+    expect(session.upstream.tinybirdRequests).toHaveLength(1);
+    const user = await waitForPackBalanceBelow(session.userId, 1);
+    expect(user?.packBalance).toBeCloseTo(1 - charge, 8);
+}
+
+test("cancels every response the client disconnects from and bills their usage", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-disconnect-drain-key",
+    });
+    const { server } = session.upstream;
+    const created = nextJsonMessages(session.client, 2);
+    server.send(responseEvent("response.created", "resp_1"));
+    // An out-of-band response (conversation: "none") runs alongside it.
+    server.send(responseEvent("response.created", "resp_2"));
+    await created;
+
+    const received: unknown[] = [];
+    server.addEventListener("message", ({ data }) =>
+        received.push(JSON.parse(data as string)),
+    );
+    const upstreamClosed = nextClose(server).then(() => "closed");
+    await closeClient(session.client);
+    await expect(stillOpen(upstreamClosed)).resolves.toBe("open");
+    expect(received).toEqual([
+        { type: "response.cancel", response_id: "resp_1" },
+        { type: "response.cancel", response_id: "resp_2" },
+    ]);
+    expect(session.upstream.tinybirdRequests).toHaveLength(0);
+
+    server.send(responseEvent("response.done", "resp_1"));
+    await expect(stillOpen(upstreamClosed)).resolves.toBe("open");
+    server.send(responseEvent("response.done", "resp_2"));
+    await upstreamClosed;
+    await expectBilledOnce(session, cachedModalityCharge * 2);
+});
+
+test("drains a response the client requested just before disconnecting", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-disconnect-unacknowledged-key",
+    });
+    const { server } = session.upstream;
+    const forwarded = nextJsonMessage(server);
+    session.client.send(JSON.stringify({ type: "response.create" }));
+    await forwarded;
+
+    const upstreamClosed = nextClose(server).then(() => "closed");
+    await closeClient(session.client);
+    await expect(stillOpen(upstreamClosed)).resolves.toBe("open");
+
+    const cancel = nextJsonMessage(server);
+    server.send(responseEvent("response.created", "resp_1"));
+    await expect(cancel).resolves.toEqual({
+        type: "response.cancel",
+        response_id: "resp_1",
+    });
+    server.send(responseEvent("response.done", "resp_1"));
+    await upstreamClosed;
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
+test("waits for every pending live transcription when the client disconnects", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-live-transcribe-drain-key",
+        pollenBudget: 1,
+        user: { tierBalance: 0, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-live-transcribe",
+        { headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" } },
+    );
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    const injectedUpdate = nextMessage(upstream.server);
+    upstream.server.accept();
+    await injectedUpdate;
+
+    const committed = nextJsonMessages(client, 2);
+    for (const item_id of ["i1", "i2"]) {
+        upstream.server.send(
+            JSON.stringify({ type: "input_audio_buffer.committed", item_id }),
+        );
+    }
+    await committed;
+    const upstreamEvent = nextUpstreamEvent(upstream.server);
+    await closeClient(client);
+    await expect(stillOpen(upstreamEvent)).resolves.toBe("open");
+
+    const complete = (item_id: string) =>
+        upstream.server.send(
+            JSON.stringify({
+                type: "conversation.item.input_audio_transcription.completed",
+                item_id,
+                content_index: 0,
+                transcript: "hello",
+                usage: { type: "duration", seconds: 30 },
+            }),
+        );
+    complete("i1");
+    await expect(stillOpen(upstreamEvent)).resolves.toBe("open");
+    complete("i2");
+    // Drained without a response.cancel: the next thing upstream sees is close.
+    await expect(upstreamEvent).resolves.toBe("closed");
+    await expectBilledOnce(
+        { ctx, upstream, userId },
+        roundPollenLedgerAmount(0.017 * 0.75),
+    );
+});
+
+test("settles once when a cancelled response never reports usage", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-disconnect-timeout-key",
+    });
+    const forwarded = nextJsonMessages(session.client, 2);
+    session.upstream.server.send(cachedModalityUsageEvent);
+    session.upstream.server.send(responseEvent("response.created", "resp_1"));
+    await forwarded;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+        const cancel = nextUpstreamEvent(session.upstream.server);
+        session.client.close();
+        await expect(cancel).resolves.toEqual({
+            type: "response.cancel",
+            response_id: "resp_1",
+        });
+        const upstreamClose = nextClose(session.upstream.server);
+        await vi.advanceTimersByTimeAsync(14_000);
+        expect(session.upstream.tinybirdRequests).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1_000);
+        await upstreamClose;
+    } finally {
+        vi.useRealTimers();
+    }
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
+test("closes upstream at once when the client leaves between responses", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "realtime-idle-disconnect-key",
+    });
+    const forwarded = nextJsonMessages(session.client, 2);
+    session.upstream.server.send(responseEvent("response.created", "resp_1"));
+    session.upstream.server.send(responseEvent("response.done", "resp_1"));
+    await forwarded;
+
+    const upstreamEvent = nextUpstreamEvent(session.upstream.server);
+    session.client.close();
+    await expect(upstreamEvent).resolves.toBe("closed");
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
 test("does not retry a partially completed realtime deduction", async () => {
     const session = await openPaidRealtimeSession({
         name: "realtime-partial-deduction-key",
@@ -2205,4 +2434,92 @@ test("Tinybird event total equals actual wallet debit with BYOP markup and ledge
 
     expect(telemetry.markupRate).toBeGreaterThan(0);
     expect(telemetry.totalPrice).toBe(roundPollenLedgerAmount(actualDebit));
+});
+
+test("allows Quest-only balance for gpt-realtime-2.1-mini and deducts from Quest pollen", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-realtime-2-1-mini-quest-only-key",
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1-mini",
+        {
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Upgrade: "websocket",
+            },
+        },
+    );
+
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                input_tokens: 100,
+                output_tokens: 50,
+                input_token_details: { text_tokens: 100 },
+                output_token_details: { text_tokens: 50 },
+            },
+        },
+    });
+    upstream.server.send(usageEvent);
+    await closeAndReadTelemetry({ client, ctx, upstream });
+
+    const balances = await getUserBalances(userId);
+    const expectedCharge = roundPollenLedgerAmount(
+        (100 * 0.0000006 + 50 * 0.0000024) * 0.75,
+    );
+    expect(balances?.tierBalance).toBeCloseTo(1 - expectedCharge, 8);
+    expect(balances?.packBalance).toBe(0);
+});
+
+test("spends Quest pollen before paid pollen for gpt-realtime-2.1-mini when both balances exist", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-realtime-2-1-mini-quest-before-paid-key",
+        user: { tierBalance: 1, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1-mini",
+        {
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Upgrade: "websocket",
+            },
+        },
+    );
+
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                input_tokens: 100,
+                output_tokens: 50,
+                input_token_details: { text_tokens: 100 },
+                output_token_details: { text_tokens: 50 },
+            },
+        },
+    });
+    upstream.server.send(usageEvent);
+    await closeAndReadTelemetry({ client, ctx, upstream });
+
+    const balances = await getUserBalances(userId);
+    const expectedCharge = roundPollenLedgerAmount(
+        (100 * 0.0000006 + 50 * 0.0000024) * 0.75,
+    );
+    expect(balances?.tierBalance).toBeCloseTo(1 - expectedCharge, 8);
+    expect(balances?.packBalance).toBe(1);
 });

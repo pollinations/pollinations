@@ -1,6 +1,6 @@
 # GPU Instances
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ## Capacity Summary
 
@@ -10,13 +10,14 @@ Last updated: 2026-12-14
 | Z-Image | 1 | RTX 5090 | Vast.ai | $0.540889/hr all-in | **ACTIVE — one production with Fal spillover** |
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
 | DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | RTX 3060 + RTX 4070 | Vast.ai | $0.208981/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
-| MOSS-Image (`openmoss/moss-image`) | 1 | RTX 4090 | Vast.ai | $0.427778/hr all-in | **ACTIVE — 7-day trial from 2026-12-10, no fallback** |
+| MOSS-Image (`openmoss/moss-image`) | 1 | RTX 3090 | Vast.ai | $0.299630/hr all-in | **ACTIVE — 7-day trial from 2026-12-10, no fallback** |
+| ZONOS 3 Mini (`61140764`) | 1 | RTX 3060 | Vast.ai | $0.064444/hr all-in | Running as fallback for Cloudflare Containers (`polli-production-zonos3-mini`) |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-The six serving Vast workers cost **$1.557648/hr** in total
-(**$1,121.51 per 720 hours**). Stopped Matrix test instance `57109379` retains
-100 GB at **$0.027778/hr ($20.00/720h)**. Total retained Vast compute and
-storage is **$1.585426/hr ($1,141.51/720h)**, excluding bandwidth and metered
+The seven running Vast workers cost **$1.493944/hr ($1,075.64 per 720 hours)**.
+The retired Oregon MOSS instance `65128172` is stopped and retains 100 GB
+at **$0.027778/hr ($20.00 per 720 hours)**. Total compute and storage cost
+**$1.521722/hr ($1,095.64 per 720 hours)**, excluding bandwidth and metered
 fallbacks.
 
 ### 2026-11-16 — DreamShaper Austria replacement
@@ -329,31 +330,40 @@ Two traps that fail silently:
   the gen Worker cannot fetch — while the heartbeat still reports healthy. This
   happened during rollout; always confirm the registered URL is the hostname.
 
-## Provider: Vast.ai — MOSS-Image (RTX 4090)
+## Provider: Vast.ai — MOSS-Image (RTX 3090)
 
 | Worker | Vast instance | Machine / region | GPU | All-in rate | Status |
 |--------|---------------|------------------|-----|-------------|--------|
-| moss-vast-01 | 65128172 | 26487 / Oregon, US | RTX 4090 24 GB, 100 GB disk | $0.427778/hr | ACTIVE — label `moss-vast-01-production` |
+| moss-vast-01 | 66043260 | 154837 / Czechia, CZ | RTX 3090 24 GB, 100 GB disk | $0.299630/hr | ACTIVE — label `moss-vast-01-production` |
 
-- Code and setup: `operations/infrastructure/gpu/moss/`. INT8-ConvRot
-  transformer, W4A8 GPTQ text encoder, unmerged 4-step LoRA, pinned Hub
-  revisions. Queue limit 8, 2,097,152-pixel cap.
-- Routing: `moss` heartbeat pool. Dedicated tunnel
-  `moss-vast-01-myceli-20261210` (`8791ab85-76ce-4f74-85ed-b93ab22a1dcb`),
-  hostname `moss-vast-01.myceli.ai` → `http://localhost:10002`. A second GPU
-  gets its own tunnel and hostname so Gen retries it on a 503.
-- No fallback: `fal-ai/moss-image` is deprecated (410). Price $0.004/image.
+On 2026-12-15, `66043260` replaced the Czech RTX 4090 `65299486` (machine
+`144763`). The fixed cost fell from $308.00 to $215.73 per 720 hours,
+saving **$92.27 in Vast credits per 30 days**. The earlier Oregon worker
+`65128172` remains stopped.
+
+- [MOSS setup and benchmarks](moss/README.md) at `c1fddb1329` (#22926).
+  INT8-ConvRot transformer, W4A8 GPTQ text encoder and unmerged 4-step LoRA.
+  Queue limit 8 and 2,097,152-pixel cap.
+- The `moss` heartbeat pool uses `moss-3090-66043260.myceli.ai` via named
+  tunnel `836a22a0-40e2-4a94-9425-755ae76e01b3` to `http://localhost:10002`.
+  Give each additional GPU a distinct hostname so Gen can retry a 503.
+- No fallback. `fal-ai/moss-image` returned 410. Price $0.004/image.
   Review the 7-day trial on 2026-12-17.
-- Vast onstart: `if [ -x /root/onstart.sh ]; then /root/onstart.sh; fi`.
+- Vast onstart runs `if [ -x /root/onstart.sh ]; then /root/onstart.sh; fi`.
 
-Qualification on 2026-12-10: `verify-vast.sh` passed (local and tunnel output
-identical at 512², 1024², 768×1152, RMS 0). 1024² takes ~1.8 s on the GPU and
-2.2–2.7 s through the tunnel from Europe (~33 images/min). A 12-request
-burst served 8 in sequence and rejected 4 with 503 in under 0.7 s. A wrong
-backend token returns 403, and 2048² returns 422. Peak VRAM at 1024² was
-14.2 GB. After `vastai reboot instance`, the worker was ready in 17 s and the
-tunnel reconnected without intervention. Setup needed `brotli>=1.2`: the
-base image's Brotli 1.1 breaks `huggingface_hub` downloads.
+The canary passed direct and tunneled fixed-seed comparisons at 512², 1024²
+and 768×1152 (RMS 0), including after reboot. Four tunnel connections
+recovered automatically. Replays of the busiest minute and five minutes
+using observed sizes and timing with synthetic prompts completed 35/35 and
+71/71 requests. Repeating the one-minute burst entirely at 1024² served
+33/35 and returned two 503s.
+
+The old tunnel briefly returned 502 during a drain attempt. We restored it,
+paused the old heartbeat and kept the worker available until its registry
+entry expired. Gen then delivered 1024² and 512² JPEGs from the 3090 alone.
+All 14 final MOSS requests from 16:41:20 to 16:50 UTC returned 200 with no
+fallback. Vast confirmed removal of the replaced instance and no retained
+volume. Both direct and proxy SSH denied the temporary key after cleanup.
 
 ## Vast replacement operations
 
@@ -705,14 +715,22 @@ Instance `47353224` replaced network-defective instance `47259457` on
 2026-08-10. The host has Vast reliability `0.997827` and costs
 **$0.002222/hr**, or **$1.60 per 30-day month**, more than the retired slot.
 
-**Provisioning:** use `operations/infrastructure/gpu/klein/setup-vast.sh` with
-`pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel`. The model is public and does not
+On 2026-12-16, we upgraded `/workspace/klein-venv` on `47353224` to PyTorch
+2.14.1 with CUDA 12.6. The container still ships PyTorch 2.5.1 with CUDA 12.1.
+Use `/workspace/klein-venv/bin/python` to check the running versions. The
+previous environment is in `/workspace/klein-venv-before-23085` for rollback.
+Avoid rerunning `setup-vast.sh` on this container. Its base Python fails the
+CUDA check. Use the image below when reprovisioning.
+
+**Provisioning:** for a fresh canary, choose a host supporting CUDA 12.6 and run
+`operations/infrastructure/gpu/klein/setup-vast.sh` with
+`pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime`. The model is public and does not
 require `HF_TOKEN`. Pre-create a remotely managed tunnel with catch-all service
 `http://localhost:8000`, then pass only its scoped token to the Vast host.
 
 ```bash
 vastai create instance <OFFER> \
-  --image pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel \
+  --image pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime \
   --disk 60 --ssh --direct --label klein-vast-01 \
   --env '-p 8000:8000' --cancel-unavail
 vastai attach ssh <INSTANCE> "$(cat ~/.ssh/id_ed25519.pub)"
@@ -946,4 +964,4 @@ Non-SOPS keys:
 
 | Key | Provider | Location |
 |-----|----------|----------|
-| `~/.ssh/id_ed25519` | Vast.ai | All five active Vast workers; query the current proxy host/port with `vastai show instance` |
+| `~/.ssh/id_ed25519` | Vast.ai | Check instance-specific access and the current proxy host/port with `vastai show instance` |

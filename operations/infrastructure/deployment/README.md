@@ -1,19 +1,69 @@
 # Deployment
 
+## Isolated staging
+
+Use **Deploy / Isolated staging** on a trusted branch or run the same script
+from the repository root with the `myceli-staging-deploy` Wrangler profile.
+Protect the GitHub `staging` environment with a required reviewer before adding
+`CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account. Review
+the selected branch before approving a deployment. Neither path synchronizes secrets.
+
+- Run `npm run deploy:isolated-staging -- --service api --generation` to dry-run
+  Enter and Gen. Add `--publish` to apply changes and check the release.
+  Other targets are `enter`, `gen`, `mcp`, `media`, `website`, `composio` and `all`.
+- Publishing Enter, Gen or Media applies pending migrations once to isolated D1.
+  GitHub enables generation on Gen. Omit `--generation` locally to disable
+  generation and MCP calls. Test credits can incur real costs.
+- Gen deploys its nine private MCP Workers first, skipping unchanged versions.
+  The isolated account needs the `pollinations-repo` AI Search index, Browser
+  Rendering and Dynamic Workers. Composio has its own deployment target.
+- Deploy the website and image router from the root with
+  `npx wrangler deploy --config operations/infrastructure/staging/wrangler.toml --profile myceli-staging-deploy`.
+- Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
+
+Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
+`STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
+Cloudflare account. An email or GitHub ID match grants access. Empty lists
+deny all accounts. Signed-in invitees can open any staging image by ID.
+Play uses a staging App Key with only `https://pollinations.dev/play` as its
+redirect. The public client ID lives in `shared/public-urls.ts`.
+The private `composio-staging` Worker uses its own `pollinations_staging`
+project. Keep its credential separate from the shared integration.
+Use only Stripe sandbox settings and a sandbox webhook for
+`https://enter.pollinations.dev/api/webhooks/stripe`.
+
 ## Workflows
 
 | Workflow | Target | Automatic trigger |
 | --- | --- | --- |
 | `deploy-applications.yml` | Repository applications | Relevant push to `production` |
 | `deploy-cloudflare-production.yml` | `enter`, `gen` and `media.pollinations.ai` | Relevant push to `production` |
+| `deploy-isolated-staging.yml` | Isolated `pollinations.dev` | Manual only |
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
+
+### Production D1 access
+
+Before merging, configure these GitHub environments with branch restrictions
+and separate account-owned Cloudflare tokens. Scheduled workflows run from
+`main` as soon as the change lands. Keep each token in its environment only.
+
+| Environment | Allowed branch | Environment secret | D1 permission |
+| --- | --- | --- | --- |
+| `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` | Edit |
+| `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` | Read |
+| `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` | Edit |
+
+Fraud review keeps automatic bans off. Username sync updates user records.
+Verify both scheduled runs and the next required migration in Cloudflare's
+audit logs before retiring D1 access on the shared deployment credential.
+Worker deployments still use that credential, including the Enter reload after Gen.
 
 For a code-only hotfix, dispatch `Deploy / Cloudflare production` from the
 `production` branch and select `enter`, `gen`, or `media`. The workflow
 checks the latest production D1 migration attempt on GitHub. If the target
-and SQL fingerprint match its successful receipt, the migration job can finish
-without contacting D1. With the current Wrangler settings, the fingerprint
+and SQL fingerprint match its successful receipt, the workflow skips the
+protected migration job entirely. With the current Wrangler settings, the fingerprint
 covers top-level SQL migrations. Snapshot and deferred-file edits can reuse
 the receipt. Gen tests and Worker deployment checks still run as usual.
 

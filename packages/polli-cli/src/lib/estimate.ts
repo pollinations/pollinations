@@ -8,7 +8,15 @@ export interface MediaModel {
     aliases?: string[];
     pricing?: Record<string, string>;
     pricing_units?: Record<string, { unit: string; quantity?: number }>;
-    pricing_variants?: { label: string }[];
+    // Rates that replace `pricing`, named after a resolution, sometimes with
+    // a quality or input.
+    pricing_variants?: {
+        name?: string;
+        label: string;
+        pricing?: Record<string, string>;
+    }[];
+    // The first is the default.
+    resolutions?: string[];
     pricing_adjustments?: {
         name: string;
         price: string;
@@ -29,6 +37,7 @@ export interface MediaRequest {
     width: number;
     height: number;
     references: number;
+    resolution?: string;
     duration?: number;
     audio?: boolean;
 }
@@ -44,7 +53,15 @@ export interface EstimateLine {
 /** Prices one request from the model's listed rates. `total` is null when a
  * listed rate depends on usage only the provider knows (tokens, input sizes). */
 export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
-    const pricing = model.pricing ?? {};
+    const tier = req.resolution;
+    // The CLI sends no quality, and the API default is medium.
+    const names = tier
+        ? [...(req.references ? [`${tier}_image`] : []), tier, `medium_${tier}`]
+        : [];
+    const variant = names
+        .map((name) => model.pricing_variants?.find((v) => v.name === name))
+        .find((v) => v !== undefined);
+    const pricing = variant?.pricing ?? model.pricing ?? {};
     const rate = (field: string) =>
         pricing[field] === undefined ? undefined : Number(pricing[field]);
     // Same per-image rule as the model catalog on enter.pollinations.ai.
@@ -105,7 +122,7 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
         unpriced.length || !lines.length
             ? null
             : lines.reduce((sum, line) => sum + line.cost, 0);
-    return { lines, unpriced, total };
+    return { lines, unpriced, total, pricing, variant };
 }
 
 const round = (n: number) => Number(n.toPrecision(4));
@@ -164,7 +181,11 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
         const rejected = durationRejection(model as MediaModel, req.duration);
         if (rejected) fail(rejected);
     }
-    const { lines, unpriced, total } = estimateMediaCost(
+    if (req.resolution && !model?.resolutions?.includes(req.resolution))
+        fail(
+            `--resolution ${req.resolution} is not one of ${model?.name}'s resolutions: ${model?.resolutions?.join(", ") ?? "none listed"}`,
+        );
+    const { lines, unpriced, total, pricing, variant } = estimateMediaCost(
         model as MediaModel,
         req,
     );
@@ -176,9 +197,10 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
         );
     if (!lines.length && !unpriced.length)
         notes.unshift("This model lists no price.");
-    if (model?.pricing_variants?.length)
+    const others = model?.pricing_variants?.filter((v) => v !== variant) ?? [];
+    if (others.length)
         notes.push(
-            `Other rates apply for: ${model.pricing_variants.map((v) => v.label).join(", ")}.`,
+            `Other rates apply for: ${others.map((v) => v.label).join(", ")}.`,
         );
 
     if (getOutputMode() === "json") {
@@ -201,7 +223,7 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
                         `${round(l.quantity)} ${l.unit} × ${round(l.rate)} (${l.field})`,
                 )
                 .join(", ") || undefined,
-        rates: Object.entries(model?.pricing ?? {})
+        rates: Object.entries(pricing)
             .filter(([k]) => k !== "currency")
             .map(([k, v]) => `${k}=${v}`)
             .join(" "),

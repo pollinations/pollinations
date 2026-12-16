@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-13**
+**Last updated: 2026-12-16**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -8,7 +8,7 @@ These providers process personal data for us. Some process it outside the EEA, i
 
 | Provider | Purpose |
 | --- | --- |
-| Cloudflare | Dashboard and API hosting, account data storage, media storage and caching, tool containers, and account email delivery |
+| Cloudflare | Dashboard and API hosting, account data storage, media storage and caching, tool and speech generation containers, and account email delivery |
 | Microsoft Azure | Managed PostgreSQL in Sweden for Open WebUI accounts, chats, and document search data |
 | Tinybird | Usage and billing analytics, recent generated-file records for the personal Media library |
 | Stripe | Payments, invoices, and payment fraud prevention through Stripe Radar |
@@ -21,9 +21,13 @@ These providers process personal data for us. Some process it outside the EEA, i
 
 Your request may reach the provider of your selected model and any fallback providers. When you request safety checks or a model requires them, Amazon Bedrock may process your prompt for those checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
 
-Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
+Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
 
-Subquadratic hosts SubQ Snap requests routed by Vercel AI Gateway.
+Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
+
+Chutes hosts Gemma 4 26B requests routed by OpenRouter.
+
+Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
 

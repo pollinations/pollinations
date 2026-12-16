@@ -28,7 +28,6 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
-import { config } from "../config.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -44,7 +43,6 @@ type DiscordConnection = {
 export const Route = createFileRoute("/_dashboard/account")({
     beforeLoad: ({ context, location }) => {
         if (!context.user && !context.sessionUnavailable) {
-            if (config.isolatedStaging) return;
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },
@@ -75,7 +73,7 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
-            window.location.href = config.isolatedStaging ? "/" : "/news";
+            window.location.href = "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
             setSignOutError("Couldn’t sign out. Please try again.");
@@ -83,7 +81,7 @@ function AccountPage() {
         }
     }
 
-    const identity = (
+    return (
         <>
             <Section title="Profile">
                 <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -128,13 +126,7 @@ function AccountPage() {
             </Section>
 
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}
-        </>
-    );
-    if (config.isolatedStaging) return identity;
 
-    return (
-        <>
-            {identity}
             <Await
                 promise={profile}
                 fallback={

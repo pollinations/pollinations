@@ -15,7 +15,7 @@ import { readStdin } from "../../lib/stdin.js";
 
 interface AudioOptions {
     voice?: string;
-    format: string;
+    format?: string;
     model?: string;
     duration?: string;
     instrumental?: boolean;
@@ -28,7 +28,7 @@ async function generateSimple(
 ): Promise<Response> {
     const params = new URLSearchParams();
     if (opts.voice) params.set("voice", opts.voice);
-    if (opts.format !== "mp3") params.set("response_format", opts.format);
+    if (opts.format) params.set("response_format", opts.format);
     if (opts.model) params.set("model", opts.model);
     if (opts.duration) params.set("duration", opts.duration);
     if (opts.instrumental) params.set("instrumental", "true");
@@ -47,7 +47,7 @@ async function generateWithTimestamps(
     const body: Record<string, unknown> = { input: text };
     if (opts.voice) body.voice = opts.voice;
     if (opts.model) body.model = opts.model;
-    if (opts.format !== "mp3") body.response_format = opts.format;
+    if (opts.format) body.response_format = opts.format;
     if (opts.seed) body.seed = Number(opts.seed);
 
     const res = await fetchGen("/v1/audio/speech/with-timestamps", {
@@ -85,7 +85,7 @@ export function createAudioCommand() {
         )
         .argument("[text]", "Text to speak (or pipe via stdin)")
         .option("--voice <voice>", "Voice name (default: the model's own)")
-        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm", "mp3")
+        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm")
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
@@ -105,7 +105,8 @@ export function createAudioCommand() {
             }
 
             const isHuman = getOutputMode() === "human";
-            let output = opts.output ?? `speech.${opts.format}`;
+            const format = opts.format ?? "mp3";
+            let output = opts.output ?? `speech.${format}`;
             const inputText = textArg || (await readStdin()).trim();
             if (!inputText) {
                 printError(

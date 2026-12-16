@@ -12,6 +12,7 @@ import { withByopMarkup } from "@shared/billing/markup.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
     atRequestLimit,
+    HOLD_TTL_SECONDS,
     hasBoughtPack,
     releaseWalletHold,
     reserveWalletHold,
@@ -38,10 +39,10 @@ import {
     HELD_SHARE_OF_OUTPUT_LIMIT,
     releaseFunds,
     reserveAttemptFunds,
-    takeKeyReservation,
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -623,7 +624,9 @@ describe("text requests through the gateway", () => {
         return { dispatched, events };
     }
 
-    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -689,7 +692,9 @@ describe("text requests through the gateway", () => {
         expect(budget?.left).toBe(0);
     });
 
-    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -759,7 +764,9 @@ describe("text requests through the gateway", () => {
         });
     });
 
-    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -1047,9 +1054,7 @@ describe("text requests through the gateway", () => {
             .mockReturnValue(Date.now() + 60_000);
         const first = chat(owner.key, body, env);
         const stub = await vi.waitFor(async () => {
-            const id = (await listDurableObjectIds(namespace)).find(
-                (id) => !existing.has(String(id)),
-            );
+            const [id] = await newJobCoordinatorIds(existing);
             if (!id) throw new Error("Owner has not reached the coordinator");
             const stub = namespace.get(id);
             expect(
@@ -1734,12 +1739,8 @@ describe("priced media and tools", () => {
 });
 
 describe("fixed-price account funds", () => {
-    it("reserves the key budget and releases an unused reservation once", async () => {
-        const { userId, id } = await createTestApiKey({
-            user: { packBalance: 10 },
-            pollenBudget: 1,
-        });
-        const ctx = {
+    const keyContext = (userId: string, id: string) =>
+        ({
             env,
             var: {
                 auth: {
@@ -1748,58 +1749,82 @@ describe("fixed-price account funds", () => {
                     apiKey: { id, pollenBalance: 1 },
                 },
             },
-        } as unknown as Parameters<typeof requireAccountFunds>[0];
-        const remaining = async () =>
-            (
-                await db.get<{ remaining: number }>(sql`
-                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
-            `)
-            )?.remaining;
+        }) as unknown as Parameters<typeof requireAccountFunds>[0];
+    const keyBudget = async (id: string) =>
+        db.get<{ balance: number; held: number }>(sql`
+            SELECT pollen_balance AS balance, (
+                SELECT COALESCE(SUM(key_amount), 0) FROM wallet_hold
+                WHERE api_key_id = ${id}
+                    AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            ) AS held
+            FROM apikey WHERE id = ${id}`);
+
+    it("sets the key budget aside on the hold and releases it once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = keyContext(userId, id);
         const reserved = await requireAccountFunds(ctx, 0.5);
         expect(reserved?.keyReserved).toBe(0.5);
-        expect(await remaining()).toBe(0.5);
+        expect(await keyBudget(id)).toEqual({ balance: 1, held: 0.5 });
+        await expect(requireAccountFunds(ctx, 0.6)).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+        });
         await releaseFunds(ctx, reserved);
         await releaseFunds(ctx, reserved);
-        expect(await remaining()).toBe(1);
+        expect(await keyBudget(id)).toEqual({ balance: 1, held: 0 });
         expect(await heldTotal(userId)).toBe(0);
     });
 
-    it("transfers the reservation to settlement exactly once", async () => {
+    it("gives the key budget of a request that died back when its hold expires", async () => {
         const { userId, id } = await createTestApiKey({
             user: { packBalance: 10 },
             pollenBudget: 1,
         });
-        const ctx = {
-            env,
-            var: {
-                auth: {
-                    user: { id: userId },
-                    requireUser: () => ({ id: userId }),
-                    apiKey: { id, pollenBalance: 1 },
-                },
-            },
-        } as unknown as Parameters<typeof requireAccountFunds>[0];
+        const ctx = keyContext(userId, id);
+        // The Worker dies here: nothing settles or releases this hold.
+        const dead = await requireAccountFunds(ctx, 1);
+        await expect(requireAccountFunds(ctx, 0.5)).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+        });
+        await db.run(sql`
+            UPDATE wallet_hold SET created_at = unixepoch() - ${HOLD_TTL_SECONDS + 1}
+            WHERE id = ${dead?.id}`);
+        expect(await keyBudget(id)).toEqual({ balance: 1, held: 0 });
+        const next = await requireAccountFunds(ctx, 1);
+        expect(next?.keyReserved).toBe(1);
+        await releaseFunds(ctx, next);
+    });
+
+    it("charges the key budget with the hold's settlement exactly once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = keyContext(userId, id);
         const reserved = await requireAccountFunds(ctx, 0.5);
         expect(reserved).toBeDefined();
-        const result = await billing.handleBalanceDeduction({
-            db: db as unknown as Parameters<
-                typeof billing.handleBalanceDeduction
-            >[0]["db"],
-            isBilledUsage: true,
-            totalPrice: 0.5,
-            userId,
-            apiKeyId: id,
-            apiKeyPollenBalance: 1,
-            apiKeyReservedAmount: takeKeyReservation(reserved),
-            walletHoldId: reserved?.id,
-        });
-        expect(result.billedPrice).toBe(0.5);
-        expect(takeKeyReservation(reserved)).toBe(0);
+        const settle = () =>
+            billing.handleBalanceDeduction({
+                db: db as unknown as Parameters<
+                    typeof billing.handleBalanceDeduction
+                >[0]["db"],
+                isBilledUsage: true,
+                totalPrice: 0.4,
+                userId,
+                apiKeyId: id,
+                apiKeyPollenBalance: 1,
+                walletHoldId: reserved?.id,
+            });
+        expect((await settle()).billedPrice).toBe(0.4);
+        expect((await settle()).billedPrice).toBe(0);
         await releaseFunds(ctx, reserved);
-        const budget = await db.get<{ remaining: number }>(sql`
-            SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}
-        `);
-        expect(budget?.remaining).toBe(0.5);
+        expect(await keyBudget(id)).toEqual({ balance: 0.6, held: 0 });
+        expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+            9.6,
+            8,
+        );
         expect(await heldTotal(userId)).toBe(0);
     });
 });

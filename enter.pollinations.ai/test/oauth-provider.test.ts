@@ -4,11 +4,8 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
-import { stagingRequest } from "../../operations/infrastructure/staging/worker.ts";
-import {
-    oauthSignInCallback,
-    stagingSignInCallback,
-} from "../frontend/src/lib/oauth-sign-in.ts";
+import staging from "../../operations/infrastructure/staging/worker.ts";
+import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
 import {
     confirmDashboardAccount,
     signInWithProvider,
@@ -247,20 +244,25 @@ describe("Better Auth OAuth Provider", () => {
             body: JSON.stringify({ googleVerified: true }),
         });
         expect(update.ok).toBe(false);
-        for (const request of [
+        const redirect = await confirmDashboardAccount(
             await authorize(sessionToken),
-            await authorize(
-                sessionToken,
-                `${stagingOrigin}/auth/callback`,
-                "pk_internal_staging",
-            ),
-        ]) {
-            const redirect = await confirmDashboardAccount(request, Cookie);
-            expect(redirect.origin + redirect.pathname).toBe(
-                `${BASE}/app/sign-in`,
-            );
-            expect(redirect.searchParams.has("code")).toBe(false);
-        }
+            Cookie,
+        );
+        expect(redirect.origin + redirect.pathname).toBe(`${BASE}/app/sign-in`);
+        expect(redirect.searchParams.has("code")).toBe(false);
+    });
+
+    test("the retired staging client cannot authorize", async ({
+        googleSessionToken,
+    }) => {
+        const response = await authorize(
+            googleSessionToken,
+            `${stagingOrigin}/auth/callback`,
+            "pk_internal_staging",
+        );
+        const redirect = new URL(response.headers.get("Location") || "", BASE);
+        expect(redirect.origin).toBe(new URL(BASE).origin);
+        expect(redirect.searchParams.get("error")).toBe("invalid_client");
     });
 
     test.for(["unverified", "different email"])(
@@ -311,253 +313,47 @@ describe("Better Auth OAuth Provider", () => {
 });
 
 const stagingOrigin = "https://pollinations.dev";
-const enterOrigin = "https://enter.pollinations.dev";
-function gate(path: string, init?: RequestInit) {
-    return stagingRequest(
-        new Request(new URL(path, stagingOrigin), init),
-        {
-            baseUrl: BASE,
-            sessionSecret: "test-session-secret-at-least-32-characters",
-            fetch: (input, options) => SELF.fetch(input, options),
-        },
-        SELF,
-        SELF,
+function site(path: string, method = "GET") {
+    return staging.fetch(
+        new Request(new URL(path, stagingOrigin), { method }),
+        { WEBSITE: SELF },
     );
 }
 
-test("staging Media redirects only image reads to the authenticated site", async () => {
-    const media = "https://media.pollinations.dev";
-    const id = "b".repeat(64);
-    for (const method of ["GET", "HEAD"]) {
-        const response = await gate(`${media}/${id}?discard=1`, { method });
-        expect(response.status).toBe(302);
-        expect(response.headers.get("Location")).toBe(
-            `${stagingOrigin}/media/${id}`,
-        );
-        expect(response.headers.get("Cache-Control")).toContain("no-store");
-        expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
-        expect(response.headers.has("Set-Cookie")).toBe(false);
-    }
-    expect((await gate(`${media}/auth/login`)).status).toBe(404);
-    expect((await gate(`${media}/${id}`, { method: "POST" })).status).toBe(404);
-    expect((await gate(`${media}/${id}.svg`)).status).toBe(404);
-});
-
-test("keeps the staging website private and refuses alternate origins", async () => {
-    expect((await gate(`/media/${"a".repeat(64)}`)).status).toBe(404);
-    const home = await gate("/");
-    const body = await home.text();
-    expect(body).toContain("/_gate/login.js");
-    expect(body).toContain("Sign in with Pollinations");
-    expect(body).not.toContain("/auth/logout");
-    expect((await gate("/api/auth/ok")).status).toBe(404);
-    const deepLink = await gate("/play", { headers: { Accept: "text/html" } });
-    expect(await deepLink.text()).toBe(body);
-    expect((await gate("/play", { method: "POST" })).status).toBe(404);
-    expect(home.headers.get("Cache-Control")).toContain("no-store");
-    expect(home.headers.get("X-Robots-Tag")).toContain("noindex");
-    const robots = await gate("/robots.txt");
-    expect(await robots.text()).not.toContain("Disallow");
-    expect(robots.headers.get("X-Robots-Tag")).toContain("noindex");
-    expect((await gate("/auth/session")).status).toBe(401);
-    expect((await gate("/assets/private.js")).status).toBe(404);
-    expect(
-        (await gate("https://other.pollinations.dev/auth/login")).status,
-    ).toBe(404);
-    expect(
-        (
-            await gate("/auth/logout", {
-                method: "POST",
-                headers: { Origin: BASE },
-            })
-        ).status,
-    ).toBe(403);
-    expect(
-        (
-            await stagingRequest(
-                new Request(stagingOrigin),
-                {
-                    sessionSecret: "",
-                },
-                SELF,
-                SELF,
-            )
-        ).status,
-    ).toBe(503);
-});
-
-test("requires a team session for Enter and restricts renewal to its exact origin", async () => {
-    const page = await gate("/auth/enter?next=keys");
-    expect(await page.text()).toContain("/_gate/login.js");
-    expect(page.headers.has("Set-Cookie")).toBe(false);
-    for (const origin of [
-        BASE,
-        stagingOrigin,
-        "https://gen.pollinations.dev",
-        enterOrigin,
+test("staging serves the site without OAuth and retires the team endpoints", async () => {
+    const robots = await site("/robots.txt");
+    expect(await robots.text()).toContain("Allow: /");
+    expect(robots.headers.get("x-robots-tag")).toContain("noindex");
+    for (const path of [
+        "/auth/login",
+        "/auth/enter",
+        "/auth/callback",
+        "/api/auth/ok",
+        "/_gate/login.js",
+        "https://other.pollinations.dev/",
     ]) {
-        const response = await gate("/auth/enter", {
-            method: "POST",
-            headers: { Origin: origin },
-        });
-        expect(response.status).toBe(origin === enterOrigin ? 401 : 403);
-        expect(response.headers.has("Set-Cookie")).toBe(false);
-        expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
-            origin === enterOrigin ? enterOrigin : null,
-        );
+        expect((await site(path)).status).toBe(404);
     }
-    expect((await gate("/auth/enter/check")).status).toBe(403);
+    expect((await site("/", "POST")).status).toBe(404);
 });
 
-test.for(["admin", "team", "user,team", "user"])(
-    "checks %s through the staging gate and keeps dashboard privileges separate",
-    async (role, { googleSessionToken: sessionToken }) => {
-        const db = drizzle(env.DB);
-        await db
-            .update(schema.user)
-            .set({ role })
-            .where(eq(schema.user.email, "test@example.com"));
-        const start = await gate("/auth/login");
-        const flow = start.headers.get("Set-Cookie")?.split(";")[0];
-        if (!flow) throw new Error("Missing staging OAuth flow");
-        const url = new URL(start.headers.get("Location") || "");
-        expect(url.searchParams.get("redirect_uri")).toBe(
-            `${stagingOrigin}/auth/callback`,
-        );
-        expect(url.searchParams.get("scope")).toBe("openid profile email");
-        expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-        const enterCookie = `better-auth.session_token=${sessionToken}`;
-        const authorization = await SELF.fetch(url, {
-            headers: { Cookie: enterCookie, Accept: "text/html" },
-            redirect: "manual",
-        });
-        const callback = await confirmDashboardAccount(
-            authorization,
-            enterCookie,
-        );
-        expect(callback.origin).toBe(stagingOrigin);
-        const result = await gate(callback.href, { headers: { Cookie: flow } });
-        const session = result.headers
-            .getSetCookie()
-            .find((c) => c.startsWith("pollinations_session="))
-            ?.split(";")[0];
-        if (role === "user") {
-            expect(session).toBeUndefined();
-            expect(result.headers.get("Location")).toBe(
-                `${stagingOrigin}/?auth_error=team_required`,
+test("both private image URLs redirect only raster candidates to Enter", async () => {
+    const media = "https://media.pollinations.dev";
+    const id = "a".repeat(64);
+    for (const path of [`${media}/${id}`, `/media/${id}`]) {
+        for (const method of ["GET", "HEAD"]) {
+            const response = await site(`${path}?discard=1`, method);
+            expect(response.status).toBe(302);
+            expect(response.headers.get("location")).toBe(
+                `https://enter.pollinations.dev/api/account/media/${id}`,
             );
-            return;
+            expect(response.headers.has("set-cookie")).toBe(false);
         }
-        if (!session) throw new Error("Missing staging session");
-        const headers = { Cookie: session };
-        const enter = await gate("/auth/enter?next=keys", { headers });
-        expect(enter.status).toBe(302);
-        const destination = new URL(enter.headers.get("Location") ?? "");
-        expect(destination.href).toBe(`${enterOrigin}/keys`);
-        expect(stagingSignInCallback(destination.pathname)).toBe(
-            `${enterOrigin}/keys`,
-        );
-        expect(stagingSignInCallback("//example.com")).toBe(
-            `${enterOrigin}/account`,
-        );
-        expect(
-            (
-                await gate("/auth/enter?next=https://example.com", { headers })
-            ).headers.get("Location"),
-        ).toBe(`${enterOrigin}/account`);
-        const pass = enter.headers
-            .getSetCookie()
-            .find((c) => c.startsWith("__Secure-staging_enter="));
-        if (!pass) throw new Error("Missing Enter pass");
-        for (const attribute of [
-            "Secure",
-            "HttpOnly",
-            "SameSite=Lax",
-            "Max-Age=60",
-            "Domain=pollinations.dev",
-        ])
-            expect(pass).toContain(attribute);
-        const proof = pass.split(";")[0];
-        expect(decodeURIComponent(proof)).toMatch(
-            /^__Secure-staging_enter=\d+\.[^;]+$/,
-        );
-        const check = (Cookie: string) =>
-            gate("/auth/enter/check", { headers: { Cookie } });
-        expect((await check(proof)).status).toBe(204);
-        expect((await check(proof.replace("=", "=1"))).status).toBe(403);
-        expect((await check(session)).status).toBe(403);
-        const renew = await gate("/auth/enter", {
-            method: "POST",
-            headers: { ...headers, Origin: enterOrigin },
-        });
-        expect(renew.status).toBe(204);
-        expect(renew.headers.get("Access-Control-Allow-Credentials")).toBe(
-            "true",
-        );
-        expect(renew.headers.has("Set-Cookie")).toBe(true);
-        // Use the real Enter Worker as the downstream service in this test.
-        expect((await gate("/media/invalid", { headers })).status).toBe(404);
-        expect(
-            (await gate(`/media/${"a".repeat(64)}`, { headers })).status,
-        ).toBe(404);
-        const home = await gate("/api/auth/ok", { headers });
-        expect(await home.json()).toMatchObject({ ok: true });
-        const downstream = await gate("/api/auth/get-session", {
-            headers: { Cookie: `${session}; ${enterCookie}` },
-        });
-        expect(await downstream.json()).toBeNull();
-        expect(home.headers.get("Cache-Control")).toContain("no-store");
-        if (role === "team") {
-            const { profile } = await completeFlow(sessionToken);
-            expect(profile.role).toBe("user");
-            await db
-                .update(schema.user)
-                .set({ banned: true })
-                .where(eq(schema.user.email, "test@example.com"));
-            vi.useFakeTimers({ toFake: ["Date"] });
-            try {
-                vi.setSystemTime(Date.now() + 60_000);
-                expect((await check(proof)).status).toBe(403);
-                expect(
-                    (
-                        await gate("/auth/enter", {
-                            method: "POST",
-                            headers: { ...headers, Origin: enterOrigin },
-                        })
-                    ).status,
-                ).toBe(401);
-                expect((await gate("/auth/session", { headers })).status).toBe(
-                    401,
-                );
-            } finally {
-                vi.useRealTimers();
-            }
-        }
-        const logout = await gate("/auth/logout", {
-            method: "POST",
-            headers: { ...headers, Origin: stagingOrigin },
-        });
-        expect(logout.status).toBe(303);
-        expect(
-            logout.headers
-                .getSetCookie()
-                .some(
-                    (c) =>
-                        c.startsWith("__Secure-staging_enter=;") &&
-                        c.includes("Max-Age=0"),
-                ),
-        ).toBe(true);
-        expect(
-            logout.headers
-                .getSetCookie()
-                .some(
-                    (c) =>
-                        c.startsWith("pollinations_session=;") &&
-                        c.includes("Max-Age=0"),
-                ),
-        ).toBe(true);
-    },
-);
+        expect((await site(path, "POST")).status).toBe(404);
+        expect((await site(`${path}.svg`)).status).toBe(404);
+    }
+    expect((await site(`${media}/auth/login`)).status).toBe(404);
+});
 
 test.for(["google", "github"] as const)(
     "only a Google sign-in resumes the signed OAuth request (%s)",

@@ -369,6 +369,8 @@ function createGenerationMocks() {
                 // Direct chat providers answer like the Portkey gateway.
                 "api.novita.ai": fakeChatProvider,
                 "api.openai.com": fakeChatProvider,
+                "myceli-prod-eastus.cognitiveservices.azure.com":
+                    fakeChatProvider,
             },
             reset: () => {
                 portkeyState.requests = [];
@@ -394,6 +396,7 @@ function createGenerationMocks() {
                     return fakePortkeyResponse(request);
                 },
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
+                "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
                 // Qwen3.7 Plus falls back to Alibaba direct.
                 "dashscope-intl.aliyuncs.com": responsesHandler,
@@ -1637,7 +1640,7 @@ test("chat completions reject a successful envelope without usage", async ({
     paidApiKey,
     mocks,
 }) => {
-    await mocks.enable("tinybird", "portkeyDirect");
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
 
     const { response, wait } = await fetchWorker("/v1/chat/completions", {
         method: "POST",
@@ -1977,8 +1980,8 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
 });
 
 test.for([
-    { model: "openai/gpt-6-astra", questAccess: false },
-    { model: "openai/gpt-6.2-astra", questAccess: false },
+    { model: "openai/gpt-6-astra", questAccess: true },
+    { model: "openai/gpt-6.2-astra", questAccess: true },
     { model: "openai/gpt-6.3-astra", questAccess: false },
     { model: "openai/gpt-6.2-sol", questAccess: true },
 ])(
@@ -2656,8 +2659,8 @@ test.for([
     },
     {
         direction: "adapted to native",
-        primary: "anthropic/claude-haiku-4.5",
-        fallback: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
+        primary: "anthropic/claude-fable-5",
+        fallback: "anthropic/claude-fable-5:openrouter:vertex-global",
         failing: "portkeyDirect",
     },
 ] as const)(
@@ -2731,6 +2734,162 @@ test.for([
             events[1].totalPrice,
             12,
         );
+    },
+);
+
+test.for(["chat/completions", "responses"] as const)(
+    "Gemma inlines remote images on direct DeepInfra fallback and bills the Chutes rate (%s)",
+    async (protocol) => {
+        const model = "google/gemma-4-26b-a4b-it";
+        const remoteImage = "https://gemma-reference.test/example.png";
+        const text = "What color is the image?";
+        const calls: string[] = [];
+        const mocks = createFetchMock({
+            tinybird: createMockTinybird(),
+            upstreams: {
+                state: {},
+                reset: () => {},
+                handlerMap: {
+                    "openrouter.ai": async (request) => {
+                        calls.push("openrouter");
+                        expect(await request.json()).toMatchObject({
+                            provider: {
+                                only: ["chutes/fp4"],
+                                allow_fallbacks: false,
+                            },
+                        });
+                        return Response.json(
+                            { error: { message: "Chutes unavailable" } },
+                            { status: 503 },
+                        );
+                    },
+                    "gemma-reference.test": async (request) => {
+                        calls.push("image");
+                        expect(request.url).toBe(remoteImage);
+                        return new Response(
+                            Buffer.from(png1x1Base64, "base64"),
+                            {
+                                headers: { "content-type": "image/png" },
+                            },
+                        );
+                    },
+                    [deepInfraHost]: async (request) => {
+                        calls.push("deepinfra");
+                        expect(new URL(request.url).pathname).toBe(
+                            "/v1/openai/chat/completions",
+                        );
+                        expect(await request.json()).toMatchObject({
+                            model: "google/gemma-4-26B-A4B-it",
+                            messages: [
+                                {
+                                    role: "user",
+                                    content: [
+                                        { type: "text", text },
+                                        {
+                                            type: "image_url",
+                                            image_url: {
+                                                url: `data:image/png;base64,${png1x1Base64}`,
+                                            },
+                                        },
+                                    ],
+                                },
+                            ],
+                        });
+                        return Response.json({
+                            id: "gemma-fallback-test",
+                            object: "chat.completion",
+                            created: 1,
+                            model: "google/gemma-4-26B-A4B-it",
+                            choices: [
+                                {
+                                    index: 0,
+                                    message: {
+                                        role: "assistant",
+                                        content: "Red",
+                                    },
+                                    finish_reason: "stop",
+                                },
+                            ],
+                            usage: {
+                                prompt_tokens: 283,
+                                completion_tokens: 2,
+                                total_tokens: 285,
+                            },
+                        });
+                    },
+                },
+            },
+        });
+        await mocks.enable("tinybird", "upstreams");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 100 },
+        });
+        const { response, wait } = await fetchWorker(
+            `/v1/${protocol}`,
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${caller.key}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    ...(protocol === "responses"
+                        ? {
+                              input: [
+                                  {
+                                      role: "user",
+                                      content: [
+                                          { type: "input_text", text },
+                                          {
+                                              type: "input_image",
+                                              image_url: remoteImage,
+                                              detail: "auto",
+                                          },
+                                      ],
+                                  },
+                              ],
+                          }
+                        : {
+                              messages: [
+                                  {
+                                      role: "user",
+                                      content: [
+                                          { type: "text", text },
+                                          {
+                                              type: "image_url",
+                                              image_url: { url: remoteImage },
+                                          },
+                                      ],
+                                  },
+                              ],
+                          }),
+                }),
+            },
+            withInlineGenerationCoordinator({
+                ...env,
+                OPENROUTER_API_KEY: "test-openrouter",
+                DEEPINFRA_API_KEY: "test-deepinfra",
+            }),
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(`${model}:deepinfra`);
+        expect(await response.text()).toContain("Red");
+        await wait();
+        expect(calls).toEqual(["openrouter", "image", "deepinfra"]);
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            modelUsed: `${model}:deepinfra`,
+            modelProviderUsed: "deepinfra",
+            totalPrice: 0.0000098,
+        });
+        expect(billed[0].totalCost).toBeCloseTo(0.00002049, 12);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - billed[0].totalPrice, 12);
     },
 );
 
@@ -3522,7 +3681,7 @@ test.for([
         repeatPrimary: false,
     },
     {
-        primary: "openai/gpt-5-nano",
+        primary: "x-ai/grok-4.6",
         target: "qwen/qwen3.7-plus",
         stream: false,
         packBalance: 0,
@@ -3812,7 +3971,7 @@ test.for([false, true])(
                 ttl: 3600,
                 value: {
                     data: [
-                        { model: "openai/gpt-5-nano", avg_cost_usd: 0.01 },
+                        { model: "x-ai/grok-4.6", avg_cost_usd: 0.01 },
                         { model: "qwen/qwen3.7-plus", avg_cost_usd: 0.1 },
                     ],
                 },
@@ -3825,7 +3984,7 @@ test.for([false, true])(
                 authorization: `Bearer ${caller.key}`,
             },
             body: JSON.stringify({
-                model: "qwen3.7-plus,openai-fast",
+                model: "qwen3.7-plus,grok-4.6",
                 stream,
                 messages: [
                     {
@@ -3845,13 +4004,13 @@ test.for([false, true])(
         );
         expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
         expect(mocks.portkeyDirect.state.requests[0]).toMatchObject({
-            model: "gpt-5-nano",
+            model: "grok-4.6",
         });
         const billed = mocks.tinybird.state.events.filter(
             (event) => event.isBilledUsage,
         );
         expect(billed).toHaveLength(1);
-        expect(billed[0].modelUsed).toBe("openai/gpt-5-nano");
+        expect(billed[0].modelUsed).toBe("x-ai/grok-4.6");
         const db = drizzle(env.DB);
         const balance = await getUserBalance(db, caller.userId);
         expect(balance.packBalance).toBe(0);
@@ -3864,7 +4023,7 @@ test("caller-list cannot reach a disallowed choice through its internal fallback
 }) => {
     await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
     const caller = await createTestApiKey({
-        user: { tierBalance: 100 },
+        user: { packBalance: 100 },
         allowedModels: ["openai/gpt-5-nano"],
     });
     const result = await fetchWorker("/v1/chat/completions", {

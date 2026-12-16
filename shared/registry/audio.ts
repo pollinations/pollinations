@@ -311,6 +311,11 @@ export const AUDIO_VOICES = [
 // Requests without a model must work on Quest balance, so the default stays
 // on a model that is not paid-only.
 export const DEFAULT_AUDIO_MODEL = "openai/tts-1" as const;
+
+// /v1/music/upload validates the whole reference track, independently of
+// the shorter conditioning segment and the requested output duration.
+const ELEVEN_MUSIC_REFERENCE = { min_seconds: 10, max_seconds: 600 };
+
 const AUDIO_BASE_SERVICES = {
     "microsoft/mai-transcribe-2": {
         aliases: [],
@@ -597,6 +602,7 @@ const AUDIO_BASE_SERVICES = {
             "Compose music from a description, optionally using a reference track to guide the sound.",
         inputModalities: ["text", "audio"],
         maxReferenceAudios: 1, // One reference_audio URL.
+        audioInputConstraints: ELEVEN_MUSIC_REFERENCE,
         outputModalities: ["audio"],
         minDuration: 3,
         maxDuration: 300,
@@ -620,6 +626,7 @@ const AUDIO_BASE_SERVICES = {
             "Compose music from a detailed prompt or guide the result with a reference track.",
         inputModalities: ["text", "audio"],
         maxReferenceAudios: 1, // One reference_audio URL.
+        audioInputConstraints: ELEVEN_MUSIC_REFERENCE,
         outputModalities: ["audio"],
         minDuration: 3,
         maxDuration: 300,
@@ -1164,13 +1171,13 @@ const AUDIO_BASE_SERVICES = {
     },
     "zyphra/zonos3-mini": {
         aliases: [],
-        provider: "vast",
+        provider: "cloudflare",
         publisher: "Zyphra",
         category: "audio",
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: true,
         priceMultiplier: 31.25,
-        // Loaded cost measured on a Vast RTX 3060.
+        // Keep the existing per-byte billing basis. Container time is billed separately.
         cost: { completionAudioTokens: 0.16 / 1_000_000 },
         priceUnits: { completionAudioTokens: { unit: "byte" } },
         title: "ZONOS3-Mini",

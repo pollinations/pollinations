@@ -29,7 +29,7 @@ SCHEMA >
 
 ENGINE "MergeTree"
 ENGINE_SORTING_KEY "github_user_id, category"
-ENGINE_TTL "toDateTime(intDiv(snapshot_id, 1000)) + toIntervalDay(7)"
+ENGINE_TTL "toDateTime(intDiv(snapshot_id, 1000)) + toIntervalDay(30)"
 
 FORWARD_QUERY >
     SELECT toUInt64(toUnixTimestamp(now())) * 1000 AS snapshot_id,

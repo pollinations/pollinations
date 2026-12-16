@@ -1578,3 +1578,22 @@ test("RSS links fall back to a permalink GUID only", () => {
         ],
     );
 });
+
+test("feed dates fall back past empty elements", () => {
+    const rss = parseFeed(
+        `<rss version="2.0"><channel><title>Example</title>
+          <item><title>RSS</title><pubDate/><dc:date>2026-01-02T03:04:05Z</dc:date></item>
+        </channel></rss>`,
+        "https://example.org/feed",
+        1,
+    );
+    assert.equal(rss.entries[0].published, "2026-01-02T03:04:05Z");
+    const atom = parseFeed(
+        `<feed xmlns="http://www.w3.org/2005/Atom"><title>Example</title>
+          <entry><title>Atom</title><published></published><updated>2026-01-03T03:04:05Z</updated></entry>
+        </feed>`,
+        "https://example.org/feed",
+        1,
+    );
+    assert.equal(atom.entries[0].published, "2026-01-03T03:04:05Z");
+});

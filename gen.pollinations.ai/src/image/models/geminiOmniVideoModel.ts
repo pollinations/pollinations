@@ -9,8 +9,11 @@ import type { VideoGenerationResult } from "./veoVideoModel.ts";
 
 const logOps = debug("pollinations:gemini-omni:ops");
 
-const MODEL_ID = "gemini-omni-1.1-flash-preview";
-const PUBLIC_MODEL_ID = "google/gemini-omni-1.1-flash";
+// Vertex model IDs, keyed by the public model ID.
+const UPSTREAM_MODEL_IDS = {
+    "google/gemini-omni-1.2-flash": "gemini-omni-1.2-flash",
+} as const;
+type GeminiOmniModel = keyof typeof UPSTREAM_MODEL_IDS;
 const RESOLUTIONS = ["360p", "720p", "1080p", "4k"] as const;
 
 type ModalityTokens = {
@@ -61,10 +64,11 @@ export async function callGeminiOmniAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult> {
+    const publicModel = safeParams.model as GeminiOmniModel;
     const duration = safeParams.duration ?? 5;
     if (safeParams.fps !== undefined && safeParams.fps !== 24) {
         throw UpstreamError.fromProvider(400, {
-            message: "Gemini Omni 1.1 Flash outputs video at 24 FPS.",
+            message: `${publicModel} outputs video at 24 FPS.`,
         });
     }
 
@@ -104,7 +108,7 @@ export async function callGeminiOmniAPI(
             "Content-Type": "application/json",
         },
         body: JSON.stringify({
-            model: MODEL_ID,
+            model: UPSTREAM_MODEL_IDS[publicModel],
             store: false,
             input,
             response_format: [
@@ -167,7 +171,6 @@ export async function callGeminiOmniAPI(
         duration,
         resolution,
         aspectRatio,
-        usage,
     });
 
     return {
@@ -175,7 +178,7 @@ export async function callGeminiOmniAPI(
         mimeType: video.mime_type ?? "video/mp4",
         durationSeconds: duration,
         trackingData: {
-            actualModel: PUBLIC_MODEL_ID,
+            actualModel: publicModel,
             usage,
         },
     };

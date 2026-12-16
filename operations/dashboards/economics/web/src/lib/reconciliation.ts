@@ -22,6 +22,7 @@ import { collectMonths, reportingMonths } from "./months";
 import { providerAccountBalanceRows } from "./providerBalances";
 import { providerCloseRows } from "./providerClose";
 import {
+    ledgerCategory,
     meterDriftExplanation,
     pollenWitnessExplanation,
     providerCheckExplanation,
@@ -40,12 +41,13 @@ export const RECONCILIATION_PAGES = {
     inference: "Inference",
     vendors: "Providers",
     gpu: "GPUs",
+    infrastructure: "Infrastructure",
     trends: "Trends",
     runway: "Runway",
     balances: "Balances",
     "vendor-ledger": "Vendor ledger",
     "op-transactions": "Bank",
-    "op-pollen": "Pollen",
+    "op-pollen": "Credits",
 } as const;
 export type ReconciliationPage = keyof typeof RECONCILIATION_PAGES;
 export const RECONCILIATION_TYPES = {
@@ -98,10 +100,6 @@ export type ReconciliationIssue = {
     relatedAmounts?: ReconciliationAmount[];
     reviewedNotes?: { message: string; evidence: string[] }[];
 };
-
-export function isModelDetail(issue: ReconciliationIssue): boolean {
-    return issue.group === "models";
-}
 
 // Include infrastructure evidence here: excluding it made recorded Exa usage
 // look like a missing bill. Balances and grants never prove monthly usage.
@@ -253,22 +251,30 @@ export function reconciliationState(data: Data, now = new Date()) {
     };
     const modes = computeModeIndex(data);
     const identity = ledgerModelResolver(data);
+    const infrastructureMonths = new Set(
+        (data.vendorLedger ?? [])
+            .filter((row) => ledgerCategory(row) === "infrastructure")
+            .map((row) => `${row.start.slice(0, 7)}|${row.vendor}`),
+    );
     const costPages = (vendor: string, month: string): ReconciliationPage[] => {
         const pages: ReconciliationPage[] = [
             "trends",
             "runway",
             "vendor-ledger",
+            "vendors",
         ];
-        if (resolveProvider(vendor)?.category !== "infrastructure")
-            pages.push("vendors");
+        const infrastructureProvider =
+            resolveProvider(vendor)?.category === "infrastructure";
+        if (
+            infrastructureProvider ||
+            infrastructureMonths.has(`${month}|${vendor}`)
+        )
+            pages.push("infrastructure");
         const mode = pollenComputeMode(modes, month, vendor);
         if (mode === "managed-inference" || mode === "mixed")
             pages.push("inference");
         if (mode === "gpu-capacity" || mode === "mixed") pages.push("gpu");
-        if (
-            mode === "unclassified" &&
-            resolveProvider(vendor)?.category !== "infrastructure"
-        )
+        if (mode === "unclassified" && !infrastructureProvider)
             pages.push("inference", "gpu");
         return pages;
     };
@@ -278,7 +284,7 @@ export function reconciliationState(data: Data, now = new Date()) {
             gap.month,
             gap.vendor,
             "figures",
-            "Provider costs and cash/credit split are missing for recorded Pollen usage.",
+            "Provider costs and cash/credit split are missing for recorded credit usage.",
             costPages(gap.vendor, gap.month),
             0,
             gap.meterUsd,
@@ -316,6 +322,8 @@ export function reconciliationState(data: Data, now = new Date()) {
         data.vendorLedger ?? [],
         data.privateConfig?.forecastRules,
         data.stripeSales ?? [],
+        undefined,
+        data.vendorStatements,
     );
     const scheduledRules = forecastRuleEntries(
         data.privateConfig?.forecastRules,
@@ -436,7 +444,7 @@ export function reconciliationState(data: Data, now = new Date()) {
             "quality",
             reviewed
                 ? `Known historical meter gap: ${reviewed.explanation}`
-                : "Provider cost and the Pollen cost meter differ by more than the review threshold (25% and $100). Check the usage and invoice records.",
+                : "Provider cost and the internal cost meter differ by more than the review threshold (25% and $100). Check the usage and invoice records.",
             ["vendors", "inference", "vendor-ledger", "op-pollen"],
             1,
             Math.abs(row.meterGapUsd ?? 0),
@@ -661,7 +669,7 @@ export function reconciliationState(data: Data, now = new Date()) {
                 row.vendor,
                 "models",
                 status === "missing usage"
-                    ? "Billed models have no matching Pollen usage; provider totals are unchanged."
+                    ? "Billed models have no matching credit usage; provider totals are unchanged."
                     : "Shared model cost allocation is unresolved; provider totals are unchanged.",
                 ["inference", "vendors", "vendor-ledger", "op-pollen"],
                 2,
@@ -711,7 +719,7 @@ export function reconciliationState(data: Data, now = new Date()) {
             for (const row of gpuWorkloadRows(data, month, vendor)) {
                 for (const flag of row.flags) {
                     const reviewed =
-                        flag === "missing Pollen"
+                        flag === "missing credit usage"
                             ? pollenWitnessExplanation(
                                   month,
                                   vendor,
@@ -721,10 +729,10 @@ export function reconciliationState(data: Data, now = new Date()) {
                     const message =
                         flag === "missing GPU cost"
                             ? `GPU usage has no matching resource cost: ${row.workload}.`
-                            : flag === "missing Pollen"
+                            : flag === "missing credit usage"
                               ? reviewed
                                   ? `GPU usage attribution is unavailable for a reviewed historical period: ${row.workload}.`
-                                  : `GPU resource costs have no matching Pollen usage: ${row.workload}.`
+                                  : `GPU resource costs have no matching credit usage: ${row.workload}.`
                               : flag === "ambiguous workload allocation"
                                 ? "Shared GPU workload allocation is unresolved; resource totals are unchanged."
                                 : "GPU resource costs have no workload mapping.";
@@ -827,7 +835,7 @@ export function reconciliationState(data: Data, now = new Date()) {
                           )
                         : null;
                 const message = reviewed
-                    ? "Pollen usage is unavailable for a reviewed historical period."
+                    ? "Credit usage is unavailable for a reviewed historical period."
                     : blocker.message;
                 add(
                     month,

@@ -2,8 +2,8 @@
 
 Pollinations.ai is an open-source AI API and application platform. It accepts
 untrusted requests, authenticates users and API keys, routes generation to
-providers, and charges a Pollen wallet. Applications also use its SDK and
-Bring Your Own Pollen authorization flow. See `/src/SECURITY.md` for the existing
+providers, and deducts API credits from a wallet. Applications also use its SDK and
+Pollinations Pay authorization flow. See `/src/SECURITY.md` for the existing
 security policy; the published security contact is hello@pollinations.ai.
 
 ## Priority components and boundaries
@@ -57,7 +57,7 @@ Cloudflare Workers test pool, local bindings/migrations, and synthetic fixtures.
 Run the focused security regression suites from `/src`:
 
 ```sh
-npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.test.ts
+npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.unit.test.ts
 npm test --workspace pollinations-gen -- test/billing-deduction.test.ts test/generation-deduplication.test.ts test/media-cache.test.ts
 npm test --workspace @pollinations/auth
 npm test --workspace @pollinations/sdk

@@ -1,14 +1,14 @@
 /**
- * Pollen billing precision policy.
+ * Billing precision policy.
  *
- * The smallest billable Pollen unit is 1e-8. Ledger debits, credits, and
+ * The smallest billable USD increment is 1e-8. Ledger debits, credits, and
  * analytics totals round to this precision so they agree exactly.
  */
 export const POLLEN_BILLING_PRECISION = 8;
 
 export function roundPollenLedgerAmount(amount: number): number {
     if (!Number.isFinite(amount)) {
-        throw new RangeError("Pollen ledger amount must be finite");
+        throw new RangeError("Credit ledger amount must be finite");
     }
     const factor = 10 ** POLLEN_BILLING_PRECISION;
     const rounded = Math.round(amount * factor) / factor;

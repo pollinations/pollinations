@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Current non-cashable Paid and Quest Pollen exposure from the daily D1 user
+    Current non-cashable paid and quest credit exposure from the daily D1 user
     snapshot. Returns one aggregate row and no user identity fields.
 
 TOKEN "operations_read" READ

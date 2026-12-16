@@ -10,27 +10,29 @@ import {
     Await,
     createFileRoute,
     Outlet,
+    useMatch,
     useRouter,
     useRouterState,
 } from "@tanstack/react-router";
-import { Suspense, useDeferredValue, useState } from "react";
+import { Suspense, useDeferredValue } from "react";
 import { accountClient, forgetSessionToken } from "../api.ts";
 import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
-import type { DeveloperEarningsRow } from "../components/activity/types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
-import type { ApiKey } from "../components/keys";
-import {
-    CardLoading,
-    LoadError,
-} from "../components/layout/dashboard-loading.tsx";
+import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
 import {
     DASHBOARD_NAV_ITEMS,
     SIGNED_OUT_NAV_ITEMS,
 } from "../components/layout/dashboard-theme.ts";
-import { SidebarOutage, SidebarWallet } from "../components/pollen";
+import { OutageBanner } from "../components/layout/outage-banner.tsx";
+import {
+    isOutOfCredit,
+    OutOfPollenBanner,
+} from "../components/pollen/out-of-pollen-banner.tsx";
+import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
+import { config } from "../config.ts";
 import {
     BALANCE_PATH,
     fetchAccountBalance,
@@ -72,6 +74,12 @@ export const Route = createFileRoute("/_dashboard")({
         if (!result || result.error) {
             dashboardSessionPromise = null;
             dashboardSessionExpiresAt = 0;
+            // An invitation can be withdrawn while the dashboard is open.
+            if (config.isolatedStaging && result?.error?.status === 403) {
+                forgetSessionToken();
+                lastDashboardSession = null;
+                return { user: null };
+            }
             if (lastDashboardSession) return lastDashboardSession;
             // No response or a 5xx: keep the dashboard up through the outage.
             if (!result || isOutageStatus(result.error.status)) {
@@ -82,20 +90,14 @@ export const Route = createFileRoute("/_dashboard")({
         const user = result.data?.user ?? null;
         // Another tab may have switched accounts: stop calling the account API
         // with the previous account's token.
-        if (user?.id !== lastDashboardSession?.user?.id) forgetSessionToken();
+        if (user?.id !== lastDashboardSession?.user?.id) {
+            forgetSessionToken();
+        }
         lastDashboardSession = { user };
         return lastDashboardSession;
     },
     loader: ({ context }) => {
         const user = context.user;
-        const apiKeys = user
-            ? accountClient.keys
-                  .$get()
-                  .then(async (r) =>
-                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
-                  )
-                  .catch(() => null)
-            : Promise.resolve([] as ApiKey[]);
         const balance = user
             ? fetchAccountBalance().catch(() => null)
             : Promise.resolve(null);
@@ -111,26 +113,6 @@ export const Route = createFileRoute("/_dashboard")({
                   .then(async (r) => (r.ok ? (await r.json()).apps : null))
                   .catch(() => null)
             : Promise.resolve([] as ListedApp[]);
-        // Developer earnings over the last 7 days, split by which balance
-        // the spending users paid from.
-        const earnings = user
-            ? accountClient.earnings
-                  .$get({ query: { days: "7" } })
-                  .then(async (r) => {
-                      if (!r.ok) return null;
-                      const { perEntity } = (await r.json()) as {
-                          perEntity: DeveloperEarningsRow[];
-                      };
-                      return perEntity.reduce(
-                          (week, row) => ({
-                              paidWeek: week.paidWeek + row.paid_earned,
-                              tierWeek: week.tierWeek + row.tier_earned,
-                          }),
-                          { paidWeek: 0, tierWeek: 0 },
-                      );
-                  })
-                  .catch(() => null)
-            : Promise.resolve(null);
         const sessionUser = user as typeof user & {
             githubUsername?: string | null;
         };
@@ -138,11 +120,9 @@ export const Route = createFileRoute("/_dashboard")({
             user,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
-            apiKeys,
             balance,
             profile,
             apps,
-            earnings,
         };
     },
     component: DashboardLayout,
@@ -164,8 +144,14 @@ function DashboardLayout() {
     const router = useRouter();
     const retry = useDashboardRetry("balance");
     const data = useDeferredValue(Route.useLoaderData());
-    const [isSigningOut, setIsSigningOut] = useState(false);
+    const user = data.user;
     const pathname = useRouterState({ select: (s) => s.location.pathname });
+    // The buy page itself needs no out-of-credit pointer to it. Matched by route:
+    // the router also serves it as /pollen/ and /Pollen.
+    const onPollenPage = useMatch({
+        from: "/_dashboard/pollen",
+        shouldThrow: false,
+    });
     // Pages that need the account wait out the outage; public pages still load.
     const outagePageTitle =
         data.sessionUnavailable && !PUBLIC_PATHS.has(pathname)
@@ -176,18 +162,6 @@ function DashboardLayout() {
         router.invalidate(),
     );
 
-    async function handleSignOut(): Promise<void> {
-        if (isSigningOut) return;
-        setIsSigningOut(true);
-        try {
-            await authClient.signOut();
-            window.location.href = "/news";
-        } catch (error) {
-            console.error("Sign out failed:", error);
-            setIsSigningOut(false);
-        }
-    }
-
     return (
         <DashboardShell
             navItems={
@@ -195,57 +169,67 @@ function DashboardLayout() {
                     ? DASHBOARD_NAV_ITEMS
                     : SIGNED_OUT_NAV_ITEMS
             }
-            accountName={data.user?.name || data.githubUsername}
+            accountName={user?.name || data.githubUsername}
             githubAvatarUrl={data.user?.image || ""}
-            onSignOut={data.user ? handleSignOut : undefined}
             accountArea={
-                data.user ? undefined : data.sessionUnavailable ? (
-                    // Who is signed in is unknown: the outage takes the
-                    // account's place.
-                    <div className="px-1">
-                        <SidebarOutage />
-                    </div>
-                ) : (
+                // Who is signed in is unknown during an outage: nothing here,
+                // the banner at the top of the page explains.
+                data.user || data.sessionUnavailable ? undefined : (
                     <SignedOutAccountArea />
                 )
             }
-            showFooterLinks={Boolean(data.user) || data.sessionUnavailable}
-            showQuestStatus={Boolean(data.user)}
             signInBanner={
                 data.user || data.sessionUnavailable ? undefined : (
                     <DashboardSignInBanner />
                 )
             }
-            walletArea={
-                data.user ? (
-                    // Await adds no boundary for a null fallback; without this
-                    // the whole dashboard would wait for the balance.
-                    <Suspense fallback={<CardLoading className="h-11" />}>
-                        <Await promise={data.balance}>
-                            {(balance) =>
-                                balance ? (
-                                    <Await
-                                        promise={data.earnings}
-                                        fallback={
-                                            <SidebarWallet {...balance} />
-                                        }
-                                    >
-                                        {(earnings) => (
-                                            <SidebarWallet
-                                                {...balance}
-                                                {...earnings}
-                                            />
-                                        )}
-                                    </Await>
-                                ) : (
-                                    <WalletLoadError onRetry={retry} />
-                                )
-                            }
-                        </Await>
-                    </Suspense>
+            rowStatus={
+                user
+                    ? {
+                          media: (
+                              <span className="text-xs font-medium text-theme-text-soft">
+                                  New!
+                              </span>
+                          ),
+                      }
+                    : undefined
+            }
+            accountCard={
+                user ? (
+                    <>
+                        {/* Await adds no boundary for a null fallback;
+                            without this the whole dashboard would wait. */}
+                        <Suspense fallback={null}>
+                            <Await promise={data.balance}>
+                                {(balance) =>
+                                    !balance && (
+                                        <WalletLoadError onRetry={retry} />
+                                    )
+                                }
+                            </Await>
+                        </Suspense>
+                    </>
                 ) : undefined
             }
         >
+            <OutageBanner />
+            {data.user && (
+                <Suspense fallback={null}>
+                    <Await promise={data.balance}>
+                        {(balance) =>
+                            // One banner: out of credit, it also carries the
+                            // request limit. The Credits page already shows
+                            // the balance, so there only the limit.
+                            balance &&
+                            (!onPollenPage && isOutOfCredit(balance) ? (
+                                <OutOfPollenBanner {...balance} />
+                            ) : (
+                                <RequestLimitBanner {...balance} />
+                            ))
+                        }
+                    </Await>
+                </Suspense>
+            )}
             {outagePageTitle ? (
                 <Section title={outagePageTitle}>
                     <OutageNotice retrying />
@@ -257,14 +241,13 @@ function DashboardLayout() {
     );
 }
 
-/** The drawer's compact outage rows, or the usual error when it is not one. */
+/** The usual balance error, or nothing during an outage: the outage banner
+ * explains then. */
 function WalletLoadError({ onRetry }: { onRetry: () => unknown }) {
     const outage = useOutage([BALANCE_PATH]);
-    // The same resource as the Pollen page's balance: one retry for both.
+    // The same resource as the Credits page's balance: one retry for both.
     useOutageRetry(outage, BALANCE_PATH, onRetry);
-    return outage ? (
-        <SidebarOutage />
-    ) : (
+    return outage ? null : (
         <LoadError onRetry={onRetry} paths={[BALANCE_PATH]}>
             Couldn’t load your balance.
         </LoadError>
@@ -286,6 +269,7 @@ export function SignedOutAccountArea({
                 data-theme="accent"
                 onClick={() => void signIn("github")}
                 disabled={signingInWith !== null}
+                loading={signingInWith === "github"}
                 className="w-full justify-center gap-2 text-center"
             >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
@@ -299,6 +283,7 @@ export function SignedOutAccountArea({
                 data-theme="accent"
                 onClick={() => void signIn("google")}
                 disabled={signingInWith !== null}
+                loading={signingInWith === "google"}
                 className="w-full justify-center gap-2 text-center"
             >
                 <GoogleIcon className="h-4 w-4 shrink-0" />

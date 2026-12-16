@@ -6,7 +6,6 @@ import {
     DAILY_LIMIT,
     evidence,
     investigates,
-    lost,
     MAX_LINE,
     MAX_TOOL_CALLS,
     MODEL,
@@ -37,11 +36,38 @@ const degraded = {
     info: { kind: "DEGRADED", model: "a/model", success: 0.8, nonClient: 100 },
 };
 
-test("degraded, weak-primary and platform-drop incidents are investigated", () => {
-    for (const kind of ["DEGRADED", "PLATFORM_DROP", "PRIMARY_WEAK"])
-        assert.equal(investigates(kind), true);
-    for (const kind of ["GEN_DOWN", "ANALYTICS_DOWN"])
-        assert.equal(investigates(kind), false);
+test("model cards and sign-up bursts use deterministic updates", () => {
+    assert.equal(investigates("platform", "PLATFORM_DROP"), true);
+    assert.equal(investigates("gen", "GEN_DOWN"), true);
+    assert.equal(investigates("early", "EARLY_ERRORS"), true);
+    assert.equal(investigates("d1", "D1_PRESSURE"), true);
+    assert.equal(investigates("stale:product_event", "JOB_STALE"), true);
+    assert.equal(investigates("model:a/model", "DEGRADED"), false);
+    // A model card saved under a retired kind still gets no AI lines.
+    assert.equal(investigates("model:a/model", "PRIMARY_WEAK"), false);
+    assert.equal(investigates("signup:farm.com", "SIGNUP_BURST"), false);
+    assert.equal(investigates("memory:gen", "MEMORY_EXCEEDED"), false);
+    assert.equal(investigates("lockout", "LOCKOUT"), false);
+    assert.equal(investigates("memoryFeed", "SOURCE_DOWN"), false);
+});
+
+test("a platform alert's evidence is the alert, without Stripe ids", () => {
+    const data = { recent: [row("a/model")], last60: [row("a/model")] };
+    const early = { info: { kind: "EARLY_ERRORS", worst: 152 } };
+    assert.deepEqual(evidence(early, data), { alert: early.info });
+    const paid = {
+        kind: "not_credited",
+        id: "pi_1",
+        ref: "in_1",
+        reason: "",
+        n: 1,
+        amount_cents: 1000,
+        at: "2026-11-09 16:00:00",
+    };
+    const e = evidence({ info: { kind: "PAYMENTS_FAILING", rows: [paid] } });
+    assert.equal(e.alert.rows[0].amount_cents, 1000);
+    assert.ok(!JSON.stringify(e).includes("pi_1"));
+    assert.ok(!JSON.stringify(e).includes("in_1"));
 });
 
 test("evidence holds only the alerted model's rows and allowlisted fields", () => {
@@ -398,22 +424,4 @@ test("at most DAILY_LIMIT investigations per UTC day", () => {
         day: "2026-10-31",
         count: 1,
     });
-});
-
-test("lost counts an incident's failed requests over up to 24 hours", async () => {
-    const { seen, fetchImpl } = tinybird([
-        { requests: 900, failures: 37, failing_callers: 5, callers: 40 },
-    ]);
-    const tb = { tinybirdToken: "tb_test", fetchImpl };
-    assert.deepEqual(await lost("a/model", 135, tb), {
-        requests: 900,
-        failures: 37,
-        callers: 40,
-        failing_callers: 5,
-    });
-    assert.equal(seen[0].url.pathname, "/v0/pipes/infra_watch_callers.json");
-    assert.equal(seen[0].url.searchParams.get("minutes"), "135");
-    await lost("a/model", 5000, tb);
-    assert.equal(seen[1].url.searchParams.get("minutes"), "1440");
-    assert.equal(await lost("a/model", 60, {}), null);
 });

@@ -1,21 +1,29 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { authAdditionalFields } from "@shared/auth/additional-fields.ts";
+import {
+    authAdditionalFields,
+    INVITE_REF_COOKIE,
+} from "@shared/auth/additional-fields.ts";
 import {
     assertStagingAccess,
     createApiKeyPlugin,
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
-import { ACCOUNT_RESTRICTED_MESSAGE } from "@shared/auth/ban.ts";
+import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import * as betterAuthSchema from "@shared/db/better-auth.ts";
 import {
     account as accountTable,
+    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { AUTH_TRUSTED_ORIGINS } from "@shared/public-urls.ts";
+import {
+    AUTH_TRUSTED_ORIGINS,
+    isIsolatedStaging,
+    STAGING_WORKERS,
+} from "@shared/public-urls.ts";
 import {
     type BetterAuthOptions,
     type BetterAuthPlugin,
@@ -30,6 +38,8 @@ import {
     getSessionFromCtx,
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
+import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
+import { github } from "better-auth/social-providers";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
@@ -42,40 +52,53 @@ import {
     visitorCountry,
 } from "./utils/product-analytics.ts";
 
-// Drizzle query errors carry their bound params, e.g. the session token of a
-// failed session lookup. Log the SQL and the D1 cause instead.
-function withoutQueryParams(value: unknown): unknown {
-    if (value instanceof DrizzleQueryError)
-        return `Failed query: ${value.query} (cause: ${value.cause})`;
-    if (value instanceof Error && value.cause)
-        return `${value} (cause: ${withoutQueryParams(value.cause)})`;
-    if (typeof value === "string") return value.split("\nparams: ")[0];
-    return value;
-}
-
-const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
-export const ADMIN_USER_IDS = ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv"];
-
-export function isAdminUser(user: {
-    id: string;
-    role?: string | null;
-    banned?: boolean | null;
-}) {
+function isDatabaseError(value: unknown): boolean {
+    if (value instanceof DrizzleQueryError) return true;
+    if (value instanceof Error && value.cause instanceof DrizzleQueryError)
+        return true;
+    const message = value instanceof Error ? value.message : value;
     return (
-        !user.banned &&
-        (ADMIN_USER_IDS.includes(user.id) ||
-            user.role
-                ?.split(",")
-                .map((role) => role.trim())
-                .includes("admin") === true)
+        typeof message === "string" && /D1_ERROR|Failed query:/.test(message)
     );
 }
 
-export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
+const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
+
+function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
+    return session?.googleVerified === true && !session.impersonatedBy;
+}
+
+export function createAuth(
+    env: Cloudflare.Env,
+    ctx?: ExecutionContext,
+    onError?: (message: string) => void,
+) {
     const db = drizzle(env.DB);
+    const isolatedStaging = isIsolatedStaging(env);
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
+    // createAuth is request-scoped. Only the Google callback can set this.
+    let verifiedGoogleEmail: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
+
+    /** The unbanned owner of the invite link's GitHub id. */
+    const findReferrer = async (
+        cookie: string | null | undefined,
+    ): Promise<string | undefined> => {
+        const ref = Number(cookie || Number.NaN);
+        if (!Number.isSafeInteger(ref)) return;
+        const [referrer] = await db
+            .select({
+                id: userTable.id,
+                banned: userTable.banned,
+                banExpires: userTable.banExpires,
+            })
+            .from(userTable)
+            .where(eq(userTable.githubId, ref))
+            .limit(1);
+        if (!referrer || isUserBanned(referrer)) return;
+        return referrer.id;
+    };
 
     // Connected accounts are one per provider: quests key their rewards on
     // the Discord, GitHub and Google ids, so a second link would earn them
@@ -100,20 +123,35 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
         return Boolean(account);
     };
 
+    const discordConnectOnly = () =>
+        new APIError("BAD_REQUEST", {
+            message:
+                "Discord can only be connected to an existing Pollinations account.",
+        });
+
     const accountAlreadyConnected = (providerId: string) =>
         new APIError("BAD_REQUEST", {
             code: `${providerId.toUpperCase()}_ACCOUNT_ALREADY_CONNECTED`,
             message: `Only one ${connectableProviders[providerId]} account can be connected.`,
         });
 
-    const assertStagingSignIn = (user: {
-        githubId?: number;
-        email?: string | null;
-    }) => {
+    const assertStagingSignIn = (
+        user: {
+            githubId?: number;
+            email?: string | null;
+        },
+        browserCallback = false,
+    ) => {
         try {
             assertStagingAccess(env, user);
         } catch (error) {
             if (error instanceof StagingAccessDeniedError) {
+                // Profile mapper errors bypass Better Auth's errorURL. Only
+                // the browser callback redirects. Session APIs still return 403.
+                if (isolatedStaging && browserCallback)
+                    throw new APIError("FOUND", undefined, {
+                        Location: "/error?error=staging_is_invite-only",
+                    });
                 throw new APIError("FORBIDDEN", { message: error.message });
             }
             throw error;
@@ -121,12 +159,24 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
     };
 
     const adminPlugin = admin({
-        adminUserIds: ADMIN_USER_IDS,
+        roles: { ...defaultRoles, team: userAc },
         bannedUserMessage: ACCOUNT_RESTRICTED_MESSAGE,
     });
 
     const oauthProviderPlugin = oauthProvider({
         loginPage: "/app/sign-in",
+        selectAccount: {
+            page: "/app/sign-in",
+            // Confirm the existing session before signing in to a dashboard.
+            shouldRedirect: () => true,
+        },
+        // The registered OAuth clients are internal. A GitHub session can
+        // still use the public product, but cannot continue to these apps.
+        postLogin: {
+            page: "/app/sign-in",
+            consentReferenceId: () => undefined,
+            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
+        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.
@@ -138,15 +188,50 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: ({ user }) => ({
-            role: isAdminUser(user) ? "admin" : "user",
-        }),
+        customUserInfoClaims: async ({ user, jwt }) => {
+            const admin =
+                typeof user.role === "string" &&
+                user.role.split(",").some((role) => role.trim() === "admin");
+            if (user.banned || !admin || typeof jwt.sid !== "string")
+                return { role: "user" };
+            // Also covers access tokens issued before the Google requirement.
+            // Check the session that issued this token, never the user's other logins.
+            const session = await db
+                .select({
+                    googleVerified: sessionTable.googleVerified,
+                    impersonatedBy: sessionTable.impersonatedBy,
+                })
+                .from(sessionTable)
+                .where(
+                    and(
+                        eq(sessionTable.id, jwt.sid),
+                        eq(sessionTable.userId, user.id),
+                    ),
+                )
+                .get();
+            return {
+                role: isVerifiedGoogleSession(session) ? "admin" : "user",
+            };
+        },
     });
 
     const openAPIPlugin = openAPI({
         disableDefaultReference: true,
     });
 
+    function recordGithubProfile(
+        profile: { id: string | number; login: string },
+        email?: string | null,
+    ) {
+        const id = Number(profile.id);
+        assertStagingSignIn({ githubId: id, email }, isolatedStaging);
+        githubProfile = { id, username: profile.login };
+    }
+
+    const githubOptions = {
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+    };
     return betterAuth({
         // Always anchor auth (callbacks, cookies, redirects) to the public
         // Pollinations hostname, never the Myceli upstream. The proxy
@@ -158,11 +243,15 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
             errorURL: "/error",
         },
         logger: {
-            log: (level, message, ...args) =>
-                console[level](
-                    `[Better Auth]: ${withoutQueryParams(message)}`,
-                    ...args.map(withoutQueryParams),
-                ),
+            log: (level, ...args) => {
+                // Preserve the database alert without forwarding OAuth URLs,
+                // SQL parameters or arbitrary error objects to either sink.
+                const message = args.some(isDatabaseError)
+                    ? "D1_ERROR"
+                    : `Better Auth ${level}`;
+                console[level](message);
+                if (level === "error") onError?.(message);
+            },
         },
         hooks: {
             // better-auth has its own freshness check on /delete-user, but it
@@ -171,10 +260,7 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
             before: createAuthMiddleware(async (authContext) => {
                 if (authContext.path === "/sign-in/social") {
                     if (authContext.body.provider === "discord")
-                        throw new APIError("BAD_REQUEST", {
-                            message:
-                                "Discord can only be connected to an existing Pollinations account.",
-                        });
+                        throw discordConnectOnly();
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_started", "", {
                             ...referringSource(
@@ -231,14 +317,28 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
                 }
                 // GitHub stays connected once linked: quests and community
                 // models key on users.github_id.
-                if (
-                    authContext.path === "/unlink-account" &&
-                    authContext.body?.providerId === "github"
-                ) {
-                    throw new APIError("BAD_REQUEST", {
-                        code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
-                        message: "GitHub can't be disconnected once connected.",
-                    });
+                if (authContext.path === "/unlink-account") {
+                    const accountId = authContext.body?.accountId;
+                    const session = await getSessionFromCtx(authContext);
+                    if (session && typeof accountId === "string") {
+                        const [account] = await db
+                            .select({ id: accountTable.id })
+                            .from(accountTable)
+                            .where(
+                                and(
+                                    eq(accountTable.id, accountId),
+                                    eq(accountTable.userId, session.user.id),
+                                    eq(accountTable.providerId, "github"),
+                                ),
+                            )
+                            .limit(1);
+                        if (account)
+                            throw new APIError("BAD_REQUEST", {
+                                code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
+                                message:
+                                    "GitHub can't be disconnected once connected.",
+                            });
+                    }
                 }
                 if (authContext.path !== "/delete-user") return;
 
@@ -263,6 +363,13 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
             // implicit join at sign-in does not. Counted here because the
             // account create hooks run after the request state is gone.
             after: createAuthMiddleware(async (authContext) => {
+                // The preview serves its dashboard from get-session directly.
+                // Recheck the invite even if the cookie predates a removal.
+                if (isolatedStaging && authContext.path === "/get-session") {
+                    const user = authContext.context.session?.user;
+                    if (user) assertStagingSignIn(user);
+                    return;
+                }
                 if (authContext.path !== "/callback/:id") return;
                 const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
@@ -284,32 +391,68 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
             schema: betterAuthSchema,
             provider: "sqlite",
         }),
+        session: { additionalFields: authAdditionalFields.session },
         databaseHooks: {
+            session: {
+                create: {
+                    before: async (session, context) => {
+                        if (
+                            callbackProvider(context) !== "google" ||
+                            !verifiedGoogleEmail
+                        )
+                            return;
+                        // Public accounts can link identities with different emails.
+                        const owner = await db
+                            .select({ email: userTable.email })
+                            .from(userTable)
+                            .where(eq(userTable.id, session.userId))
+                            .get();
+                        return {
+                            data: {
+                                ...session,
+                                googleVerified:
+                                    owner?.email.toLowerCase() ===
+                                    verifiedGoogleEmail,
+                            },
+                        };
+                    },
+                },
+            },
             user: {
                 // Admin removal skips deleteUser.beforeDelete. Sessions and
                 // logins are already gone here, so a failure is logged rather
                 // than leaving the account half-deleted.
                 delete: {
                     before: async (user) => {
-                        await removeUserSites(env, user.id).catch((error) =>
+                        await removeUserSites(env, user.id).catch(() =>
                             console.error(
                                 `Failed to remove sites of user ${user.id}`,
-                                error,
                             ),
                         );
                     },
                 },
                 create: {
-                    before: async (user) => ({
-                        data: {
-                            ...user,
-                            questPollenRestricted:
-                                await restrictQuestPollenAtSignup(
+                    // An invite link (?ref=<GitHub id>) leaves a cookie that
+                    // the OAuth callback carries here; see main.tsx.
+                    before: async (user, context) => {
+                        const [referredBy, questPollenRestricted] =
+                            await Promise.all([
+                                findReferrer(
+                                    context?.getCookie(INVITE_REF_COOKIE),
+                                ),
+                                restrictQuestPollenAtSignup(
                                     env.SETUP_HOLDS,
                                     user.email,
                                 ),
-                        },
-                    }),
+                            ]);
+                        return {
+                            data: {
+                                ...user,
+                                referredBy,
+                                questPollenRestricted,
+                            },
+                        };
+                    },
                     after: async (user, context) => {
                         ctx?.waitUntil(
                             captureProductEvent(
@@ -343,6 +486,19 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
                         ) {
                             throw accountAlreadyConnected(account.providerId);
                         }
+                        // Developers can inspect this D1. Keep the provider ID
+                        // for future logins without storing provider credentials.
+                        if (isolatedStaging) {
+                            return {
+                                data: {
+                                    ...account,
+                                    accessToken: null,
+                                    refreshToken: null,
+                                    idToken: null,
+                                },
+                            };
+                        }
+                        return;
                     },
                     after: async (account) => {
                         if (account.providerId !== "github") return;
@@ -384,18 +540,20 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
                 : undefined,
         },
 
-        trustedOrigins: [
-            ...AUTH_TRUSTED_ORIGINS,
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            ...(env.ENVIRONMENT === "production"
-                ? []
-                : [
-                      "http://localhost:3457",
-                      "http://localhost:4180",
-                      "http://localhost:4000",
-                  ]),
-        ],
+        trustedOrigins: isolatedStaging
+            ? [STAGING_WORKERS.enter]
+            : [
+                  ...AUTH_TRUSTED_ORIGINS,
+                  "http://localhost:3000",
+                  "http://127.0.0.1:3000",
+                  ...(env.ENVIRONMENT === "production"
+                      ? []
+                      : [
+                            "http://localhost:3457",
+                            "http://localhost:4180",
+                            "http://localhost:4000",
+                        ]),
+              ],
         user: {
             additionalFields: authAdditionalFields.user,
             deleteUser: {
@@ -406,27 +564,35 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
             },
         },
         account: {
+            updateAccountOnSignIn: !isolatedStaging,
             accountLinking: {
                 allowDifferentEmails: true,
-                // Better Auth 1.4 requires this for Discord accounts without a
-                // verified email. The sign-in hook above still limits Discord
-                // to explicit, authenticated linkSocial flows.
+                // Better Auth requires this to link Discord accounts without a
+                // verified email. The Discord profile mapper limits it to
+                // linkSocial callbacks.
                 trustedProviders: discordConfig ? ["discord"] : [],
             },
         },
         socialProviders: {
             github: {
-                clientId: env.GITHUB_CLIENT_ID,
-                clientSecret: env.GITHUB_CLIENT_SECRET,
+                ...githubOptions,
+                prompt: isolatedStaging ? "select_account" : undefined,
+                // The raw profile does not include GitHub's email verification.
+                // Reuse Better Auth's lookup before admitting an email invite.
+                getUserInfo: isolatedStaging
+                    ? async (tokens) => {
+                          const info =
+                              await github(githubOptions).getUserInfo(tokens);
+                          if (!info) return null;
+                          recordGithubProfile(
+                              info.data,
+                              info.user.emailVerified ? info.user.email : null,
+                          );
+                          return info;
+                      }
+                    : undefined,
                 mapProfileToUser: (profile) => {
-                    assertStagingSignIn({
-                        githubId: Number(profile.id),
-                        email: profile.email,
-                    });
-                    githubProfile = {
-                        id: Number(profile.id),
-                        username: profile.login,
-                    };
+                    recordGithubProfile(profile, profile.email);
                     return {};
                 },
             },
@@ -435,7 +601,16 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
                 clientSecret: env.GOOGLE_CLIENT_SECRET,
                 prompt: "select_account",
                 mapProfileToUser: (profile) => {
-                    assertStagingSignIn({ email: profile.email });
+                    if (isolatedStaging && !profile.email_verified) {
+                        throw new APIError("FORBIDDEN", {
+                            message: "Verified email required",
+                        });
+                    }
+                    verifiedGoogleEmail =
+                        profile.email_verified === true
+                            ? profile.email.toLowerCase()
+                            : undefined;
+                    assertStagingSignIn({ email: profile.email }, true);
                     return {};
                 },
             },
@@ -444,11 +619,22 @@ export function createAuth(env: Cloudflare.Env, ctx?: ExecutionContext) {
                     clientId: discordConfig.clientId,
                     clientSecret: discordConfig.clientSecret,
                     disableSignUp: true,
-                    mapProfileToUser: (profile) => ({
-                        // Better Auth requires an email even when explicitly
-                        // linking a phone-only Discord account.
-                        email: profile.email ?? `${profile.id}@discord.invalid`,
-                    }),
+                    mapProfileToUser: async (profile) => {
+                        // OAuth state names no provider, so a GitHub or
+                        // Google sign-in state can complete a Discord
+                        // callback, where trusted Discord would sign in by its
+                        // unverified email. Only allow links. Account info
+                        // calls this without state.
+                        const state = await getOAuthState();
+                        if (state && !state.link) throw discordConnectOnly();
+                        return {
+                            // Better Auth requires an email even when
+                            // explicitly linking a phone-only Discord account.
+                            email:
+                                profile.email ??
+                                `${profile.id}@discord.invalid`,
+                        };
+                    },
                 },
             }),
         },
@@ -578,11 +764,10 @@ export function onAfterSessionCreate(
                             })
                             .where(eq(userTable.id, session.userId));
                     }
-                } catch (e) {
+                } catch {
                     console.error(
                         "[github-profile-sync] failed for session",
                         session.userId,
-                        e,
                     );
                 }
             })(),

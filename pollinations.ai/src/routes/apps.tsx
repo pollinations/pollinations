@@ -1,12 +1,8 @@
 import {
-    AppIcon,
     Button,
-    ChevronIcon,
-    Chip,
     ClockIcon,
     ContentHeader,
     cn,
-    Dropdown,
     EditableCombobox,
     EditableComboboxToken,
     EmptyState,
@@ -15,6 +11,7 @@ import {
     PlusIcon,
     SearchIcon,
     Skeleton,
+    SortMenu,
     StableLabel,
     Surface,
     TabButton,
@@ -40,7 +37,6 @@ import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
     APP_PLATFORMS,
-    APP_SORTS,
     type AppPlatform,
     type AppSearch,
     type AppSort,
@@ -299,6 +295,7 @@ function AppSearchInput({
 
     return (
         <EditableCombobox
+            search
             value={visibleSearch}
             options={options}
             onChange={handleChange}
@@ -367,6 +364,7 @@ function AppsPage() {
         [search.platform],
     );
     const sort = search.sort ?? "fresh";
+    const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
     const { data: apps, loading, failed } = useAppDirectory();
 
@@ -465,7 +463,7 @@ function AppsPage() {
                         <ContentHeader
                             eyebrow="Pollinations Pay"
                             title="Most used this week"
-                            subtitle="Apps ranked by requests their users paid for with their own pollen."
+                            subtitle="Apps ranked by requests their users paid for from their own balance."
                         />
                     </div>
                     {spotlightLoading ? (
@@ -513,118 +511,75 @@ function AppsPage() {
                     />
 
                     <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-0 max-w-md flex-1 basis-[280px]">
-                            <AppSearchInput
-                                query={q ?? ""}
-                                platforms={platform}
-                                pollenPay={pollenPay}
-                                onQueryChange={(next) =>
-                                    updateSearch({
-                                        q: next || undefined,
-                                    })
-                                }
-                                onPlatformsChange={(next) =>
-                                    updateSearch({
-                                        platform:
-                                            next.length > 0
-                                                ? next.join(",")
-                                                : undefined,
-                                    })
-                                }
-                                onPollenPayChange={(next) =>
-                                    updateSearch({ pollen: next })
-                                }
-                            />
+                        {/* The count sits right by the search, as plain text:
+                            it is what the search and filters leave. */}
+                        <div className="flex min-w-0 max-w-xl flex-1 basis-[280px] items-center gap-3">
+                            <div className="min-w-0 flex-1">
+                                <AppSearchInput
+                                    query={q ?? ""}
+                                    platforms={platform}
+                                    pollenPay={pollenPay}
+                                    onQueryChange={(next) =>
+                                        updateSearch({
+                                            q: next || undefined,
+                                        })
+                                    }
+                                    onPlatformsChange={(next) =>
+                                        updateSearch({
+                                            platform:
+                                                next.length > 0
+                                                    ? next.join(",")
+                                                    : undefined,
+                                        })
+                                    }
+                                    onPollenPayChange={(next) =>
+                                        updateSearch({ pollen: next })
+                                    }
+                                />
+                            </div>
+                            {/* One live region, mounted from the start and
+                                sized for "0000 / 0000 apps" (tabular digits),
+                                so loading and filtering never move the search
+                                and the first count is announced. */}
+                            <span
+                                aria-live="polite"
+                                className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                            >
+                                <StableLabel
+                                    text={
+                                        loading
+                                            ? ""
+                                            : filtered.length === apps.length
+                                              ? `${apps.length} apps`
+                                              : `${filtered.length} / ${apps.length} apps`
+                                    }
+                                    options={["0000 / 0000 apps"]}
+                                />
+                                {loading && (
+                                    <Skeleton
+                                        shape="text"
+                                        className="absolute inset-0 h-5"
+                                    />
+                                )}
+                            </span>
                         </div>
 
-                        <div className="flex min-h-11 items-center gap-3">
-                            {loading ? (
-                                <Skeleton shape="text" className="h-7 w-37" />
-                            ) : (
-                                <Chip
-                                    size="lg"
-                                    aria-live="polite"
-                                    className="bg-theme-bg-subtle px-3 text-theme-text-soft"
-                                >
-                                    {/* Sized for "N / N apps", so filtering
-                                        never moves the sort button. */}
-                                    <span className="tabular-nums">
-                                        <StableLabel
-                                            prefix={
-                                                <AppIcon className="mr-0.5 size-4" />
-                                            }
-                                            text={
-                                                filtered.length === apps.length
-                                                    ? `${apps.length} apps`
-                                                    : `${filtered.length} / ${apps.length} apps`
-                                            }
-                                            options={[
-                                                `${apps.length} apps`,
-                                                `${apps.length} / ${apps.length} apps`,
-                                            ]}
-                                        />
-                                    </span>
-                                </Chip>
-                            )}
-                            <Dropdown
-                                align="end"
-                                className="min-w-40 p-1"
-                                trigger={(open) => {
-                                    const SortIcon = SORT_ICONS[sort];
-                                    return (
-                                        <Button
-                                            type="button"
-                                            size="md"
-                                            icon={<SortIcon />}
-                                            aria-label={`Sort apps: ${SORT_LABELS[sort]}`}
-                                            className="whitespace-nowrap"
-                                        >
-                                            <StableLabel
-                                                text={SORT_LABELS[sort]}
-                                                options={Object.values(
-                                                    SORT_LABELS,
-                                                )}
-                                            />
-                                            <ChevronIcon
-                                                expanded={open}
-                                                className="ml-2"
-                                            />
-                                        </Button>
-                                    );
-                                }}
-                            >
-                                {(close) => (
-                                    <div className="flex flex-col gap-1">
-                                        {APP_SORTS.map((value) => {
-                                            const OptionIcon =
-                                                SORT_ICONS[value];
-                                            return (
-                                                <TabButton
-                                                    key={value}
-                                                    active={sort === value}
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    icon={<OptionIcon />}
-                                                    className="w-full justify-start"
-                                                    onClick={() => {
-                                                        updateSearch({
-                                                            sort:
-                                                                value ===
-                                                                "fresh"
-                                                                    ? undefined
-                                                                    : value,
-                                                        });
-                                                        close();
-                                                    }}
-                                                >
-                                                    {SORT_LABELS[value]}
-                                                </TabButton>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </Dropdown>
-                        </div>
+                        <SortMenu
+                            label="Sort apps"
+                            labels={SORT_LABELS}
+                            value={sort}
+                            onChange={(value) =>
+                                updateSearch({
+                                    sort: value === "fresh" ? undefined : value,
+                                })
+                            }
+                        >
+                            <StableLabel
+                                text={SORT_LABELS[sort]}
+                                options={Object.values(SORT_LABELS)}
+                                prefix={<SortIcon className="size-4" />}
+                            />
+                        </SortMenu>
                     </div>
                 </div>
 

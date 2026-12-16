@@ -10,7 +10,7 @@ const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const VIDEO_BYTES = Buffer.from("gemini-omni-video");
 
 const baseParams: ImageParams = {
-    model: "google/gemini-omni-1.1-flash",
+    model: "google/gemini-omni-1.2-flash",
     width: 1024,
     height: 1024,
     dimensionsExplicit: false,
@@ -98,7 +98,7 @@ describe("geminiOmniVideoModel", () => {
         });
 
         expect(requests[0]).toMatchObject({
-            model: "gemini-omni-1.1-flash-preview",
+            model: "gemini-omni-1.2-flash",
             store: false,
             generation_config: {
                 video_config: { task: "text_to_video" },
@@ -114,7 +114,7 @@ describe("geminiOmniVideoModel", () => {
         });
         expect(result.buffer).toEqual(VIDEO_BYTES);
         expect(result.trackingData).toEqual({
-            actualModel: "google/gemini-omni-1.1-flash",
+            actualModel: "google/gemini-omni-1.2-flash",
             usage: {
                 promptTextTokens: 20,
                 promptImageTokens: 2240,
@@ -180,6 +180,22 @@ describe("geminiOmniVideoModel", () => {
             });
         },
     );
+
+    it("sends Gemini Omni 1.2 Flash to Vertex under its own model ID", async () => {
+        setGoogleEnv();
+        const requests: Array<Record<string, unknown>> = [];
+        mockGeminiOmniFetch(requests);
+
+        const result = await callGeminiOmniAPI("a calm ocean", {
+            ...baseParams,
+            model: "google/gemini-omni-1.2-flash",
+        });
+
+        expect(requests[0]).toMatchObject({ model: "gemini-omni-1.2-flash" });
+        expect(result.trackingData.actualModel).toBe(
+            "google/gemini-omni-1.2-flash",
+        );
+    });
 
     it("rejects an unsupported FPS before calling Vertex", async () => {
         setGoogleEnv();

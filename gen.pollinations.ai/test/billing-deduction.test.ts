@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { getLogger } from "@logtape/logtape";
 import {
     createBalanceCheckResult,
     getAvailableBalance,
@@ -10,10 +11,20 @@ import {
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
 import {
+    balanceFromAuthenticatedUser,
     getFundedUserBalance,
     INTERNAL_AUTOMATION_USER_ID,
+    mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    HOLD_TTL_SECONDS,
+    keyBudgetLeft,
+    raiseWalletHold,
+    releaseWalletHold,
+    reserveKeyHold,
+    reserveWalletHold,
+} from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
     rewards as rewardsTable,
@@ -21,10 +32,11 @@ import {
 } from "@shared/db/better-auth.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { requireFunds } from "../src/utils/refusals.ts";
+import { reserveKeyBudget } from "../src/utils/wallet-hold.ts";
 
 const db = drizzle(env.DB);
 
@@ -56,8 +68,25 @@ async function getApiKeyBalance(apiKeyId: string) {
     return row.pollenBalance;
 }
 
+/** A running request's hold, setting `amount` of the key's budget aside. */
+async function holdKeyBudget(userId: string, apiKeyId: string, amount: number) {
+    const id = crypto.randomUUID();
+    expect(
+        await reserveWalletHold(db, { id, userId, bucket: "tier", amount }),
+    ).toBe(true);
+    return {
+        id,
+        reserved: await reserveKeyHold(db, {
+            id,
+            apiKeyId,
+            amount,
+            atLeast: amount,
+        }),
+    };
+}
+
 describe("billing deduction", () => {
-    it("freezes previously earned Quest Pollen at preflight and settlement, preserving paid usage and manual clears", async () => {
+    it("freezes previously earned quest credit at preflight and settlement, preserving paid usage and manual clears", async () => {
         const userId = await createUser({ tierBalance: 35.5, packBalance: 2 });
         // The flag is applied after the wallet was funded, as in the backfill.
         await db
@@ -108,6 +137,186 @@ describe("billing deduction", () => {
             tierBalance: 34.5,
             packBalance: -2,
         });
+    });
+
+    it("explains why a funded Quest balance cannot pay for a paid-only model", async () => {
+        const userId = await createUser({
+            tierBalance: 100,
+            packBalance: 0,
+        });
+        await expect(
+            requireFunds(
+                { env, var: {} },
+                0.0001,
+                () => getUserBalance(db, userId),
+                { paidOnly: true },
+            ),
+        ).rejects.toMatchObject({
+            status: 402,
+            errorCode: "INSUFFICIENT_BALANCE",
+            paidOnly: true,
+            message: expect.stringContaining(
+                "This model uses the paid balance only. This request needs $0.0001 available. You have $0.0000.",
+            ),
+        });
+    });
+
+    it("explains an unknown price when a paid-only request has only quest credit", async () => {
+        const userId = await createUser({ tierBalance: 1, packBalance: 0 });
+        await expect(
+            requireFunds(
+                { env, var: {} },
+                0,
+                () => getUserBalance(db, userId),
+                { paidOnly: true },
+            ),
+        ).rejects.toMatchObject({
+            status: 402,
+            errorCode: "INSUFFICIENT_BALANCE",
+            paidOnly: true,
+            message: expect.stringContaining(
+                "Your paid balance is empty, and this model uses the paid balance only.",
+            ),
+        });
+    });
+
+    it("names a bound instead of a cost that would print as zero", async () => {
+        const userId = await createUser({ tierBalance: 0, packBalance: 0 });
+        await expect(
+            requireFunds({ env, var: {} }, Number.MIN_VALUE, () =>
+                getUserBalance(db, userId),
+            ),
+        ).rejects.toMatchObject({
+            status: 402,
+            errorCode: "INSUFFICIENT_BALANCE",
+            message: expect.stringContaining(
+                "This request needs less than $0.0001 available. One balance must cover it: you have $0.0000 in Quest balance and $0.0000 in paid balance.",
+            ),
+        });
+    });
+
+    it("sends a spent prepaid key to buy a new one", async () => {
+        const c = {
+            env,
+            var: {
+                auth: {
+                    apiKey: {
+                        id: "prepaid-key",
+                        pollenBalance: 0,
+                        metadata: { createdVia: "x402" },
+                    },
+                },
+            },
+        } as Parameters<typeof requireFunds>[0];
+        await expect(
+            requireFunds(c, 0.01, async () => ({
+                tierBalance: 0,
+                packBalance: 1,
+            })),
+        ).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+            fixUrl: expect.stringContaining("/api/x402/keys"),
+            message: expect.stringContaining("Buy a new prepaid key ("),
+        });
+    });
+
+    it("explains which balance a free request needs", async () => {
+        const budgetedKey = { id: "test-key", pollenBalance: -0.01 };
+        const c = { env, var: { auth: { apiKey: budgetedKey } } } as Parameters<
+            typeof requireFunds
+        >[0];
+        const funded = async () => ({ tierBalance: 1, packBalance: 0 });
+        await expect(
+            requireFunds(c, 0, funded, { free: true }),
+        ).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+            message: expect.stringContaining(
+                "Free requests need a key budget of zero or more.",
+            ),
+        });
+        budgetedKey.pollenBalance = 0;
+        await expect(
+            requireFunds(c, 0, funded, { free: true }),
+        ).resolves.toEqual(await funded());
+        const paidOnly = { free: true, paidOnly: true, reservesFunds: true };
+        await expect(
+            requireFunds(c, 0, funded, paidOnly),
+        ).rejects.toMatchObject({
+            errorCode: "INSUFFICIENT_BALANCE",
+            message: expect.stringContaining(
+                "Free requests need a positive paid balance.",
+            ),
+        });
+        const paid = { tierBalance: 0, packBalance: 0.001 };
+        await expect(
+            requireFunds(c, 0, async () => paid, paidOnly),
+        ).resolves.toEqual(paid);
+        await expect(
+            requireFunds(
+                c,
+                0,
+                async () => ({ tierBalance: 0, packBalance: 0 }),
+                { free: true },
+            ),
+        ).rejects.toMatchObject({
+            errorCode: "INSUFFICIENT_BALANCE",
+            message: expect.stringContaining(
+                "Free requests need a positive Quest or paid balance.",
+            ),
+        });
+    });
+
+    it("shows the difference at the paid-balance threshold without disclosing it in chat", async () => {
+        const cost = 0.01578;
+        const balance = { tierBalance: 0, packBalance: 0.01577999 };
+        const check = () =>
+            requireFunds({ env, var: {} }, cost, async () => balance, {
+                paidOnly: true,
+            });
+        await expect(check()).rejects.toMatchObject({
+            message: expect.stringContaining(
+                "This model uses the paid balance only. This request needs $0.01578 available. You have $0.01577999.",
+            ),
+            chatMessage: expect.stringContaining(
+                "This model uses the paid balance only. This request needs about $0.0158 available. That is more than your paid balance.",
+            ),
+        });
+        await expect(
+            requireFunds({ env, var: {} }, cost, async () => balance, {
+                paidOnly: true,
+                realtimeMedian: true,
+            }),
+        ).rejects.toMatchObject({
+            chatMessage: expect.stringContaining(
+                "This model uses the paid balance only. Opening a session needs about $0.0158 (7-day model median). That is more than your paid balance.",
+            ),
+        });
+        const delegated = {
+            env,
+            var: {
+                auth: {
+                    apiKey: {
+                        id: "delegate",
+                        permissions: { account: ["machines"] },
+                    },
+                },
+            },
+        } as Parameters<typeof requireFunds>[0];
+        await expect(
+            requireFunds(delegated, cost, async () => balance, {
+                paidOnly: true,
+            }),
+        ).rejects.toMatchObject({
+            message: expect.stringContaining(
+                "This model uses the paid balance only. This request needs about $0.0158 available. That is more than your paid balance. Top up",
+            ),
+        });
+        balance.packBalance = cost;
+        await expect(check()).rejects.toMatchObject({
+            errorCode: "INSUFFICIENT_BALANCE",
+        });
+        balance.packBalance += 0.00000001;
+        await expect(check()).resolves.toEqual(balance);
     });
 
     it("settles every admitted parallel request even after restricted paid funds run out", async () => {
@@ -241,6 +450,46 @@ describe("billing deduction", () => {
         });
     });
 
+    it("reuses the internal account's loaded balance until a bucket can refill", () => {
+        const internal = (tierBalance: number, packBalance: number) =>
+            balanceFromAuthenticatedUser({
+                id: INTERNAL_AUTOMATION_USER_ID,
+                tierBalance,
+                packBalance,
+                questPollenRestricted: false,
+            });
+        expect(internal(50, 15)).toEqual({
+            tierBalance: 50,
+            packBalance: 15,
+            questPollenRestricted: false,
+        });
+        // At the refill line the caller reads the wallet again and refills.
+        expect(internal(10, 15)).toBeUndefined();
+        expect(internal(50, 10)).toBeUndefined();
+    });
+
+    it("lets only the legacy keys overdraw, each on its own model", () => {
+        const image = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
+        const text = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        expect(mayOverdraw(id, image, "lykon/dreamshaper-8-lcm")).toBe(true);
+        expect(mayOverdraw(id, text, "openai/gpt-6-luna:classic")).toBe(true);
+        expect(mayOverdraw(id, image, "openai/gpt-6-luna:classic")).toBe(false);
+        expect(mayOverdraw(id, text, "openai/gpt-6-luna")).toBe(false);
+        expect(mayOverdraw(id, "other-key", "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+        expect(mayOverdraw(id, undefined, "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+        expect(
+            mayOverdraw("other-user", text, "openai/gpt-6-luna:classic"),
+        ).toBe(false);
+        expect(mayOverdraw(id, "toString", "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+    });
+
     it("deducts regular generation charges from tier, then positive pack, with empty-pack overage on tier", async () => {
         const userId = await createUser({ tierBalance: 5, packBalance: 10 });
 
@@ -293,7 +542,7 @@ describe("billing deduction", () => {
         });
     });
 
-    it("deducts Quest Pollen only key charges from Quest Pollen, never paid balance", async () => {
+    it("deducts quest-only key charges from quest credit, never paid balance", async () => {
         const userId = await createUser({ tierBalance: 1, packBalance: 10 });
 
         await handleBalanceDeduction({
@@ -340,7 +589,7 @@ describe("billing deduction", () => {
     });
 
     it("deducts an Azure paid-only model only from pack balance", async () => {
-        const modelResolved = "meta/llama-4-maverick";
+        const modelResolved = "black-forest-labs/flux.2-pro";
         const model = getRegistryModelDefinition(modelResolved);
         expect(model.provider).toBe("azure");
         expect(model.paidOnly).toBe(true);
@@ -381,13 +630,168 @@ describe("billing deduction", () => {
         });
 
         const results = await Promise.all(
-            Array.from({ length: 5 }, () =>
-                atomicReserveApiKeyBalance(db, apiKeyId, 3),
-            ),
+            Array.from({ length: 4 }, () => holdKeyBudget(userId, apiKeyId, 3)),
         );
 
-        expect(results.filter((result) => result.ok)).toHaveLength(3);
-        expect(await getApiKeyBalance(apiKeyId)).toBe(1);
+        expect(results.filter((result) => result.reserved)).toHaveLength(3);
+        const c = {
+            env,
+            var: {
+                auth: { apiKey: { id: apiKeyId, pollenBalance: 10 } },
+            },
+        } as unknown as Parameters<typeof reserveKeyBudget>[0];
+        const { id } = await holdKeyBudget(userId, apiKeyId, 0.5);
+        const hold = { id, bucket: "tier" as const, amount: 3 };
+        await expect(reserveKeyBudget(c, hold, 3)).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+            message: expect.stringContaining(
+                "Your other requests in progress on this key are using the rest of its budget.",
+            ),
+            chatMessage: expect.stringContaining(
+                "Your other requests in progress on this key are using the rest of its budget.",
+            ),
+        });
+        // Running requests only set the budget aside; nothing is spent yet.
+        expect(await getApiKeyBalance(apiKeyId)).toBe(10);
+    });
+
+    it("sets aside what a key has left when that still covers the least cost", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 10,
+        });
+        await holdKeyBudget(userId, apiKeyId, 8);
+        const id = crypto.randomUUID();
+        await reserveWalletHold(db, { id, userId, bucket: "tier", amount: 5 });
+        const reserve = (atLeast: number) =>
+            reserveKeyHold(db, { id, apiKeyId, amount: 5, atLeast });
+
+        expect(await reserve(3)).toBeUndefined();
+        expect(await reserve(1)).toBe(2);
+        // A key whose whole budget is set aside admits nothing, even at no cost.
+        const other = crypto.randomUUID();
+        await reserveWalletHold(db, {
+            id: other,
+            userId,
+            bucket: "tier",
+            amount: 5,
+        });
+        expect(
+            await reserveKeyHold(db, {
+                id: other,
+                apiKeyId,
+                amount: 5,
+                atLeast: 0,
+            }),
+        ).toBeUndefined();
+    });
+
+    it("refuses a key with what other running requests leave it, and names them", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 10,
+        });
+        await holdKeyBudget(userId, apiKeyId, 8);
+        const c = {
+            env,
+            var: { auth: { apiKey: { id: apiKeyId, pollenBalance: 10 } } },
+        } as unknown as Parameters<typeof reserveKeyBudget>[0];
+        const hold = async () => {
+            const id = crypto.randomUUID();
+            await reserveWalletHold(db, {
+                id,
+                userId,
+                bucket: "tier",
+                amount: 5,
+            });
+            return { id, bucket: "tier" as const, amount: 5 };
+        };
+        const busy = "Your other requests in progress on this key";
+
+        const sized = reserveKeyBudget(c, await hold(), 5, 3);
+        await expect(sized).rejects.toMatchObject({
+            message: expect.stringContaining("This key has $2.0000 left."),
+        });
+        await expect(sized).rejects.toMatchObject({
+            message: expect.stringContaining(busy),
+        });
+        await reserveKeyBudget(c, await hold(), 5, 1);
+        // Nothing left: even a request of unknown cost hears why.
+        await expect(
+            reserveKeyBudget(c, await hold(), 5, 0),
+        ).rejects.toMatchObject({
+            message: expect.stringMatching(
+                new RegExp(`This key has no budget left\\. ${busy}`),
+            ),
+        });
+    });
+
+    it("lets a held settlement take the key below zero, once", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 1,
+        });
+        const hold = await holdKeyBudget(userId, apiKeyId, 1);
+        const settle = () =>
+            handleBalanceDeduction({
+                db,
+                isBilledUsage: true,
+                totalPrice: 1.5,
+                userId,
+                apiKeyId,
+                apiKeyPollenBalance: 1,
+                walletHoldId: hold.id,
+            });
+
+        await settle();
+        await settle();
+        expect(await getApiKeyBalance(apiKeyId)).toBe(-0.5);
+        expect((await getUserBalance(db, userId)).tierBalance).toBe(98.5);
+    });
+
+    it("renews a lapsed hold only if its key budget is still free", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 1,
+        });
+        const idle = await holdKeyBudget(userId, apiKeyId, 1);
+        await db.run(sql`
+            UPDATE wallet_hold SET created_at = unixepoch() - ${HOLD_TTL_SECONDS + 1}
+            WHERE id = ${idle.id}`);
+        const next = await holdKeyBudget(userId, apiKeyId, 1);
+        expect(next.reserved).toBe(1);
+        const renew = () =>
+            raiseWalletHold(db, {
+                id: idle.id,
+                userId,
+                bucket: "tier",
+                amount: 1,
+            });
+
+        expect(await renew()).toBe(false);
+        await releaseWalletHold(db, userId, next.id);
+        expect(await renew()).toBe(true);
+    });
+
+    it("grants a child key only what running requests leave", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 10,
+        });
+        await holdKeyBudget(userId, apiKeyId, 6);
+
+        expect((await atomicReserveApiKeyBalance(db, apiKeyId, 5)).ok).toBe(
+            false,
+        );
+        expect((await atomicReserveApiKeyBalance(db, apiKeyId, 4)).ok).toBe(
+            true,
+        );
+        expect(await getApiKeyBalance(apiKeyId)).toBe(6);
     });
 
     it("allows a reservation equal to the remaining API key budget", async () => {
@@ -403,26 +807,38 @@ describe("billing deduction", () => {
         expect(await getApiKeyBalance(apiKeyId)).toBe(0);
     });
 
-    it("settles an API key reservation against the actual price", async () => {
-        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
-        const { id: apiKeyId } = await createTestApiKey({
-            userId,
-            pollenBudget: 10,
-        });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 5);
+    it.each([
+        [3, 7],
+        [11, -1],
+    ])(
+        "settles a $5 reservation at $%s, leaving a key budget of $%s",
+        async (actual, remaining) => {
+            const userId = await createUser({
+                tierBalance: 100,
+                packBalance: 0,
+            });
+            const { id: apiKeyId } = await createTestApiKey({
+                userId,
+                pollenBudget: 10,
+            });
+            const hold = await holdKeyBudget(userId, apiKeyId, 5);
 
-        await handleBalanceDeduction({
-            db,
-            isBilledUsage: true,
-            totalPrice: 3,
-            userId,
-            apiKeyId,
-            apiKeyPollenBalance: 10,
-            apiKeyReservedAmount: reserved,
-        });
+            await handleBalanceDeduction({
+                db,
+                isBilledUsage: true,
+                totalPrice: actual,
+                userId,
+                apiKeyId,
+                apiKeyPollenBalance: 10,
+                walletHoldId: hold.id,
+            });
 
-        expect(await getApiKeyBalance(apiKeyId)).toBeCloseTo(7, 10);
-    });
+            expect(await getApiKeyBalance(apiKeyId)).toBeCloseTo(remaining, 10);
+            expect((await getUserBalance(db, userId)).tierBalance).toBe(
+                100 - actual,
+            );
+        },
+    );
 
     it("settles post-execution usage without a preflight reservation", async () => {
         const userId = await createUser({ tierBalance: 100, packBalance: 0 });
@@ -438,7 +854,6 @@ describe("billing deduction", () => {
             userId,
             apiKeyId,
             apiKeyPollenBalance: 2,
-            apiKeyReservedAmount: 0,
         });
 
         expect(await getApiKeyBalance(apiKeyId)).toBeCloseTo(-1, 10);
@@ -448,13 +863,12 @@ describe("billing deduction", () => {
         });
     });
 
-    it("refunds the API key reservation when usage is not billed", async () => {
+    it("does not charge the key budget when usage is not billed", async () => {
         const userId = await createUser({ tierBalance: 100, packBalance: 0 });
         const { id: apiKeyId } = await createTestApiKey({
             userId,
             pollenBudget: 10,
         });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 4);
 
         await handleBalanceDeduction({
             db,
@@ -462,19 +876,40 @@ describe("billing deduction", () => {
             userId,
             apiKeyId,
             apiKeyPollenBalance: 10,
-            apiKeyReservedAmount: reserved,
         });
 
         expect(await getApiKeyBalance(apiKeyId)).toBe(10);
     });
 
-    it("refunds the reservation when an owner calls their own community model", async () => {
+    it("gives back a held key budget that unbilled usage leaves unsettled", async () => {
         const userId = await createUser({ tierBalance: 100, packBalance: 0 });
         const { id: apiKeyId } = await createTestApiKey({
             userId,
             pollenBudget: 10,
         });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 4);
+        const hold = await holdKeyBudget(userId, apiKeyId, 4);
+        const left = async () => (await keyBudgetLeft(db, apiKeyId))?.left;
+
+        await handleBalanceDeduction({
+            db,
+            isBilledUsage: false,
+            userId,
+            apiKeyId,
+            apiKeyPollenBalance: 10,
+            walletHoldId: hold.id,
+        });
+        expect(await left()).toBe(6);
+        await releaseWalletHold(db, userId, hold.id);
+        expect(await left()).toBe(10);
+        expect(await getApiKeyBalance(apiKeyId)).toBe(10);
+    });
+
+    it("does not charge the key budget when an owner calls their own community model", async () => {
+        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
+        const { id: apiKeyId } = await createTestApiKey({
+            userId,
+            pollenBudget: 10,
+        });
 
         const result = await handleBalanceDeduction({
             db,
@@ -483,7 +918,6 @@ describe("billing deduction", () => {
             userId,
             apiKeyId,
             apiKeyPollenBalance: 10,
-            apiKeyReservedAmount: reserved,
             communityModelReward: { userId, rewardRate: 0.75 },
         });
 
@@ -492,9 +926,8 @@ describe("billing deduction", () => {
         expect((await getUserBalance(db, userId)).tierBalance).toBe(100);
     });
 
-    it("refunds the reservation when the payer deduction cannot be committed", async () => {
+    it("does not charge the key budget when the payer deduction cannot be committed", async () => {
         const { id: apiKeyId } = await createTestApiKey({ pollenBudget: 10 });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 4);
 
         await expect(
             handleBalanceDeduction({
@@ -504,23 +937,22 @@ describe("billing deduction", () => {
                 userId: "missing-payer-row",
                 apiKeyId,
                 apiKeyPollenBalance: 10,
-                apiKeyReservedAmount: reserved,
             }),
         ).rejects.toThrow(/affected 0 rows/);
 
         expect(await getApiKeyBalance(apiKeyId)).toBe(10);
     });
 
-    it("preserves committed debit when API key reconciliation fails", async () => {
+    it("preserves committed debit when the API key budget debit fails", async () => {
         const userId = await createUser({ tierBalance: 100, packBalance: 0 });
         const { id: apiKeyId } = await createTestApiKey({
             userId,
             pollenBudget: 10,
         });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 5);
 
-        // Delete the API key row to simulate reconciliation failure
+        // Delete the API key row so the key debit fails
         await db.delete(apiKeyTable).where(eq(apiKeyTable.id, apiKeyId));
+        const errors = vi.spyOn(getLogger(["track", "helpers"]), "error");
 
         const result = await handleBalanceDeduction({
             db,
@@ -529,13 +961,18 @@ describe("billing deduction", () => {
             userId,
             apiKeyId,
             apiKeyPollenBalance: 10,
-            apiKeyReservedAmount: reserved,
         });
 
-        // The debit should be preserved even though reconciliation failed
+        // The payer debit stays even though the key debit failed
         expect(result.billedPrice).toBe(3);
         expect(result.payerBucket).toBe("tier");
         expect((await getUserBalance(db, userId)).tierBalance).toBe(97);
+        expect(errors).toHaveBeenCalledWith(expect.any(String), {
+            keyId: apiKeyId,
+        });
+        expect(JSON.stringify(errors.mock.calls)).not.toContain(
+            "affected 0 rows",
+        );
     });
 
     it("preserves committed debit when community reward credit fails", async () => {
@@ -558,25 +995,5 @@ describe("billing deduction", () => {
         expect(result.billedPrice).toBe(1);
         expect(result.communityModelReward).toBeNull();
         expect((await getUserBalance(db, payerId)).tierBalance).toBe(99);
-    });
-
-    it("throws when payer deduction fails (before any debit)", async () => {
-        const { id: apiKeyId } = await createTestApiKey({ pollenBudget: 10 });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 4);
-
-        await expect(
-            handleBalanceDeduction({
-                db,
-                isBilledUsage: true,
-                totalPrice: 3,
-                userId: "missing-payer-row",
-                apiKeyId,
-                apiKeyPollenBalance: 10,
-                apiKeyReservedAmount: reserved,
-            }),
-        ).rejects.toThrow(/affected 0 rows/);
-
-        // API key reservation should be released
-        expect(await getApiKeyBalance(apiKeyId)).toBe(10);
     });
 });

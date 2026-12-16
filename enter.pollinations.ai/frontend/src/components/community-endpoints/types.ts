@@ -10,6 +10,7 @@ import {
     type CommunityEndpointPrices,
     type CommunityEndpointVisibility,
     communityEndpointPriceFieldsForModality,
+    isFreeCommunityEndpoint,
     MAX_COMMUNITY_PRICE_PER_IMAGE,
     MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     MAX_COMMUNITY_PRICE_PER_SECOND,
@@ -19,6 +20,7 @@ import {
     normalizeCommunityEndpointInputModalities,
     normalizeCommunityEndpointModality,
 } from "@shared/community-endpoints.ts";
+import { freeModelRpm } from "@shared/registry/free-model-limits.ts";
 import type { McpServerId } from "@shared/registry/mcp.ts";
 import type { ModelInputModality, Usage } from "@shared/registry/registry.ts";
 import type { SafetyFeature } from "@shared/schemas/safety.ts";
@@ -86,6 +88,8 @@ type CommunityEndpointBase = {
     // Private is owner-only and free at runtime; saved public pricing remains.
     visibility: CommunityEndpointVisibility;
     pending: PendingCommunityEndpointChange | null;
+    // A public model with no successful call is warned, then made private.
+    noSuccess: { since: string; unpublishAt: string } | null;
 };
 
 export type ProxyCommunityEndpoint = CommunityEndpointBase &
@@ -127,6 +131,19 @@ export type CommunityEndpoint =
     | PromptAgentCommunityEndpoint
     | CodeAgentCommunityEndpoint
     | EndpointAgentCommunityEndpoint;
+
+export function effectiveEndpointRpm(
+    endpoint: CommunityEndpoint,
+): number | null {
+    if (!("perUserRpm" in endpoint)) return null;
+    if (
+        endpoint.type === "proxy" &&
+        (endpoint.visibility === "private" || isFreeCommunityEndpoint(endpoint))
+    ) {
+        return freeModelRpm(endpoint.perUserRpm);
+    }
+    return endpoint.perUserRpm;
+}
 
 export type EditableEndpoint =
     | ProxyCommunityEndpoint
@@ -217,7 +234,7 @@ export type EndpointFormState = ModelListingFormState & {
     url: string;
     upstreamModel: string;
     bearerToken: string;
-    // Callers may only spend Paid Pollen. Useful for pay-as-you-go upstreams.
+    // Callers may only spend paid balance. Useful for pay-as-you-go upstreams.
     paidOnly: boolean;
     requiredSafetyFeatures: SafetyFeature[];
     // Public community model ids, tried in the order listed.
@@ -622,11 +639,12 @@ export function isValidPerUserRpm(value: string): boolean {
     return Number.isFinite(parsed) && parsed > 0;
 }
 
-/** Keep the public model id in sync with the provider model until edited. */
+/** Suggest a public model ID from the provider model when creating a listing. */
 export function nextFormState(
     current: EndpointFormState,
     key: keyof EndpointFormState,
     value: string,
+    isEdit: boolean,
 ): EndpointFormState {
     if (key === "modality") {
         const modality = normalizeCommunityEndpointModality(value);
@@ -645,6 +663,7 @@ export function nextFormState(
     }
     const next = { ...current, [key]: value };
     if (
+        !isEdit &&
         key === "upstreamModel" &&
         (!current.name.trim() || current.name === current.upstreamModel)
     ) {
@@ -667,7 +686,9 @@ export function providerModelHelper(
     return "Sent as the OpenAI model value. Fetch models or type any model id.";
 }
 
-export async function readError(response: Response): Promise<string> {
+export async function readError(
+    response: Pick<Response, "statusText" | "text">,
+): Promise<string> {
     const fallback = response.statusText || "Request failed";
     try {
         const text = await response.text();

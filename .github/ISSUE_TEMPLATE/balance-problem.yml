@@ -1,20 +1,17 @@
 name: Balance Problem
-description: Pollen not showing after purchase
+description: A bug in how balances are shown or updated (no account or payment details)
 title: "Balance: "
 body:
-  - type: input
-    id: email
+  - type: markdown
     attributes:
-      label: Email
-      description: The email you used to sign up
-      placeholder: "your@email.com"
-    validations:
-      required: true
+      value: |
+        Issues are public. Don't post your email, payment details or receipts here.
+        For a problem with your own balance or payment, email billing@pollinations.ai from the address you signed up with.
 
   - type: textarea
     id: description
     attributes:
       label: What happened?
-      placeholder: "e.g., Bought 20 pollen 30 min ago, still shows 0"
+      placeholder: "e.g., The dashboard balance does not change after a request"
     validations:
       required: true

@@ -1,11 +1,15 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import { withModelFallbackResponse } from "../fallback.ts";
+import { quoteMediaRequest } from "../image/quote.ts";
 import { bufferToUint8Array } from "../image/utils/imageDownload.ts";
 import { buildTrackingHeaders } from "../image/utils/trackingHeaders.ts";
-import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
+import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
     createAndReturnModel3d,
     type Model3dGenerationResult,
@@ -14,6 +18,30 @@ import { syncModel3dEnvironment } from "./env.ts";
 import { type Model3dParams, Model3dParamsSchema } from "./params.ts";
 
 type Model3dContext = Context<Env>;
+
+/**
+ * Sizes each 3D attempt's hold from its model and options (such as Trellis 2
+ * resolution). Invalid options still reach the handler to report.
+ */
+export const model3dRequestCost = createMiddleware<Env>(async (c, next) => {
+    const quote = (resolved: string, definition: ModelDefinition) => {
+        try {
+            const body =
+                c.req.method === "POST"
+                    ? (c.req.valid("json" as never) as Record<string, unknown>)
+                    : {};
+            const safeParams = parseModel3dParams(c, body);
+            return quoteMediaRequest(resolved, definition, safeParams);
+        } catch {
+            return undefined;
+        }
+    };
+    c.set(
+        "attemptCost",
+        ({ id, definition }) => definition && quote(id, definition),
+    );
+    await next();
+});
 
 export async function generate3dResponse(
     c: Model3dContext,
@@ -33,6 +61,7 @@ export async function generate3dResponse(
                 const result = await createAndReturnModel3d(
                     originalPrompt,
                     params,
+                    c,
                 );
                 assertNonEmptyMedia(result);
                 return new Response(bufferToUint8Array(result.buffer), {
@@ -40,7 +69,7 @@ export async function generate3dResponse(
                 });
             },
             c.var.track?.attempts,
-            (candidate) => enforceModelRateLimit(c, candidate),
+            (candidate) => requireModelAttemptAccess(c, candidate),
         );
     } catch (error) {
         throw3dError(error);
@@ -133,7 +162,7 @@ export function mediaHeaders(
 }
 
 export function throw3dError(error: unknown): never {
-    if (error instanceof UpstreamError) throw error;
+    if (error instanceof HTTPException) throw error;
 
     const message = error instanceof Error ? error.message : String(error);
     throw new UpstreamError(500, {

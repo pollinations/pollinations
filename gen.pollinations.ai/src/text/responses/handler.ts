@@ -22,12 +22,16 @@ import {
     withModelFallback,
 } from "../../fallback.ts";
 import { textResponseStream } from "../../media/response-output.ts";
-import { enforceModelRateLimit } from "../../utils/model-rate-limit.ts";
+import { requireModelAttemptAccess } from "../../utils/generation-access.ts";
 import { assertStreamContentType } from "../../utils/upstream-response.ts";
 import { createPromptAgentResponsesClient } from "../agents/client.ts";
 import { createCodeAgentResponsesClient } from "../agents/code-client.ts";
 import { requireChatStreamUsage } from "../chat/usage.js";
-import { communityEndpointModelConfig } from "../communityEndpoint.js";
+import {
+    communityEndpointFetch,
+    communityEndpointModelConfig,
+    limitCommunityBody,
+} from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
@@ -120,6 +124,7 @@ async function responsesClientForAttempt(
         secret: c.env.BETTER_AUTH_SECRET,
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
+        parentRun: c.var.auth?.agentRun,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;
@@ -136,7 +141,7 @@ async function responsesClientForAttempt(
             `Model ${attempt.id} does not support the stateless Responses API`,
         );
     }
-    return { target };
+    return { target, fetcher: communityEndpointFetch };
 }
 
 /**
@@ -151,6 +156,7 @@ async function callAdaptedChat(
 ): Promise<DirectResponsesResult> {
     const completion = await generateChatAttempt(c, chatRequest, attempt);
     const requestUrl = completion.upstreamRequestUrl ?? new URL(c.req.url);
+    const requestId = completion.upstreamRequestId;
     if (request.stream) {
         if (!completion.responseStream) {
             throw new UpstreamError(502, {
@@ -166,6 +172,7 @@ async function callAdaptedChat(
                 chatStreamToResponsesStream(client, request, attempt.id),
             ),
             requestUrl,
+            requestId,
             usage: null,
             trackingBody: tracking,
         };
@@ -174,6 +181,7 @@ async function callAdaptedChat(
     return {
         response: Response.json(data),
         requestUrl,
+        requestId,
         usage: data.usage,
         trackingBody: JSON.stringify(completion),
     };
@@ -200,17 +208,18 @@ async function handleDirectResponse(
             try {
                 chatRequest = responsesToChatRequest(request);
             } catch (error) {
-                // Chat cannot express this request: it fails on an adapted
-                // primary and only skips adapted fallbacks.
+                // Chat cannot express this request: only native Responses
+                // routes can serve it, even when the primary is adapted.
+                const native = candidates.filter(
+                    (candidate) => !candidate.adapted,
+                );
                 if (
                     !(error instanceof ResponsesInvalidRequestError) ||
-                    candidates[0]?.adapted
+                    native.length === 0
                 ) {
                     throw error;
                 }
-                candidates = candidates.filter(
-                    (candidate) => !candidate.adapted,
-                );
+                candidates = native;
             }
         }
         const { result, candidate } = await withModelFallback(
@@ -231,7 +240,12 @@ async function handleDirectResponse(
                 const result = await callDirectResponses(
                     buffered ? { ...request, stream: false } : request,
                     responsesClient.target,
-                    responsesClient.fetcher,
+                    // Only community endpoints and agents bring a fetcher.
+                    responsesClient.fetcher &&
+                        limitCommunityBody(
+                            responsesClient.fetcher,
+                            request.stream === true && !buffered,
+                        ),
                 );
                 if (request.stream && !buffered) {
                     assertStreamContentType(
@@ -282,9 +296,10 @@ async function handleDirectResponse(
                 return { ...result, usage: parsed.data.usage };
             },
             c.var.track?.attempts,
-            (attempt) => enforceModelRateLimit(c, attempt),
+            (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", result.requestUrl);
+        c.set("upstreamRequestId", result.requestId);
 
         const headers = new Headers({
             "Content-Type": request.stream

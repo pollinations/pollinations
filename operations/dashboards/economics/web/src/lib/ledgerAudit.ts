@@ -98,7 +98,7 @@ function invalidCloud(row: VendorLedgerRow): boolean {
         !isMonthKey(String(row.start ?? "").slice(0, 7)) ||
         !finite(row.credit) ||
         !finite(row.paid) ||
-        (balance && (Number(row.credit) < 0 || Number(row.paid) < 0)) ||
+        (balance && Number(row.credit) < 0) ||
         !CURRENCY_RE.test(row.currency) ||
         !present(row.recorded_at)
     );
@@ -273,7 +273,7 @@ export function monthlyLedgerAuditRows(
                     ...invalidCloudRows,
                     ...invalidPollenRows,
                 ]),
-                // OP Pollen is unique at its raw provider/model grain. After
+                // The credit usage ledger is unique at its raw provider/model grain. After
                 // canonical aliases merge (for example bedrock -> aws), two
                 // legitimate source rows may share the display key and must be
                 // summed rather than reported as duplicates.

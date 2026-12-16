@@ -67,7 +67,8 @@ export async function callCommunityImageEndpoint(
                   size: `${safeParams.width}x${safeParams.height}`,
                   quality:
                       safeParams.quality === "hd" ? "high" : safeParams.quality,
-                  ...(safeParams.transparent
+                  ...(safeParams.transparent ||
+                  safeParams.background === "transparent"
                       ? { background: "transparent", output_format: "png" }
                       : {}),
               }),
@@ -84,7 +85,7 @@ export async function callCommunityImageEndpoint(
     return {
         buffer: Buffer.from(bytes),
         trackingData: {
-            usage: communityImageUsage(endpoint, body),
+            usage: communityImageUsage(endpoint, body, prompt, safeParams),
         },
     };
 }
@@ -159,13 +160,12 @@ async function imageEditFormData(
     const formData = new FormData();
     formData.append("model", endpoint.upstreamModel);
     formData.append("prompt", prompt);
-    formData.append("n", "1");
     formData.append("size", `${safeParams.width}x${safeParams.height}`);
     formData.append(
         "quality",
         safeParams.quality === "hd" ? "high" : safeParams.quality,
     );
-    if (safeParams.transparent) {
+    if (safeParams.transparent || safeParams.background === "transparent") {
         formData.append("background", "transparent");
         formData.append("output_format", "png");
     }
@@ -194,6 +194,8 @@ async function imageEditFormData(
 function communityImageUsage(
     endpoint: CommunityEndpointRuntime,
     body: unknown,
+    prompt: string,
+    { width, height, image }: CommunityImageParams,
 ): Usage {
     if (endpoint.imagePricing !== "tokens") {
         return { completionImageTokens: 1 };
@@ -210,6 +212,24 @@ function communityImageUsage(
         throw UpstreamError.fromProvider(502, {
             message:
                 "Community image endpoint did not return billable image output tokens",
+        });
+    }
+    // Never bill more than a token per prompt byte plus 1,024, 65,536 per
+    // input image, and one per 8x8 output patch (counting at least 1024x1024,
+    // for endpoints that upscale, and at most 4096x4096).
+    const { text_tokens, image_tokens } = openaiUsage.input_tokens_details;
+    const outputPixels = Math.min(
+        4096 ** 2,
+        Math.max(1024 ** 2, width * height),
+    );
+    if (
+        text_tokens > Buffer.byteLength(prompt) + 1024 ||
+        image_tokens > image.length * 65_536 ||
+        openaiUsage.output_tokens > outputPixels / 64
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Community image endpoint reported more tokens than this request can use",
         });
     }
     return usage;

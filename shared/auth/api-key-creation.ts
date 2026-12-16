@@ -3,9 +3,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import * as schema from "../db/better-auth.ts";
 import { toModelPermissions } from "../registry/model-permissions.ts";
-import { getRedirectUris, parseMetadata } from "./api-key-metadata.ts";
+import { findClientKey } from "./api-key.ts";
+import { redirectUrisOf } from "./api-key-metadata.ts";
 import { sanitizeAuthorizeAccountPermissions } from "./authorize-config.ts";
-import { isUserBanned } from "./ban.ts";
 import {
     isAllowedRedirectUrl,
     redirectUriMatchesAllowlist,
@@ -30,6 +30,8 @@ type CreateApiKeyForUserInput = {
     name: string;
     type: ApiKeyType;
     expiresIn?: number;
+    /** A fixed deadline, stored as given. Overrides `expiresIn`. */
+    expiresAt?: Date | null;
     allowedModels?: string[] | null;
     pollenBudget?: number | null;
     questPollenOnly?: boolean;
@@ -38,6 +40,8 @@ type CreateApiKeyForUserInput = {
     defaultCreatedVia: string;
     createdByApiKeyId?: string;
     originAppKeyId?: string;
+    /** The app of the sign-in key creating this key, which it keeps. */
+    signInApp?: string;
 };
 
 type CreateApiKeyAuthClient = {
@@ -57,10 +61,6 @@ type CreateApiKeyAuthClient = {
             name?: string | null;
             start?: string | null;
             expiresAt?: Date | null;
-        }>;
-        verifyApiKey: (args: { body: { key: string } }) => Promise<{
-            valid: boolean;
-            key?: { id?: string | null } | null;
         }>;
     };
 };
@@ -138,9 +138,11 @@ function pickCallerMetadata(
     return out;
 }
 
+type ApiKeyDb = ReturnType<typeof drizzle<typeof schema>>;
+
 async function validateClientRedirectBinding(
-    authClient: CreateApiKeyAuthClient,
-    db: ReturnType<typeof drizzle<typeof schema>>,
+    dbBinding: D1Database,
+    db: ApiKeyDb,
     metadata: CallerMetadata | undefined,
 ): Promise<VerifiedClientAttribution | null> {
     if (!metadata) return null;
@@ -149,30 +151,10 @@ async function validateClientRedirectBinding(
         return null;
     }
 
-    if (!requestedClientId.startsWith("pk_")) {
-        rejectInvalidClientId();
-    }
-
-    const result = await authClient.api.verifyApiKey({
-        body: { key: requestedClientId },
-    });
-    if (!result.valid || !result.key?.id) {
-        rejectInvalidClientId();
-    }
-    const clientKeyId = result.key.id;
-
-    const clientKey = await db.query.apikey.findFirst({
-        where: eq(schema.apikey.id, clientKeyId),
-    });
-    if (!clientKey || clientKey.prefix !== "pk") {
-        rejectInvalidClientId();
-    }
-    const owner = await db.query.user.findFirst({
-        where: eq(schema.user.id, clientKey.referenceId),
-    });
-    if (!owner || isUserBanned(owner)) rejectInvalidClientId();
+    const client = await findClientKey({ DB: dbBinding }, requestedClientId);
+    if (!client) rejectInvalidClientId();
     const attribution = {
-        clientId: clientKey.id,
+        clientId: client.key.id,
     };
 
     if (typeof metadata.deviceUserCode === "string") {
@@ -204,7 +186,7 @@ async function validateClientRedirectBinding(
     // enforced at registration (validateRedirectUriFormat on the app key's
     // redirectUris). The allowlist match below is the only gate the auth flow
     // applies, so a registered URI of any kind round-trips unchanged.
-    const allowlist = getRedirectUris(parseMetadata(clientKey.metadata));
+    const allowlist = redirectUrisOf(client.key);
     if (!redirectUriMatchesAllowlist(metadata.redirectUri, allowlist)) {
         throw new HTTPException(400, {
             message: "redirect_uri not in allowlist for this client_id",
@@ -219,7 +201,8 @@ export async function createApiKeyForUser({
     userId,
     name,
     type,
-    expiresIn,
+    expiresIn: requestedExpiresIn,
+    expiresAt: requestedExpiresAt,
     allowedModels,
     pollenBudget,
     questPollenOnly = false,
@@ -228,10 +211,11 @@ export async function createApiKeyForUser({
     defaultCreatedVia,
     createdByApiKeyId,
     originAppKeyId,
+    signInApp,
 }: CreateApiKeyForUserInput) {
     const db = drizzle(dbBinding, { schema });
     const attribution = await validateClientRedirectBinding(
-        authClient,
+        dbBinding,
         db,
         metadata,
     );
@@ -239,7 +223,7 @@ export async function createApiKeyForUser({
     const isPublishable = type === "publishable";
     if (isPublishable && pollenBudget != null && pollenBudget !== 0) {
         throw new HTTPException(400, {
-            message: "Publishable keys must have a pollen budget of 0",
+            message: "Publishable keys must have a budget of 0",
         });
     }
     const effectivePollenBudget = isPublishable ? 0 : pollenBudget;
@@ -255,20 +239,37 @@ export async function createApiKeyForUser({
 
     // An App Key (pk_) never authenticates requests, so it holds no scopes.
     const permissions: Record<string, string[]> = {};
-    if (allowedModels && !isPublishable) {
-        permissions.models = await toModelPermissions(dbBinding, allowedModels);
+    if (!isPublishable) {
+        if (allowedModels) {
+            permissions.models = await toModelPermissions(
+                dbBinding,
+                allowedModels,
+                userId,
+            );
+        }
+        if (safeAccountPerms?.length) permissions.account = safeAccountPerms;
     }
-    if (safeAccountPerms && safeAccountPerms.length > 0 && !isPublishable) {
-        permissions.account = safeAccountPerms;
-    }
+    const hasPermissions = Object.keys(permissions).length > 0;
+    const byopClientKeyId = !isPublishable
+        ? (attribution?.clientId ?? null)
+        : null;
 
     const prefix = isPublishable ? "pk" : "sk";
+    // Better Auth counts a lifetime from its own clock, so a fixed deadline
+    // is written back below as checked, in the whole seconds D1 stores.
+    const expiresAt =
+        requestedExpiresAt &&
+        new Date(Math.floor(requestedExpiresAt.getTime() / 1000) * 1000);
+    const expiresIn = expiresAt
+        ? Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000))
+        : requestedExpiresIn;
     const baseMetadata = {
         ...callerMetadata,
         keyType: type,
         createdVia: defaultCreatedVia,
         ...(createdByApiKeyId && { createdByApiKeyId }),
         ...(originAppKeyId && { originAppKeyId }),
+        ...(signInApp && { signInApp }),
     };
 
     const created = await authClient.api.createApiKey({
@@ -278,8 +279,7 @@ export async function createApiKeyForUser({
             userId,
             ...(expiresIn != null && { expiresIn }),
             metadata: baseMetadata,
-            permissions:
-                Object.keys(permissions).length > 0 ? permissions : undefined,
+            permissions: hasPermissions ? permissions : undefined,
         },
     });
 
@@ -300,10 +300,9 @@ export async function createApiKeyForUser({
     if (effectivePollenBudget != null) {
         d1Updates.pollenBalance = effectivePollenBudget;
     }
+    if (expiresAt) d1Updates.expiresAt = expiresAt;
     if (questPollenOnly) d1Updates.questPollenOnly = true;
-    if (!isPublishable && attribution) {
-        d1Updates.byopClientKeyId = attribution.clientId;
-    }
+    if (byopClientKeyId) d1Updates.byopClientKeyId = byopClientKeyId;
 
     await db
         .update(schema.apikey)
@@ -317,13 +316,12 @@ export async function createApiKeyForUser({
         type,
         prefix,
         start: created.start,
-        expiresAt: created.expiresAt,
+        expiresAt: expiresAt ?? created.expiresAt,
         expiresIn,
-        permissions: Object.keys(permissions).length > 0 ? permissions : null,
+        permissions: hasPermissions ? permissions : null,
         pollenBudget: effectivePollenBudget ?? null,
         questPollenOnly,
-        byopClientKeyId:
-            !isPublishable && attribution ? attribution.clientId : null,
+        byopClientKeyId,
         metadata: finalMetadata,
     };
 }

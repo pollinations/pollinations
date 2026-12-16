@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setKeyOverride } from "../lib/config.js";
-import { setOutputMode } from "../lib/output.js";
+import { ExitSignal, setOutputMode } from "../lib/output.js";
 import {
     filterDailyRows,
     isKeyId,
@@ -36,6 +36,14 @@ describe("isKeyId", () => {
 describe("resolveKeyIds", () => {
     it("resolves names through the key list", () => {
         expect(resolveKeyIds(keys, ["kimi"])).toEqual(["id_kimi"]);
+    });
+
+    it("requires an id when a name matches multiple keys", () => {
+        const duplicates = [...keys, { id: "second", name: "kimi" }];
+        expect(() => resolveKeyIds(duplicates, ["kimi"])).toThrow(
+            'Multiple keys named "kimi". Use --key with an id from polli keys list --verbose.',
+        );
+        expect(resolveKeyIds(duplicates, ["second"])).toEqual(["second"]);
     });
 
     it("passes ids through", () => {
@@ -294,5 +302,148 @@ describe("usage command output", () => {
             pollen: 0,
             key_budget: 4.5,
         });
+        const human = await run([], "human");
+        expect(human).toContain("balance: $0.00");
+        expect(human).toContain("key_budget: $4.50");
+        balanceBody = { balance: 0.004, accountBalance: { total: 0.004 } };
+        expect(await run([], "human")).toContain("balance: $0.004");
+    });
+
+    it.each(["abc", "0", "-1", "1.5", "", "91"])(
+        "rejects invalid --days %j in --history and --daily before fetching",
+        async (days) => {
+            for (const modeFlag of ["--history", "--daily"]) {
+                const fetch = vi.fn();
+                vi.stubGlobal("fetch", fetch);
+                process.argv = [
+                    "node",
+                    "polli",
+                    "--key",
+                    "sk_test",
+                    "usage",
+                    modeFlag,
+                    "--days",
+                    days,
+                ];
+                setOutputMode("json");
+                const stderr = vi
+                    .spyOn(process.stderr, "write")
+                    .mockImplementation(() => true);
+                await expect(
+                    usageCommand.parseAsync([modeFlag, "--days", days], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow(ExitSignal);
+                expect(stderr.mock.calls).toEqual([
+                    [
+                        expect.stringContaining(
+                            "--days must be an integer between 1 and 90",
+                        ),
+                    ],
+                ]);
+                expect(fetch).not.toHaveBeenCalled();
+                vi.restoreAllMocks();
+            }
+        },
+    );
+
+    it.each(["abc", "0", "-1", "1.5", "", "50001"])(
+        "rejects invalid --limit %j in --history before fetching",
+        async (limit) => {
+            const fetch = vi.fn();
+            vi.stubGlobal("fetch", fetch);
+            process.argv = [
+                "node",
+                "polli",
+                "--key",
+                "sk_test",
+                "usage",
+                "--history",
+                "--limit",
+                limit,
+            ];
+            setOutputMode("json");
+            const stderr = vi
+                .spyOn(process.stderr, "write")
+                .mockImplementation(() => true);
+            await expect(
+                usageCommand.parseAsync(["--history", "--limit", limit], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+            expect(stderr.mock.calls).toEqual([
+                [
+                    expect.stringContaining(
+                        "--limit must be an integer between 1 and 50000",
+                    ),
+                ],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["abc", "0", "-1", "1.5", "", "100001"])(
+        "rejects invalid --limit %j in --daily before fetching",
+        async (limit) => {
+            const fetch = vi.fn();
+            vi.stubGlobal("fetch", fetch);
+            process.argv = [
+                "node",
+                "polli",
+                "--key",
+                "sk_test",
+                "usage",
+                "--daily",
+                "--limit",
+                limit,
+            ];
+            setOutputMode("json");
+            const stderr = vi
+                .spyOn(process.stderr, "write")
+                .mockImplementation(() => true);
+            await expect(
+                usageCommand.parseAsync(["--daily", "--limit", limit], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+            expect(stderr.mock.calls).toEqual([
+                [
+                    expect.stringContaining(
+                        "--limit must be an integer between 1 and 100000",
+                    ),
+                ],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects invalid --days before resolving --key names", async () => {
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+        process.argv = [
+            "node",
+            "polli",
+            "--key",
+            "sk_test",
+            "usage",
+            "--history",
+            "--key",
+            "kimi",
+            "--days",
+            "91",
+        ];
+        setOutputMode("json");
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        await expect(
+            usageCommand.parseAsync(["--history", "--days", "91"], {
+                from: "user",
+            }),
+        ).rejects.toThrow(ExitSignal);
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("passes valid --days and --limit through in --history mode", async () => {
+        await run(["--history", "--days", "90", "--limit", "50000"]);
+        expect(urls[0]).toContain("/account/usage?days=90&limit=50000");
     });
 });

@@ -1,3 +1,5 @@
+import { mergeFallbacks } from "./merge-fallbacks";
+import { perMillion } from "./price-helpers";
 import {
     OPENAI_REALTIME_2_1_MINI_CACHE_BILLING,
     OPENAI_REALTIME_CACHE_BILLING,
@@ -28,20 +30,47 @@ const OPENAI_REALTIME_COST = {
     completionAudioTokens: 0.000064,
 } satisfies ModelDefinition["cost"];
 
-export const REALTIME_SERVICES = {
-    "microsoft/mai-transcribe-2-streaming": {
+const REALTIME_BASE_SERVICES = {
+    "google/gemini-3.8-live": {
         aliases: [],
-        provider: "azure",
-        publisher: "Microsoft",
+        provider: "google",
+        publisher: "Google",
         category: "realtime",
-        addedDate: new Date("2026-10-08").getTime(),
-        paidOnly: false,
-        priceMultiplier: 0.75,
-        // Introductory rate through 2026-12-31; subsequent rate is unpublished.
-        cost: { promptAudioSeconds: 0.54 / 3600 },
-        title: "MAI Transcribe 2 Streaming",
+        addedDate: new Date("2026-11-20").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            promptTextTokens: perMillion(0.75),
+            promptAudioTokens: perMillion(3),
+            promptImageTokens: perMillion(1),
+            promptVideoTokens: perMillion(1),
+            completionTextTokens: perMillion(4.5),
+            completionAudioTokens: perMillion(12),
+        },
+        title: "Gemini 3.8 Live",
         description:
-            "Live multilingual transcription with incremental finalized text; manual commits and 16/24 kHz PCM audio",
+            "Talk in real time, share camera frames, and call tools during the conversation.",
+        inputModalities: ["text", "audio", "image"],
+        outputModalities: ["audio"],
+        tools: true,
+        contextLength: 131072,
+        supportedEndpoints: ["/realtime", "/v1/realtime"],
+    },
+    "google/gemini-3.5-transcribe-live": {
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "realtime",
+        addedDate: new Date("2026-11-20").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            promptAudioTokens: perMillion(3.5),
+            completionTextTokens: perMillion(21),
+        },
+        title: "Gemini 3.5 Transcribe Live",
+        description:
+            "Stream speech to receive interim captions and a verbatim transcript for each committed utterance.",
         inputModalities: ["audio"],
         outputModalities: ["text"],
         supportedEndpoints: ["/realtime", "/v1/realtime"],
@@ -56,7 +85,7 @@ export const REALTIME_SERVICES = {
         billing: OPENAI_REALTIME_CACHE_BILLING,
         title: "GPT Realtime 2.1",
         description:
-            "Live voice conversations with instant replies and solid noise handling",
+            "Have a live voice conversation and show the model images as you talk.",
         contextLength: 32000,
         paidOnly: false,
     },
@@ -78,7 +107,7 @@ export const REALTIME_SERVICES = {
         billing: OPENAI_REALTIME_2_1_MINI_CACHE_BILLING,
         title: "GPT Realtime 2.1 Mini",
         description:
-            "Cost-efficient live voice conversations with fast, reasoned replies and tool use",
+            "Build a lower-cost voice assistant that can call tools during a live conversation.",
         contextLength: 128000,
         voices: [
             "alloy",
@@ -93,6 +122,23 @@ export const REALTIME_SERVICES = {
             "cedar",
         ],
     },
+    "elevenlabs/scribe-v3-live": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "realtime",
+        addedDate: new Date("2026-11-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // https://elevenlabs.io/pricing/api — base transcription, no paid extras.
+        cost: { promptAudioSeconds: 0.22 / 3600 },
+        title: "Scribe v3 Live",
+        description:
+            "Caption multilingual speech as it happens, with interim text that updates as the speaker continues.",
+        inputModalities: ["audio"],
+        outputModalities: ["text"],
+        supportedEndpoints: ["/realtime", "/v1/realtime"],
+    },
     "elevenlabs/scribe-v2-realtime": {
         aliases: ["scribe-realtime"],
         provider: "elevenlabs",
@@ -102,12 +148,12 @@ export const REALTIME_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // ElevenLabs Scribe v2 Realtime: $0.39 per streamed audio hour.
-            promptAudioSeconds: 0.39 / 3600,
+            // ElevenLabs Scale API plan: $0.22 per streamed audio hour (2026-11-10).
+            promptAudioSeconds: 0.22 / 3600,
         },
         title: "Scribe v2 Realtime",
         description:
-            "Live transcription in 90+ languages with incremental and final results",
+            "Display live captions in over 90 languages as the speaker talks.",
         inputModalities: ["audio"],
         outputModalities: ["text"],
         supportedEndpoints: ["/realtime", "/v1/realtime"],
@@ -128,13 +174,40 @@ export const REALTIME_SERVICES = {
         },
         title: "GPT Live Transcribe",
         description:
-            "Low-latency streaming speech recognition through the OpenAI Realtime protocol",
+            "Turn incoming speech into a live transcript with little delay.",
         inputModalities: ["audio"],
         outputModalities: ["text"],
         supportedEndpoints: ["/realtime", "/v1/realtime"],
     },
 } satisfies Record<string, ModelDefinition>;
 
+export const REALTIME_SERVICES = mergeFallbacks(REALTIME_BASE_SERVICES, {
+    [DEFAULT_REALTIME_MODEL]: {
+        "openai/gpt-realtime-2.1:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-realtime-2.1-mini": {
+        "openai/gpt-realtime-2.1-mini:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-live-transcribe": {
+        "openai/gpt-live-transcribe:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "google/gemini-3.5-transcribe-live": {
+        "google/gemini-3.5-transcribe-live:google:us": { provider: "google" },
+    },
+    "google/gemini-3.8-live": {
+        "google/gemini-3.8-live:google:us": { provider: "google" },
+    },
+});
+
 export const REALTIME_MODEL_NAMES = Object.keys(
-    REALTIME_SERVICES,
+    REALTIME_BASE_SERVICES,
 ) as RealtimeModelName[];

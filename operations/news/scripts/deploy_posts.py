@@ -22,6 +22,7 @@ from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
+import requests
 import yaml
 
 from common import (
@@ -35,6 +36,7 @@ from common import (
     get_env,
     get_repo_root,
     github_api_request,
+    retry_transient,
     load_prompt,
     pr_context,
     prompt_text,
@@ -65,7 +67,7 @@ PAGES = {
     "My Models": "https://enter.pollinations.ai/my-models",
     "My Apps": "https://enter.pollinations.ai/my-apps",
     "API keys": "https://enter.pollinations.ai/keys",
-    "Pollen": "https://enter.pollinations.ai/pollen",
+    "Balance": "https://enter.pollinations.ai/pollen",
     "Quests": "https://enter.pollinations.ai/quests",
     "Sandboxes": "https://enter.pollinations.ai/sandboxes",
     "Activity": "https://enter.pollinations.ai/activity",
@@ -79,7 +81,6 @@ query($owner: String!, $name: String!, $number: Int!) {
     projectItems(first: 10) { nodes {
       project { id }
       area: fieldValueByName(name: "Area") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-      type: fieldValueByName(name: "Work type") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
       source: fieldValueByName(name: "Source") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
     } }
   } }
@@ -88,11 +89,10 @@ query($owner: String!, $name: String!, $number: Int!) {
 
 def github(path: str, **params):
     repository = get_env("GITHUB_REPOSITORY")
-    response = github_api_request(
-        "GET",
-        f"{GITHUB_API_BASE}/repos/{repository}/{path}",
-        headers=_github_headers(get_env("GITHUB_TOKEN")),
-        params=params,
+    headers = _github_headers(get_env("GITHUB_TOKEN"))
+    url = f"{GITHUB_API_BASE}/repos/{repository}/{path}"
+    response = retry_transient(
+        lambda: github_api_request("GET", url, headers=headers, params=params)
     )
     response.raise_for_status()
     return response.json()
@@ -122,7 +122,9 @@ def required_targets(files: list[str], root: Path | None = None) -> list[str]:
         filters = {job: config["on"]["push"]["paths"]} if job else {}
         if workflow == "deploy-cloudflare-production.yml":
             step = next(step for step in config["jobs"]["changes"]["steps"] if step.get("id") == "filter")
-            filters = {f"deploy-{service}": patterns for service, patterns in
+            # A filter key such as infra_watch names the deploy-infra-watch job;
+            # the workflow's job ids use hyphens throughout.
+            filters = {f"deploy-{service.replace('_', '-')}": patterns for service, patterns in
                        yaml.safe_load(step["with"]["filters"]).items()}
         for target, patterns in filters.items():
             if any(fnmatchcase(file, pattern) for file in files for pattern in patterns):
@@ -134,11 +136,10 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
     apps = json.loads(subprocess.run(["node", "-e", script], input=json.dumps(files),
                                     text=True, capture_output=True, check=True, cwd=root).stdout)
     for app in apps:
-        if app["path"] == "apps/polli":
-            continue  # deploys from main, outside the production workflows
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")
-        required.append(f"{workflow}:Deploy {app['path']}")
+        target = app.get("deploymentId", app["path"])
+        required.append(f"{workflow}:Deploy {target}")
     return sorted(required)
 
 
@@ -146,6 +147,13 @@ def legacy_targets(files: list[str]) -> list[str]:
     """The master cache Workers a PR changes; both bundle shared/."""
     return [f"{LEGACY}:deploy ({worker})" for worker in ("image", "text")
             if any(file.startswith((f"{worker}.pollinations.ai/cloudflare-cache/", "shared/")) for file in files)]
+
+
+def commit_pr_number(message: str) -> int | None:
+    """The PR a commit names, for a squash or merge commit GitHub didn't link to one."""
+    subject = message.splitlines()[0] if message else ""
+    match = re.search(r"\(#(\d+)\)\s*$", subject) or re.match(r"Merge pull request #(\d+)", subject)
+    return int(match[1]) if match else None
 
 
 def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover: dict, targets) -> None:
@@ -156,10 +164,30 @@ def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover
             return  # the cutover is on main but hasn't reached production
         raise ValueError(f"{cursor} no longer contains the saved news cursor; inspect the rollback")
     commits = pages(f"compare/{since}...{head}", "commits") if since != head else []
-    # GitHub links every commit to the PR that brought it, whether it was squashed, rebased or
-    # merged; the base check leaves out production promotions.
-    numbers = {pr["number"] for commit in commits for pr in github(f"commits/{commit['sha']}/pulls")
-               if pr["base"]["ref"] == base and pr["merged_at"]}
+    # GitHub usually links a commit to the PR that brought it, whether it was squashed, rebased
+    # or merged; the base check leaves out production promotions. It can miss a squash commit
+    # (#20599 on master never linked), so fall back to the "(#N)" the commit names. Matching the
+    # PR's merge SHA keeps an unrelated "#N" in a message from posting another PR as this one.
+    numbers = set()
+    for commit in commits:
+        linked = [pr for pr in github(f"commits/{commit['sha']}/pulls")
+                  if pr["base"]["ref"] == base and pr["merged_at"]]
+        if linked:
+            numbers.update(pr["number"] for pr in linked)
+            continue
+        named = commit_pr_number((commit.get("commit") or {}).get("message", ""))
+        if named is None:
+            continue
+        try:
+            pr = github(f"pulls/{named}")
+        except Exception as error:  # noqa: BLE001 - the number may name an issue, not a PR
+            response = getattr(error, "response", None)
+            if response is not None and response.status_code == 404:
+                continue
+            raise
+        if (pr["base"]["ref"] == base and pr["merged_at"]
+                and pr["merge_commit_sha"] == commit["sha"]):
+            numbers.add(named)
     for number in sorted(numbers):
         pr = github(f"pulls/{number}")
         if pr["base"]["ref"] != base or (pr["merged_at"] or "") < cutover["merged_at"]:
@@ -188,7 +216,13 @@ def deployed(workflow: str, jobs: list[dict]) -> dict[str, str]:
 
 def waiting_for(held: dict) -> dict[str, list[str]]:
     """Find successful deployment jobs containing each held PR, without an age cutoff."""
-    waiting = {number: set(pr["required"]) for number, pr in held.items()}
+    # Older held entries saved the paths-filter key instead of the Actions job ID.
+    old_target = "deploy-cloudflare-production.yml:deploy-infra_watch"
+    job_target = "deploy-cloudflare-production.yml:deploy-infra-watch"
+    waiting = {
+        number: {job_target if target == old_target else target for target in pr["required"]}
+        for number, pr in held.items()
+    }
     for workflow in [*WORKFLOWS, LEGACY]:
         pending = {number for number, targets in waiting.items()
                    if any(target.startswith(workflow + ":") for target in targets)}
@@ -199,8 +233,14 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
         branch = {} if workflow == LEGACY else {"branch": "production"}
         # Unfinished runs too: right after a run completes, GitHub's completed filter can still miss it.
         for run in pages(f"actions/workflows/{workflow}/runs", "workflow_runs", **branch):
-            # An older run's commit cannot contain a PR merged later. There is no age limit.
-            if run["created_at"] < earliest:
+            if workflow == LEGACY:
+                # The legacy workflow checks out master when its job starts, so a run
+                # queued before the merge can still ship it; one finished before cannot.
+                if run["status"] == "completed" and run["updated_at"] < earliest:
+                    continue
+            elif run["created_at"] < earliest:
+                # A production run deploys its own commit, so an older run cannot
+                # contain a PR merged later. There is no age limit.
                 break
             targets = deployed(workflow, list(pages(f"actions/runs/{run['id']}/jobs", "jobs", filter="latest")))
             for number in list(pending):
@@ -219,17 +259,19 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
 
 def save_state(state: dict, sha: str | None) -> str:
     """One queued workflow owns this file; a conflicting writer must not be overwritten."""
-    response = write_news("PUT", HELD_PATH, json={
+    payload = {
         "message": "news: update held deployment posts",
         "content": base64.b64encode(json.dumps(state, indent=2).encode()).decode(),
-        "branch": NEWS_BRANCH, **({"sha": sha} if sha else {}),
-    })
+        "branch": NEWS_BRANCH,
+        **({"sha": sha} if sha else {}),
+    }
+    response = retry_transient(lambda: write_news("PUT", HELD_PATH, json=payload))
     response.raise_for_status()
     return response.json()["content"]["sha"]
 
 
 def dev_project(number: int) -> dict:
-    """The PR's Area, Work type and Source, as set on the Dev project."""
+    """The PR's Area and Source, as set on the Dev project."""
     owner, name = get_env("GITHUB_REPOSITORY").split("/")
     response = github_api_request(
         "POST", f"{GITHUB_API_BASE}/graphql", headers=_github_headers(get_env("DEV_PROJECT_TOKEN")),
@@ -247,7 +289,7 @@ def links_for(app: dict) -> dict:
 
 def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     """The post: one card titled with the PR's change, the text's bullets with known links only,
-    a line of labels (Area, Work type, PR), the picture, and the author, Source and merge time."""
+    a line of labels (Area, PR, change counts), the picture, and the author and merge time."""
     title, _, rest = text.strip().partition("\n")
     # A trailing slash added or dropped by the writer still matches.
     allowed = {url.rstrip("/") for url in links_for(app).values()}
@@ -255,14 +297,16 @@ def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     if app and app["app_url"].rstrip("/") not in rest:
         rest += f"\n\n🔗 [{app['app_name']}]({app['app_url']})"
     # Inline code is the only text with a background that Discord gives a card.
-    labels = " ".join(f"`{label}`" for label in (fields.get("area"), fields.get("type"), f"PR #{pr['number']}") if label)
-    footer = " · ".join(filter(None, (pr["user"]["login"], fields.get("source"))))
+    labels = " ".join(f"`{label}`" for label in (fields.get("area"), f"PR #{pr['number']}") if label)
+    additions, deletions, files = pr.get("additions"), pr.get("deletions"), pr.get("changed_files")
+    if None not in (additions, deletions, files):
+        labels += f" 🟢 `+{additions:,}` 🔴 `−{deletions:,}` `{files:,} {'file' if files == 1 else 'files'}`"
     embed = {
         "title": safe_truncate(title.strip("#* "), 256),
         "url": pr["html_url"],
         "description": "\n\n".join(filter(None, (safe_truncate(rest.strip(), 3900), labels))),
         "image": {"url": "attachment://image.jpg"},  # the picture send_discord uploads, under the text
-        "footer": {"text": footer, "icon_url": pr["user"]["avatar_url"]},
+        "footer": {"text": pr["user"]["login"], "icon_url": pr["user"]["avatar_url"]},
         "timestamp": pr["merged_at"],
     }
     # A field the PR lacks is left out, never sent empty or guessed.
@@ -329,9 +373,17 @@ def main() -> None:
     for number, targets in waiting.items():
         if targets:
             continue
-        pr = github(f"pulls/{number}")
-        folder = f"{PRS_DIR}/{pr['merged_at'][:7]}"
-        outcome = deliver(folder, f"pr-{number}", lambda pr=pr: prepare_post(pr, token, webhook))
+        try:
+            pr = github(f"pulls/{number}")
+            folder = f"{PRS_DIR}/{pr['merged_at'][:7]}"
+            outcome = deliver(folder, f"pr-{number}", lambda pr=pr: prepare_post(pr, token, webhook))
+        except Exception as error:  # noqa: BLE001 - one bad PR must not block the rest
+            # A GitHub read, Dev-project lookup, note, model call or picture can
+            # raise instead of returning a prepared send. Keep that PR held and
+            # try the others, then fail the run with every problem listed.
+            print(f"  #{number}: {type(error).__name__}: {error}")
+            problems.append(f"#{number} ({type(error).__name__})")
+            continue
         print(f"  #{number}: {outcome}")
         if outcome in ("done", "already done"):
             del state["held"][number]

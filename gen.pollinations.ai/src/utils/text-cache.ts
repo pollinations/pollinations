@@ -6,18 +6,23 @@
 
 import type { Logger } from "@logtape/logtape";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { refreshR2ObjectTtl } from "@shared/r2-storage.ts";
+import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
+import { putGenerationResult, refreshR2ObjectTtl } from "@shared/r2-storage.ts";
 import {
     parseSafeFeatures,
     SAFETY_HEADER_NAME,
     type SafetyFeature,
 } from "@shared/schemas/safety.ts";
+import { createParser } from "eventsource-parser";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { parseBooleanLike } from "@/util.ts";
 
-// Parameters to exclude from cache key (auth + cache control)
-const EXCLUDED_PARAMS = ["key", "no-cache"];
+// Parameters to exclude from cache key (auth + cache control). "stream" is
+// excluded because the streaming distinction is already captured by
+// STREAM_CACHE_VERSION below: an explicit "stream": false (or null, or a
+// ?stream=false query) must not fork the entry and bill a second generation.
+const EXCLUDED_PARAMS = ["key", "no-cache", "stream"];
 const CACHED_HEADER_NAMES = new Set([
     "x-fallback-target",
     "x-model-used",
@@ -28,34 +33,38 @@ const CACHED_HEADER_PREFIXES = ["x-usage-", "x-moderation-", "x-safety-"];
 const SAFETY_CACHE_VERSION = "bedrock-input-v1";
 // Part of every stream key since #16911; changing it orphans all cached streams.
 const STREAM_CACHE_VERSION = "stream-output-v1";
+// Older Chat entries can contain partial completions marked as failed.
+const CHAT_COMPLETION_CACHE_VERSION = "chat-completion-v2";
 
 /**
  * Streams are not coordinated, so skipping their write only drops the cache
- * entry. Non-streaming results must still be written: the generation
- * coordinator delivers them by reading this entry back.
+ * entry. Cacheable non-streaming results are delivered through R2.
  */
-function isStreamingErrorResponse(
-    response: Response,
-    body: Uint8Array,
-): boolean {
-    if (!response.headers.get("content-type")?.includes("text/event-stream")) {
-        return false;
-    }
-
+function isStreamingErrorResponse(body: Uint8Array): boolean {
     const text = new TextDecoder().decode(body);
-    if (/(?:^|\r?\n)event:\s*error(?:\r?\n|$)/m.test(text)) return true;
-
-    return text.split(/\r?\n/).some((line) => {
-        if (!line.startsWith("data:")) return false;
-        try {
-            const event = JSON.parse(line.slice("data:".length).trim());
-            return Boolean(
-                event && typeof event === "object" && "error" in event,
-            );
-        } catch {
-            return false;
-        }
+    // Preserve the existing fail-closed guard even for error events with no data.
+    if (/(?:^|[\r\n])event:\s*error(?:[\r\n]|$)/m.test(text)) return true;
+    let failed = false;
+    const parser = createParser({
+        onEvent(message) {
+            if (message.event === "error") {
+                failed = true;
+                return;
+            }
+            try {
+                const event = JSON.parse(message.data);
+                failed ||= Boolean(
+                    (event && typeof event === "object" && "error" in event) ||
+                        chatCompletionChoiceError(event),
+                );
+            } catch {
+                // Non-JSON events (including [DONE]) are not error payloads.
+            }
+        },
     });
+    parser.feed(`${text}\n\n`);
+    parser.reset({ consume: true });
+    return failed;
 }
 
 function hasActiveSafety(value: unknown): boolean {
@@ -110,7 +119,8 @@ export async function generateCacheKey(
             const bodyObj = JSON.parse(bodyText);
             hasBodySafe = Object.hasOwn(bodyObj, "safe");
             usesSafety ||= hasActiveSafety(bodyObj.safe);
-            streams ||= parseBooleanLike(bodyObj.stream) === true;
+            // JSON requests select response format from the body, not the query.
+            streams = parseBooleanLike(bodyObj.stream) === true;
             const filteredBody: Record<string, unknown> = {};
             for (const [key, value] of Object.entries(bodyObj)) {
                 if (!EXCLUDED_PARAMS.includes(key.toLowerCase())) {
@@ -141,6 +151,8 @@ export async function generateCacheKey(
         parts.push(SAFETY_CACHE_VERSION);
     }
     if (streams) parts.push(STREAM_CACHE_VERSION);
+    if (url.pathname === "/v1/chat/completions")
+        parts.push(CHAT_COMPLETION_CACHE_VERSION);
     if (partition) parts.push(`partition:${partition}`);
 
     // Generate a hash of all parts using Web Crypto API
@@ -153,6 +165,14 @@ export async function generateCacheKey(
     return Array.from(new Uint8Array(hashBuffer))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
+}
+
+/** Headers describing the result can be shared with every joined caller. */
+export function isTextResultHeader(name: string): boolean {
+    return (
+        CACHED_HEADER_NAMES.has(name) ||
+        CACHED_HEADER_PREFIXES.some((prefix) => name.startsWith(prefix))
+    );
 }
 
 /**
@@ -168,12 +188,7 @@ export function prepareMetadata(response: Response): Record<string, string> {
     };
     for (const [name, value] of response.headers.entries()) {
         const lowerName = name.toLowerCase();
-        if (
-            CACHED_HEADER_NAMES.has(lowerName) ||
-            CACHED_HEADER_PREFIXES.some((prefix) =>
-                lowerName.startsWith(prefix),
-            )
-        ) {
+        if (isTextResultHeader(lowerName)) {
             metadata[`header_${lowerName}`] = value;
         }
     }
@@ -242,6 +257,10 @@ export async function getCachedResponse<TEnv extends TextCacheEnv>(
     });
 }
 
+// Relay oversized SSE responses without caching them.
+const MAX_CACHED_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_CACHED_STREAM_CHUNKS = 32_768;
+
 /**
  * Create a transform stream that captures chunks for caching
  * Works for both streaming (SSE) and non-streaming (JSON) responses
@@ -259,7 +278,10 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
         throw new Error("Cannot cache a response without a body");
     }
     const log = c.get("log");
-    let chunks: Uint8Array[] = [];
+    const streaming = response.headers
+        .get("content-type")
+        ?.includes("text/event-stream");
+    let chunks: Uint8Array[] | null = [];
     let totalSize = 0;
     let resolveWrite!: () => void;
     let rejectWrite!: (error: unknown) => void;
@@ -269,15 +291,27 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
     });
 
     const stream = new TransformStream<Uint8Array, Uint8Array>({
+        cancel() {
+            resolveWrite();
+        },
         transform(chunk, controller) {
-            // Save a copy of the chunk for caching later
-            chunks.push(chunk.slice());
             totalSize += chunk.byteLength;
+            if (
+                streaming &&
+                chunks &&
+                (totalSize > MAX_CACHED_STREAM_BYTES ||
+                    chunks.length >= MAX_CACHED_STREAM_CHUNKS)
+            ) {
+                chunks = null;
+            }
+            // Save a copy of the chunk for caching later
+            chunks?.push(chunk.slice());
 
             // Pass the chunk through unchanged to the client
             controller.enqueue(chunk);
         },
         flush(_controller) {
+            if (!chunks) return resolveWrite();
             // This runs when the stream is complete
             log?.debug(
                 "[TEXT-CACHE] Response streaming complete ({chunks} chunks, {size} bytes)",
@@ -295,15 +329,26 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
                         completeResponse.set(chunk, offset);
                         offset += chunk.byteLength;
                     }
+                    chunks = [];
 
-                    if (isStreamingErrorResponse(response, completeResponse)) {
+                    if (
+                        streaming &&
+                        isStreamingErrorResponse(completeResponse)
+                    ) {
                         resolveWrite();
                         return;
                     }
 
-                    await c.env.TEXT_BUCKET.put(cacheKey, completeResponse, {
-                        customMetadata: prepareMetadata(response),
-                    });
+                    await putGenerationResult(
+                        c.env.TEXT_BUCKET,
+                        cacheKey,
+                        completeResponse,
+                        {
+                            customMetadata: prepareMetadata(response),
+                        },
+                        "TEXT_BUCKET",
+                        c.var.requestId,
+                    );
                     log?.info(
                         "[TEXT-CACHE] Streaming response cached successfully ({size} bytes)",
                         { size: totalSize },
@@ -311,8 +356,6 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
                     resolveWrite();
                 } catch (error) {
                     rejectWrite(error);
-                } finally {
-                    chunks = [];
                 }
             })();
         },

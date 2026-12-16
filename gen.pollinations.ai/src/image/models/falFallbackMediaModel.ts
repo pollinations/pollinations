@@ -9,17 +9,21 @@ import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+    contentPolicyMessage,
+} from "../utils/contentModeration.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
     downloadUserImage,
     readImageDimensions,
 } from "../utils/imageDownload.ts";
-import {
-    resolveGrokAspectRatio,
-    resolveGrokDuration,
-} from "./openRouterVideoModel.ts";
-import type { VideoGenerationResult } from "./veoVideoModel.ts";
+import { videoBody } from "../utils/videoBody.ts";
+import { FLUX3_ASPECT_RATIOS } from "./openRouterImageModel.ts";
+import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
+import type { StreamedVideoGenerationResult } from "./veoVideoModel.ts";
 
 const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] as const;
 const WAN_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
@@ -50,7 +54,7 @@ function toUpstreamError(error: unknown, label: string): UpstreamError {
     });
 }
 
-async function download(file: FalFile | undefined, label: string) {
+async function downloadFile(file: FalFile | undefined, label: string) {
     if (!file?.url)
         throw UpstreamError.fromProvider(502, {
             message: `${label} returned no output`,
@@ -59,12 +63,17 @@ async function download(file: FalFile | undefined, label: string) {
         errorLabel: `Failed to download ${label} output`,
     });
     return {
-        buffer: Buffer.from(await response.arrayBuffer()),
+        response,
         mimeType:
             file.content_type ||
             response.headers.get("content-type") ||
             undefined,
     };
+}
+
+async function download(file: FalFile | undefined, label: string) {
+    const { response, mimeType } = await downloadFile(file, label);
+    return { buffer: Buffer.from(await response.arrayBuffer()), mimeType };
 }
 
 // A supported aspectRatio wins unless the caller set width or height.
@@ -86,22 +95,41 @@ function withSeed(
     return params.seed === undefined ? input : { ...input, seed: params.seed };
 }
 
+type FalImageFallback = {
+    label: string;
+    textEndpoint: string;
+    editEndpoint: string;
+};
+
+const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
+    "bytedance/seedream-5.0-lite:fal": {
+        label: "Seedream 5 Lite",
+        textEndpoint: "bytedance/seedream/v5/lite/text-to-image",
+        editEndpoint: "bytedance/seedream/v5/lite/edit",
+    },
+    "black-forest-labs/flux.2-klein-4b:fal": {
+        label: "fal FLUX.2 Klein 4B",
+        textEndpoint: "fal-ai/flux-2/klein/4b",
+        editEndpoint: "fal-ai/flux-2/klein/4b/edit",
+    },
+};
+
 export async function callFalFallbackImage(
     prompt: string,
     params: ImageParams,
 ): Promise<ImageGenerationResult> {
-    if (params.model !== "bytedance/seedream-5.0-lite:fal") {
+    const config = IMAGE_CONFIGS[params.model];
+    if (!config) {
         throw UpstreamError.fromProvider(400, {
             message: `Unsupported Fal image fallback: ${params.model}`,
         });
     }
     const editing = params.image.length > 0;
+    let result: Record<string, unknown>;
     try {
-        const result = await runFalJob(
+        result = await runFalJob(
             {
-                endpoint: editing
-                    ? "bytedance/seedream/v5/lite/edit"
-                    : "bytedance/seedream/v5/lite/text-to-image",
+                endpoint: editing ? config.editEndpoint : config.textEndpoint,
                 input: withSeed(
                     {
                         prompt,
@@ -117,42 +145,102 @@ export async function callFalFallbackImage(
             },
             requireFalKey(),
         );
+    } catch (error) {
+        throw toUpstreamError(error, config.label);
+    }
+    // fal returns a black image instead of an error when its checker flags one.
+    if ((result.has_nsfw_concepts as boolean[] | undefined)?.[0] === true) {
+        throw new UpstreamError(CONTENT_POLICY_STATUS, {
+            message: contentPolicyMessage(
+                "fal safety checker flagged the image",
+            ),
+            errorCode: CONTENT_POLICY_ERROR_CODE,
+        });
+    }
+    try {
         const { buffer, mimeType } = await download(
             (result.images as FalFile[] | undefined)?.[0],
-            "Seedream 5 Lite",
+            config.label,
         );
         return {
             buffer,
             mimeType,
             trackingData: {
                 actualModel: params.model,
-                usage: {
-                    ...(editing
-                        ? { promptImageTokens: params.image.length }
-                        : {}),
-                    completionImageTokens: 1,
-                },
+                // fal prices Seedream edits per output image; references are free.
+                usage: { completionImageTokens: 1 },
             },
         };
     } catch (error) {
-        throw toUpstreamError(error, "Seedream 5 Lite");
+        throw toUpstreamError(error, config.label);
     }
 }
 
-function snapDuration(
-    duration: number | undefined,
-    allowed: readonly number[],
-) {
-    const requested = duration ?? allowed[0];
-    return allowed.reduce((best, value) =>
-        Math.abs(value - requested) < Math.abs(best - requested) ? value : best,
-    );
+const FAL_FLUX31_RATIOS = FLUX3_ASPECT_RATIOS.filter(
+    (ratio) => ratio !== "9:21",
+);
+
+export async function callFalFlux31Image(
+    prompt: string,
+    params: ImageParams,
+): Promise<ImageGenerationResult> {
+    // OpenRouter accepts this ratio, which fal's Fast endpoints do not expose.
+    if (params.aspectRatio === "9:21") {
+        throw UpstreamError.fromProvider(501, {
+            message: "fal FLUX 3.1 Fast does not support the 9:21 aspect ratio",
+        });
+    }
+    const editing = params.image.length > 0;
+    const endpoint = editing
+        ? "blackforestlabs/flux-3.1/fast/edit-image"
+        : "blackforestlabs/flux-3.1/fast/text-to-image";
+    try {
+        const key = requireFalKey();
+        const unitCost = await falUnitPrice(endpoint, key);
+        const images = await Promise.all(
+            params.image.map(async (url) => {
+                const { buffer, mimeType } = await downloadUserImage(url);
+                return `data:${mimeType};base64,${Buffer.from(buffer).toString("base64")}`;
+            }),
+        );
+        const response = await runFalJobResponse(
+            {
+                endpoint,
+                input: {
+                    prompt,
+                    resolution: params.resolution ?? "1k",
+                    aspect_ratio:
+                        params.aspectRatio === "adaptive"
+                            ? "auto"
+                            : (params.aspectRatio ??
+                              closestRatioLogSpace(
+                                  params.width,
+                                  params.height,
+                                  FAL_FLUX31_RATIOS,
+                              )),
+                    ...(editing ? { image_urls: images } : {}),
+                },
+            },
+            key,
+        );
+        const units = falBillableUnits(response);
+        const result = await response.json<{ images?: FalFile[] }>();
+        return {
+            ...(await download(result.images?.[0], "fal FLUX 3.1 Fast")),
+            trackingData: {
+                actualModel: endpoint,
+                providerBilling: { units, unitCost },
+                usage: { completionImageTokens: 1 },
+            },
+        };
+    } catch (error) {
+        throw toUpstreamError(error, "fal FLUX 3.1 Fast");
+    }
 }
 
 type FalVideoConfig = {
     textEndpoint: string;
     imageEndpoint: string;
-    duration: (params: ImageParams) => number;
     input: (
         params: ImageParams,
         duration: number,
@@ -171,7 +259,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "x-ai/grok-imagine-video:fal": {
         textEndpoint: "xai/grok-imagine-video/text-to-video",
         imageEndpoint: "xai/grok-imagine-video/image-to-video",
-        duration: (params) => resolveGrokDuration(params.duration),
         input: (params, duration) => ({
             duration,
             resolution: "720p",
@@ -183,8 +270,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "x-ai/grok-imagine-video-1.5:fal": {
         textEndpoint: "xai/grok-imagine-video/v1.5/text-to-video",
         imageEndpoint: "xai/grok-imagine-video/v1.5/image-to-video",
-        duration: (params) =>
-            Math.min(15, Math.max(1, Math.floor(params.duration ?? 5))),
         input: (params, duration, hasImage) => ({
             duration,
             resolution: params.resolution ?? "720p",
@@ -194,7 +279,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "alibaba/wan-2.6:fal": {
         textEndpoint: "wan/v2.6/text-to-video",
         imageEndpoint: "wan/v2.6/image-to-video",
-        duration: (params) => snapDuration(params.duration, [5, 10, 15]),
         input: (params, duration, hasImage) => ({
             duration,
             resolution: "720p",
@@ -208,7 +292,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "alibaba/wan-2.2-fast": {
         textEndpoint: "fal-ai/wan/v2.2-a14b/text-to-video/turbo",
         imageEndpoint: "fal-ai/wan/v2.2-a14b/image-to-video/turbo",
-        duration: () => 5,
         // "auto" fails on e.g. 4:3 photos ("resolved output size 720x544 is
         // not supported").
         imageRatios: WAN_TURBO_RATIOS,
@@ -230,8 +313,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "bytedance/seedance-1-pro-fast": {
         textEndpoint: "fal-ai/bytedance/seedance/v1/pro/fast/text-to-video",
         imageEndpoint: "fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
-        duration: (params) =>
-            Math.min(10, Math.max(2, Math.floor(params.duration ?? 5))),
         input: (params, duration) => ({
             duration,
             resolution: params.resolution ?? "720p",
@@ -244,16 +325,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "heygen/heygen-video-1": {
         textEndpoint: "heygen/heygen-video/text-to-video",
         imageEndpoint: "heygen/heygen-video/image-to-video",
-        duration: (params) => {
-            const duration = params.duration ?? 5;
-            if (!Number.isInteger(duration) || duration < 5 || duration > 15) {
-                throw UpstreamError.fromProvider(400, {
-                    message:
-                        "HeyGen Video 1 duration must be an integer from 5 to 15 seconds",
-                });
-            }
-            return duration;
-        },
         input: (params, duration, hasImage) => ({
             duration,
             resolution: params.resolution ?? "480p",
@@ -267,7 +338,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "kandinskylab/kandinsky-6.0-lite": {
         textEndpoint: "fal-ai/kandinsky6-lite/text-to-video",
         imageEndpoint: "fal-ai/kandinsky6-lite/image-to-video",
-        duration: () => 5,
         input: (params, _duration, hasImage) => ({
             generate_audio: params.audio ?? true,
             ...(!hasImage
@@ -300,7 +370,7 @@ async function inputImageRatio(
 export async function callFalFallbackVideo(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const config = VIDEO_CONFIGS[params.model];
     if (!config) {
         throw UpstreamError.fromProvider(400, {
@@ -308,7 +378,7 @@ export async function callFalFallbackVideo(
         });
     }
     const image = params.image[0];
-    const duration = config.duration(params);
+    const duration = params.duration ?? 5;
     const usage = {
         ...(image ? { promptImageTokens: params.image.length } : {}),
         completionVideoSeconds: duration,
@@ -358,9 +428,12 @@ export async function callFalFallbackVideo(
             // Weighted fal billing units are not video seconds.
             usage.completionVideoSeconds = seconds;
         }
-        const { buffer, mimeType } = await download(result.video, params.model);
+        const { response: video, mimeType } = await downloadFile(
+            result.video,
+            params.model,
+        );
         return {
-            buffer,
+            ...videoBody(video),
             mimeType: mimeType || "video/mp4",
             durationSeconds: usage.completionVideoSeconds,
             trackingData: {
@@ -407,7 +480,7 @@ const MIRELO_ENDPOINT = "mirelo-ai/sfx2.0/video-to-video";
 export async function callMireloSfxAPI(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     if (params.image.length > 0) {
         throw new UpstreamError(400, {
             message: `${params.model} does not accept image inputs; pass the video as reference_videos.`,
@@ -443,10 +516,12 @@ export async function callMireloSfxAPI(
         );
         const units = falBillableUnits(response);
         const result = (await response.json()) as { video?: FalFile[] };
-        const { buffer } = await download(result.video?.[0], params.model);
+        const { response: video } = await downloadFile(
+            result.video?.[0],
+            params.model,
+        );
         return {
-            buffer,
-            mimeType: "video/mp4",
+            ...videoBody(video),
             durationSeconds: units,
             trackingData: {
                 actualModel: params.model,

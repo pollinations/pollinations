@@ -30,7 +30,7 @@ Every command is agent-friendly:
 
 - `--json` — structured stdout, human messages to stderr. Safe to parse.
 - Exit code `0` on success, non-zero on error.
-- A 402 error links to your balance, Quests, and top-up options.
+- A generation budget refusal explains which limit blocked the request and how to resolve it.
 - `polli auth status --json` (or `polli whoami --json`) exposes everything about the current session.
 
 ## Other ways to start
@@ -39,9 +39,15 @@ Every command is agent-friendly:
 printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token
 ```
 
+On Windows PowerShell:
+
+```powershell
+$env:POLLINATIONS_API_KEY | polli auth login --with-token
+```
+
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
-Set `POLLINATIONS_ENV=staging` to use the staging API, with a separate login stored in `~/.pollinations/credentials.staging.json`. `polli upload` has no staging.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 ```bash
 polli update    # npm install -g @pollinations/cli@latest, if installed globally
@@ -64,13 +70,16 @@ polli gen image "enhance this" --image https://media.pollinations.ai/abc --model
 polli gen audio "Hello world" --voice nova --output speech.mp3
 polli gen audio "read it to me" --play                # plays back after saving (blocks until done)
 polli gen audio "Hello world" --timestamps            # also saves speech.mp3.json with character timings
-polli gen video "a waterfall in slow motion" --duration 5 --output clip.mp4
-polli gen video "a waterfall in slow motion" --duration 5 --estimate  # cost estimate only, nothing generated
+polli gen video "a waterfall in slow motion" --duration 4 --output clip.mp4
+polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost estimate only, nothing generated
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
-polli gen voice-change talk.mp3 --voice nova
-polli gen isolate interview.mp4                        # strip music/noise, keep speech
+polli gen decide request.json                          # typed answers; also reads stdin
+polli gen decide request.json --json | jq -r .answers.team.choice
+polli gen audio-voice-change talk.mp3 --voice nova
+polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
+polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/
 polli gen transcribe speech.mp3
 
 polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
@@ -93,12 +102,14 @@ polli quests                 # your quests with claim state (requires login)
 polli quests --claimed       # already-completed and earned quest status
 ```
 
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
+
 ## Account
 
 Two kinds of keys:
 
 - **Secret (`sk_`)** — backend use, full access. Default.
-- **App Key (`pk_`)** — identifies your app in Pollinations Connect; never authenticates requests.
+- **App Key (`pk_`)** — identifies your app in Pollinations Pay; never authenticates requests.
 
 ```bash
 polli keys list
@@ -107,20 +118,23 @@ polli keys create --name myapp --type publishable \
   --redirect-uri https://myapp.com/callback --earnings          # 3rd-party app key
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
+polli keys update <id> --all-models  # remove the model restriction
+polli keys update <id> --name bot --budget 5  # rename, set the remaining budget to $5
 polli keys revoke <id>
 ```
 
-`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. To change a key's name or budget, use the dashboard or revoke and recreate. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
+`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. `keys update` changes only the options you pass. An expiring key can't give another key a later expiry, and a budgeted key pays for budget it adds from its own. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
-polli usage                  # pollen balance
+polli usage                  # balance
 polli usage --history        # recent requests
 polli usage --daily          # daily spend
 polli usage --daily --key polli-harness-claude --days 1   # what one harness key cost in the last day
 polli earnings               # developer earnings (default 30 days, --days <n>)
 polli quests --claimable     # only rewards ready to claim
 polli agents list            # managed prompt agents
-polli my-models list         # invite-only community text, image, and transcription models
+polli my-models list         # your community models: private by default, public needs publisher access
+polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 
 Manage agents with API-shaped JSON config files:
@@ -145,7 +159,7 @@ polli agents delete <id>
 
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 
-`polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys and, where invite-only My Models access is enabled, my-models. Quest claiming remains in the dashboard.
+`polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys, agents, and my-models. Quest claiming remains in the dashboard.
 
 ## Coding harnesses
 
@@ -159,6 +173,8 @@ Bloom is key-only and keeps its own model selection.
 ```bash
 polli harness --help              # supported harnesses
 polli harness bloom on            # creates a dedicated key for Bloom CLI
+polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
+polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration
@@ -169,11 +185,17 @@ polli harness openclaw on         # adds the Pollinations provider + Polli skill
 polli harness pi on               # native provider, key, startup model, and Polli skill
 polli harness prime on            # native Prime Agent provider support
 polli harness tgpt on             # authenticated Pollinations text models in tgpt
+polli harness vibe on             # Mistral Vibe provider, models, and Polli skill
+polli harness vibe on --model deepseek/deepseek-v4-flash
 polli harness <harness> status
 polli harness <harness> off
 ```
 
 Bloom stores its dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`).
+Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic
+Messages API; launch with `claude --settings` so native Claude login stays
+untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
+provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
 The DSH adapter configures the Pollinations provider, hosted Pollinations MCP,
 and Polli CLI skill globally under `$DSH_HOME` (default `~/.dsh`). Hermes Agent
@@ -187,11 +209,42 @@ Pi 0.99+ also supports `polli mcp install pi --all` for native hosted MCP
 servers. Run `/reload` in Pi afterward; remove them with `polli mcp remove pi`.
 Model setup remains compatible with older Pi versions.
 
+Mistral Vibe uses `$VIBE_HOME/config.toml`, `.env`, and `skills/polli/` (default
+`~/.vibe`). Polli configures the live tool-calling model catalog and routes
+session titles and smart approval through the selected Pollinations model.
+Start a new `vibe` session afterward. Project, agent, admin, and environment
+settings can override this user configuration. TOML is reformatted on setup;
+`off` restores untouched files byte-for-byte or removes only the Pollinations
+setup when files were edited. Install Vibe first with `uv tool install mistral-vibe`.
+
 See [Coding Harnesses](https://github.com/pollinations/pollinations/blob/main/CODING_HARNESSES.md) for what each profile changes and how to add one.
+
+## Editors (ACP)
+
+`polli acp` makes Pollinations agents available in editors that speak the
+[Agent Client Protocol](https://agentclientprotocol.com), such as Zed and
+JetBrains IDEs. The editor starts it; the agent itself runs on Pollinations.
+Add it to Zed's `settings.json`:
+
+```json
+"agent_servers": {
+  "Pollinations": {
+    "type": "custom",
+    "command": "npx",
+    "args": ["-y", "@pollinations/cli", "acp", "community/<owner>/<name>"]
+  }
+}
+```
+
+The agent argument is optional; the editor's model picker lists every agent.
+Sign in with `polli auth login` first, or set `POLLINATIONS_API_KEY` in the
+entry's `env`. MCP servers configured in the editor are connected locally and
+offered to the agent as tools; each call asks for permission. Each thread
+keeps its history while the editor runs.
 
 ## Sandboxes
 
-Linux VMs on E2B or Azure, paid from your wallet (alpha).
+Linux VMs on E2B or Azure, billed to your Pollinations balance (alpha).
 
 ```bash
 polli sandbox create              # prints the id and sets up ssh

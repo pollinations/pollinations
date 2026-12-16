@@ -95,7 +95,7 @@ test("eight failed cards are recorded without a webhook account ban", async ({
     ).toBe(302);
 });
 
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { createHmac } from "node:crypto";
 import {
     stripeCardFingerprintAttempt as stripeCardFingerprintAttemptTable,
@@ -116,6 +116,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type Stripe from "stripe";
 import { expect, vi } from "vitest";
+import worker from "../../src/index.ts";
 import { creditAutoTopUpInvoice } from "../../src/utils/stripe-billing/index.ts";
 import { STRIPE_NEW_CARD_GATE_METADATA } from "../../src/utils/stripe-card-gate.ts";
 import { test } from "../fixtures.ts";
@@ -129,6 +130,45 @@ const base = "http://localhost:3000/api/stripe";
 const stripeWebhookUrl = "http://localhost:3000/api/webhooks/stripe";
 const stripePmcId = "pmc_1SrYT96O03AauPe8ijLy6sZU";
 const checkoutAmounts = POLLEN_PACKS.map((pack) => `/checkout/${pack.packKey}`);
+
+test("limits all billing session creation for the same buyer while purchase status stays accessible", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const limit = vi.fn(async () => ({ success: false }));
+    const request = (path: string, method: string) =>
+        worker.fetch(
+            new Request(`${base}${path}`, {
+                method,
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            createExecutionContext(),
+        );
+
+    const hosted = await request("/checkout/p10", "GET");
+    expect(hosted.status).toBe(302);
+    const back = new URL(hosted.headers.get("location") ?? "");
+    expect(back.searchParams.get("checkout_error")).toBe("rate_limited");
+    for (const path of ["/checkout/p5/session", "/billing/portal"]) {
+        const response = await request(path, "POST");
+        expect(response.status).toBe(429);
+        expect(response.headers.get("retry-after")).toBe("60");
+        expect(await response.json()).toMatchObject({
+            error: expect.any(String),
+        });
+    }
+    const status = await request("/checkout/sessions/missing", "GET");
+    expect(status.status).toBe(404);
+    expect(limit.mock.calls).toEqual(
+        Array(3).fill([{ key: `stripe-session:user:${userId}` }]),
+    );
+    expect(mocks.stripe.state.checkoutSessions).toHaveLength(0);
+});
 
 function signStripeWebhookPayload(payload: string): string {
     const timestamp = Math.floor(Date.now() / 1000);
@@ -444,8 +484,48 @@ test.for([
             checkoutError: back.searchParams.get("checkout_error"),
             redirect: back.searchParams.get("redirect"),
         }).toEqual(testCase.expected);
+        // Stripe failing reaches the error log, which infra-watch reads.
+        expect(
+            mocks.tinybird.state.errorEvents.map((e) => [
+                e.route_path,
+                e.status,
+                e.message,
+            ]),
+        ).toEqual(
+            testCase.stripeDown
+                ? [
+                      [
+                          "/api/stripe/checkout/:packKey",
+                          500,
+                          "Failed to create checkout session",
+                      ],
+                  ]
+                : [],
+        );
     },
 );
+
+test("POST /api/stripe/checkout/:packKey/session reports a Stripe failure as a 500", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    mocks.stripe.state.onCheckoutSessionCreated = async () => {
+        throw new Error("Stripe unavailable");
+    };
+    const response = await startWalletCheckout(
+        "p5",
+        `better-auth.session_token=${sessionToken}`,
+    );
+    expect(response.status).toBe(500);
+    expect(mocks.tinybird.state.errorEvents).toMatchObject([
+        {
+            route_path: "/api/stripe/checkout/:packKey/session",
+            status: 500,
+            message: "Failed to create checkout session",
+        },
+    ]);
+});
 
 test("GET /api/stripe/checkout/:packKey reuses the stable Stripe customer", async ({
     sessionToken,
@@ -665,7 +745,7 @@ test("GET /api/stripe/checkout marks new-card gate locked after four distinct fa
     );
 });
 
-test("GET /api/stripe/checkout/p2 uses the plain Pollen label", async ({
+test("GET /api/stripe/checkout/p2 uses the top-up label", async ({
     sessionToken,
     mocks,
 }) => {
@@ -897,7 +977,7 @@ test("POST /api/stripe/billing/portal opens adding a card and comes back to the 
     ).toBe(false);
 });
 
-test("POST /api/stripe/billing/portal returns to Pollen for any other return value", async ({
+test("POST /api/stripe/billing/portal returns to Credits for any other return value", async ({
     sessionToken,
     mocks,
 }) => {
@@ -1757,7 +1837,7 @@ test("POST /api/stripe/auto-top-up/trigger creates and pays auto top-up invoice"
     if (!user) throw new Error("Expected seeded test user");
     const pack = getPollenPackByAmount(10);
     expect(pack).toBeDefined();
-    if (!pack) throw new Error("Expected $10 pollen pack");
+    if (!pack) throw new Error("Expected $10 credit pack");
 
     const customer = mockCustomer("cus_auto_top_up");
     customer.invoice_settings.default_payment_method = "pm_card";
@@ -2602,6 +2682,25 @@ test.for([
     },
 );
 
+test("POST /api/webhooks/stripe refuses an oversized body before reading it all", async () => {
+    // Streamed without Content-Length, so only counting the bytes stops it.
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (sent++ < 9) controller.enqueue(chunk);
+            else controller.close();
+        },
+    });
+    const response = await SELF.fetch(stripeWebhookUrl, {
+        method: "POST",
+        headers: { "stripe-signature": "t=1,v1=0" },
+        body,
+    });
+    expect(response.status).toBe(413);
+    expect(await response.text()).toContain("8 MiB");
+});
+
 test("POST /api/webhooks/stripe accepts wrong-mode events without writes", async ({
     sessionToken,
 }) => {
@@ -2852,7 +2951,7 @@ test("POST /api/webhooks/stripe credits once when paid and payment_succeeded bot
     mocks,
 }) => {
     void sessionToken;
-    await mocks.enable("stripe");
+    await mocks.enable("stripe", "tinybird");
     const db = drizzle(env.DB);
     const [user] = await db
         .select({ id: userTable.id })
@@ -2892,6 +2991,25 @@ test("POST /api/webhooks/stripe credits once when paid and payment_succeeded bot
         .bind(user.id)
         .first<{ packBalance: number | null }>();
     expect(updatedUser?.packBalance).toBe(11);
+    // Each outcome reaches stripe_event, keyed by the invoice.
+    expect(
+        mocks.tinybird.state.stripeEvents.map((e) => [
+            e.event_type,
+            e.session_id,
+            e.user_id,
+            e.amount_cents,
+            e.payment_status,
+        ]),
+    ).toEqual([
+        ["invoice.paid", invoiceId, user.id, 1065, "credited"],
+        [
+            "invoice.payment_succeeded",
+            invoiceId,
+            user.id,
+            1065,
+            "invoice already credited",
+        ],
+    ]);
 });
 
 test("creditAutoTopUpInvoice credits once for concurrent calls in the same millisecond", async ({
@@ -2944,8 +3062,12 @@ test.for([
     },
 ])(
     "POST /api/webhooks/stripe rejects auto top-up invoice with $name mismatch",
-    async ({ invoiceId, overrides, expectedReason }, { sessionToken }) => {
+    async ({ invoiceId, overrides, expectedReason }, {
+        sessionToken,
+        mocks,
+    }) => {
         void sessionToken;
+        await mocks.enable("tinybird");
         const db = drizzle(env.DB);
         const [user] = await db
             .select({ id: userTable.id })
@@ -2993,6 +3115,17 @@ test.for([
         expect(updatedUser?.packBalance).toBe(1);
         expect(attempt?.status).toBe("failed");
         expect(attempt?.failureReason).toContain(expectedReason);
+        // Not credited, with the reason.
+        expect(mocks.tinybird.state.stripeEvents).toMatchObject([
+            {
+                event_type: "invoice.paid",
+                session_id: invoiceId,
+                payment_status: expectedReason.replace(
+                    "verification mismatch: ",
+                    "",
+                ),
+            },
+        ]);
     },
 );
 
@@ -3604,20 +3737,26 @@ test("POST /api/webhooks/stripe rejects missing stripe-signature header", async 
 });
 
 test("POST /api/webhooks/stripe rejects invalid stripe-signature header", async () => {
-    const response = await SELF.fetch(
-        "http://localhost:3000/api/webhooks/stripe",
-        {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await worker.fetch(
+        new Request(stripeWebhookUrl, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "stripe-signature": "t=123,v1=invalid_signature",
             },
-            body: JSON.stringify({ type: "checkout.session.completed" }),
-        },
+            body: JSON.stringify({
+                type: "checkout.session.completed",
+                data: "private-body",
+            }),
+        }),
+        { ...env, STRIPE_WEBHOOK_SECRET: "test-only" },
+        createExecutionContext(),
     );
-    // Returns 400 (invalid signature) or 500 (webhook secret not configured)
-    // Both are valid rejections - the important thing is it doesn't process the event
-    expect(response.status).toBeOneOf([400, 500]);
+    expect(response.status).toBe(400);
+    expect(errors.mock.calls).toEqual([
+        ["Webhook signature verification failed"],
+    ]);
 });
 
 test("POST /api/webhooks/stripe accepts livemode mismatch without processing", async () => {
@@ -3729,7 +3868,7 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
 
     const pack = getPollenPackByAmount(10);
     expect(pack).toBeDefined();
-    if (!pack) throw new Error("Expected $10 pollen pack");
+    if (!pack) throw new Error("Expected $10 credit pack");
 
     await env.DB.prepare(
         "UPDATE user SET low_balance_notified_at = 1, quest_pollen_restricted = 1 WHERE id = ?",
@@ -4265,7 +4404,7 @@ test("GET /api/stripe/checkout/p5?return=top-up returns to the standalone page",
     expect(new URL(String(body?.cancel_url)).pathname).toBe("/top-up");
 });
 
-test("GET /api/stripe/checkout/p5 returns to Pollen for any other return value", async ({
+test("GET /api/stripe/checkout/p5 returns to Credits for any other return value", async ({
     sessionToken,
     mocks,
 }) => {
@@ -4420,7 +4559,7 @@ test("POST /api/stripe/checkout/:packKey/session requires a signed-in buyer who 
     expect(checkoutSessionRequests(mocks.stripe.state)).toHaveLength(0);
 });
 
-test("GET /api/stripe/checkout/sessions/:id reports credited Pollen from D1", async ({
+test("GET /api/stripe/checkout/sessions/:id reports credited amount from D1", async ({
     sessionToken,
     mocks,
 }) => {

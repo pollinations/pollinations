@@ -26,7 +26,7 @@ keeps the container awake.
 ## Quick Start
 
 ```bash
-cd operations/observability
+cd operations/dashboards/observability
 
 # 1. Install and build the shared UI
 npm install
@@ -108,7 +108,7 @@ Never enable production data sources just to test local login.
 ## Cloudflare Deployment
 
 ```bash
-cd operations/observability
+cd operations/dashboards/observability
 npm install
 
 # Validate Worker config and container image (requires Docker)

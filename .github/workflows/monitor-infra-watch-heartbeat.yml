@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'pollinations/pollinations'
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - uses: nhedger/setup-sops@v3
+      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
       # Whether an alert is already open, saved only when it changes.
       - uses: actions/cache/restore@v4
         with:

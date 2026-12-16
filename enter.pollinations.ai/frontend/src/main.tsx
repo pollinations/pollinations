@@ -1,3 +1,5 @@
+import { INVITE_REF_COOKIE } from "@shared/auth/additional-fields.ts";
+import { TRACKED_REFERRAL_REFS } from "@shared/http/referral-refs.ts";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { type FC, type PropsWithChildren, StrictMode } from "react";
 import ReactDOM from "react-dom/client";
@@ -8,15 +10,13 @@ import { config } from "./config";
 import { routeTree } from "./routeTree.gen";
 
 const ref = new URLSearchParams(window.location.search).get("ref");
-if (
-    ref === "image" ||
-    ref === "text" ||
-    ref === "agent_low_balance_topup" ||
-    ref === "agent_low_balance_quests" ||
-    ref === "agent_key_budget" ||
-    ref === "agent_grant"
-) {
+if (ref && TRACKED_REFERRAL_REFS.includes(ref)) {
     navigator.sendBeacon(`${config.apiBaseUrl}/referral?ref=${ref}`);
+} else if (ref && /^\d+$/.test(ref)) {
+    // An invite link carries the inviter's GitHub id. The router's redirects
+    // drop the query, so a cookie keeps it for the signup (enter's auth.ts).
+    // biome-ignore lint/suspicious/noDocumentCookie: one synchronous write before the router loads
+    document.cookie = `${INVITE_REF_COOKIE}=${ref}; path=/; max-age=2592000; samesite=lax`;
 }
 
 // Register the router instance for type safety
@@ -51,9 +51,12 @@ const App: FC<PropsWithChildren> = () => {
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing root element");
 
-if (!rootElement.innerHTML) {
-    const root = ReactDOM.createRoot(rootElement);
-    root.render(
+// Help is the only prerendered page the dashboard should replace.
+if (
+    !rootElement.innerHTML ||
+    rootElement.firstElementChild?.hasAttribute("data-static-help")
+) {
+    ReactDOM.createRoot(rootElement).render(
         <StrictMode>
             <App />
         </StrictMode>,

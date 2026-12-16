@@ -99,8 +99,14 @@ describe("/openapi.json", () => {
         const schema = (await response.json()) as {
             openapi: string;
             paths: Record<string, unknown>;
+            externalDocs: { description: string; url: string };
         };
         expect(schema.openapi).toBe("3.1.0");
+        // Agents that read only the schema need a path to the plain-text guide.
+        expect(schema.externalDocs).toEqual({
+            description: expect.stringContaining("Agent guide"),
+            url: "https://gen.pollinations.ai/docs/llm.txt",
+        });
         expect(Object.keys(schema.paths).length).toBeGreaterThan(0);
         // Gen-owned merged paths prove the real merge ran (not a stub/404).
         expect(schema.paths["/v1/chat/completions"]).toBeDefined();
@@ -368,6 +374,20 @@ describe("/openapi.json", () => {
             };
             expect(inputType.enum).toEqual(["query", "document"]);
         }
+    });
+
+    it("leaves the hidden DreamShaper out of the spec", async () => {
+        const ctx = createExecutionContext();
+        mockMediaSchema();
+
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/openapi.json"),
+            envWithEnterSchema(ENTER_SCHEMA),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(await response.text()).not.toContain("lykon/dreamshaper-8-lcm");
     });
 
     it("returns the same spec as /docs/open-api/generate-schema", async () => {

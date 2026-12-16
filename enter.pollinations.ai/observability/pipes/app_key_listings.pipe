@@ -29,7 +29,7 @@ NODE catalog_apps
 SQL >
     SELECT
         name, web_url, github_user_id, github_username, replaceRegexpOne(web_url, '/+$', '') AS base_url
-    FROM app_directory
+    FROM current_app_directory
     WHERE
         github_user_id != ''
         AND name != ''

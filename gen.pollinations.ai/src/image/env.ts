@@ -20,5 +20,8 @@ export function getImageEnv(key: string): string | undefined {
  * the first is sent to GPU workers, either is accepted from them.
  */
 export function getGpuTokens(): string[] {
-    return (getImageEnv("PLN_GPU_TOKEN") ?? "").split(",").filter(Boolean);
+    return (getImageEnv("PLN_GPU_TOKEN") ?? "")
+        .split(",")
+        .map((token) => token.trim())
+        .filter(Boolean);
 }

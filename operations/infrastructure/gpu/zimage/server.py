@@ -220,7 +220,7 @@ def verify_backend_token(
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if not x_backend_token or x_backend_token not in BACKEND_TOKEN.split(","):
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

@@ -200,7 +200,7 @@ app = FastAPI(title="MOSS-Image-SFT API", lifespan=lifespan)
 def verify_backend_token(
     x_backend_token: str | None = Header(None, alias="x-backend-token"),
 ) -> bool:
-    expected = (BACKEND_TOKEN or "").split(",")
+    expected = [t.strip() for t in (BACKEND_TOKEN or "").split(",")]
     if not x_backend_token or not any(hmac.compare_digest(x_backend_token, token) for token in expected):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")

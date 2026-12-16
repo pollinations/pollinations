@@ -130,11 +130,13 @@ timed cutover:
 
 1. Gen: set `OLD,NEW` in its SOPS files; promote and deploy. Gen still sends `OLD`.
 2. Each GPU worker: set `NEW,OLD` and restart, one at a time. Heartbeats now
-   send `NEW`; requests with `OLD` still pass.
+   send `NEW`; requests with `OLD` still pass. A worker with one instance
+   still fails requests while it reloads its model, so restart it at low traffic.
 3. Gen: set `NEW`; promote and deploy.
 4. Each GPU worker: `NEW`, at its next restart. Until then it still accepts `OLD`.
 
-`verify-vast.sh` sends the whole value, so run it only with a single token.
+`verify-vast.sh` and `benchmark-vast.py` send the whole value, so run them
+only with a single token.
 
 ## SOPS recipient rotation
 

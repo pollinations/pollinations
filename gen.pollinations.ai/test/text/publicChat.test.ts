@@ -224,6 +224,8 @@ async function chatThroughHandler(
         withInlineGenerationCoordinator({
             ...env,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+            AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: "test_poland_key",
+            DEEPINFRA_API_KEY: "test_deepinfra_key",
             TINYBIRD_INGEST_URL:
                 "https://tinybird.test/v0/events?name=generation_event_v2",
             TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
@@ -956,6 +958,176 @@ it.each([
                 resolvedModelRequested: model,
                 modelUsed: model,
             });
+        }
+    },
+);
+
+it.each([
+    {
+        name: "K2.6 primary",
+        model: "moonshotai/kimi-k2.6",
+        host: "myceli-prod-eastus.openai.azure.com",
+        limit: 1,
+    },
+    {
+        name: "K2.6 fallback",
+        model: "moonshotai/kimi-k2.6",
+        host: "myceli-prod-eastus.openai.azure.com",
+        fallbackHost: "api.deepinfra.com",
+        fallback: "moonshotai/kimi-k2.6:deepinfra",
+        limit: 1,
+    },
+    {
+        name: "K3 primary",
+        model: "moonshotai/kimi-k3",
+        host: "polandcentral.api.cognitive.microsoft.com",
+        limit: 16,
+    },
+    {
+        name: "K3 provider default",
+        model: "moonshotai/kimi-k3",
+        host: "polandcentral.api.cognitive.microsoft.com",
+    },
+])(
+    "explains an empty length finish and bills the validated usage on $name",
+    async ({ model, host, fallbackHost, fallback, limit }) => {
+        const prompt = `Kimi stream limit ${crypto.randomUUID()}`;
+        const receipt = {
+            prompt_tokens: 50,
+            completion_tokens: 1,
+            total_tokens: 51,
+            completion_tokens_details: { reasoning_tokens: 1 },
+        };
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const { response, text, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    fallbackHost ? [host, fallbackHost] : host,
+                    async (request) => {
+                        const body = (await request.json()) as {
+                            max_tokens?: number;
+                            max_completion_tokens?: number;
+                        };
+                        expect(
+                            body.max_completion_tokens ?? body.max_tokens,
+                        ).toBe(limit);
+                        if (
+                            fallbackHost &&
+                            request.headers.has("x-portkey-azure-resource-name")
+                        ) {
+                            return Response.json(
+                                {
+                                    error: {
+                                        message: "Temporarily unavailable",
+                                    },
+                                },
+                                { status: 503 },
+                            );
+                        }
+                        return new Response(
+                            `data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: "thinking" }, finish_reason: "length" }] })}
+
+data: ${JSON.stringify({ choices: [], usage: receipt })}
+
+data: [DONE]
+
+`,
+                            {
+                                headers: {
+                                    "content-type": "text/event-stream",
+                                },
+                            },
+                        );
+                    },
+                    true,
+                    prompt,
+                    {
+                        path: "/v1/chat/completions",
+                        body: {
+                            model,
+                            max_tokens: limit,
+                            stream: true,
+                            messages: [{ role: "user", content: prompt }],
+                        },
+                    },
+                );
+            expect(response.status, text).toBe(200);
+            expect(response.headers.get("x-cache")).not.toBe("HIT");
+            expect(calls).toBe(fallback ? 2 : 1);
+            const frames = text
+                .split("\n")
+                .filter((line) => line.startsWith("data: "))
+                .map((line) => JSON.parse(line.slice(6)));
+            expect(frames.at(-2)?.usage).toEqual(receipt);
+            expect(frames.at(-1)?.error).toMatchObject({
+                code: "output_token_limit_exceeded",
+                status: 400,
+                message: expect.stringContaining("Increase the token limit"),
+            });
+            expect(text).not.toContain("[DONE]");
+            const final = events.filter((event) => event.isFinal);
+            expect(final).toHaveLength(1);
+            expect(final[0]).toMatchObject({
+                isBilledUsage: true,
+                responseStatus: 400,
+                errorResponseCode: "output_token_limit_exceeded",
+                modelUsed: fallback ?? model,
+                tokenCountCompletionReasoning: 1,
+            });
+            expect(final[0].totalPrice).toBeGreaterThan(0);
+            expect(balance.packBalance).toBeCloseTo(
+                100 - final[0].totalPrice,
+                8,
+            );
+        }
+    },
+);
+
+it.each([
+    { name: "partial text", delta: { content: "partial" }, withUsage: true },
+    {
+        name: "tool output",
+        delta: {
+            tool_calls: [
+                {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "lookup", arguments: "{}" },
+                },
+            ],
+        },
+        withUsage: true,
+    },
+    { name: "missing usage", delta: {}, withUsage: false },
+])(
+    "keeps the existing Kimi stream behavior for $name",
+    async ({ delta, withUsage }) => {
+        const result = await chatThroughHandler(
+            "moonshotai/kimi-k2.6",
+            "myceli-prod-eastus.openai.azure.com",
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: "length" }] })}
+
+${
+    withUsage
+        ? `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } })}
+
+`
+        : ""
+}data: [DONE]
+
+`,
+        );
+        expect(result.text).not.toContain("output_token_limit_exceeded");
+        const final = result.events.find((event) => event.isFinal);
+        expect(final?.isBilledUsage).toBe(withUsage);
+        if (withUsage) {
+            expect(result.text).toContain("[DONE]");
+            expect(result.text).toContain('"finish_reason":"length"');
+            expect(result.balance.packBalance).toBeLessThan(100);
+        } else {
+            expect(result.text).toContain("usage_missing");
+            expect(result.balance.packBalance).toBe(100);
         }
     },
 );

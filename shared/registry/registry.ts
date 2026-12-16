@@ -240,6 +240,8 @@ export type ModelDefinition = {
     /** Controls honored by this model through `/v1/chat/completions`. */
     supportedParameters?: string[];
     reasoning?: boolean;
+    /** Report an output limit exhausted before any visible Chat stream output. */
+    reportEmptyOutputLimit?: boolean;
     search?: boolean;
     codeExecution?: boolean;
     contextLength?: number;

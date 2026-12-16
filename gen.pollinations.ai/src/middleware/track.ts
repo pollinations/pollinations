@@ -96,6 +96,10 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import {
+    OUTPUT_TOKEN_LIMIT_CODE,
+    OUTPUT_TOKEN_LIMIT_MESSAGE,
+} from "@/text/chat/usage.ts";
 import { classifyTextApiError } from "@/text/errors.ts";
 import {
     getResponsesEventUsage,
@@ -954,7 +958,12 @@ export async function trackResponse(
         eventType === "generate.text"
             ? finishReasonError(output, !!modelUsage)
             : undefined;
-    if (finishError) {
+    // A validated output-limit error is billable just like its non-streaming equivalent.
+    const billedOutputLimit =
+        finishError?.code === OUTPUT_TOKEN_LIMIT_CODE &&
+        candidate.definition?.reportEmptyOutputLimit === true &&
+        !!modelUsage;
+    if (finishError && !billedOutputLimit) {
         // Keep the proxy response untouched; only billing and health reflect
         // the upstream protocol's explicit terminal failure.
         const usage = modelUsage?.usage ?? {};
@@ -1085,7 +1094,7 @@ export async function trackResponse(
         input: billingInput,
     });
     return {
-        responseStatus: response.status,
+        responseStatus: billedOutputLimit ? 400 : response.status,
         cacheHit,
         isBilledUsage: true,
         fallbackUsed,
@@ -1099,14 +1108,18 @@ export async function trackResponse(
         modelProviderUsed,
         usage: modelUsage.usage,
         contentFilterResults,
-        errorTracking:
-            eventType === "generate.text"
-                ? zeroUsageNote(
-                      modelProviderUsed,
-                      modelUsage.usage,
-                      modelUsage.output,
-                  )
-                : undefined,
+        errorTracking: billedOutputLimit
+            ? {
+                  errorResponseCode: OUTPUT_TOKEN_LIMIT_CODE,
+                  errorMessage: OUTPUT_TOKEN_LIMIT_MESSAGE,
+              }
+            : eventType === "generate.text"
+              ? zeroUsageNote(
+                    modelProviderUsed,
+                    modelUsage.usage,
+                    modelUsage.output,
+                )
+              : undefined,
     };
 }
 
@@ -1243,6 +1256,7 @@ function streamError(raw: unknown): StreamError {
     ) {
         return { status: agentStatus, code };
     }
+    if (code === OUTPUT_TOKEN_LIMIT_CODE) return { status: 400, code };
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
     if ("errorCode" in classification) {

@@ -31,6 +31,8 @@ import {
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
+    OUTPUT_TOKEN_LIMIT_CODE,
+    OUTPUT_TOKEN_LIMIT_MESSAGE,
     requireChatCompletionUsage,
     requireChatStreamUsage,
 } from "./chat/usage.js";
@@ -238,9 +240,8 @@ export async function generateChatAttempt(
             const { status, ...details } = tokenLimitReached
                 ? {
                       status: 400 as const,
-                      message:
-                          "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort.",
-                      errorCode: "output_token_limit_exceeded" as const,
+                      message: OUTPUT_TOKEN_LIMIT_MESSAGE,
+                      errorCode: OUTPUT_TOKEN_LIMIT_CODE,
                   }
                 : {
                       status: 502 as const,
@@ -513,6 +514,7 @@ async function generateTextResponse(
             // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
+                candidate.definition?.reportEmptyOutputLimit,
             ).tee();
             completion.responseStream = publicChatStream(clientBody);
             const response = sendTextStreamResponse(completion, servedModelId);

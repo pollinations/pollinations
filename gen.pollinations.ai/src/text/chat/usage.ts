@@ -49,12 +49,18 @@ export class ChatUsageError extends Error {
 export const CHAT_USAGE_MISSING_AT_DONE_MESSAGE =
     "Chat Completions provider returned invalid or omitted terminal usage";
 
-export function createChatStreamUsageValidator() {
+export const OUTPUT_TOKEN_LIMIT_CODE = "output_token_limit_exceeded" as const;
+export const OUTPUT_TOKEN_LIMIT_MESSAGE =
+    "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort before retrying.";
+
+export function createChatStreamUsageValidator(reportEmptyOutputLimit = false) {
     const decoder = new TextDecoder();
     let lastUsage: unknown;
     let doneSeen = false;
     let errorSeen = false;
     let contentFiltered = false;
+    let visibleOutput = false;
+    const finishReasons = new Map<number, string | null>();
     const missingUsage = (message: string) =>
         contentFiltered && !CompletionUsageSchema.safeParse(lastUsage).success
             ? new ChatUsageError(
@@ -72,6 +78,21 @@ export function createChatStreamUsageValidator() {
                     !CompletionUsageSchema.safeParse(lastUsage).success
                 ) {
                     throw missingUsage(CHAT_USAGE_MISSING_AT_DONE_MESSAGE);
+                }
+                if (
+                    reportEmptyOutputLimit &&
+                    !errorSeen &&
+                    !contentFiltered &&
+                    !visibleOutput &&
+                    finishReasons.size > 0 &&
+                    [...finishReasons.values()].every(
+                        (reason) => reason === "length",
+                    )
+                ) {
+                    throw new ChatUsageError(
+                        OUTPUT_TOKEN_LIMIT_MESSAGE,
+                        OUTPUT_TOKEN_LIMIT_CODE,
+                    );
                 }
                 doneSeen = true;
                 return;
@@ -97,6 +118,39 @@ export function createChatStreamUsageValidator() {
                 )
             ) {
                 contentFiltered = true;
+            }
+            if (
+                reportEmptyOutputLimit &&
+                !visibleOutput &&
+                Array.isArray(choices)
+            ) {
+                for (const choice of choices as NonNullable<
+                    ChatCompletion["choices"]
+                >) {
+                    if (!choice) continue;
+                    const index = choice.index ?? 0;
+                    finishReasons.set(
+                        index,
+                        choice.finish_reason ??
+                            finishReasons.get(index) ??
+                            null,
+                    );
+                    const delta = choice.delta ?? choice.message;
+                    if (
+                        delta &&
+                        ((typeof delta.content === "string" &&
+                            delta.content.trim()) ||
+                            (typeof delta.refusal === "string" &&
+                                delta.refusal.trim()) ||
+                            (Array.isArray(delta.tool_calls) &&
+                                delta.tool_calls.length) ||
+                            delta.function_call ||
+                            delta.audio)
+                    ) {
+                        visibleOutput = true;
+                        break;
+                    }
+                }
             }
             // Some providers append cost/cache metadata after their token totals.
             // It is not a new token count; billing also uses the last complete usage.
@@ -141,6 +195,7 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
                 message: error.message,
                 type: "upstream_error",
                 code: error.code,
+                ...(error.code === OUTPUT_TOKEN_LIMIT_CODE && { status: 400 }),
             },
         })}\n\n`,
     );
@@ -148,10 +203,11 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
 
 export function requireChatStreamUsage(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
+    reportEmptyOutputLimit = false,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     return validatedSSEStream(
         body,
-        createChatStreamUsageValidator(),
+        createChatStreamUsageValidator(reportEmptyOutputLimit),
         (error) => {
             if (!(error instanceof ChatUsageError)) throw error;
             return chatUsageErrorEvent(error);

@@ -34,20 +34,14 @@
       "merge_sha": "710acc5bc39f934055abc62e70c075f1d4288406",
       "merged_at": "2026-12-16T14:10:40Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
     "23068": {
       "merge_sha": "0c2a649dfa285883942063c62cfd2c622e3fb25e",
       "merged_at": "2026-12-16T13:56:53Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
     "23113": {
@@ -89,7 +83,6 @@
       "merge_sha": "86408baff471904af0878693d0356edf16bd1217",
       "merged_at": "2026-12-16T14:10:40Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
         "deploy-cloudflare-production.yml:deploy-gen"
@@ -106,7 +99,6 @@
       "merge_sha": "c95b3f3316113b9700c6f356bca7c4f95fa80901",
       "merged_at": "2026-12-16T13:06:20Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
         "deploy-cloudflare-production.yml:deploy-gen"
@@ -126,8 +118,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     }
   },

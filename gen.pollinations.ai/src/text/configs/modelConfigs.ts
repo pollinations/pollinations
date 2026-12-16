@@ -1762,10 +1762,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
-    "qwen3-vl-235b-a22b-thinking": () =>
-        createAlibabaModelConfig({
-            model: "qwen3-vl-235b-a22b-thinking",
-        }),
 
     // -- OpenRouter (StepFun) -------------------------------------------------
     "stepfun/step-3.5-flash": () =>

@@ -98,7 +98,7 @@ async function gatewayContext(
         userApiKey: c.var.auth?.apiKey?.rawKey || "",
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
-        parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
+        parentRun: c.var.auth?.agentRun,
     });
     if (
         communityEndpoint.type !== "prompt_agent" &&
@@ -254,6 +254,7 @@ export async function generateChatAttempt(
                 billedUsage: openaiUsageToUsage(
                     result.usage as Parameters<typeof openaiUsageToUsage>[0],
                 ),
+                billedOutput: result,
             });
         }
     }
@@ -495,6 +496,7 @@ async function generateTextResponse(
             (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", completion.upstreamRequestUrl);
+        c.set("upstreamRequestId", completion.upstreamRequestId);
         completion.id = completion.id || generatePollinationsId();
         // Keep the internal "config.targets[N]" marker stable for response
         // headers and cached tracking data. Non-enumerable so JSON.stringify /

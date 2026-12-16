@@ -35,8 +35,8 @@ export async function writeExifMetadata(
 
         logPerf(`EXIF writing duration: ${Date.now() - startTime}ms`);
         return newBuffer;
-    } catch (err) {
-        logPerf(`EXIF writing skipped (${Date.now() - startTime}ms): ${err}`);
+    } catch {
+        logPerf(`EXIF writing skipped (${Date.now() - startTime}ms)`);
         return buffer;
     }
 }

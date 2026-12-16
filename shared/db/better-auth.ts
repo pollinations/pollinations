@@ -85,6 +85,7 @@ export const session = sqliteTable("session", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   impersonatedBy: text("impersonated_by"),
+  googleVerified: integer("google_verified", { mode: "boolean" }).notNull().default(false),
 }, (table) => [
   index("idx_session_user_id").on(table.userId),
 ]);
@@ -645,6 +646,7 @@ export const rewards = sqliteTable("rewards", {
   claimedAt: integer("claimed_at", { mode: "timestamp" }),
 }, (table) => [
   index("idx_rewards_user_id").on(table.userId),
+  index("idx_rewards_quest_user").on(table.questId, table.userId),
   // The quest board copy reads claims in this order (migration 0095).
   index("idx_rewards_claimed_at").on(table.claimedAt, table.id),
 ]);

@@ -72,6 +72,13 @@ export type MockGithubState = {
         size?: number;
         stargazers_count?: number;
     }>;
+    // Repository security advisories, published or not.
+    advisories: Array<{
+        ghsa_id: string;
+        state: "published" | "triage";
+        severity: string | null;
+        credits: { id: number; type: string; state: string }[];
+    }>;
     requests: Array<{ method: string; path: string; url: string }>;
     failQuestSearch: boolean;
 };
@@ -91,6 +98,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         mergedPullRequests: [],
         commitAuthors: {},
         repos: [],
+        advisories: [],
         requests: [],
         failQuestSearch: false,
     };
@@ -161,6 +169,23 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 .map((pr) => ({ sha: `sha${pr.number}` }));
             return c.json({ total_count: items.length, items });
         })
+        .get(`/repos/${REPO}/security-advisories`, (c) =>
+            c.json(
+                state.advisories
+                    .filter(
+                        (advisory) => advisory.state === c.req.query("state"),
+                    )
+                    .map(({ credits, ...advisory }) => ({
+                        ...advisory,
+                        summary: `Advisory ${advisory.ghsa_id}`,
+                        html_url: `https://github.com/${REPO}/security/advisories/${advisory.ghsa_id}`,
+                        credits_detailed: credits.map(({ id, ...credit }) => ({
+                            ...credit,
+                            user: { id },
+                        })),
+                    })),
+            ),
+        )
         .post("/graphql", async (c) => {
             if (state.failQuestSearch) {
                 return c.json({ errors: [{ message: "rate limited" }] }, 200);

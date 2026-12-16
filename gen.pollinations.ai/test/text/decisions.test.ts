@@ -57,7 +57,7 @@ function createDecisionsMock() {
     const luna = async (request: Request) => {
         const host = new URL(request.url).hostname;
         state.requests.push({ host, body: await request.json() });
-        if (state.failAzure && host === "myceli-prod-eastus.openai.azure.com")
+        if (state.failAzure && host === "myceli-prod-eastus-b.openai.azure.com")
             return new Response(null, { status: 503 });
         if (!state.response) throw new Error("Missing Luna Decisions fixture");
         return state.response.clone();
@@ -89,7 +89,7 @@ function createDecisionsMock() {
                     },
                 });
             },
-            "myceli-prod-eastus.openai.azure.com": luna,
+            "myceli-prod-eastus-b.openai.azure.com": luna,
             "api.openai.com": luna,
             "decision.vllm-sr.ai": async (request: Request) => {
                 state.requests.push({
@@ -1050,6 +1050,52 @@ test("rejects an empty questions map", async ({ apiKey }) => {
     await wait();
 });
 
+test("rejects choice criteria outside one to 255 options before upstream", async ({
+    apiKey,
+    mocks,
+}) => {
+    const tooMany = Object.fromEntries(
+        Array.from({ length: 256 }, (_, index) => [`option${index}`, "x"]),
+    );
+    for (const criteria of [{}, tooMany]) {
+        const { response, wait } = await post("/alpha/decisions", apiKey, {
+            state: "Anything",
+            questions: {
+                pick: {
+                    type: "choice",
+                    instructions: "Pick one.",
+                    criteria,
+                },
+            },
+        });
+        expect(response.status).toBe(400);
+        await wait();
+    }
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+});
+
+test("rejects more than ten score levels before upstream", async ({
+    apiKey,
+    mocks,
+}) => {
+    const { response, wait } = await post("/alpha/decisions", apiKey, {
+        state: "Anything",
+        questions: {
+            rate: {
+                type: "score",
+                instructions: "Rate it.",
+                criteria: Array.from(
+                    { length: 11 },
+                    (_, index) => `level ${index}`,
+                ),
+            },
+        },
+    });
+    expect(response.status).toBe(400);
+    await wait();
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+});
+
 test("a chat model cannot be used on the decisions route", async ({
     apiKey,
     mocks,
@@ -1150,60 +1196,33 @@ for (const stream of [false, true]) {
     });
 }
 
-test("streams Snap decisions and bills the reported input tokens once", async ({
+test("rejects retired Snap 1.2 before calling upstream", async ({
     paidApiKey,
     mocks,
 }) => {
     const model = "subquadratic/subq-snap-1.2";
-    mocks.decisions.state.vercelResponse = Response.json({
+    const state = "The invoice is overdue.";
+    const decisions = await post("/alpha/decisions", paidApiKey, {
         model,
-        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
-        usage: { input_tokens: 452, output_tokens: 0, total_tokens: 452 },
+        state,
+        questions,
     });
-
-    const { response, wait } = await post("/v1/chat/completions", paidApiKey, {
+    const chat = await post("/v1/chat/completions", paidApiKey, {
         model,
-        stream: true,
         messages: [
-            {
-                role: "user",
-                content: JSON.stringify({
-                    state: "The invoice is overdue.",
-                    questions: { overdue: questions.overdue },
-                }),
-            },
+            { role: "user", content: JSON.stringify({ state, questions }) },
         ],
     });
 
-    expect(response.status).toBe(200);
-    const events = (await response.text())
-        .split("\n\n")
-        .filter(Boolean)
-        .map((event) => event.replace(/^data: /, ""));
-    expect(events.at(-1)).toBe("[DONE]");
-    expect(JSON.parse(events.at(-2) ?? "{}").usage).toMatchObject({
-        prompt_tokens: 452,
-        completion_tokens: 0,
-    });
-    await wait();
-    expect(mocks.decisions.state.requests).toMatchObject([
-        {
-            pathname: "/v1/decisions",
-            body: {
-                model,
-                providerOptions: { gateway: { only: ["subquadratic"] } },
-            },
-        },
-    ]);
-    const billed = mocks.tinybird.state.events.filter(
-        (event) => event.isBilledUsage,
-    );
-    expect(billed).toMatchObject([
-        {
-            modelProviderUsed: "vercel",
-            totalPrice: 0.00001808,
-        },
-    ]);
+    for (const { response, wait } of [decisions, chat]) {
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Invalid model or alias");
+        await wait();
+    }
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
 });
 
 test("jev is not offered on the plain text route", async ({
@@ -1313,8 +1332,8 @@ for (const failAzure of [false, true]) {
         await wait();
         expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual(
             failAzure
-                ? ["myceli-prod-eastus.openai.azure.com", "api.openai.com"]
-                : ["myceli-prod-eastus.openai.azure.com"],
+                ? ["myceli-prod-eastus-b.openai.azure.com", "api.openai.com"]
+                : ["myceli-prod-eastus-b.openai.azure.com"],
         );
         const billed = mocks.tinybird.state.events.filter(
             (event) => event.isBilledUsage,

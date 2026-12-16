@@ -43,16 +43,30 @@ function toUserMediaError(error: unknown): unknown {
 }
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
-    const [meta, payload] = dataUrl.split(",", 2);
-    if (!meta?.startsWith("data:") || !payload) {
+    // Only the first comma separates the media type from the payload; a
+    // non-base64 payload may contain more of them.
+    const comma = dataUrl.indexOf(",");
+    if (!dataUrl.startsWith("data:") || comma === -1) {
+        badRequest("Invalid data URL");
+    }
+    const meta = dataUrl.slice(0, comma);
+    const payload = dataUrl.slice(comma + 1);
+    if (!payload) {
         badRequest("Invalid data URL");
     }
     const mimeType =
         meta.slice(5).split(";", 1)[0] || "application/octet-stream";
-    const data = meta.includes(";base64")
-        ? payload
-        : Buffer.from(decodeURIComponent(payload), "utf8").toString("base64");
-    return { mimeType, data };
+    if (meta.includes(";base64")) return { mimeType, data: payload };
+    let decoded: string;
+    try {
+        decoded = decodeURIComponent(payload);
+    } catch {
+        badRequest("Invalid data URL");
+    }
+    return {
+        mimeType,
+        data: Buffer.from(decoded, "utf8").toString("base64"),
+    };
 }
 
 async function urlToInlineData(

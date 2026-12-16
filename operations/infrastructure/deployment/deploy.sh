@@ -7,7 +7,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 
 if [[ -z "$APP_PATH" || ! -f "$REPO_ROOT/$APP_PATH/deploy.json" ]]; then
-    echo "Usage: operations/infrastructure/deployment/deploy.sh <app-path>" >&2
+    echo "Usage: operations/infrastructure/deployment/deploy.sh <app-path> <prepare|deploy>" >&2
     exit 1
 fi
 
@@ -45,17 +45,24 @@ verify_url() {
     return 1
 }
 
+case "${2:-}" in
+    prepare)
+        INSTALL=$(field install)
+        BUILD=$(field build)
+        run_command "$INSTALL"
+        run_command "$BUILD"
+        exit 0
+        ;;
+    deploy) ;;
+    *) echo "Expected prepare or deploy" >&2; exit 1 ;;
+esac
+
 TARGET=$(field target)
-INSTALL=$(field install)
-BUILD=$(field build)
 DEPLOY=$(field deploy)
 SUBDOMAIN=$(field subdomain)
 VERIFY_REDIRECT=$(field verify_redirect)
 
 echo "Deploying $APP_PATH ($TARGET)"
-
-run_command "$INSTALL"
-run_command "$BUILD"
 
 case "$TARGET" in
     worker)

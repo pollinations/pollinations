@@ -1,3 +1,4 @@
+import { UPSTREAM_REQUEST_ID_HEADER, UpstreamError } from "@shared/error.ts";
 import type { EmbeddingServiceId } from "@shared/registry/embeddings.ts";
 import type { ModelDefinition, Usage } from "@shared/registry/registry.ts";
 import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
@@ -231,12 +232,18 @@ async function generateGeminiEmbeddings(
     const inputs = normalizeInputs(request.input);
     const aggregatedUsage: Usage = {};
 
-    const data = await Promise.all(
-        inputs.map(async (singleInput, index) => {
-            const parts = applyGeminiTaskInstruction(
+    // Prepare and validate every batch item before dispatching paid upstream calls.
+    const preparedParts = await Promise.all(
+        inputs.map(async (singleInput) =>
+            applyGeminiTaskInstruction(
                 await inputToGeminiParts(singleInput),
                 request.task_type,
-            );
+            ),
+        ),
+    );
+
+    const settled = await Promise.allSettled(
+        preparedParts.map(async (parts, index) => {
             const result = await callGeminiEmbed(
                 request.model,
                 parts,
@@ -255,6 +262,36 @@ async function generateGeminiEmbeddings(
                 index,
             };
         }),
+    );
+
+    const firstRejection = settled.find(
+        (entry): entry is PromiseRejectedResult => entry.status === "rejected",
+    );
+    if (firstRejection) {
+        const err = firstRejection.reason;
+        if (Object.keys(aggregatedUsage).length > 0) {
+            if (err instanceof UpstreamError) {
+                throw new UpstreamError(err.status, {
+                    message: err.message,
+                    requestUrl: err.requestUrl,
+                    requestBody: err.requestBody,
+                    upstreamStatus: err.upstreamStatus,
+                    responseBody: err.responseBody,
+                    upstreamHeaders: err.upstreamHeaders,
+                    errorCode: err.errorCode,
+                    billedUsage: aggregatedUsage,
+                });
+            }
+            throw new UpstreamError(502, {
+                message: err instanceof Error ? err.message : String(err),
+                billedUsage: aggregatedUsage,
+            });
+        }
+        throw err;
+    }
+
+    const data = settled.map(
+        (entry) => (entry as PromiseFulfilledResult<EmbeddingData>).value,
     );
 
     return embeddingsResponse(responseModel, data, aggregatedUsage);
@@ -290,7 +327,12 @@ async function generateOpenAIEmbeddings(
 
     const data = toEmbeddingData(result.data, request.encoding_format);
 
-    return embeddingsResponse(responseModel, data, usage);
+    return embeddingsResponse(
+        responseModel,
+        data,
+        usage,
+        result.upstreamRequestId,
+    );
 }
 
 function validateDimensions(
@@ -333,7 +375,12 @@ function cohereEmbeddingsResponse(
     const usage = extractCohereAzureUsage(result, modality);
     const data = toEmbeddingData(result.data, request.encoding_format);
 
-    return embeddingsResponse(responseModel, data, usage);
+    return embeddingsResponse(
+        responseModel,
+        data,
+        usage,
+        result.upstreamRequestId,
+    );
 }
 
 function toEmbeddingData(
@@ -373,6 +420,7 @@ function embeddingsResponse(
     responseModel: string,
     data: EmbeddingData[],
     usage: Usage,
+    upstreamRequestId?: string,
 ): Response {
     const promptTokens = Object.values(usage).reduce(
         (sum, value) => sum + value,
@@ -390,6 +438,9 @@ function embeddingsResponse(
             headers: {
                 "Content-Type": "application/json",
                 ...buildUsageHeaders(responseModel, usage),
+                ...(upstreamRequestId
+                    ? { [UPSTREAM_REQUEST_ID_HEADER]: upstreamRequestId }
+                    : {}),
             },
         },
     );

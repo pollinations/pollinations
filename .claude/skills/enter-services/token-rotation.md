@@ -124,6 +124,20 @@ Hosts move (pods get recreated, Flux migrated from RunPod to Vast.ai in
 `operations/infrastructure/gpu/GPU_INSTANCES.md` before rotating; don't trust this
 table's specifics as current without checking.
 
+Gen and the GPU workers each send the first comma-separated value of
+`PLN_GPU_TOKEN` and accept any of them, so rotate with an overlap instead of a
+timed cutover:
+
+1. Gen: set `OLD,NEW` in its SOPS files; promote and deploy. Gen still sends `OLD`.
+2. Each GPU worker: set `NEW,OLD` and restart, one at a time. Heartbeats now
+   send `NEW`; requests with `OLD` still pass. A worker with one instance
+   still fails requests while it reloads its model, so restart it at low traffic.
+3. Gen: set `NEW`; promote and deploy.
+4. Each GPU worker: `NEW`, at its next restart. Until then it still accepts `OLD`.
+
+`verify-vast.sh` and `benchmark-vast.py` send the whole value, so run them
+only with a single token.
+
 ## SOPS recipient rotation
 
 Recipients are age public keys declared per path in `.sops.yaml`

@@ -1,6 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { describe, expect, it } from "vitest";
 import { collectErrorData } from "@/middleware/track.ts";
+import { UserImageError } from "@/userImage.ts";
 
 describe("collectErrorData", () => {
     it("records the UpstreamError's explicit errorCode in analytics", () => {
@@ -12,6 +13,28 @@ describe("collectErrorData", () => {
         const data = collectErrorData(422, error);
 
         expect(data.errorResponseCode).toBe("content_policy_violation");
+    });
+
+    it("shares the failure category with the endpoint owner without provider text", () => {
+        const error = UpstreamError.fromProvider(502, {
+            message: "provider timeout with private-marker",
+            responseBody: "private-marker",
+        });
+        const data = collectErrorData(502, error);
+        expect(data.errorMessage).toBe("timeout");
+        expect(JSON.stringify(data)).not.toContain("private-marker");
+    });
+
+    it("keeps a user image URL and the provider message out of analytics", () => {
+        const error = new UserImageError(
+            "Cannot download private-marker",
+            "failed_to_download_image",
+            new URL("https://private-marker.example/image"),
+        );
+        const data = collectErrorData(400, error);
+
+        expect(data.errorResponseCode).toBe("failed_to_download_image");
+        expect(JSON.stringify(data)).not.toContain("private-marker");
     });
 
     it("falls back to the status-derived code when no errorCode is set", () => {

@@ -1,4 +1,4 @@
-import { UpstreamError } from "@shared/error.ts";
+import { UpstreamError, upstreamRequestId } from "@shared/error.ts";
 import { getImageEnv } from "../env.ts";
 import { sleep } from "../util.ts";
 import { fetchUpstream } from "./fetchUpstream.ts";
@@ -28,7 +28,7 @@ export async function runAzureFalVideo(
     queue: string,
     operation: string,
     input: Record<string, unknown>,
-): Promise<Response> {
+): Promise<{ response: Response; requestId?: string }> {
     const base = `${origin}/providers/falai/v1/${queue}`;
     const key = getImageEnv("AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY");
     if (!key)
@@ -66,10 +66,11 @@ export async function runAzureFalVideo(
         }
         await sleep(3000);
     }
-    const result = await fetchUpstream(resultUrl, {
+    const response = await fetchUpstream(resultUrl, {
         headers,
         redirect: "manual",
         errorLabel: "Azure fal video result fetch failed",
     });
-    return result;
+    // The submission is the generation; polls and the result fetch are reads.
+    return { response, requestId: upstreamRequestId(submission.headers) };
 }

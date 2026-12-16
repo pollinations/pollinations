@@ -6,6 +6,7 @@ import { Hono } from "hono";
 
 type MockDiscordState = {
     userId: string;
+    email: string | null;
     membershipRequestCount: number;
     membershipStatus: number;
     membershipErrorCode: number;
@@ -15,20 +16,22 @@ type MockDiscordState = {
 export function createMockDiscord(): MockAPI<MockDiscordState> {
     const state = {
         userId: "987654321",
+        // Discord sends the address even when it never verified it.
+        email: null as string | null,
         membershipRequestCount: 0,
         membershipStatus: 200,
         membershipErrorCode: 10007,
         memberRoles: [] as string[],
     };
-    const userProfile = {
+    const userProfile = () => ({
         id: state.userId,
         username: "discord-test-user",
         discriminator: "0",
         global_name: "Discord Test User",
         avatar: null,
-        email: null,
+        email: state.email,
         verified: false,
-    };
+    });
     const discord = new Hono()
         .post("/api/oauth2/token", (c) =>
             c.json({
@@ -39,8 +42,8 @@ export function createMockDiscord(): MockAPI<MockDiscordState> {
                 token_type: "Bearer",
             }),
         )
-        .get("/api/users/@me", (c) => c.json(userProfile))
-        .get("/api/users/%40me", (c) => c.json(userProfile))
+        .get("/api/users/@me", (c) => c.json(userProfile()))
+        .get("/api/users/%40me", (c) => c.json(userProfile()))
         .get("/api/v10/guilds/885844321461485618/members/:userId", (c) => {
             state.membershipRequestCount += 1;
             if (
@@ -68,7 +71,7 @@ export function createMockDiscord(): MockAPI<MockDiscordState> {
                 );
             }
             return c.json({
-                user: userProfile,
+                user: userProfile(),
                 joined_at: "2021-09-10T11:09:04.586000+00:00",
                 roles: state.memberRoles,
             });
@@ -77,6 +80,7 @@ export function createMockDiscord(): MockAPI<MockDiscordState> {
     return {
         state,
         reset: () => {
+            state.email = null;
             state.membershipRequestCount = 0;
             state.membershipStatus = 200;
             state.membershipErrorCode = 10007;

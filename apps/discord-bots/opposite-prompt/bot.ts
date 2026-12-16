@@ -20,7 +20,7 @@ const TEXT_API = `${GEN_URL}/v1/chat/completions`;
 const TEXT_MODEL = "openai/gpt-6-luna";
 const IMAGE_API = `${GEN_URL}/image`;
 const INTERACTION_PORT = Number(process.env.DISCORD_INTERACTION_PORT);
-const IMAGE_MODEL = "openai/gpt-image-2.5-sunburst";
+const IMAGE_MODEL = "openmoss/moss-image";
 const IMAGE_FILENAME = "opposite-prompt.jpg";
 const MEDIA_API = "https://media.pollinations.ai/upload";
 const AUTH: Record<string, string> = API_KEY
@@ -86,7 +86,7 @@ async function generateOpposite(prompt: string): Promise<string> {
 }
 
 async function fetchImage(prompt: string): Promise<Buffer> {
-    const url = `${IMAGE_API}/${encodeURIComponent(prompt)}?model=${IMAGE_MODEL}&quality=medium&nologo=true`;
+    const url = `${IMAGE_API}/${encodeURIComponent(prompt)}?model=${IMAGE_MODEL}&nologo=true`;
     log(`Image API request: ${url}`);
     const res = await axios.get(url, {
         headers: AUTH,
@@ -98,7 +98,7 @@ async function fetchImage(prompt: string): Promise<Buffer> {
 }
 
 async function publishImage(image: Buffer): Promise<void> {
-    if (!API_KEY || GEN_URL === "https://staging.gen.pollinations.ai") return;
+    if (!API_KEY || GEN_URL !== "https://gen.pollinations.ai") return;
     try {
         const form = new FormData();
         form.append(

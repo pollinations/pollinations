@@ -202,18 +202,27 @@ describe("fetchFromWeightedServer", () => {
         const calls: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
             calls.push(input.toString());
-            return new Response("queue full", { status: 503 });
+            return new Response("queue full: private-marker", {
+                status: 503,
+                statusText: "private-marker",
+            });
         });
 
         await expect(
             fetchFromWeightedServer("flux", { method: "POST" }),
         ).rejects.toMatchObject({
             status: 503,
+            responseBody: "queue full: private-marker",
             requestUrl: new URL("https://w2/generate"),
         });
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
         expect(errorLog).toHaveBeenCalledOnce();
         expect(warnLog).toHaveBeenCalledOnce();
+        for (const log of [warnLog, errorLog]) {
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                "private-marker",
+            );
+        }
     });
 
     it.each([

@@ -84,7 +84,7 @@ export const registerServer = async (
         lastWrite !== undefined &&
         now - lastWrite < REGISTRY_WRITE_THROTTLE_MS
     ) {
-        logServer(`Skipped throttled write for ${type} server ${url}`);
+        logServer(`Skipped throttled write for ${type} server`);
         return;
     }
     // Heartbeat writes only the liveness entry. Latency lives under its own key
@@ -94,7 +94,7 @@ export const registerServer = async (
         expirationTtl: REGISTRY_TTL_SECONDS,
     });
     recentWrites.set(key, now);
-    logServer(`Registered ${type} server ${url}`);
+    logServer(`Registered ${type} server`);
 };
 
 export async function getRegisteredServers(
@@ -147,9 +147,9 @@ export const recordLatency = async (
             expirationTtl: REGISTRY_TTL_SECONDS,
         });
         recentLatencyWrites.set(key, now);
-        logServer(`Recorded latency ${lastMs}ms for ${url}`);
-    } catch (err) {
-        logServer(`Failed to record latency for ${url}: ${err}`);
+        logServer(`Recorded latency ${lastMs}ms for ${type}`);
+    } catch {
+        logServer(`Failed to record latency for ${type}`);
     }
 };
 
@@ -205,7 +205,7 @@ export const fetchFromWeightedServer = async (
                 });
             }
             console.warn(
-                `[${type}] Network failure from ${serverUrl}; retrying another pool worker`,
+                `[${type}] Network failure, retrying another pool worker`,
             );
             continue;
         }
@@ -237,20 +237,12 @@ export const fetchFromWeightedServer = async (
             (response.status !== 503 && !tunnelDisconnected) ||
             remainingServers.length === 0
         ) {
-            console.error(
-                `[${type}] Server ${serverUrl} returned ${response.status}:`,
-                {
-                    status: response.status,
-                    statusText: response.statusText,
-                    body: errorBody,
-                },
-            );
+            console.error(`[${type}] Pool worker returned ${response.status}`);
             throw error;
         }
 
         console.warn(
-            `[${type}] Server ${serverUrl} returned ${response.status}; retrying another pool worker`,
-            { body: errorBody },
+            `[${type}] Pool worker returned ${response.status}, retrying another worker`,
         );
     }
 };

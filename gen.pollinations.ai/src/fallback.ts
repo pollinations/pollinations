@@ -42,8 +42,9 @@ export function attachFallbackTarget<T extends object>(
  * Non-5xx upstream statuses that make a request move on to the model's next
  * fallback target. Every upstream 5xx retries without needing to be listed.
  *
- * 400 and 422 are left out on purpose: those are caller errors and retrying
- * them elsewhere cannot succeed. 401/402/403/404 are included because they mean
+ * 400 and 422 normally stop the chain. Internal routes can differ in which
+ * parameters they accept, so the loop handles their 400s separately.
+ * 401/402/403/404 are included because they mean
  * the primary's credentials or upstream model are broken, which the fallback may
  * survive.
  */
@@ -224,6 +225,17 @@ export function isRetryableFallbackError(error: unknown): boolean {
         return false;
     }
     return !firstContentPolicyMessage(upstreamFailureText(failure));
+}
+
+/** Exclude local 400s (including billed token limits) and reclassified refusals. */
+function isRouteRejection(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const failure = error as UpstreamFailure;
+    return (
+        failure.upstreamStatus === 400 &&
+        failure.status === 400 &&
+        !firstContentPolicyMessage(upstreamFailureText(failure))
+    );
 }
 
 /**
@@ -430,12 +442,17 @@ export async function withModelFallback<
             });
             return { result, candidate, index };
         } catch (error) {
+            const retry =
+                shouldFallback(error, candidate) ||
+                (failure !== undefined &&
+                    candidate.definition?.fallbackOnly === true &&
+                    isRouteRejection(error));
             failure = {
                 candidate,
                 error,
                 startedAt,
                 endedAt: new Date(),
-                settled: !shouldFallback(error, candidate),
+                settled: !retry,
             };
             attempts?.push(failure);
             if (failure.settled) throw error;

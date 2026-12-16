@@ -6,6 +6,7 @@ import {
 } from "@shared/billing/auto-top-up.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
+import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
@@ -19,12 +20,15 @@ import {
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
-import type { ErrorVariables } from "@shared/error.ts";
+import type { ErrorVariables, UpstreamHeaders } from "@shared/error.ts";
 import {
+    errorCategory,
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
+    upstreamRequestId,
 } from "@shared/error.ts";
 import {
     getTinybirdDatasourceIngestUrl,
@@ -32,10 +36,6 @@ import {
     sendToTinybird,
 } from "@shared/events.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
-import {
-    collectRequestInputs,
-    stringifyRequestInputs,
-} from "@shared/observability/request-inputs.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
 import {
     type BillingAdjustment,
@@ -103,11 +103,9 @@ import {
     normalizeResponsesTerminalEvent,
 } from "@/text/responses/tracking.ts";
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
+import { UserImageError } from "@/userImage.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
-import {
-    releaseApiKeyBudgetReservation,
-    requiresPaidBalance,
-} from "@/utils/generation-access.ts";
+import { requiresPaidBalance } from "@/utils/generation-access.ts";
 import {
     type FallbackAttempt,
     type FallbackCandidate,
@@ -131,7 +129,7 @@ type RequestTrackingData = {
     modelCostDefinition: CostDefinition;
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
-    referrerData: ReferrerData;
+    disconnect?: { deadline: AbortSignal; held: number };
 };
 
 type ResponseTrackingData = {
@@ -143,6 +141,8 @@ type ResponseTrackingData = {
     isFinal?: boolean;
     modelUsed?: string;
     modelProviderUsed?: string;
+    /** The provider's own ID for the call, when it sent one. */
+    upstreamRequestId?: string;
     usage?: Usage;
     cost?: UsageCost;
     price?: UsagePrice;
@@ -161,8 +161,7 @@ type ResponseTrackingData = {
     // A failure the response status cannot show. Replaces the status-derived
     // error data when the settlement row is emitted.
     errorTracking?: ErrorData;
-    // Parsed response/SSE output retained for the private 24-hour error log.
-    errorOutput?: unknown;
+    streamSummary?: ReturnType<typeof summarizeStreamForLog>;
 };
 
 export type TrackVariables = {
@@ -178,6 +177,8 @@ export type TrackVariables = {
         /** Ordered upstream calls; one is marked when it settles the request. */
         attempts: FallbackAttempt[];
     };
+    /** The provider's own ID for the call that settled the request. */
+    upstreamRequestId?: string;
 };
 
 export type TrackEnv = {
@@ -190,6 +191,11 @@ export type TrackEnv = {
         ModelVariables &
         GenerationCacheVariables;
 };
+
+// Cloudflare stops a request's background work 30 s after the caller leaves.
+// A stream whose usage has not arrived by then pays its hold instead.
+const DISCONNECTED_USAGE_GRACE_MS = 25_000;
+const CLIENT_CLOSED_REQUEST = 499;
 
 export const track = (eventType: EventType) =>
     createMiddleware<TrackEnv>(async (c, next) => {
@@ -327,10 +333,20 @@ export const track = (eventType: EventType) =>
 
         await next();
 
+        // Audio and embeddings handlers return only a Response, so they pass
+        // the provider's ID on an internal header.
+        const headerRequestId = c.res.headers.get(UPSTREAM_REQUEST_ID_HEADER);
+        if (headerRequestId) {
+            c.set("upstreamRequestId", headerRequestId);
+            c.header(UPSTREAM_REQUEST_ID_HEADER, undefined);
+        }
+
         // Detached execution already tracked the provider failure. The outer
         // caller only receives that captured result and must not emit it again.
         if (c.var.track.detachedExecutionTracked) return;
 
+        let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+        let disconnectedAt: number | undefined;
         let billingStarted = false;
         c.executionCtx.waitUntil(
             (async () => {
@@ -354,6 +370,41 @@ export const track = (eventType: EventType) =>
                 const response = responseOverride
                     ? withFinalResponseHeaders(responseOverride, c.res)
                     : responseForTracking(c.res);
+                if (
+                    c.var.walletHold &&
+                    c.res.body &&
+                    response.headers
+                        .get("content-type")
+                        ?.includes("text/event-stream") &&
+                    response.headers.get("x-cache") !== "HIT"
+                ) {
+                    const deadline = new AbortController();
+                    requestTracking.disconnect = {
+                        deadline: deadline.signal,
+                        // The hold includes an app's markup, which
+                        // settlement adds back for the app's owner.
+                        held:
+                            c.var.walletHold.amount /
+                            (c.var.auth?.apiKey?.byopMarkupApplies
+                                ? 1 + MARKUP_PCT
+                                : 1),
+                    };
+                    // An upstream failure also cancels, but then tracking
+                    // fails first and clears the timer.
+                    const client = c.res.body.pipeThrough(
+                        new TransformStream<Uint8Array, Uint8Array>({
+                            cancel() {
+                                if (billingStarted) return;
+                                disconnectedAt = Date.now();
+                                disconnectTimer = setTimeout(
+                                    () => deadline.abort(),
+                                    DISCONNECTED_USAGE_GRACE_MS,
+                                );
+                            },
+                        }),
+                    );
+                    c.res = new Response(client, c.res);
+                }
                 // Catalog routes retain their listing's quote. A caller-listed
                 // alternate is charged at its own price and balance rules.
                 // Emitted only after the response above is captured: any
@@ -367,38 +418,44 @@ export const track = (eventType: EventType) =>
                     if (attempt.settled) continue;
                     const model = attempt.candidate.id;
                     const status = failedAttemptStatus(attempt.error);
-                    await emitRow({
-                        startTime: attempt.startedAt,
-                        endTime: attempt.endedAt,
-                        attemptStartTime: attempt.startedAt,
-                        balanceTracking: balanceTracking(),
-                        responseTracking: {
-                            ...trackJsonErrorUsage(
-                                eventType,
-                                requestTracking,
-                                attempt.candidate,
-                                attempt.error,
-                                pricingInput,
+                    // Not awaited: reading usage must not wait on these.
+                    c.executionCtx.waitUntil(
+                        emitRow({
+                            startTime: attempt.startedAt,
+                            endTime: attempt.endedAt,
+                            attemptStartTime: attempt.startedAt,
+                            balanceTracking: balanceTracking(),
+                            responseTracking: {
+                                ...trackJsonErrorUsage(
+                                    eventType,
+                                    requestTracking,
+                                    attempt.candidate,
+                                    attempt.error,
+                                    pricingInput,
+                                ),
+                                responseStatus: status,
+                                cacheHit: false,
+                                isBilledUsage: false,
+                                isFinal: false,
+                                fallbackUsed:
+                                    model !==
+                                    requestTracking.resolvedModelRequested,
+                                modelUsed: model,
+                                modelProviderUsed:
+                                    attempt.candidate.definition?.provider ??
+                                    requestTracking.modelProvider,
+                                upstreamRequestId: errorUpstreamRequestId(
+                                    attempt.error,
+                                ),
+                            },
+                            errorTracking: collectErrorData(
+                                status,
+                                attempt.error instanceof Error
+                                    ? attempt.error
+                                    : undefined,
                             ),
-                            responseStatus: status,
-                            cacheHit: false,
-                            isBilledUsage: false,
-                            isFinal: false,
-                            fallbackUsed:
-                                model !==
-                                requestTracking.resolvedModelRequested,
-                            modelUsed: model,
-                            modelProviderUsed:
-                                attempt.candidate.definition?.provider ??
-                                requestTracking.modelProvider,
-                        },
-                        errorTracking: collectErrorData(
-                            status,
-                            attempt.error instanceof Error
-                                ? attempt.error
-                                : undefined,
-                        ),
-                    });
+                        }),
+                    );
                 }
                 const tracked = await trackResponse(
                     eventType,
@@ -408,6 +465,19 @@ export const track = (eventType: EventType) =>
                     pricingInput,
                     c.get("error"),
                 );
+                // How long usage takes after the caller leaves decides whether
+                // the hold fallback is enough.
+                if (disconnectedAt) {
+                    log.info(
+                        "Stream usage resolved {ms} ms after the caller left, estimated={estimated}",
+                        {
+                            ms: Date.now() - disconnectedAt,
+                            estimated:
+                                tracked.responseStatus ===
+                                CLIENT_CLOSED_REQUEST,
+                        },
+                    );
+                }
                 // No provider was called: one of our own steps (balance check,
                 // wallet hold, generation coordination) failed first. Record
                 // it as ours, not as a failure of the model's primary provider.
@@ -419,15 +489,18 @@ export const track = (eventType: EventType) =>
                               modelUsed: undefined,
                               modelProviderUsed: "pollinations",
                           }
-                        : tracked;
-                if (responseTracking.cacheHit) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                    return;
-                }
-                // trackResponse consumes SSE text and JSON bodies, so for
-                // those endTime marks actual response completion — not
-                // time-to-first-byte. Binary bodies (image/audio) are never
-                // read by tracking, so their endTime stays ~header arrival.
+                        : {
+                              ...tracked,
+                              upstreamRequestId:
+                                  c.var.upstreamRequestId ??
+                                  errorUpstreamRequestId(c.get("error")),
+                          };
+                if (responseTracking.cacheHit) return;
+                // trackResponse consumes SSE text and the JSON bodies it reads
+                // (not timestamped TTS), so for those endTime marks actual
+                // response completion — not time-to-first-byte. Tracking never reads binary media;
+                // a new one is billed once stored, so endTime includes the
+                // storage write.
                 const endTime = new Date();
 
                 // Deduct payer + credit dev before emitting the event so billing
@@ -465,8 +538,6 @@ export const track = (eventType: EventType) =>
                         )
                             ? undefined
                             : c.var.auth?.apiKey?.pollenBalance,
-                        apiKeyReservedAmount:
-                            c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
                         // Without a hold (a free model, an agent's own
                         // price) the usual Quest-then-Paid order applies.
@@ -485,7 +556,6 @@ export const track = (eventType: EventType) =>
                             responseTracking.servedPrice,
                         ),
                     });
-                    c.var.balance.apiKeyReservation = undefined;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
                         c.set("walletHold", undefined);
@@ -514,15 +584,9 @@ export const track = (eventType: EventType) =>
                     ) {
                         shouldRunAutoTopUp = true;
                     }
-                } catch (error) {
+                } catch {
                     log.error(
-                        "Billing deduction failed after response; continuing tracking: {error}",
-                        {
-                            error:
-                                error instanceof Error
-                                    ? error.message
-                                    : String(error),
-                        },
+                        "Billing deduction failed after response; continuing tracking",
                     );
                 }
                 const committedBalanceTracking = payerBucket
@@ -549,10 +613,11 @@ export const track = (eventType: EventType) =>
                 });
 
                 if (
-                    responseTracking.errorOutput !== undefined &&
+                    responseTracking.errorTracking &&
                     responseTracking.responseStatus >= 500
                 ) {
-                    const errorTracking = responseTracking.errorTracking;
+                    const code =
+                        responseTracking.errorTracking.errorResponseCode;
                     await sendErrorEventToTinybird(
                         {
                             timestamp: endTime.toISOString(),
@@ -565,15 +630,12 @@ export const track = (eventType: EventType) =>
                             status: responseTracking.responseStatus,
                             duration_ms:
                                 endTime.getTime() - startTime.getTime(),
-                            error_code: errorTracking?.errorResponseCode,
-                            error_class: streamErrorClass(
-                                errorTracking?.errorResponseCode,
-                            ),
-                            message: errorTracking?.errorMessage,
+                            error_code: code,
+                            error_class: streamErrorClass(code),
+                            message: responseTracking.streamSummary
+                                ? JSON.stringify(responseTracking.streamSummary)
+                                : code,
                             upstream_status: response.status,
-                            upstream_body: stringifyErrorOutput(
-                                responseTracking.errorOutput,
-                            ),
                             edge_colo: (
                                 c.req.raw as Request & {
                                     cf?: { colo?: string };
@@ -583,9 +645,6 @@ export const track = (eventType: EventType) =>
                                 finalEvent.modelRequested ?? undefined,
                             resolved_model_requested:
                                 finalEvent.resolvedModelRequested,
-                            request_inputs: stringifyRequestInputs(
-                                await collectRequestInputs(c),
-                            ),
                             user_id: finalEvent.userId,
                             user_tier: finalEvent.userTier,
                             api_key_id: finalEvent.apiKeyId,
@@ -618,14 +677,10 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })()
-                .catch(async (error) => {
-                    if (!billingStarted) {
-                        await releaseApiKeyBudgetReservation(c.var, c.env);
-                    }
-                    throw error;
-                })
-                .finally(() => releaseRequestHold(c)),
+            })().finally(() => {
+                clearTimeout(disconnectTimer);
+                return releaseRequestHold(c);
+            }),
         );
     });
 
@@ -676,11 +731,8 @@ async function triggerAutoTopUp(
                 status: response.status,
             });
         }
-    } catch (error) {
-        log.warn("Auto top-up trigger errored for user {userId}: {error}", {
-            userId,
-            error: error instanceof Error ? error.message : String(error),
-        });
+    } catch {
+        log.warn("Auto top-up trigger errored for user {userId}", { userId });
     }
 }
 
@@ -702,7 +754,6 @@ async function trackRequest(
         );
     }
     const streamRequested = await extractStreamRequested(request);
-    const referrerData = extractReferrerHeader(request);
 
     return {
         modelRequested,
@@ -713,7 +764,6 @@ async function trackRequest(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
-        referrerData,
     };
 }
 
@@ -735,12 +785,18 @@ function withFinalResponseHeaders(
     });
 }
 
-/** Avoid cloning binary streams that tracking never reads. */
+/** Clone only a body tracking reads: an unread clone buffers all of it. */
 function responseForTracking(response: Response): Response {
     const contentType = response.headers.get("content-type") || "";
+    // Failed bodies and cache hits are never read. Timestamped TTS JSON holds
+    // the whole audio; it bills from usage headers.
     const readsBody =
-        contentType.includes("text/event-stream") ||
-        contentType.includes("application/json");
+        response.ok &&
+        response.headers.get("x-cache") !== "HIT" &&
+        response.headers.get("x-pollinations-response-format") !==
+            "audio-with-timestamps" &&
+        (contentType.includes("text/event-stream") ||
+            contentType.includes("application/json"));
     return readsBody ? response.clone() : new Response(null, response);
 }
 
@@ -855,6 +911,7 @@ export async function trackResponse(
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
+                output: billed?.billedOutput,
                 input: { ...pricingInput, ...billed?.billedPricingInput },
             }),
             modelUsed,
@@ -875,9 +932,8 @@ export async function trackResponse(
     );
     if (contentTypeGuard && !contentTypeGuard.isExpected(contentType)) {
         log.warn(
-            "Unexpected content-type for billing: {contentType} for model {model} (kind={kind})",
+            "Unexpected content-type for billing for model {model} (kind={kind})",
             {
-                contentType,
                 model: resolvedModelRequested,
                 kind: contentTypeGuard.kind,
             },
@@ -927,15 +983,27 @@ export async function trackResponse(
                         ? CONTENT_POLICY_ERROR_CODE
                         : "upstream_finish_reason_error"),
                 errorMessage:
-                    finishError.message ??
+                    finishError.code ??
                     (finishError.status === CONTENT_POLICY_STATUS
                         ? "Upstream rejected generation for content policy"
                         : "Upstream ended generation with finish_reason=error"),
             },
-            errorOutput: output,
+            streamSummary: summarizeStreamForLog(output),
         };
     }
     if (!modelUsage) {
+        if (requestTracking.disconnect?.deadline.aborted) {
+            return {
+                responseStatus: CLIENT_CLOSED_REQUEST,
+                cacheHit,
+                isBilledUsage: true,
+                fallbackUsed,
+                modelUsed,
+                modelProviderUsed,
+                price: { totalPrice: requestTracking.disconnect.held },
+                errorTracking: { errorResponseCode: "client_disconnected" },
+            };
+        }
         log.error("Failed to extract model usage for model {model}", {
             model: resolvedModelRequested,
         });
@@ -963,9 +1031,9 @@ export async function trackResponse(
                 contentFilterResults,
                 errorTracking: {
                     errorResponseCode: "usage_missing",
-                    errorMessage: `Provider omitted valid usage for model ${resolvedModelRequested}`,
+                    errorMessage: "Provider omitted valid usage",
                 },
-                errorOutput: output ?? { streamEvents: [] },
+                streamSummary: summarizeStreamForLog(output),
             };
         }
         const hasKnownProviderCost = adjustmentOnlyBilling.cost.totalCost > 0;
@@ -996,9 +1064,8 @@ export async function trackResponse(
             contentFilterResults,
             errorTracking: {
                 errorResponseCode: "usage_invalid",
-                errorMessage: `Community provider reported implausible usage: ${JSON.stringify(modelUsage.usage)}`,
+                errorMessage: "Community provider reported implausible usage",
             },
-            errorOutput: { usage: modelUsage.usage },
         });
     }
     // Provider cost follows the serving route; price follows its caller choice.
@@ -1077,6 +1144,18 @@ function isImplausibleProxyUsage(
     );
 }
 
+const ZeroUsageCounts = CompletionUsageSchema.pick({
+    prompt_tokens: true,
+    completion_tokens: true,
+});
+const FinishReason = z.enum([
+    "stop",
+    "length",
+    "tool_calls",
+    "function_call",
+    "content_filter",
+]);
+
 // A text answer reporting no tokens is billed at zero. Say why on its row,
 // without the content, so the cause can be traced. Community agents report
 // no usage by design.
@@ -1114,12 +1193,17 @@ function zeroUsageNote(
     return {
         errorResponseCode: "usage_zero",
         errorMessage: JSON.stringify({
-            streamEvents: stream?.streamEvents?.length,
-            doneSeen: stream?.doneSeen,
-            finishReason,
+            streamEvents: Array.isArray(stream?.streamEvents)
+                ? stream.streamEvents.length
+                : undefined,
+            doneSeen:
+                typeof stream?.doneSeen === "boolean"
+                    ? stream.doneSeen
+                    : undefined,
+            finishReason: FinishReason.safeParse(finishReason).data,
             contentChars,
-            usage: reportedUsage,
-        }).slice(0, 1000),
+            usage: ZeroUsageCounts.safeParse(reportedUsage).data,
+        }),
     };
 }
 
@@ -1131,7 +1215,7 @@ function streamErrorClass(code: string | undefined): string {
     return "UpstreamFinishReasonError";
 }
 
-type StreamError = { status: number; code?: string; message?: string };
+type StreamError = { status: number; code?: string };
 
 // Every text protocol carries its terminal error in one of three places:
 // Chat `{error}`, Responses `{type:"error", ...}` or
@@ -1146,16 +1230,34 @@ function streamErrorObject(event: object): object | undefined {
     return found && typeof found === "object" ? found : undefined;
 }
 
+// Provider-supplied error codes and messages can echo the request. Keep
+// gateway classifications and known stream codes only.
 function streamError(raw: unknown): StreamError {
-    const { code, message } = (raw ?? {}) as {
+    const { code, status: agentStatus } = (raw ?? {}) as {
         code?: unknown;
-        message?: unknown;
+        status?: unknown;
     };
-    return {
-        status: classifyTextApiError(raw ?? {}, 502).status,
-        code: typeof code === "string" ? code : undefined,
-        message: typeof message === "string" ? message : undefined,
-    };
+    if (
+        code === "agent_error" &&
+        (agentStatus === 400 || agentStatus === 429)
+    ) {
+        return { status: agentStatus, code };
+    }
+    const classification = classifyTextApiError(raw ?? {}, 502);
+    const { status } = classification;
+    if ("errorCode" in classification) {
+        return { status, code: classification.errorCode };
+    }
+    if (
+        code === "usage_missing" ||
+        code === "upstream_stream_error" ||
+        code === "upstream_error" ||
+        code === "agent_error" ||
+        code === "unsupported_parameter"
+    ) {
+        return { status, code };
+    }
+    return { status };
 }
 
 function finishReasonError(
@@ -1190,19 +1292,16 @@ function finishReasonError(
     return undefined;
 }
 
-function stringifyErrorOutput(output: unknown): string {
-    try {
-        return JSON.stringify(summarizeStreamForLog(output)).slice(0, 16_000);
-    } catch (error) {
-        return JSON.stringify({
-            error: "error_output_json_stringify_failed",
-            message: error instanceof Error ? error.message : String(error),
-        });
-    }
-}
-
 // The fallback loop reports the served candidate as "config.targets[N]" via
 // x-fallback-target. A fallback fired whenever N is not the primary index 0.
+/** A failed provider call keeps its response headers on the error. */
+function errorUpstreamRequestId(error: unknown): string | undefined {
+    return upstreamRequestId(
+        (error as { upstreamHeaders?: UpstreamHeaders } | undefined)
+            ?.upstreamHeaders,
+    );
+}
+
 function parseFallbackUsed(response: Response): boolean {
     const target = response.headers.get(FALLBACK_TARGET_HEADER);
     if (!target) return false;
@@ -1269,6 +1368,7 @@ const STREAM_DONE = Symbol("stream-done");
 
 async function* extractResponseStream(
     response: Response,
+    deadline?: AbortSignal,
 ): AsyncGenerator<unknown> {
     if (!response.body) return;
 
@@ -1284,8 +1384,8 @@ async function* extractResponseStream(
         .pipeThrough(closeLastEvent)
         .pipeThrough(sseParser);
 
-    for await (const event of asyncIteratorStream(eventStream)) {
-        if (event.data === "[DONE]") {
+    for await (const event of asyncIteratorStream(eventStream, deadline)) {
+        if (event.data.trim() === "[DONE]") {
             yield STREAM_DONE;
             return;
         }
@@ -1302,8 +1402,12 @@ async function* extractResponseStream(
 
 async function* asyncIteratorStream<T>(
     stream: ReadableStream<T>,
+    deadline?: AbortSignal,
 ): AsyncGenerator<T> {
     const reader = stream.getReader();
+    const stop = () => void reader.cancel().catch(() => {});
+    if (deadline?.aborted) stop();
+    else deadline?.addEventListener("abort", stop);
     try {
         while (true) {
             const { done, value } = await reader.read();
@@ -1311,6 +1415,9 @@ async function* asyncIteratorStream<T>(
             yield value;
         }
     } finally {
+        deadline?.removeEventListener("abort", stop);
+        // Stops the tracking branch if the loop ended before the stream did.
+        stop();
         reader.releaseLock();
     }
 }
@@ -1464,7 +1571,6 @@ function createTrackingEvent({
         }),
 
         ...userTracking,
-        ...requestTracking.referrerData,
 
         modelRequested: requestTracking.modelRequested,
         resolvedModelRequested: requestTracking.resolvedModelRequested,
@@ -1474,6 +1580,7 @@ function createTrackingEvent({
         privateRoute,
         modelProviderUsed:
             responseTracking.modelProviderUsed ?? requestTracking.modelProvider,
+        upstreamRequestId: responseTracking.upstreamRequestId,
         costVariant: responseTracking.costVariant,
         fallbackUsed: responseTracking.fallbackUsed,
         isFinal: responseTracking.isFinal ?? true,
@@ -1568,9 +1675,13 @@ function extractUsageHeaders(response: Response): ModelUsage | null {
     if (unitsHeader !== null || unitCostHeader !== null) {
         const units = Number(unitsHeader);
         const unitCost = Number(unitCostHeader);
+        // Zero units is a real receipt: a free run the provider charged
+        // nothing for. Dropping it leaves the model with failures only.
+        // A missing or blank header also converts to 0, so reject it first.
         if (
+            !unitsHeader?.trim() ||
             !Number.isFinite(units) ||
-            units <= 0 ||
+            units < 0 ||
             !Number.isFinite(unitCost) ||
             unitCost <= 0
         ) {
@@ -1590,21 +1701,15 @@ function extractUsageHeaders(response: Response): ModelUsage | null {
     };
 }
 
+/** Reads tracking's own copy, which responseForTracking left empty when unused. */
 async function extractResponseJsonOutput(
     response: Response,
 ): Promise<unknown | undefined> {
-    // Timestamped TTS JSON contains the complete base64 audio. Billing comes
-    // from usage headers, and copying that payload into analytics is wasteful.
-    if (
-        response.headers.get("x-pollinations-response-format") ===
-        "audio-with-timestamps"
-    ) {
-        return undefined;
-    }
     const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) return undefined;
+    if (!response.body || !contentType.includes("application/json"))
+        return undefined;
     try {
-        return await response.clone().json();
+        return await response.json();
     } catch {
         return undefined;
     }
@@ -1639,8 +1744,8 @@ async function extractUsageAndContentFilterResultsHeaders(
 }
 
 async function extractUsageAndContentFilterResultsStream(
-    events: AsyncIterable<unknown>,
-    servedModelId?: string,
+    response: Response,
+    deadline?: AbortSignal,
 ): Promise<{
     modelUsage: ModelUsage | null;
     output?: unknown;
@@ -1681,7 +1786,7 @@ async function extractUsageAndContentFilterResultsStream(
     const streamEvents: unknown[] = [];
     let doneSeen = false;
 
-    for await (const event of events) {
+    for await (const event of extractResponseStream(response, deadline)) {
         if (event === STREAM_DONE) {
             doneSeen = true;
             continue;
@@ -1729,6 +1834,8 @@ async function extractUsageAndContentFilterResultsStream(
             usage = responsesUsage.usage;
             hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
             model = responsesUsage.model ?? model;
+            // A Responses stream ends with its usage event, not [DONE].
+            doneSeen = true;
         }
     }
 
@@ -1740,9 +1847,12 @@ async function extractUsageAndContentFilterResultsStream(
     // Our id wins over the name the provider puts in its chunks: for a
     // community endpoint that name is its upstream's, and after a rescue it
     // belongs to a different owner's model than the one that served.
-    const servedModel = servedModelId || model;
+    const servedModel = response.headers.get(MODEL_USED_HEADER) || model;
     const output =
         streamEvents.length > 0 ? { streamEvents, doneSeen } : undefined;
+    if (deadline?.aborted && !doneSeen) {
+        return { modelUsage: null, output, contentFilterResults };
+    }
     if (!servedModel || !usage) {
         log.error("No usage object found in event stream");
         return { modelUsage: null, output, contentFilterResults };
@@ -1776,32 +1886,12 @@ async function extractUsageAndContentFilterResults(
         response.body instanceof ReadableStream &&
         contentType.includes("text/event-stream")
     ) {
-        const eventStream = extractResponseStream(response);
         return await extractUsageAndContentFilterResultsStream(
-            eventStream,
-            response.headers.get(MODEL_USED_HEADER) ?? undefined,
+            response,
+            requestTracking.disconnect?.deadline,
         );
     }
     return await extractUsageAndContentFilterResultsHeaders(response);
-}
-
-type ReferrerData = {
-    referrerUrl?: string;
-    referrerDomain?: string;
-};
-
-function extractReferrerHeader(request: HonoRequest): ReferrerData {
-    const referrerUrl = request.header("referer") || undefined;
-    const referrerDomain = referrerUrl && safeUrl(referrerUrl)?.hostname;
-    return { referrerUrl, referrerDomain };
-}
-
-function safeUrl(url: string): URL | null {
-    try {
-        return new URL(url);
-    } catch {
-        return null;
-    }
 }
 
 // Boolean moderation flags arrive as header strings ("true"/"false" via
@@ -1873,18 +1963,19 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
     let source: string | undefined;
     let explicitCode: string | undefined;
     if (error instanceof UpstreamError) {
-        source = error.requestUrl?.hostname;
+        if (!(error instanceof UserImageError))
+            source = error.requestUrl?.hostname;
         explicitCode = error.errorCode;
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
-    // Note: errorStack and errorDetails removed to reduce D1 memory usage
-    // Stack traces and details are still logged but not stored in the database
+    const category = error ? errorCategory(error) : "other";
     return {
         // Prefer the error's explicit code (e.g. content_policy_violation) so
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),
         errorSource: source,
-        errorMessage: error?.message || getDefaultErrorMessage(status),
+        errorMessage:
+            category === "other" ? getDefaultErrorMessage(status) : category,
     };
 }
 

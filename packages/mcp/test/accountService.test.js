@@ -4,7 +4,10 @@ import { accountTools } from "../src/services/accountService.js";
 
 const CONTEXT = { http: { authInfo: { token: "sk_test" } } };
 const tools = Object.fromEntries(
-    accountTools.map(([name, , shape, handler]) => [name, { shape, handler }]),
+    accountTools.map(([name, description, shape, handler]) => [
+        name,
+        { description, shape, handler },
+    ]),
 );
 
 // Each tool call must become exactly this request against the account API.
@@ -135,6 +138,14 @@ test("getBalance omits accountBalance when the gateway omits it", async (t) => {
 
     assert.equal(balance.pollen, 5);
     assert.equal("accountBalance" in balance, false);
+});
+
+test("getBalance explains the budgeted-key exception to account:usage", () => {
+    assert.match(tools.getBalance.description, /own budget/);
+    assert.doesNotMatch(
+        tools.getBalance.description,
+        /Requires an API key with 'account:usage'/,
+    );
 });
 
 test("getUsage lists 20 requests unless told otherwise", () => {

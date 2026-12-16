@@ -46,7 +46,9 @@ for (const { paths, redirect } of [
             join(root, "apps/test/deploy.json"),
             JSON.stringify({
                 target: "script",
-                deploy: ":",
+                install: "touch installed",
+                build: "test -f installed && touch built",
+                deploy: "test -f built",
                 verify_redirect: redirect,
                 verify: paths.map(
                     (path) =>
@@ -54,7 +56,10 @@ for (const { paths, redirect } of [
                 ),
             }),
         );
-        const child = spawn("bash", [script, "apps/test"]);
+        const prepare = spawn("bash", [script, "apps/test", "prepare"]);
+        const [prepared] = await once(prepare, "close");
+        assert.equal(prepared, 0);
+        const child = spawn("bash", [script, "apps/test", "deploy"]);
         let output = "";
         child.stdout.on("data", (data) => {
             output += data;

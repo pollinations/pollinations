@@ -2,7 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import debug from "debug";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
-import { getImageEnv } from "../env.ts";
+import { getGpuTokens, getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -74,17 +74,10 @@ export const callFluxKleinAPI = async (
             ...(imagesB64.length > 0 && { images: imagesB64 }),
         };
 
-        logOps(
-            "Klein request to",
-            getKleinGenerateUrl(),
-            "keys:",
-            Object.keys(body).join(", "),
-        );
-
         const headers: Record<string, string> = {
             "Content-Type": "application/json",
         };
-        const backendToken = getImageEnv("PLN_GPU_TOKEN");
+        const backendToken = getGpuTokens()[0];
         if (backendToken) {
             headers["x-backend-token"] = backendToken;
         }
@@ -118,12 +111,7 @@ export const callFluxKleinAPI = async (
                 requestUrl: new URL(kleinUrl),
             });
         }
-        logOps(
-            "Klein generation complete, buffer size:",
-            imageBuffer.length,
-            "seed:",
-            item.seed,
-        );
+        logOps("Klein generation complete, buffer size:", imageBuffer.length);
 
         return {
             buffer: imageBuffer,
@@ -136,7 +124,7 @@ export const callFluxKleinAPI = async (
             },
         };
     } catch (error) {
-        logError("Error calling Flux Klein API:", error);
+        logError("Error calling Flux Klein API");
         if (error instanceof UpstreamError) {
             throw error;
         }

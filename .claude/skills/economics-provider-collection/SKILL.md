@@ -400,7 +400,8 @@ name or an undocumented ratio.
   tagged azure-2 while billed on our Azure subscription, Jan–Apr 2026).
   Unjoined cost stays visible as needs mapping, shared upstream, or missing
   breakdown. Never spread it across models.
-- D1 `user` is authoritative for creator GitHub usernames and current balances.
+- Use the production Tinybird `d1_user` snapshot for creator GitHub usernames and balances.
+  Record its UTC `synced_at`. Escalate gaps under [Production D1 Query Safety](../../../AGENTS.md#production-d1-query-safety-critical).
   Paid and Quest balances are non-cashable usage exposure; Paid serves the full
   catalog, Quest only the eligible catalog. Never classify either as Revenue
   Share or subtract face value from cash runway.

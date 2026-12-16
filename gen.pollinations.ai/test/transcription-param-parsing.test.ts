@@ -106,7 +106,9 @@ test("transcription refuses an upload over 50 MB before parsing it", async ({
     );
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({
-        error: { message: "Transcription audio must be 50 MB or smaller." },
+        error: {
+            message: expect.stringContaining("compress the file"),
+        },
     });
     await waitOnExecutionContext(ctx);
     expect(

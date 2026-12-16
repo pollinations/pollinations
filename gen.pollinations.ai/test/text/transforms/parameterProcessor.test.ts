@@ -47,6 +47,23 @@ describe("processParameters", () => {
         }
     });
 
+    it.each([
+        "qwen/qwen3.7-flash",
+        "qwen/qwen3.8-flash",
+        "qwen/qwen3.8-max",
+        "qwen/qwen3.8-2.4t-a95b",
+    ])("caps reasoning and answer together on Alibaba for %s", (model) => {
+        // Alibaba's max_tokens leaves reasoning unbounded on most Qwen models.
+        const resolved = resolveModelConfig(messages, {
+            model,
+            max_tokens: 20,
+        });
+        const { options } = processParameters(messages, resolved.options);
+
+        expect(options.max_tokens).toBeUndefined();
+        expect(options.max_completion_tokens).toBe(20);
+    });
+
     it("converts max_tokens to max_completion_tokens for Azure OpenAI models", () => {
         const result = processParameters(messages, {
             model: "gpt-5-nano",
@@ -223,7 +240,7 @@ describe("processParameters", () => {
         "pollinations/midijourney",
         "pollinations/midijourney-large",
     ])(
-        "removes sampling, keeps accepted reasoning levels and adds no defaults for %s",
+        "removes sampling and stop, keeps accepted reasoning levels and adds no defaults for %s",
         async (model) => {
             const transform = findModelByName(model)?.transform;
             if (!transform) throw new Error("expected catalog transform");
@@ -301,6 +318,7 @@ describe("processParameters", () => {
                         "frequency_penalty",
                         "presence_penalty",
                         "repetition_penalty",
+                        "stop",
                     ]) {
                         expect(result.options).not.toHaveProperty(key);
                     }
@@ -311,7 +329,6 @@ describe("processParameters", () => {
                     expect(result.options).toMatchObject({
                         stream,
                         max_completion_tokens: 128,
-                        stop: ["END"],
                         logprobs: true,
                     });
                     expect(result.options.stream_options).toEqual(
@@ -326,7 +343,7 @@ describe("processParameters", () => {
     it.each([
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-4.7",
-        "anthropic/claude-opus-4.7:openrouter:vertex-global",
+        "anthropic/claude-opus-4.7:aws",
         "anthropic/claude-opus-5",
         "anthropic/claude-fable-5",
         "anthropic/claude-fable-5:openrouter:vertex-global",
@@ -374,8 +391,10 @@ describe("processParameters", () => {
 
     it.each([
         "anthropic/claude-haiku-4.5",
+        "anthropic/claude-haiku-4.5:aws",
         "anthropic/claude-sonnet-4.6",
         "anthropic/claude-opus-4.6",
+        "anthropic/claude-opus-4.6:aws",
     ])("keeps the existing temperature preference for %s", async (model) => {
         const transform = findModelByName(model)?.transform;
         if (!transform) throw new Error("expected catalog transform");

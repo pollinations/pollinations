@@ -127,6 +127,47 @@ test("rejects unsupported screenshot hosts and deceptive GitHub URLs", () => {
     }
 });
 
+test("rejects issue-closing phrases in the name and description", () => {
+    const description =
+        "Creates images with the Pollinations API for collaborative design work.";
+    for (const phrase of [
+        "Fixes #123",
+        "closes: pollinations/pollinations#5",
+        "Resolved GH-42",
+        "fixed https://github.com/pollinations/pollinations/issues/9",
+    ]) {
+        assert.deepEqual(
+            validateSubmission(
+                parseSubmission(
+                    BODY.replace(description, `${description} ${phrase}`),
+                ),
+            ),
+            [
+                'App Description can\'t contain an issue-closing phrase such as "fixes #123"; reword it.',
+            ],
+        );
+    }
+    assert.deepEqual(
+        validateSubmission(
+            parseSubmission(
+                BODY.replace("Sunflower Studio", "Sunflower closes #1"),
+            ),
+        ),
+        [
+            'App Name can\'t contain an issue-closing phrase such as "fixes #123"; reword it.',
+        ],
+    );
+    for (const ok of [
+        "Fixes typos and resolves bugs in your prompts.",
+        "Closes the gap between ideas and images.",
+    ]) {
+        assert.deepEqual(
+            validateSubmission(parseSubmission(BODY.replace(description, ok))),
+            [],
+        );
+    }
+});
+
 test("requires a platform from the form", () => {
     for (const value of ["_No response_", "plugin"]) {
         assert.deepEqual(

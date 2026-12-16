@@ -15,9 +15,9 @@ const TEAM = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const TEAM_IDS = new Set([5099901, 36901823, 74301576, 158852059, 34513273]);
 const PUBLISHER_ACCESS = /^\[Community(?: Model)? Publisher Access\]/i;
 const WAIT_NOTE =
-    "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do.";
+    "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do. [How it works](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md#one-open-item-at-a-time)";
 const CLOSE_NOTE =
-    "Thanks for this! We review one open issue or PR per person at a time, and this one has waited 30 days behind your earlier one, so we're closing it to keep the queue short. Feel free to open it again once your earlier one is merged or closed.";
+    "Thanks for this! We review one open issue or PR per person at a time, and this one has waited 30 days behind your earlier one, so we're closing it to keep the queue short. Feel free to open it again once your earlier one is merged or closed. [How it works](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md#one-open-item-at-a-time)";
 
 const hasLabel = (item, name) =>
     item.labels.some((label) => label.name === name);

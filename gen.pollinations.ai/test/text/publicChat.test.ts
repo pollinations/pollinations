@@ -4,7 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import { calculatePrice } from "@shared/registry/registry.ts";
+import { calculateCost, calculatePrice } from "@shared/registry/registry.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -657,18 +657,27 @@ it.each([null, "", " \n\t"])(
         });
         const prompt = `Empty completion ${crypto.randomUUID()}`;
         for (let attempt = 0; attempt < 2; attempt++) {
-            const { response, text, calls, balance } = await chatThroughHandler(
-                model,
-                "openrouter.ai",
-                wire,
-                false,
-                prompt,
-            );
+            const { response, text, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    "openrouter.ai",
+                    wire,
+                    false,
+                    prompt,
+                );
             expect(response.status, text).toBe(502);
             expect(JSON.parse(text).error.code).toBe("empty_response");
             expect(response.headers.get("x-cache")).not.toBe("HIT");
             expect(calls).toBe(1);
-            expect(balance.packBalance).toBeLessThan(100);
+            expect(balance.packBalance).toBe(100);
+            const final = events.find((event) => event.isFinal);
+            expect(final).toMatchObject({
+                isBilledUsage: false,
+                totalPrice: 0,
+                tokenCountPromptText: usage.prompt_tokens,
+                tokenCountCompletionText: usage.completion_tokens,
+            });
+            expect(final?.totalCost).toBeGreaterThan(0);
         }
     },
 );
@@ -1001,7 +1010,7 @@ it.each([
         host: "myceli-prod-eastus.openai.azure.com",
     },
 ])(
-    "explains an empty length finish and bills the validated usage on $name",
+    "charges only explicit limits and records usage on $name",
     async ({
         model,
         host,
@@ -1098,13 +1107,15 @@ data: [DONE]
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);
             expect(final[0]).toMatchObject({
-                isBilledUsage: true,
+                isBilledUsage: limit != null,
                 responseStatus: expected.status,
                 errorResponseCode: expected.code,
                 modelUsed: fallback ?? model,
                 tokenCountCompletionReasoning: 1,
             });
-            expect(final[0].totalPrice).toBeGreaterThan(0);
+            expect(final[0].totalCost).toBeGreaterThan(0);
+            if (limit == null) expect(final[0].totalPrice).toBe(0);
+            else expect(final[0].totalPrice).toBeGreaterThan(0);
             expect(balance.packBalance).toBeCloseTo(
                 100 - final[0].totalPrice,
                 8,
@@ -1198,44 +1209,48 @@ it.each([
     async ({ limit, fallbackAnswer }) => {
         const model = "openai/gpt-5-nano";
         const prompt = `Default budget ${crypto.randomUUID()}`;
-        const { response, text, calls, events } = await chatThroughHandler(
-            model,
-            ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
-            async (request) => {
-                const body = (await request.json()) as Record<string, unknown>;
-                expect(
-                    body.max_tokens ?? body.max_completion_tokens,
-                ).toBeUndefined();
-                const content =
-                    new URL(request.url).hostname === "openrouter.ai"
-                        ? fallbackAnswer
-                        : "";
-                return Response.json({
-                    id: "default-budget",
-                    object: "chat.completion",
-                    model,
-                    choices: [
-                        {
-                            index: 0,
-                            message: { role: "assistant", content },
-                            finish_reason: content ? "stop" : "length",
-                        },
-                    ],
-                    usage,
-                });
-            },
-            false,
-            prompt,
-            {
-                path: "/v1/chat/completions",
-                body: {
-                    model,
-                    max_tokens: limit,
-                    max_completion_tokens: limit,
-                    messages: [{ role: "user", content: prompt }],
+        const { response, text, calls, events, balance } =
+            await chatThroughHandler(
+                model,
+                ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
+                async (request) => {
+                    const body = (await request.json()) as Record<
+                        string,
+                        unknown
+                    >;
+                    expect(
+                        body.max_tokens ?? body.max_completion_tokens,
+                    ).toBeUndefined();
+                    const content =
+                        new URL(request.url).hostname === "openrouter.ai"
+                            ? fallbackAnswer
+                            : "";
+                    return Response.json({
+                        id: "default-budget",
+                        object: "chat.completion",
+                        model,
+                        choices: [
+                            {
+                                index: 0,
+                                message: { role: "assistant", content },
+                                finish_reason: content ? "stop" : "length",
+                            },
+                        ],
+                        usage,
+                    });
                 },
-            },
-        );
+                false,
+                prompt,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        max_tokens: limit,
+                        max_completion_tokens: limit,
+                        messages: [{ role: "user", content: prompt }],
+                    },
+                },
+            );
         expect(response.status, text).toBe(fallbackAnswer ? 200 : 502);
         if (fallbackAnswer)
             expect(JSON.parse(text).choices[0].message.content).toBe(
@@ -1249,6 +1264,8 @@ it.each([
         expect(attempts).toHaveLength(2);
         expect(attempts[0]).toMatchObject({
             isFinal: false,
+            isBilledUsage: false,
+            totalPrice: 0,
             responseStatus: 502,
             errorResponseCode: "empty_response",
             modelUsed: model,
@@ -1257,7 +1274,25 @@ it.each([
             isFinal: true,
             responseStatus: fallbackAnswer ? 200 : 502,
             fallbackUsed: true,
+            isBilledUsage: Boolean(fallbackAnswer),
         });
+        for (const attempt of attempts) {
+            expect(attempt.totalCost).toBeGreaterThan(0);
+            expect(attempt.tokenCountPromptText).toBe(usage.prompt_tokens);
+        }
+        expect(attempts[0].totalCost).toBeCloseTo(
+            calculateCost(model, {
+                promptTextTokens: usage.prompt_tokens,
+                completionTextTokens: usage.completion_tokens,
+            }).totalCost,
+            12,
+        );
+        if (fallbackAnswer) expect(attempts[1].totalPrice).toBeGreaterThan(0);
+        else expect(attempts[1].totalPrice).toBe(0);
+        expect(balance.packBalance).toBeCloseTo(
+            100 - attempts[1].totalPrice,
+            8,
+        );
     },
 );
 
@@ -1548,11 +1583,13 @@ it.each([
                 modelProviderUsed: "openai",
                 isFinal: true,
                 responseStatus: status,
-                isBilledUsage: true,
+                isBilledUsage: Boolean(fallbackAnswer),
             },
         ]);
-        // Only the final attempt charges its provider-reported usage.
-        expect(attempts[2].totalPrice).toBeGreaterThan(0);
+        for (const attempt of attempts)
+            expect(attempt.totalCost).toBeGreaterThan(0);
+        if (fallbackAnswer) expect(attempts[2].totalPrice).toBeGreaterThan(0);
+        else expect(attempts[2].totalPrice).toBe(0);
         expect(balance?.packBalance).toBeCloseTo(
             100 - attempts[2].totalPrice,
             8,

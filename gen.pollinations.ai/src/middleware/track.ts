@@ -432,7 +432,7 @@ export const track = (eventType: EventType) =>
                             attemptStartTime: attempt.startedAt,
                             balanceTracking: balanceTracking(),
                             responseTracking: {
-                                ...trackJsonErrorUsage(
+                                ...trackUnbilledTextUsage(
                                     eventType,
                                     requestTracking,
                                     attempt.candidate,
@@ -816,30 +816,42 @@ function quotedModel(
         : request.modelDefinition;
 }
 
-function trackJsonErrorUsage(
+function trackUnbilledTextUsage(
     eventType: EventType,
     request: RequestTrackingData,
     candidate: FallbackCandidate,
     error: unknown,
     input?: PricingInput,
 ): Partial<ResponseTrackingData> {
+    if (eventType !== "generate.text" || !(error instanceof Error)) return {};
+
+    // Empty completions carry validated usage in memory, including attempts
+    // superseded by a fallback. Keep each provider's cost off the caller's bill.
+    let output: { usage?: unknown } | undefined;
+    let usage: Usage;
     if (
-        eventType !== "generate.text" ||
-        !(error instanceof Error) ||
-        !("responseBody" in error) ||
-        typeof error.responseBody !== "string"
+        error instanceof UpstreamError &&
+        error.errorCode === "empty_response" &&
+        error.billedUsage
     ) {
-        return {};
+        usage = error.billedUsage;
+        if (isImplausibleProxyUsage(eventType, candidate, usage)) return {};
+        output = error.billedOutput as typeof output;
+    } else {
+        if (
+            !("responseBody" in error) ||
+            typeof error.responseBody !== "string"
+        )
+            return {};
+        try {
+            output = JSON.parse(error.responseBody);
+        } catch {
+            return {};
+        }
+        const parsed = CompletionUsageSchema.safeParse(output?.usage);
+        if (!parsed.success) return {};
+        usage = openaiUsageToUsage(parsed.data);
     }
-    let output: { usage?: unknown };
-    try {
-        output = JSON.parse(error.responseBody);
-    } catch {
-        return {};
-    }
-    const parsed = CompletionUsageSchema.safeParse(output?.usage);
-    if (!parsed.success) return {};
-    const usage = openaiUsageToUsage(parsed.data);
     return {
         usage,
         ...calculateUsageBilling({
@@ -850,7 +862,7 @@ function trackJsonErrorUsage(
             output,
             input: {
                 ...input,
-                hasExplicitCacheHit: hasExplicitPromptCacheHit(parsed.data),
+                hasExplicitCacheHit: hasExplicitPromptCacheHit(output?.usage),
             },
         }),
     };
@@ -890,14 +902,18 @@ export async function trackResponse(
         return notBilled();
     }
     if (!response.ok) {
-        // A failure is billed only when the provider charged for it, which the
-        // handler reports on the error (an xAI video rejected after generation).
+        // Absorb empty responses even when the provider charged for them.
+        // Other failures with billed usage retain their existing charge.
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
+        if (
+            !usage ||
+            billed?.errorCode === "empty_response" ||
+            isImplausibleProxyUsage(eventType, candidate, usage)
+        ) {
             return notBilled({
                 modelUsed,
-                ...trackJsonErrorUsage(
+                ...trackUnbilledTextUsage(
                     eventType,
                     requestTracking,
                     candidate,
@@ -960,7 +976,7 @@ export async function trackResponse(
         eventType === "generate.text"
             ? finishReasonError(output, !!modelUsage)
             : undefined;
-    // Only the local validator can mark an empty stream billable. A matching
+    // Only the local validator can classify an empty stream. A matching
     // provider error code alone must never authorize a debit.
     const emptyChat = modelUsage && requestTracking.emptyChatError;
     if (finishError && !emptyChat) {
@@ -1096,7 +1112,8 @@ export async function trackResponse(
     return {
         responseStatus: emptyChat?.status ?? response.status,
         cacheHit,
-        isBilledUsage: true,
+        isBilledUsage:
+            !emptyChat || emptyChat.errorCode === "output_token_limit_exceeded",
         fallbackUsed,
         cost,
         price,

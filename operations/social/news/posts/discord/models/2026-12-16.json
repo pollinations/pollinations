@@ -1,0 +1,69 @@
+{
+  "platform": "discord",
+  "scope": "models_weekly",
+  "date": "2026-12-16",
+  "previous_date": "2026-12-09",
+  "generated_at": "2026-12-16T14:03:34.092577+00:00",
+  "messages": [
+    {
+      "content": "## Official model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **DeepSeek - DeepSeek V4.1 Flash 1214** · text, image → text · reasoning, tool calling · 🌱 Quest\n- **inclusionAI - LingSante 3.1 Air VL** · text, image → text · reasoning, tool calling · 💳 Paid\n- **InferencePort - IPAI-3 Flash** · text, image → text · tool calling · 💳 Paid\n- **InferencePort - IPAI-3 Max** · text, image → text · tool calling · 💳 Paid\n- **InferencePort - IPAI-3 Pro** · text, image → text · tool calling · 💳 Paid\n- **InferencePort - IPAI-3 Ultra** · text, image → text · tool calling · 💳 Paid\n- **OpenAI - GPT-6.3 Astra** · text, image → text · reasoning, tool calling · 💳 Paid\n- **Reflection - Beam 1.0** · text → text · reasoning, tool calling · 💳 Paid\n\n**🧭 Decision**\n- **Cloudflare - Clef 2** · text, image → text · 💳 Paid\n\n**🎨 Image**\n- **OpenMOSS - MOSS Image** · text → image · 🌱 Quest\n\n**🎬 Video**\n- **Alibaba - HappyWan** · text, image, video, audio → video, audio · 💳 Paid\n- **Alibaba - HappyWan Prime** · text, image, video, audio → video, audio · 💳 Paid\n- **Black Forest Labs - FLUX 3.1 Video** · text, image, video, audio → video, audio · 💳 Paid\n\n**🔊 Audio**\n- **Microsoft - MAI Transcribe 2.5** · audio → text · 🌱 Quest\n\n**🧊 3D**\n- **Sandflow - Dust 9B** · text, image → 3d · 🌱 Quest\n- **Sandflow - Sand3D Instant** · text, image → 3d · 🌱 Quest\n- **Sandflow - Sand3D Instant \\(Paid\\)** · text, image → 3d · 💳 Paid\n- **Sandflow - Sand3D Object** · text, image → 3d · 💳 Paid\n- **Stability AI - Stable Fast 3D** · image → 3d · 💳 Paid\n- **Stability AI - TripoSR** · image → 3d · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Amazon - Nova 2 Lite** 🔵 Reference images: 20 → 5\n- **DeepSeek - DeepSeek V4.1 Flash 1017** 🔵 Aliases: none → deepseek, deepseek-flash, deepseek-lite, deepseek-v4, deepseek-v4-flash, deepseek-v4-lite, deepseek/deepseek-v4-flash, deepseek/deepseek-v4.1-flash\n- **Meta - Llama 4 Maverick** 🔵 Now 🌱 Quest\n- **MiniMax - MiniMax M3.1 Flash** 🔵 Now 💳 Paid\n- **Moonshot AI - Kimi K3** 🟢 Text output 25% cheaper · 🔵 Cache writes price removed · 🟢 Cached input 25% cheaper · 🔵 Image input price added · 🟢 Text input 25% cheaper\n- **OpenAI - GPT-5 Nano** 🔴 33.3% more expensive · 🔵 Now 💳 Paid\n- **OpenAI - GPT-OSS 20B** 🔵 Now 💳 Paid\n- **Qwen - Qwen3.7 Plus** 🟢 Base: Text output 31.2% cheaper; Base: Cache writes 31.2% cheaper; Base: Cached input 30% cheaper; Base: Image input 31% cheaper; Base: Text input 31% cheaper; long context: Text output 31.2% cheaper; long context: Cache writes 31.2% cheaper; long context: Cached input 30.8% cheaper; long context: Image input 31.2% cheaper; long context: Text input 31.2% cheaper\n- **Qwen - Qwen3.8 27B** 🔴 Cached input 380% more expensive; Image input 76.5% more expensive; Text input 76.5% more expensive; promptVideoTokens 76.5% more expensive\n- **Qwen - Qwen3Guard 8B** 🔵 Requests/min: unspecified → 20\n- **xAI - Grok 4.7** 🟢 25% cheaper · 🔵 Now 🌱 Quest\n- **Z.ai - GLM-5.3** 🟢 Text output 25% cheaper; Cached input 59.6% cheaper; Text input 25% cheaper · 🔵 Parameters removed: prediction\n- **Z.ai - GLM-5.3-Flash** 🟢 25% cheaper · 🔵 Parameters removed: logprobs, top\\_logprobs\n\n**🧭 Decision**\n- **OpenAI - GPT-6 Luna Decisions** 🟢 25% cheaper\n- **Respan - Span-01 Lite** 🔵 Requests/min: unspecified → 20\n- **vLLM Semantic Router - D3** 🔵 Requests/min: 30 → 20\n\n**🎨 Image**\n- **ByteDance - Seedream 4.5** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16, adaptive\n- **Google - Nano Banana 3** 🔵 Reference images: unspecified → 14\n- **Hotshot - Hotshot-XL** 🔵 Output formats: unspecified → {\"gif\": {\"input\\_modalities\": \\[\"text\"\\], \"mode\": \"native\"}}; Sizes: unspecified → 512x512\n- **Ideogram - Ideogram Vector 1** 🔵 Output formats: unspecified → {\"svg\": {\"input\\_modalities\": \\[\"text\", \"image\"\\], \"mode\": \"native\"}}\n- **InferencePort - Lightning Image Turbo** 🔵 Sizes: unspecified → 1024x1024\n- **OpenAI - GPT Image 2.6 Flare** 🔵 Output formats: unspecified → {\"gif\": {\"frame\\_defaults\": {\"frame\\_count\": 8, \"frame\\_duration\\_ms\": 120}, \"input\\_modalities\": \\[\"text\"\\], \"mode\": \"selectable\"}, \"png\": {\"input\\_modalities\": \\[\"text\", \"image\"\\], \"mode\": \"default\"}, \"webp\": {\"input\\_modalities\": \\[\"text\", \"image\"\\], \"mode\": \"selectable\"}}\n- **OpenAI - GPT Image 2.6 Sunburst** 🔵 Output formats: unspecified → {\"gif\": {\"frame\\_defaults\": {\"frame\\_count\": 8, \"frame\\_duration\\_ms\": 120}, \"input\\_modalities\": \\[\"text\"\\], \"mode\": \"selectable\"}, \"jpeg\": {\"input\\_modalities\": \\[\"text\", \"image\"\\], \"mode\": \"default\"}}\n- **QuiverAI - Arrow 2** 🔵 Output formats: unspecified → {\"svg\": {\"input\\_modalities\": \\[\"text\", \"image\"\\], \"mode\": \"native\"}}\n- **Recraft - Recraft V4.1 Flash** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16, adaptive\n- **Recraft - Recraft V4.1 Pro Vector** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16, adaptive; Output formats: unspecified → {\"svg\": {\"input\\_modalities\": \\[\"text\"\\], \"mode\": \"native\"}}\n- **Recraft - Recraft V4.1 Vector** 🔵 Output formats: unspecified → {\"svg\": {\"input\\_modalities\": \\[\"text\", \"image\"\\], \"mode\": \"native\"}}\n\n**🎬 Video**\n- **Alibaba - HappyHorse 1.1** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16, 9:21\n- **Alibaba - Wan 2.2** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 9:16\n- **Alibaba - Wan 2.6** 🔵 Aspect ratios: unspecified → 16:9, 9:16\n- **Alibaba - Wan 2.7** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16; Frame conflicts: unspecified → all",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**🎬 Video**\n- **Alibaba - Wan 3.0** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16; Audio input constraints: unspecified → {\"max\\_seconds\": 15, \"max\\_total\\_seconds\": 15, \"min\\_seconds\": 1}; Frame conflicts: unspecified → all; Max reference audios: unspecified → 5\n- **Black Forest Labs - FLUX 3 Max** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **ByteDance - Seedance 1.0 Pro Fast** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **ByteDance - Seedance 2.0** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16; Audio input constraints: unspecified → {\"max\\_total\\_seconds\": 15, \"requires\\_reference\\_visual\": true}; Frame conflicts: unspecified → images; Max reference audios: unspecified → 3; Reference videos: unspecified → 3\n- **ByteDance - Seedance 2.0 Fast** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **ByteDance - Seedance 2.0 Mini** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **ByteDance - Seedance 2.5** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16; Audio input constraints: unspecified → {\"max\\_total\\_seconds\": 30, \"requires\\_reference\\_visual\": true}; Frame conflicts: unspecified → all; Max reference audios: unspecified → 10; Reference videos: unspecified → 10\n- **ByteDance - Seedance 2.5 Flash** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16; Frame conflicts: unspecified → all\n- **Google - Gemini Omni 1.2 Flash** 🔵 Aspect ratios: unspecified → 16:9, 9:16\n- **Google - Veo 3.1 Fast** 🔵 Aspect ratios: unspecified → 16:9, 9:16\n- **HeyGen - HeyGen Avatar 6** 🔵 Aspect ratios: unspecified → none; Audio input constraints: unspecified → {\"requires\\_reference\\_visual\": true}; Frame conflicts: unspecified → images; Max reference audios: unspecified → 1\n- **HeyGen - HeyGen Avatar 6 Turbo** 🔵 Aspect ratios: unspecified → none; Audio input constraints: unspecified → {\"requires\\_reference\\_visual\": true}; Frame conflicts: unspecified → images; Max reference audios: unspecified → 1\n- **HeyGen - HeyGen Video 1** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **Kandinsky Lab - Kandinsky 6.0 Lite** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16\n- **Kuaishou - Kling 3.0 Pro** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 9:16\n- **Kuaishou - Kling 3.0 Standard** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 9:16\n- **Kuaishou - Kling 4.0 Flash** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **Lightricks - LTX 2.5 Fast** 🔵 Aspect ratios: unspecified → 16:9, 9:16\n- **Lightricks - LTX 2.5 Pro** 🔵 Aspect ratios: unspecified → 16:9, 9:16\n- **MiniMax - MiniMax H3** 🔵 Aspect ratios: unspecified → 16:9\n- **MiniMax - MiniMax H3 Max** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16; Audio input constraints: unspecified → {\"max\\_seconds\": 15, \"max\\_total\\_seconds\": 15, \"min\\_seconds\": 2}; Frame conflicts: unspecified → all; Max reference audios: unspecified → 3\n- **MiniMax - MiniMax H3 Max Turbo** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 21:9, 3:4, 4:3, 9:16\n- **Mirelo AI - Mirelo SFX 2.0** 🔵 Aspect ratios: unspecified → none\n- **Pruna - P-Video** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16\n- **Pruna - P-Video Upscale Turbo** 🔵 Aspect ratios: unspecified → none\n- **Pruna - P-Video-2-Pro-Lipsync** 🔵 Aspect ratios: unspecified → none; Audio input constraints: unspecified → {\"requires\\_reference\\_visual\": true}; Max reference audios: unspecified → 1\n- **Pruna - P-Video-2-Pro-Replace** 🔵 Aspect ratios: unspecified → none\n- **xAI - Grok Imagine Video 1.5** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16\n- **xAI - Grok Imagine Video 1.5 Lite** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16\n- **xAI - Grok Video Pro** 🔵 Aspect ratios: unspecified → 16:9, 1:1, 3:4, 4:3, 9:16\n\n**🔊 Audio**\n- **AssemblyAI - Universal-2** 🔵 Transcription options: unspecified → language",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**🔊 Audio**\n- **AssemblyAI - Universal-3.5 Pro** 🔵 Transcription options: unspecified → language, prompt\n- **ElevenLabs - Eleven Music** 🔵 Audio input constraints: unspecified → {\"max\\_seconds\": 600, \"min\\_seconds\": 10}; Max reference audios: unspecified → 1\n- **ElevenLabs - Eleven Music v2.5** 🔵 Audio input constraints: unspecified → {\"max\\_seconds\": 600, \"min\\_seconds\": 10}; Max reference audios: unspecified → 1\n- **ElevenLabs - Scribe v2** 🔵 Transcription options: unspecified → language\n- **ElevenLabs - Scribe v3** 🔵 Transcription options: unspecified → language\n- **ElevenLabs - Voice Isolator** 🔵 Audio input constraints: unspecified → {\"min\\_seconds\": 4.6}\n- **Google - Gemini 3.5 Transcribe** 🔵 Transcription options: unspecified → language\n- **Microsoft - MAI Transcribe 2** 🔵 Transcription options: unspecified → none\n- **OpenAI - GPT Transcribe** 🔵 Transcription options: unspecified → language, prompt\n- **OpenAI - Whisper Large V3** 🔵 Transcription options: unspecified → language, prompt\n- **OpenAI - Whisper Large V3 Turbo** 🔵 Transcription options: unspecified → language, prompt\n- **Stability AI - Stable Audio 3 Large** 🔵 Max reference audios: unspecified → 1\n- **Stability AI - Stable Audio 3 Medium** 🔵 Max reference audios: unspecified → 1\n- **xAI - Grok Transcribe** 🔵 Transcription options: unspecified → language\n- **Zyphra - ZONOS3-Mini** 🔵 Max reference audios: unspecified → 1",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Meituan - LongCat 2.0**\n- **Poolside - Laguna S 2.1**\n- **Qwen - Qwen3 VL 235B A22B Thinking**\n- **StepFun - Step 3.5 Flash**\n- **Xiaomi - MiMo V2.5**\n\n**🧭 Decision**\n- **Subquadratic - SubQ Snap 1.2**\n\n**🎬 Video**\n- **Google - Gemini Omni 1.1 Flash**\n\n[Browse models](https://enter.pollinations.ai/models) · [API docs](https://gen.pollinations.ai/docs)",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

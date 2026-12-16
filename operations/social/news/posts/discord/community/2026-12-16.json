@@ -1,0 +1,72 @@
+{
+  "platform": "discord",
+  "scope": "community_weekly",
+  "date": "2026-12-16",
+  "previous_date": "2026-12-09",
+  "generated_at": "2026-12-16T14:03:39.929603+00:00",
+  "messages": [
+    {
+      "content": "## Community model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 CloudCompile · 98.7% success**\n- **Deepseek v4.1 Flash 1017** · text · reasoning, tool calling · 🌱 Quest\n- **Fusion Free** · text · 🌱 Quest\n\n**👤 fcfngor-ui · No recent samples**\n- **Multilingual TTS** · audio · 🌱 Quest\n- **Translate & Speak** · audio · 🌱 Quest\n\n**👤 JustScriptzz · 100.0% success**\n- **Claude Opus 4.5** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 MarcosFRG · 97.9% success**\n- **DeepSeek V4.1 Flash 1017 \\(Paid\\)** · text · reasoning, tool calling · 💳 Paid\n- **FLUX.1 Schnell \\(Paid\\)** · image · 💳 Paid\n- **GLM 5.3 Flash \\(Paid\\)** · text · reasoning, tool calling · 💳 Paid\n\n**👤 morriszdweck · 0.0% success**\n- **Minico M2** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 scriptsnsenses-sys · 89.7% success**\n- **DeepSeek V4.1 Flash 1017** · text · reasoning · 🌱 Quest\n\n**👤 vendouple · 56.1% success**\n- **Deepseek v4.1 Flash 1214** · text · reasoning, tool calling · 🌱 Quest",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 Davizigjojo · 80.0% success**\n- **FREELLMAPI - Paid** 🔵 Text output price added; Text input price added\n\n**👤 gggff123 · 34.2% success**\n- **glm-5.3-flash-search:free** 🔵 Requests/min: 50 → 20\n\n**👤 lynxleoperd · 0.0% success**\n- **Gratisfy.xyz - GPT 5.6 Luna** 🔵 Requests/min: unspecified → 20\n- **Gratisfy.xyz - GPT 5.6 Sol** 🔵 Requests/min: unspecified → 20\n- **Gratisfy.xyz - GPT 5.6 Terra** 🔵 Requests/min: unspecified → 20\n\n**👤 MarcosFRG · 97.9% success**\n- **DeepSeek V4.1 Flash 1017** 🟢 90% cheaper · 🔵 Safety required: none → sexual\n- **GLM 5.3 Flash** 🔵 Requests/min: unspecified → 60\n- **MiniMax M3 \\(Paid\\)** 🟢 16.7% cheaper\n- **Qwen3.8 27B \\(Paid\\)** 🟢 50% cheaper · 🔵 Safety required: sexual, violence → none\n\n**👤 scriptsnsenses-sys · 89.7% success**\n- **Converse 1.3 \\(FREE\\)** 🔵 Requests/min: 50 → 20\n- **Converse 1.4 \\(FREE\\)** 🔵 Requests/min: 60 → 20\n- **GPT 6 Luna \\(FREE\\)** 🔵 Safety required: privacy, secrets → none\n\n**👤 Spit-fires · 0.0% success**\n- **Free Multi-Model Router** 🔵 Requests/min: unspecified → 20\n\n**👤 tomdacatto · 80.1% success**\n- **Sana Sprint \\(Free\\)** 🔵 Requests/min: unspecified → 20\n\n**👤 vendouple · 56.1% success**\n- **Deepseek v4.1 Flash 1017** 🔵 Safety required: none → sexual, shield\n\n**👤 voodoohop · 5.0% success**\n- **Humans API** 🔵 Requests/min: unspecified → 20\n\n**👤 YoannDev90 · 95.2% success**\n- **Mistral Large 4** 🔵 Requests/min: unspecified → 20\n- **Nemotron 3.5 Lightning** 🔵 Requests/min: unspecified → 20\n\n**👤 ZapGaming · 47.4% success**\n- **Llama3.1 8B xTurbo** 🔵 Requests/min: unspecified → 20",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**👤 Catniti · 92.2% success**\nGlm 5.3 Flash\n\n**👤 Circuit-Overtime · No recent samples**\nOreoLook — AI Web Research Scout\n\n**👤 CloudCompile · 98.7% success**\nFusion \\(Expirimental\\)\n\n**👤 JustScriptzz · 100.0% success**\nGemini 4 Neon\n\n**👤 MarcosFRG · 97.9% success**\nGemini 3 Flash Preview \\(Paid\\)\n\n**👤 scriptsnsenses-sys · 89.7% success**\nDeepseek V4.1 Flash, GLM 5.3 Flash \\(FREE\\)\n\n**👤 vendouple · 56.1% success**\nDeepseek v4.1 Flash 1017 \\(Provider 2\\)\n\n**👤 ZapGaming · 47.4% success**\nZandy Tempest",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "## Community agent updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 fabricetayou · 98.2% success**\nBase: nvidia/nemotron-3.5-lightning · pollinations models, reasoning, tool calling · 🌱 Quest\n- **Fabel**\n\nBase: nvidia/nemotron-3.5-lightning · reasoning, tool calling · 🌱 Quest\n- **Pica**",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 AkshayCoder48 · 0.2% success**\n- **Researcher \\(Web\\)** 🔵 Base model: poolside/laguna-s-2.1 → unspecified\n\n**👤 danhquach · 98.8% success**\n- **Bug Report Writer** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n\n**👤 mhmdrizki803-boop · 98.8% success**\n- **Aurora Copy Studio agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Byte Foundry agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Echo Support Desk agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Hexa Research Lab agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Ledger Owls Bookkeeping agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Nova Outreach Desk agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Pixel Bloom Studio agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n- **Signal Reports Desk agent** 🔵 Input added: image; Base model: deepseek/deepseek-v4-flash → deepseek/deepseek-v4.1-flash-1017\n\n**👤 xiaotian1171 · 97.5% success**\n- **Atrium Concierge** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **Civic Atlas Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **ClearClause Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **FieldNotes Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **Loop & Loom Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **Mise en Place Lead** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **Northstar Climate Lead** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **PaperTrail Bio Lead** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **ShelfLife Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **SoundPost Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n- **TinyFactory Lead Agent** 🔵 Base model: deepseek/deepseek-v4.1-flash → deepseek/deepseek-v4.1-flash-1017\n\n[Explore community models](https://enter.pollinations.ai/models?q=source%3Acommunity)",
+          "color": 5793266,
+          "footer": {
+            "text": "Publisher success over the last 7 days"
+          }
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

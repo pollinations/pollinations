@@ -1,7 +1,7 @@
 import { UpstreamError, upstreamRequestId } from "@shared/error.ts";
+import { fetchFalQueueRead } from "../../utils/falQueue.ts";
 import { getImageEnv } from "../env.ts";
 import { sleep } from "../util.ts";
-import { fetchFalQueueRead } from "./falQueue.ts";
 import { fetchUpstream } from "./fetchUpstream.ts";
 
 const origin = "https://myceli-prod-img-2-eastus2.services.ai.azure.com";

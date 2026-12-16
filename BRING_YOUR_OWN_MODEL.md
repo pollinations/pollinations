@@ -91,7 +91,7 @@ The upstream credential is used by Pollinations to proxy requests to your endpoi
 
 ## Register with the CLI
 
-The CLI manages text, image, video, transcription, and embedding model registrations. Sign in, test the endpoint, then create the model:
+The CLI manages text, image, video, transcription, speech, and embedding model registrations. Sign in, test the endpoint, then create the model:
 
 ```bash
 npx @pollinations/cli auth login

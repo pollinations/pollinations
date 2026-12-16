@@ -1,6 +1,6 @@
 # GPU Instances
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Capacity Summary
 
@@ -11,14 +11,20 @@ Last updated: 2026-12-15
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
 | DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | RTX 3060 + RTX 4070 | Vast.ai | $0.208981/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
 | MOSS-Image (`openmoss/moss-image`) | 1 | RTX 3090 | Vast.ai | $0.299630/hr all-in | **ACTIVE — 7-day trial from 2026-12-10, no fallback** |
-| ZONOS 3 Mini (`61140764`) | 1 | RTX 3060 | Vast.ai | $0.064444/hr all-in | Running as fallback for Cloudflare Containers (`polli-production-zonos3-mini`) |
+| ZONOS 3 Mini | 0 GPUs | CPU | Cloudflare Containers | Metered | Private `pollinations-zonos`, sleeps after 5 minutes idle, no GPU fallback |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-The seven running Vast workers cost **$1.493944/hr ($1,075.64 per 720 hours)**.
-The retired Oregon MOSS instance `65128172` is stopped and retains 100 GB
-at **$0.027778/hr ($20.00 per 720 hours)**. Total compute and storage cost
-**$1.521722/hr ($1,095.64 per 720 hours)**, excluding bandwidth and metered
-fallbacks.
+The six remaining Vast workers cost **$1.429500/hr ($1,029.24 per 720 hours)**,
+excluding bandwidth, Cloudflare Containers and metered fallbacks.
+Oregon MOSS storage (`65128172`) is no longer present.
+
+### 2026-12-16 — ZONOS 3 Mini on Cloudflare
+
+- Retire the Quebec RTX 3060 (`61140764`, machine `29155`) after production
+  speech and binding checks pass. This removes $0.064444/hr ($46.40 per 720 hours).
+- Cloudflare produced both Alloy MP3 and reference-voice PCM in production.
+  Check the private service before deploying Gen and verify that the active
+  version binds only the Cloudflare service for ZONOS.
 
 ### 2026-11-16 — DreamShaper Austria replacement
 

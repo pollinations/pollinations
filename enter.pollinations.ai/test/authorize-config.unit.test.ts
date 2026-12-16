@@ -299,7 +299,11 @@ describe("model category selection", () => {
         );
         expect(writeModelSelection(all)).toBeNull();
         expect(
-            writeModelSelection({ categories: new Set(), models: [] }),
+            writeModelSelection({
+                categories: new Set(),
+                mcpServers: new Set(),
+                models: [],
+            }),
         ).toEqual([]);
     });
 });

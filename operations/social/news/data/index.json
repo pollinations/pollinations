@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-15T16:49:38.921819+00:00",
+  "generated_at": "2026-12-16T06:08:14.736082+00:00",
   "models": [
     {
       "id": "2026-11-17:deepseek/deepseek-v4.1-flash-1017",
@@ -5186,6 +5186,328 @@
           "after": null
         }
       }
+    },
+    {
+      "id": "2026-12-15:deepseek/deepseek-v4.1-flash-1214",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "title": "DeepSeek V4.1 Flash 1214",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1048576
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": false
+        },
+        "per_user_rpm": {
+          "before": null,
+          "after": 60
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000015",
+            "promptCachedTokens": "0.000000003",
+            "completionTextTokens": "0.0000006"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-15:sandflow/dust-v1-9b",
+      "model_id": "sandflow/dust-v1-9b",
+      "title": "Dust 9B",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 1
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": false
+        },
+        "per_user_rpm": {
+          "before": null,
+          "after": 1
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-15:openai/gpt-5-nano",
+      "model_id": "openai/gpt-5-nano",
+      "title": "GPT-5 Nano",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": false,
+          "after": true
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000375",
+            "promptCachedTokens": "0.00000000375",
+            "completionTextTokens": "0.0000003"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000005",
+            "promptCachedTokens": "0.000000005",
+            "completionTextTokens": "0.0000004"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-15:qwen/qwen3.8-27b",
+      "model_id": "qwen/qwen3.8-27b",
+      "title": "Qwen3.8 27B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000003587",
+            "promptCachedTokens": "0.000000003587",
+            "promptImageTokens": "0.00000003587",
+            "promptVideoTokens": "0.00000003587",
+            "completionTextTokens": "0.00000131875"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000633",
+            "promptCachedTokens": "0.000000017218",
+            "promptImageTokens": "0.0000000633",
+            "promptVideoTokens": "0.0000000633",
+            "completionTextTokens": "0.00000131875"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-15:sandflow/sand3d-instant-v1",
+      "model_id": "sandflow/sand3d-instant-v1",
+      "title": "Sand3D Instant",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 1
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": false
+        },
+        "per_user_rpm": {
+          "before": null,
+          "after": 1
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-15:sandflow/sand3d-instant-v1:paid",
+      "model_id": "sandflow/sand3d-instant-v1:paid",
+      "title": "Sand3D Instant (Paid)",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 4
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "per_user_rpm": {
+          "before": null,
+          "after": 2
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-15:sandflow/sand3d-object-v1",
+      "model_id": "sandflow/sand3d-object-v1",
+      "title": "Sand3D Object",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-15",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 4
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "per_user_rpm": {
+          "before": null,
+          "after": 2
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -5291,6 +5613,138 @@
       "date": "2026-12-18",
       "title": "Safety checks get a small fee",
       "text": "Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.\n\n- `privacy`, `secrets`: hide personal data, keys and passwords, **$0.10 per million characters**\n- `sexual`, `violence`: block sexual, violent or hateful prompts, **$0.15 per million characters**\n- `shield`: blocks jailbreaks and prompt injection, **$0.15 per million characters**\n\n[Read the safety docs](https://gen.pollinations.ai/docs/tag/safety).",
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🤖",
+      "title": "Agents move into Play",
+      "text": "Play opens on the Agent tab with Floret selected. Chat with agents, attach files, and expand replies to inspect steps and tool calls. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        20418
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "💡",
+      "title": "Searchable dashboard Help",
+      "text": "Search 58 answers across eight Help topics, including models, credits, and Quests. Matching questions open directly from the results.",
+      "prs": [
+        20768
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🔗",
+      "title": "Model catalogs in Markdown",
+      "text": "Send `Accept: text/markdown` to model-list endpoints for a compact, category-grouped catalog that agents can read. JSON remains the default and is still needed for pricing variants and extra fees. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21596
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "✨",
+      "title": "Responses methods in the SDK",
+      "text": "Use `responses()` for a final result or `responsesStream()` for native events and final usage. Both support function-call workflows through the stateless `/v1/responses` API. [Explore the SDK](https://www.npmjs.com/package/@pollinations/sdk).",
+      "prs": [
+        22485
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🎯",
+      "title": "Decisions from the CLI",
+      "text": "Run `polli gen decide` with JSON `state` and `questions` from a file or stdin. It supports `choice`, `score`, and `noul` questions, with `--json` available for answers and usage. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        22486
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🔗",
+      "title": "Flat-rate model metadata",
+      "text": "`/v1/models` and `/v1/models/:model` now include `flat_rate` when a model declares it. Clients can distinguish per-generation pricing from usage-unit pricing without assuming every rate is token-based. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22571
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🤖",
+      "title": "DeepSeek V4.1 Flash 1214",
+      "text": "Try `deepseek/deepseek-v4.1-flash-1214` with text or image inputs, tools, and reasoning. It accepts Quest and paid credit, with a 1,048,576-token context window and a limit of 60 requests per minute per user. [View model](https://enter.pollinations.ai/models?q=deepseek/deepseek-v4.1-flash-1214).",
+      "prs": [
+        22677
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🤖",
+      "title": "Hosted agent chats in React",
+      "text": "The React SDK transport now streams server-run tool calls and sends image or file attachments as links. `@pollinations/ui` also adds a video player and a links-only media mode. [Explore the React SDK](https://github.com/pollinations/pollinations/tree/main/packages/sdk#react-auth-provider).",
+      "prs": [
+        22813
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🎨",
+      "title": "Video guidance from tools",
+      "text": "Give `polli gen video` or MCP `generateVideo` reference images, videos, and audio for models that support guidance. These inputs stay separate from the video's start and end frames. [Explore MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22835,
+        22944
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🎨",
+      "title": "Sandflow makes 3D models",
+      "text": "Four Sandflow models generate GLB files, with free Dust 9B and Sand3D Instant routes and paid Instant and Object options. Each free model allows one start per minute and one active job per account, within a shared two-job cap. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22914,
+        23122
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🚀",
+      "title": "Faster MOSS-Image inference",
+      "text": "MOSS-Image now compiles transformer blocks individually. On an RTX 3090 using w4a8_gptq and the 4-step LoRA, measured 1024×1024 inference fell from 2.991–3.126 seconds to 2.098 seconds.",
+      "prs": [
+        22926
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🔗",
+      "title": "Filter free MCP models",
+      "text": "Use `free=true` with hosted MCP `listModels` to find zero-price models without surcharges; agents and paid-only models are excluded. A positive usable balance is still required. [Explore MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22940
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-15",
+      "emoji": "🤖",
+      "title": "Metadata for endpoint agents",
+      "text": "MCP `generateText` now accepts a string-to-string metadata map and forwards it to endpoint agents. [Explore MCP tools](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22972
+      ],
       "kind": "product"
     },
     {

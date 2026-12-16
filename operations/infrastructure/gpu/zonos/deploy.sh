@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Only publish from the corresponding GitHub Actions environment.
+# The isolated account has a separate staging-only deployment profile.
 : "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}" "${GITHUB_SHA:?}"
-[[ "${GITHUB_ACTIONS:-}" == true ]]
-case "$CLOUDFLARE_ACCOUNT_ID" in
-    0f99c64825895fe4f322c34c6c9ca0a8) ;;
-    b6ec751c0862027ba269faf7029b2501) [[ "$GITHUB_REF" == refs/heads/production ]] ;;
-    *) exit 1 ;;
-esac
+[[ "${GITHUB_ACTIONS:-}" == true && "$GITHUB_REF" == refs/heads/production ]]
+[[ "$CLOUDFLARE_ACCOUNT_ID" == b6ec751c0862027ba269faf7029b2501 ]]
 dir=operations/infrastructure/gpu/zonos
 wrangler=node_modules/.bin/wrangler
 export DOCKER_CONFIG

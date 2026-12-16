@@ -6,7 +6,7 @@ on:
       service:
         description: "Target on pollinations.dev (api = Enter + Gen)"
         type: choice
-        options: [api, enter, gen, zonos, mcp, media, website, composio, all]
+        options: [api, enter, gen, mcp, media, website, composio, all]
         default: api
       dry_run:
         description: Build and validate without migrations or publishing
@@ -35,17 +35,7 @@ jobs:
       - run: npm ci
       - if: inputs.service == 'website' || inputs.service == 'all'
         run: npm ci --prefix pollinations.ai
-      - name: Build ZONOS without deployment credentials
-        if: inputs.service == 'zonos'
-        run: docker build --provenance=false -t "pollinations-zonos:$GITHUB_SHA" operations/infrastructure/gpu/zonos
-      - name: Publish and verify isolated ZONOS speech
-        if: inputs.service == 'zonos' && !inputs.dry_run
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}
-          CLOUDFLARE_ACCOUNT_ID: 0f99c64825895fe4f322c34c6c9ca0a8
-        run: bash operations/infrastructure/gpu/zonos/deploy.sh
       - name: Deploy and check isolated staging
-        if: inputs.service != 'zonos'
         env:
           SERVICE: ${{ inputs.service }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ !inputs.dry_run && secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING || '' }}

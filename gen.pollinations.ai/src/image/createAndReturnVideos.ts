@@ -161,7 +161,7 @@ export async function createAndReturnVideo(
         case "kwaivgi/kling-v3.0-std":
         case "kwaivgi/kling-v3.0-pro":
         case "kwaivgi/kling-v4.0-flash":
-        case "kwaivgi/kling-v3.0-pro:azure":
+        case "kwaivgi/kling-v3.0-pro:fal":
             result = await callKlingVideoAPI(
                 prompt,
                 safeParams,
@@ -169,7 +169,7 @@ export async function createAndReturnVideo(
             );
             break;
         case "lightricks/ltx-2.5-pro":
-        case "lightricks/ltx-2.5-pro:azure":
+        case "lightricks/ltx-2.5-pro:fal":
             result = await callLtxVideo(prompt, safeParams);
             break;
         case "lightricks/ltx-2.5-fast":

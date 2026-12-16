@@ -9,7 +9,7 @@ import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { videoBody } from "../utils/videoBody.ts";
 
-const AZURE_MODEL = "lightricks/ltx-2.5-pro:azure";
+const AZURE_MODEL = "lightricks/ltx-2.5-pro";
 type LtxResult = { video?: { url?: string; duration?: number } };
 
 export async function callLtxVideo(

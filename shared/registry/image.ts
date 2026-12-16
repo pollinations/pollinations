@@ -2742,15 +2742,16 @@ const IMAGE_BASE_SERVICES = {
     },
     "kwaivgi/kling-v3.0-pro": {
         aliases: [],
-        provider: "fal",
+        provider: "azure",
         publisher: "Kuaishou",
         category: "video",
         addedDate: new Date("2026-11-13").getTime(),
-        priceMultiplier: 1,
+        // Azure costs 10% more than fal. Keep the existing public quote.
+        priceMultiplier: 1 / 1.1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.112,
-            completionAudioSeconds: 0.056,
+            completionVideoSeconds: 0.1232,
+            completionAudioSeconds: 0.0616,
         },
         aspectRatios: KLING_ASPECT_RATIOS,
         resolutions: ["1080p"],
@@ -2839,7 +2840,7 @@ const IMAGE_BASE_SERVICES = {
     },
     "lightricks/ltx-2.5-pro": {
         aliases: [],
-        provider: "fal",
+        provider: "azure",
         publisher: "Lightricks",
         category: "video",
         addedDate: new Date("2026-11-13").getTime(),

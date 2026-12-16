@@ -67,11 +67,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "kwaivgi/kling-v3.0-pro": {
-        "kwaivgi/kling-v3.0-pro:azure": {
-            provider: "azure",
+        "kwaivgi/kling-v3.0-pro:fal": {
+            provider: "fal",
+            priceMultiplier: 1,
             cost: {
-                completionVideoSeconds: 0.1232,
-                completionAudioSeconds: 0.0616,
+                completionVideoSeconds: 0.112,
+                completionAudioSeconds: 0.056,
             },
         },
     },
@@ -87,8 +88,8 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "lightricks/ltx-2.5-pro": {
-        "lightricks/ltx-2.5-pro:azure": {
-            provider: "azure",
+        "lightricks/ltx-2.5-pro:fal": {
+            provider: "fal",
         },
     },
     "stability-ai/stable-diffusion-3.5-large": {

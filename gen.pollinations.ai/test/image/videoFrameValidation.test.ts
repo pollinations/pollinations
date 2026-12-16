@@ -43,12 +43,12 @@ const VIDEO_FRAME_LIMITS = [
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],
-    ["kwaivgi/kling-v3.0-pro:azure", 2],
+    ["kwaivgi/kling-v3.0-pro:fal", 2],
     ["kwaivgi/kling-v4.0-flash", 1],
     ["lightricks/ltx-2.5-fast", 2],
     ["lightricks/ltx-2.5-fast:fal", 2],
     ["lightricks/ltx-2.5-pro", 2],
-    ["lightricks/ltx-2.5-pro:azure", 2],
+    ["lightricks/ltx-2.5-pro:fal", 2],
     ["black-forest-labs/flux-3-max", 2],
     ["black-forest-labs/flux-3.1-video", 1],
     ["black-forest-labs/flux-3.1-video:openrouter", 1],
@@ -197,7 +197,7 @@ describe("video frame capabilities", () => {
     it.each([
         "kwaivgi/kling-v3.0-std",
         "kwaivgi/kling-v3.0-pro",
-        "kwaivgi/kling-v3.0-pro:azure",
+        "kwaivgi/kling-v3.0-pro:fal",
         "kwaivgi/kling-v4.0-flash",
     ])("%s keeps accepting ignored ratios with a start frame", (model) => {
         for (const aspectRatio of ASPECT_RATIOS) {

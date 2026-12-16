@@ -9,8 +9,8 @@ import {
     getGenerationModelRegistry,
 } from "../model-registry.ts";
 
-// Public read token: the pipe is anonymous and read-only, and the same token
-// is documented for client-side use in docs/public-stats.md.
+// Public read token for the anonymous, read-only pipes. Kept server-side:
+// docs/public-stats.md points callers at our routes, not at Tinybird.
 const MODEL_ROUTE_HEALTH_URL =
     "https://api.europe-west2.gcp.tinybird.co/v0/pipes/model_route_health.json?token=p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
 
@@ -144,6 +144,73 @@ export const modelStatusRoutes = new Hono<Env>().get(
                 isListedPublicly(registry, row.model_used),
         );
         return new Response(JSON.stringify(body), { headers });
+    },
+);
+
+// Public pipes served from our domain, each with the query params it accepts.
+// Callers never see a Tinybird URL or token, and the edge cache shares one
+// Tinybird query per colo every five minutes.
+const PUBLIC_STATS_PIPES: Record<string, string[]> = {
+    weekly_health_stats: ["weeks_back", "start_date"],
+    app_top_weekly: ["limit"],
+    app_directory_public: ["category", "platform", "limit"],
+};
+
+export const publicStatsRoutes = new Hono<Env>().get(
+    "/stats/:pipe",
+    describeRoute({
+        tags: ["🤖 Models"],
+        summary: "Public Stats",
+        description: [
+            "Anonymous, read-only platform statistics: the response of a public Tinybird pipe, a `data` array of rows plus a `meta` array typing each column.",
+            "",
+            "Pipes and their params: `weekly_health_stats` (`weeks_back`, `start_date`), `app_top_weekly` (`limit`), `app_directory_public` (`category`, `platform`, `limit`). Other params are ignored.",
+            "",
+            "Cached for 5 minutes.",
+        ].join("\n"),
+        parameters: [
+            {
+                name: "pipe",
+                in: "path",
+                required: true,
+                schema: {
+                    type: "string",
+                    enum: Object.keys(PUBLIC_STATS_PIPES),
+                },
+            },
+        ],
+        responses: {
+            200: {
+                description:
+                    "Raw Tinybird pipe response; upstream errors pass through with their status.",
+            },
+            404: { description: "Unknown pipe" },
+        },
+    }),
+    async (c) => {
+        const pipe = c.req.param("pipe");
+        const params = Object.hasOwn(PUBLIC_STATS_PIPES, pipe)
+            ? PUBLIC_STATS_PIPES[pipe]
+            : undefined;
+        if (!params) return c.json({ error: "Unknown pipe" }, 404);
+        const url = new URL(MODEL_ROUTE_HEALTH_URL);
+        url.pathname = `/v0/pipes/${pipe}.json`;
+        for (const name of params) {
+            const value = c.req.query(name);
+            if (value !== undefined) url.searchParams.set(name, value);
+        }
+        const upstream = await fetch(url, {
+            cf: { cacheTtl: 300, cacheEverything: true },
+        });
+        return new Response(upstream.body, {
+            status: upstream.status,
+            headers: {
+                "Content-Type": "application/json",
+                "Cache-Control": upstream.ok
+                    ? "public, max-age=300"
+                    : "no-store",
+            },
+        });
     },
 );
 

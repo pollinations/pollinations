@@ -64,7 +64,8 @@ async function readAudit(account, env, since, before, signal) {
     for (;;) {
         const response = await fetch(url, {
             signal,
-            redirect: "error",
+            // Workers reject "error"; a redirect is not ok, so it still fails below.
+            redirect: "manual",
             headers: { authorization: `Bearer ${token}` },
         });
         if (!response.ok) throw new Error("audit request failed");

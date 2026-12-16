@@ -495,6 +495,7 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         max_reference_videos: entry.info.max_reference_videos,
         max_reference_audios: entry.info.max_reference_audios,
         audio_input_constraints: entry.info.audio_input_constraints,
+        max_input_chars: entry.info.max_input_chars,
         transcription_options: entry.info.transcription_options,
         ...(entry.info.health && { health: entry.info.health }),
     };

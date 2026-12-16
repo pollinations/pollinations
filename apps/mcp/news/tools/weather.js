@@ -104,10 +104,11 @@ export const weatherTools = [
             if (severity) params.set("severity", severity);
             if (urgency) params.set("urgency", urgency);
             const collection = await nws(`${ACTIVE}?${params}`);
-            const features = Array.isArray(collection?.features)
-                ? collection.features
-                : [];
-            return features
+            if (!Array.isArray(collection?.features))
+                throw new Error(
+                    "NWS did not return an active alerts collection. Try again later.",
+                );
+            return collection.features
                 .slice(0, limit)
                 .map(({ properties }) => compact(properties));
         },

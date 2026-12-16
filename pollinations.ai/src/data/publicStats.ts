@@ -1,16 +1,12 @@
 /**
- * Anonymous, read-only platform data. Every endpoint here is documented in
- * gen.pollinations.ai/src/docs/public-stats.md and needs no account — the
- * Tinybird read token below is the shared public one and is safe client-side.
+ * Anonymous, read-only platform data from gen's public stats proxy, documented
+ * in gen.pollinations.ai/src/docs/public-stats.md. Needs no account.
  *
  * Nothing on this site is hardcoded that these can measure.
  */
+import { API_BASE_URL } from "../config";
 import { cachePublic } from "./cachePublic";
 import { useAsync } from "./useAsync";
-
-const TINYBIRD = "https://api.europe-west2.gcp.tinybird.co/v0/pipes";
-const PUBLIC_READ_TOKEN =
-    "p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
 
 /** One row of the community app directory synced from app.json. */
 export type DirectoryApp = {
@@ -35,14 +31,12 @@ export const appIdentity = (
     app: Pick<DirectoryApp, "name" | "web_url" | "github_repository_url">,
 ) => `${app.name.toLowerCase()}|${app.web_url || app.github_repository_url}`;
 
-type TinybirdResponse<T> = { data: T[] };
+type StatsResponse<T> = { data: T[] };
 
-async function tinybird<T>(pipe: string, params = ""): Promise<T[]> {
-    const response = await fetch(
-        `${TINYBIRD}/${pipe}.json?token=${PUBLIC_READ_TOKEN}${params}`,
-    );
+async function publicStats<T>(pipe: string, params: string): Promise<T[]> {
+    const response = await fetch(`${API_BASE_URL}/stats/${pipe}?${params}`);
     if (!response.ok) throw new Error(`${pipe}: ${response.status}`);
-    const body = (await response.json()) as TinybirdResponse<T>;
+    const body = (await response.json()) as StatsResponse<T>;
     return body.data ?? [];
 }
 
@@ -107,9 +101,9 @@ export const newestFirst = (a: DirectoryApp, b: DirectoryApp) =>
 
 /** The community app directory; exact duplicates collapse, same-named apps stay. */
 const loadDirectory = cachePublic(async () => {
-    const rows = await tinybird<DirectoryApp>(
+    const rows = await publicStats<DirectoryApp>(
         "app_directory_public",
-        "&limit=2000",
+        "limit=2000",
     );
     const seen = new Set<string>();
     return rows.filter((app) => {
@@ -163,7 +157,7 @@ export const loadWeeklyApps = cachePublic(async () => {
     const [catalog, ranking] = await Promise.all([
         loadDirectory(),
         // Wider than the eight shown, since non-English listings drop out.
-        tinybird<WeeklyAppUsage>("app_top_weekly", "&limit=50"),
+        publicStats<WeeklyAppUsage>("app_top_weekly", "limit=50"),
     ]);
     return selectWeeklyApps(catalog, ranking);
 });

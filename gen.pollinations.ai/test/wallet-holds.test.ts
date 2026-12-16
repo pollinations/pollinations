@@ -1344,21 +1344,30 @@ describe("text requests through the gateway", () => {
         },
     );
 
-    it("keeps a request running after its caller leaves, until its hold settles", async () => {
+    // A streamed request holds funds in the Worker itself while it waits for
+    // the provider's headers; other requests run in the generation
+    // coordinator, which a disconnect does not cancel.
+    it("registers a streamed request with waitUntil while it awaits provider headers", async () => {
         const { key, userId } = await account({ pack: 1 });
         let answer: (response: Response) => void = () => {};
+        let called: () => void = () => {};
+        const providerCalled = new Promise<void>((resolve) => {
+            called = resolve;
+        });
         mockProvider(
             () =>
                 new Promise<Response>((resolve) => {
                     answer = resolve;
+                    called();
                 }),
         );
         const ctx = createExecutionContext();
         const pending = new Set<Promise<unknown>>();
         const waitUntil = ctx.waitUntil.bind(ctx);
         vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
+            const settled = () => pending.delete(promise);
             pending.add(promise);
-            promise.finally(() => pending.delete(promise));
+            promise.then(settled, settled);
             waitUntil(promise);
         });
         const response = worker.fetch(
@@ -1368,18 +1377,23 @@ describe("text requests through the gateway", () => {
                     authorization: `Bearer ${key}`,
                     "content-type": "application/json",
                 },
-                body: JSON.stringify(request()),
+                body: JSON.stringify(request({ stream: true })),
             }),
             holdEnv(),
             ctx,
         );
-        await vi.waitUntil(async () => (await heldTotal(userId)) > 0);
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await providerCalled;
+        expect(await heldTotal(userId)).toBeGreaterThan(0);
         // A disconnect cancels all work not handed to waitUntil, so the
         // request waiting on its provider must be there while it holds funds.
         expect(pending.size).toBeGreaterThan(0);
-        answer(completion(10));
-        await response;
+        answer(
+            new Response(
+                chunk({ choices: [], usage: usage(10) }) + "data: [DONE]\n\n",
+                { headers: { "content-type": "text/event-stream" } },
+            ),
+        );
+        await (await response).text();
         await waitOnExecutionContext(ctx);
         expect(await heldTotal(userId)).toBe(0);
     });

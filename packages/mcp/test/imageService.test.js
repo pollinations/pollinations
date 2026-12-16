@@ -118,3 +118,33 @@ test("generateVideo forwards separate reference media lists", async (t) => {
         assert.equal(requestUrl.searchParams.has(key), false);
     }
 });
+
+test("generate3D forwards explicit effort without changing its default", async (t) => {
+    const { model3dTools } = await import("../src/services/model3dService.js");
+    const [, , shape, generate3D] = model3dTools[0];
+    const schema = z.object(shape);
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const urls = [];
+    globalThis.fetch = async (input) => {
+        urls.push(new URL(input));
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    await generate3D(
+        schema.parse({ prompt: "a chair", effort: "max", async: true }),
+        context,
+    );
+    await generate3D(schema.parse({ prompt: "a chair", async: true }), context);
+    assert.equal(urls[0].searchParams.get("effort"), "max");
+    assert.equal(urls[1].searchParams.has("effort"), false);
+    assert.equal(
+        schema.safeParse({ prompt: "chair", effort: "unknown" }).success,
+        false,
+    );
+});

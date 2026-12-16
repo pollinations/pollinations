@@ -58,6 +58,10 @@ export const model3dTools = [
                 .optional()
                 .describe("Reference image URL or URLs"),
             resolution: z.enum(["low", "medium", "high"]).optional(),
+            effort: z
+                .enum(["low", "high", "max"])
+                .optional()
+                .describe("Sandflow effort; higher settings may cost more"),
             seed: z.number().int().optional(),
             safe: z.union([z.string(), z.boolean()]).optional(),
             async: z

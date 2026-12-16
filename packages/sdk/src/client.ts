@@ -893,6 +893,7 @@ export class Pollinations {
             model: options.model,
             image: options.referenceImage,
             resolution: options.resolution,
+            effort: options.effort,
             seed: options.seed,
             safe: options.safe,
         });

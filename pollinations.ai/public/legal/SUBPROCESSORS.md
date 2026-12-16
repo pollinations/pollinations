@@ -23,6 +23,8 @@ Your request may reach the provider of your selected model and any fallback prov
 
 Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
 
+Meshy hosts Meshy 7.5 requests routed by fal.ai.
+
 Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.

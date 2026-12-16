@@ -2029,6 +2029,33 @@ test.for([
     },
 );
 
+test("gpt-6.2-astra tells a quest-only Chat caller why no paid fallback ran", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    mocks.responsesDirect.state.failStatus = 503;
+    const caller = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 0 },
+    });
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${caller.key}`,
+        },
+        body: JSON.stringify({
+            model: "openai/gpt-6.2-astra",
+            messages: [{ role: "user", content: crypto.randomUUID() }],
+        }),
+    });
+    const body = await response.text();
+    expect(response.status, body).toBe(503);
+    expect(body).toContain("backup route needs paid credit");
+    expect(body).toContain("/top-up");
+    await wait();
+    expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+});
+
 test("Chat-over-Responses streaming converts events and bills terminal usage", async ({
     paidApiKey,
     mocks,
@@ -4283,9 +4310,13 @@ test("gpt-image-2 skips its paid-only OpenAI fallback without paid credit", asyn
         "/image/quest%20only%20fallback?model=gpt-image-2&quality=low&seed=9352",
         { headers: { authorization: `Bearer ${key}` } },
     );
-    // The caller gets Azure's own error, not a payment refusal.
+    // The caller keeps Azure's status, told why no backup ran and how to fix it.
     expect(response.status).toBe(remapUpstreamStatus(429));
-    await response.arrayBuffer();
+    const { error } = (await response.json()) as {
+        error: { message: string; fixUrl: string };
+    };
+    expect(error.message).toContain("backup route needs paid credit");
+    expect(error.fixUrl).toContain("/top-up");
     await wait();
     expect(mocks.gptImage.state.openAIRequests).toHaveLength(0);
     expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({

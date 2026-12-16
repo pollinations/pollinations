@@ -17,8 +17,12 @@ import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
-import { requireFunds } from "@/utils/refusals.ts";
-import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
+import { paidFallbackRefusal, requireFunds } from "@/utils/refusals.ts";
+import {
+    explainsFailure,
+    type FallbackCandidate,
+    fallbackCandidates,
+} from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
@@ -175,14 +179,12 @@ export async function requireModelAttemptAccess(
         userId &&
         candidate.entry &&
         candidate.definition?.paidOnly &&
-        !primary.definition?.paidOnly
+        !primary.definition?.paidOnly &&
+        (c.var.auth.apiKey?.questPollenOnly ||
+            (await getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId))
+                .packBalance <= 0)
     ) {
-        await requireFunds(
-            c,
-            0,
-            () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-            { paidOnly: true, reservesFunds: true },
-        );
+        throw explainsFailure(paidFallbackRefusal(c));
     }
     await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,

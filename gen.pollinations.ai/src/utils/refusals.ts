@@ -277,6 +277,36 @@ function balanceRefusal(
 }
 
 /**
+ * A Quest model's backup route bills us in cash, so it runs only for callers
+ * who can spend paid credit. Answers alongside the main provider's error.
+ */
+export function paidFallbackRefusal(c: RefusalContext): PaymentRequiredError {
+    const apiKey = c.var.auth?.apiKey;
+    const intro = "This model's backup route needs paid credit.";
+    if (apiKey?.questPollenOnly) {
+        const url = fixLink(c, "/edit-key", {
+            id: apiKey.id,
+            ref: "paid_fallback",
+        });
+        return new PaymentRequiredError(
+            "QUEST_POLLEN_ONLY",
+            (link) =>
+                `${intro} This key only spends quest credit. ${link("Allow paid credit", url)} for this key to use the backup.`,
+            url,
+            true,
+        );
+    }
+    const url = fixLink(c, "/top-up", { ref: "paid_fallback" });
+    return new PaymentRequiredError(
+        "INSUFFICIENT_BALANCE",
+        (link) =>
+            `${intro} ${link("Top up", url)} to use the backup; quest credit still pays first.`,
+        url,
+        true,
+    );
+}
+
+/**
  * The attempt's cost could not be set aside: the balance is too low, or
  * requests already running hold the rest of it.
  */

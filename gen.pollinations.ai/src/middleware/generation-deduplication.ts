@@ -164,10 +164,13 @@ function refusalDetails(error: GenerationErrorSnapshot) {
 }
 
 function isAccountRefusal(error: GenerationErrorSnapshot): boolean {
+    const details = refusalDetails(error);
+    // A fix link belongs to one account, as on a provider failure whose paid
+    // fallback the first caller could not use.
     return (
         error.httpStatus === 402 ||
-        (error.httpStatus === 429 &&
-            refusalDetails(error)?.code === "CONCURRENCY_LIMIT")
+        (error.httpStatus === 429 && details?.code === "CONCURRENCY_LIMIT") ||
+        typeof details?.fixUrl === "string"
     );
 }
 

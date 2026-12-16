@@ -531,6 +531,43 @@ describe("generation request deduplication", () => {
         },
     );
 
+    it("reruns a joined failure that links another account's fix", async () => {
+        const cache = new Map<string, string>();
+        const generation = createApp(createAdapter(cache));
+        const startAndWait = vi.fn(async (job: GenerationJob) => {
+            if (startAndWait.mock.calls.length > 1) {
+                cache.set(job.cache.key, "generated");
+                return { status: "cached" };
+            }
+            const payload = {
+                error: {
+                    message: "Backup needs paid credit",
+                    fixUrl: "/top-up",
+                },
+            };
+            return {
+                status: "failed",
+                ranFor: "another-request",
+                error: {
+                    httpStatus: 502,
+                    headers: [["content-type", "application/json"]],
+                    body: new TextEncoder().encode(JSON.stringify(payload)),
+                },
+            };
+        });
+        const bindings = {
+            GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+        } as unknown as CloudflareBindings;
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            bindings,
+            executionContext(),
+        );
+        expect(startAndWait).toHaveBeenCalledTimes(2);
+        expect(await response.text()).toBe("generated");
+    });
+
     it("keeps connected callers waiting past 90 seconds", async () => {
         vi.useFakeTimers();
         let coordinatorName = "";

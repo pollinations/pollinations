@@ -6,6 +6,7 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { noteSkippedFallback } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -364,6 +365,16 @@ export function skipsModel<E extends object>(
     return error;
 }
 
+const explainedFailures = new WeakSet<PaymentRequiredError>();
+
+/** Marks a fallback's refusal that the failure before it should carry to the caller. */
+export function explainsFailure(
+    error: PaymentRequiredError,
+): PaymentRequiredError {
+    explainedFailures.add(error);
+    return error;
+}
+
 /** One upstream call in the fallback loop, in order. */
 export type FallbackAttempt = {
     candidate: FallbackCandidate;
@@ -405,6 +416,7 @@ export async function withModelFallback<
 ): Promise<{ result: T; candidate: Candidate; index: number }> {
     let refusal: unknown;
     let failure: FallbackAttempt | undefined;
+    let fallbackRefusal: PaymentRequiredError | undefined;
     for (const [index, candidate] of candidates.entries()) {
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {
@@ -426,6 +438,8 @@ export async function withModelFallback<
             )
                 throw error;
             refusal ??= error;
+            if (failure && explainedFailures.has(error as PaymentRequiredError))
+                fallbackRefusal ??= error as PaymentRequiredError;
             continue;
         }
         // Timed from this attempt's own start. Measured from the request's, a
@@ -462,6 +476,9 @@ export async function withModelFallback<
     // skipped does the first refusal answer.
     if (failure) {
         failure.settled = true;
+        // The caller learns why no fallback ran, and how to fix it.
+        if (fallbackRefusal)
+            noteSkippedFallback(failure.error, fallbackRefusal);
         throw failure.error;
     }
     if (refusal) {

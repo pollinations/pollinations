@@ -1365,19 +1365,19 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBeCloseTo(0.000213, 12);
     });
 
-    it("keeps the paid Azure GPT-5 Nano quote when OpenRouter serves it", () => {
+    it("keeps the Azure GPT-5 Nano quote when OpenRouter serves it", () => {
         const model = "openai/gpt-5-nano";
         const route = `${model}:openrouter:azure`;
         const primary = TEXT_SERVICES[model];
         const fallback = TEXT_SERVICES[route];
         expect(primary).toMatchObject({
-            paidOnly: true,
+            paidOnly: false,
             priceMultiplier: 1,
             fallbacks: [route],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: true,
+            paidOnly: false,
             priceMultiplier: 1,
             hidden: true,
             fallbackOnly: true,

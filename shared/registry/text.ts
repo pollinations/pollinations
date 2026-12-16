@@ -74,7 +74,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2025-10-07").getTime(),
         // Provider retires this route on 2027-02-09.
         priceMultiplier: 1,
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             promptTextTokens: perMillion(0.05),
             promptCachedTokens: perMillion(0.005),

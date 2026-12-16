@@ -252,60 +252,67 @@ describe("gen audio output", () => {
             }
         },
     );
-    it("sends --speed through POST /v1/audio/speech with the other options", async () => {
-        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
-        try {
-            process.chdir(folder);
-            setKeyOverride("sk_test");
-            setOutputMode("json");
-            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-            let requestUrl = "";
-            let requestMethod = "";
-            let requestBody: Record<string, unknown> | undefined;
-            vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-                requestUrl = url;
-                requestMethod = String(init.method);
-                requestBody = JSON.parse(String(init.body));
-                return new Response(new Uint8Array([1, 2, 3]));
-            });
+    it.each(["wav", "mp3", undefined])(
+        "sends --speed with format %s through POST /v1/audio/speech",
+        async (format) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+            try {
+                process.chdir(folder);
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                vi.spyOn(process.stdout, "write").mockImplementation(
+                    () => true,
+                );
+                let requestUrl = "";
+                let requestMethod = "";
+                let requestBody: Record<string, unknown> | undefined;
+                vi.stubGlobal(
+                    "fetch",
+                    async (url: string, init: RequestInit) => {
+                        requestUrl = url;
+                        requestMethod = String(init.method);
+                        requestBody = JSON.parse(String(init.body));
+                        return new Response(new Uint8Array([1, 2, 3]));
+                    },
+                );
 
-            await createAudioCommand().parseAsync(
-                [
-                    "hi",
-                    "--speed",
-                    "1.25",
-                    "--model",
-                    "openai/tts-1",
-                    "--voice",
-                    "nova",
-                    "--format",
-                    "wav",
-                    "--seed",
-                    "42",
-                    "--instrumental",
-                    "--duration",
-                    "5",
-                ],
-                { from: "user" },
-            );
+                await createAudioCommand().parseAsync(
+                    [
+                        "hi",
+                        "--speed",
+                        "1.25",
+                        "--model",
+                        "openai/tts-1",
+                        "--voice",
+                        "nova",
+                        ...(format ? ["--format", format] : []),
+                        "--seed",
+                        "42",
+                        "--instrumental",
+                        "--duration",
+                        "5",
+                    ],
+                    { from: "user" },
+                );
 
-            expect(new URL(requestUrl).pathname).toBe("/v1/audio/speech");
-            expect(requestMethod).toBe("POST");
-            expect(requestBody).toEqual({
-                input: "hi",
-                speed: 1.25,
-                voice: "nova",
-                model: "openai/tts-1",
-                response_format: "wav",
-                seed: 42,
-                instrumental: true,
-                duration: 5,
-            });
-        } finally {
-            process.chdir(originalCwd);
-            rmSync(folder, { recursive: true });
-        }
-    });
+                expect(new URL(requestUrl).pathname).toBe("/v1/audio/speech");
+                expect(requestMethod).toBe("POST");
+                expect(requestBody).toEqual({
+                    input: "hi",
+                    speed: 1.25,
+                    voice: "nova",
+                    model: "openai/tts-1",
+                    ...(format ? { response_format: format } : {}),
+                    seed: 42,
+                    instrumental: true,
+                    duration: 5,
+                });
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
 
     it.each(["0.2", "4.1", "fast"])(
         "rejects invalid --speed %s before fetching",

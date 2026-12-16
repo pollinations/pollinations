@@ -1,0 +1,19 @@
+DESCRIPTION >
+    When one account last removed each of the given generated files from its
+    library, optionally within one connected app.
+
+TOKEN tinybird_read READ
+
+NODE media_library_removals_node
+SQL >
+    %
+    SELECT id, max(removed_at) AS removed_at
+    FROM media_library_removals
+    WHERE user_id = {{ String(user_id) }}
+      AND id IN {{ Array(ids, 'String', required=True) }}
+      {% if defined(app_id) %} AND app_id IN ('', {{ String(app_id) }})
+      {% else %} AND app_id = ''
+      {% end %}
+    GROUP BY id
+
+TYPE endpoint

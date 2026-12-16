@@ -1,4 +1,4 @@
-import os, sys, io, base64, logging, torch, time, threading, warnings, asyncio, aiohttp
+import os, io, base64, logging, torch, time, threading, warnings, asyncio, aiohttp
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -206,7 +206,7 @@ def generate(request: ImageRequest, _auth: bool = Depends(verify_backend_token))
                                           "prompt": request.prompts[0]}])
         except torch.cuda.OutOfMemoryError as e:
             logger.error("OOM: %s", e)
-            sys.exit(1)
+            os._exit(1)
 
 
 @app.get("/health")

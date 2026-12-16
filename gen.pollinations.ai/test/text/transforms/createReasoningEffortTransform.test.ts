@@ -4,6 +4,7 @@ import {
     createReasoningEffortTransform,
     remapReasoningEffort,
 } from "../../../src/text/transforms/createReasoningEffortTransform.js";
+import { resolveModelConfig } from "../../../src/text/utils/modelResolver.js";
 
 describe("createReasoningEffortTransform — toggle", () => {
     const toggle = createReasoningEffortTransform("toggle");
@@ -54,6 +55,11 @@ describe("createReasoningEffortTransform — mandatory", () => {
         const { options } = await mandatory([], { reasoning_effort: "xhigh" });
         expect(options.reasoning_effort).toBe("high");
     });
+
+    it("normalizes max to high (mandatory models top out at high)", async () => {
+        const { options } = await mandatory([], { reasoning_effort: "max" });
+        expect(options.reasoning_effort).toBe("high");
+    });
 });
 
 describe("createReasoningEffortTransform — strip", () => {
@@ -96,7 +102,6 @@ describe("reasoning_effort model wiring", () => {
         "nemotron-3.5-lightning",
         "minimax",
         "muse-glimmer",
-        "inception/mercury-2.5-preview",
     ])(
         "disables thinking via reasoning_effort=none on %s",
         async (modelName) => {
@@ -121,8 +126,6 @@ describe("reasoning_effort model wiring", () => {
         "step-flash",
         "qwen-vision-pro",
         "qwen3.8-2.4t-a95b",
-        "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        "thinkingmachines/inkling",
         "kimi-code",
         "meta/muse-spark-open",
         "meta/muse-spark-open:vercel:baseten",
@@ -133,6 +136,22 @@ describe("reasoning_effort model wiring", () => {
             reasoning_effort: "none",
         });
         expect(options.reasoning_effort).toBeUndefined();
+    });
+
+    it.each([
+        ["openai/gpt-5.4", "max", "xhigh"],
+        ["openai/gpt-5-nano", "max", "high"],
+        ["openai/gpt-5-nano:openrouter:azure", "max", "high"],
+        ["pollinations/midijourney", "max", "xhigh"],
+        ["openai/gpt-6-sol", "none", "none"],
+        ["openai/gpt-6.2-astra", "none", "low"],
+        ["openai/gpt-6.2-sol", "none", "low"],
+    ])("resolves effort on %s from %s to %s", (model, supplied, expected) => {
+        const { options } = resolveModelConfig([], {
+            model,
+            reasoning_effort: supplied,
+        });
+        expect(options.reasoning_effort).toBe(expected);
     });
 
     it.each(["mistral-large", "llama", "qwen-coder"])(
@@ -222,17 +241,22 @@ describe("reasoning_effort levels providers reject (#19784)", () => {
         ["x-ai/grok-4.3", "max", "xhigh"],
         ["x-ai/grok-4.20", "max", "xhigh"],
         ["moonshotai/kimi-k2.6", "xhigh", "max"],
-        ["deepseek/deepseek-v4-flash", "low", "high"],
-        ["deepseek/deepseek-v4.1-flash", "medium", "high"],
+        ["deepseek/deepseek-v4.1-flash-1017", "low", "high"],
+        ["deepseek/deepseek-v4.1-flash-1017", "medium", "high"],
         ["deepseek/deepseek-v4.1-flash-1017", "xhigh", "max"],
         ["deepseek/deepseek-v4.1-flash-1017", "minimal", "none"],
         ["deepseek/deepseek-v4.1-flash-1017", "NONE", "none"],
     ])("%s sends %s as %s", async (modelName, sent, expected) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);
-        const { options } = await transform([{ role: "user", content: "hi" }], {
+        const transformed = await transform([{ role: "user", content: "hi" }], {
+            model: modelName,
             reasoning_effort: sent,
         });
+        const { options } = resolveModelConfig(
+            transformed.messages,
+            transformed.options,
+        );
         expect(options.reasoning_effort).toBe(expected);
     });
 });

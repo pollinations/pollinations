@@ -14,6 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -22,7 +23,8 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
+import { limitAccountAction } from "../services/action-cooldown.ts";
 import {
     deleteCodeAgent,
     deployCodeAgent,
@@ -42,7 +44,10 @@ import {
     CodeAgentUpdateSchema,
     RequiredSafetyFeaturesSchema,
 } from "./community-endpoints/schemas.ts";
-import { ensureModelLimit } from "./community-endpoints.ts";
+import {
+    ensureModelLimit,
+    insertCommunityModel,
+} from "./community-endpoints.ts";
 
 const ListingFieldsSchema = z.object({
     name: z
@@ -241,15 +246,13 @@ function codeAgentListingFields(repository: {
     };
 }
 
-async function syncCodeAgent(c: Context<Env>, id: string) {
+async function syncCodeAgent(c: Context<Env & AuthEnv>, id: string) {
+    const user = c.var.auth.requireUser();
+    requireAccountPermission(c, "keys");
     const db = drizzle(c.env.DB, { schema });
-    const row = await db.query.communityEndpoint.findFirst({
-        where: and(
-            eq(schema.communityEndpoint.id, id),
-            eq(schema.communityEndpoint.type, "code_agent"),
-        ),
-    });
-    if (!row) throw new HTTPException(404, { message: "Agent not found" });
+    const row = await requireOwnedAgent(db, id, user.id);
+    if (row.type !== "code_agent")
+        throw new HTTPException(404, { message: "Agent not found" });
     const config = parseListingPayload("code_agent", row.payload);
     if (!config) {
         throw new Error(`Agent ${id} has invalid configuration`);
@@ -275,10 +278,13 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 )
         ).meta.changes === 1;
     if (!claimed) {
+        recordRateLimitRefusal(c, "AGENT_SYNC_COOLDOWN");
         throw new HTTPException(429, {
             message: "Agent sync is limited to once every 30 seconds",
         });
     }
+    // Limit claimed syncs across accounts to protect the shared GitHub quota.
+    await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
 
     const repository = await resolveCodeAgentRepository(
         c.env,
@@ -348,15 +354,16 @@ async function requireAgentWriteAccess(
         ),
     });
     if (existing && existing.id !== currentId) {
-        throw new HTTPException(400, {
-            message: "Community model name is already registered",
+        // 409 with the existing id, so a client can PATCH it instead of
+        // listing every agent to find the one that holds the name.
+        throw new HTTPException(409, {
+            message: `Community model name is already registered (id: ${existing.id})`,
         });
     }
     return owner?.githubUsername ?? null;
 }
 
-export const agentsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const agentsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({
@@ -441,6 +448,10 @@ export const agentsRoutes = new Hono<Env>()
             description:
                 "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository, and public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Created agent",
                     content: {
@@ -450,6 +461,7 @@ export const agentsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -459,8 +471,8 @@ export const agentsRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-create", user.id);
             const db = drizzle(c.env.DB, { schema });
-            await ensureModelLimit(db, user.id);
             const id = crypto.randomUUID();
             let payload: string;
             let listing: {
@@ -470,6 +482,7 @@ export const agentsRoutes = new Hono<Env>()
             };
             let ownerGithubUsername: string | null;
             if (input.type === "code_agent") {
+                await ensureModelLimit(db, user.id);
                 const repository = await resolveCodeAgentRepository(
                     c.env,
                     input.repository,
@@ -508,27 +521,24 @@ export const agentsRoutes = new Hono<Env>()
             }
             let row: AgentRow;
             try {
-                [row] = await db
-                    .insert(schema.communityEndpoint)
-                    .values({
-                        id,
-                        ownerUserId: user.id,
-                        name: listing.name,
-                        title: listing.title,
-                        description: listing.description,
-                        type: input.type,
-                        baseUrl:
-                            input.type === "code_agent"
-                                ? CODE_AGENT_BASE_URL_PLACEHOLDER
-                                : PROMPT_AGENT_BASE_URL_PLACEHOLDER,
-                        upstreamModel: id,
-                        requiredSafetyFeatures: input.requiredSafetyFeatures,
-                        payload,
-                        visibility: input.visibility,
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .returning();
+                row = await insertCommunityModel(db, {
+                    id,
+                    ownerUserId: user.id,
+                    name: listing.name,
+                    title: listing.title,
+                    description: listing.description,
+                    type: input.type,
+                    baseUrl:
+                        input.type === "code_agent"
+                            ? CODE_AGENT_BASE_URL_PLACEHOLDER
+                            : PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                    upstreamModel: id,
+                    requiredSafetyFeatures: input.requiredSafetyFeatures,
+                    payload,
+                    visibility: input.visibility,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                });
             } catch (error) {
                 if (input.type === "code_agent") {
                     await deleteCodeAgent(c.env, id).catch(() => undefined);
@@ -555,9 +565,14 @@ export const agentsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Agent not found" },
+                429: {
+                    description:
+                        "Too many agent update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateAgentEnvelopeSchema),
@@ -653,6 +668,10 @@ export const agentsRoutes = new Hono<Env>()
             description:
                 "Delete an agent and its model listing. API keys require `account:keys`.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Deleted agent",
                     content: {
@@ -669,6 +688,7 @@ export const agentsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "deployment-delete", user.id);
             const db = drizzle(c.env.DB, { schema });
             const id = c.req.param("id");
             const stored = await requireOwnedAgent(db, id, user.id);
@@ -688,27 +708,28 @@ export const agentsRoutes = new Hono<Env>()
             }
             return c.json({ id });
         },
-    );
-
-export const publicAgentSyncRoutes = new Hono<Env>().post(
-    "/:id/sync",
-    describeRoute({
-        tags: ["🤖 Community Agents"],
-        summary: "Sync Code Agent",
-        description:
-            "Deploy the latest `agent.ts` revision and refresh the bundled runtime, even when the source commit is unchanged. The repository binding cannot be changed through this unauthenticated trigger, which is limited to once every 30 seconds.",
-        responses: {
-            200: {
-                description: "Agent synchronized",
-                content: {
-                    "application/json": {
-                        schema: resolver(CodeAgentSyncResponseSchema),
+    )
+    .post(
+        "/:id/sync",
+        describeRoute({
+            tags: ["🤖 Community Agents"],
+            summary: "Sync Code Agent",
+            description:
+                "Deploy the latest `agent.ts` revision of an owned code agent and refresh the bundled runtime, even when the source commit is unchanged. API keys need `account:keys`. Limited to once every 30 seconds per agent.",
+            responses: {
+                200: {
+                    description: "Agent synchronized",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CodeAgentSyncResponseSchema),
+                        },
                     },
                 },
+                401: { description: "Unauthorized" },
+                403: { description: "Permission denied" },
+                404: { description: "Code agent not found" },
+                429: { description: "Sync rate limited" },
             },
-            404: { description: "Code agent not found" },
-            429: { description: "Sync rate limited" },
-        },
-    }),
-    async (c) => c.json(await syncCodeAgent(c, c.req.param("id"))),
-);
+        }),
+        async (c) => c.json(await syncCodeAgent(c, c.req.param("id"))),
+    );

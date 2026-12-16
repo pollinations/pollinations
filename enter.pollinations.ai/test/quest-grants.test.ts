@@ -90,9 +90,47 @@ test("admin grant records one claimable reward per user and campaign", async ({
     });
 });
 
-test("a pack grant credits paid pollen when claimed", async ({
-    accountToken,
-}) => {
+test("admin grants skip ambiguous GitHub logins and still pay unique matches", async () => {
+    const db = drizzle(env.DB, { schema });
+    await db.insert(schema.user).values(
+        ["Builder", "builder", "unique-builder"].map(
+            (githubUsername, index) => ({
+                id: `builder-${index}`,
+                name: githubUsername,
+                email: `builder-${index}@example.com`,
+                githubId: 7_100_000 + index,
+                githubUsername,
+            }),
+        ),
+    );
+
+    const response = await SELF.fetch(`${baseUrl}/admin/quest-grants`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${env.PLN_ENTER_TOKEN}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            campaignId: "ambiguous-login",
+            title: "Thanks for contributing",
+            pollenAmount: 3,
+            githubUsernames: ["BUILDER", "unique-builder"],
+        }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+        matched: 1,
+        recorded: 1,
+        missing: ["builder"],
+    });
+    const rewards = await db
+        .select({ userId: schema.rewards.userId })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.questId, "grant:ambiguous-login"));
+    expect(rewards).toEqual([{ userId: "builder-2" }]);
+});
+
+test("a pack grant adds paid credit when claimed", async ({ accountToken }) => {
     const db = drizzle(env.DB, { schema });
     const [user] = await db
         .select({
@@ -111,7 +149,7 @@ test("a pack grant credits paid pollen when claimed", async ({
         },
         body: JSON.stringify({
             campaignId: "paid-bonus-2026-08",
-            title: "Paid pollen bonus",
+            title: "Paid credit bonus",
             pollenAmount: 5,
             balanceBucket: "pack",
             githubUsernames: [user?.githubUsername ?? ""],

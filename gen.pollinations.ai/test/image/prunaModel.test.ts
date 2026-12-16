@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import type { UpstreamError } from "@shared/error.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { syncImageEnvironment } from "../../src/image/handler.ts";
@@ -6,6 +7,8 @@ import {
     callFluxSchnellDeepInfraAPI,
     callPrunaImageAPI,
     callPrunaImageEditAPI,
+    callPrunaLipsyncAPI,
+    callPrunaUpscaleTurboAPI,
     callPrunaVideoAPI,
 } from "../../src/image/models/prunaModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
@@ -24,7 +27,8 @@ const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 // downloads return minimal image bytes.
 function mockPrunaFetch(
     requests: ProviderRequest[],
-    metrics: Record<string, number> = { predict_time: 1 },
+    metrics: Record<string, unknown> = { predict_time: 1 },
+    download = () => new Response(PNG_BYTES, { status: 200 }),
 ) {
     return vi
         .spyOn(globalThis, "fetch")
@@ -40,12 +44,22 @@ function mockPrunaFetch(
                 hostname !== "api.deepinfra.com" &&
                 hostname !== "api.replicate.com"
             ) {
-                return new Response(PNG_BYTES, { status: 200 });
+                return download();
             }
             const body = init?.body
                 ? (JSON.parse(init.body as string) as Record<string, unknown>)
                 : {};
             requests.push({ url: href, body });
+            if (href.endsWith("/PrunaAI/p-video")) {
+                expect(
+                    new Headers(init?.headers).get("Authorization") ===
+                        "Bearer test-team",
+                ).toBe(true);
+                return Response.json({
+                    video_url: "https://example.com/out.mp4",
+                    inference_status: { output_length: 5, cost: 0.2 },
+                });
+            }
             if (hostname === "api.deepinfra.com") {
                 return new Response(
                     JSON.stringify({
@@ -98,6 +112,7 @@ beforeEach(() => {
     syncImageEnvironment({
         ...env,
         DEEPINFRA_API_KEY: "test-deepinfra-key",
+        DEEPINFRA_TEAM_API_KEY: "test-team",
         REPLICATE_API_TOKEN: "r8_test_token",
     } as CloudflareBindings);
 });
@@ -119,6 +134,34 @@ describe("prunaModel - FLUX.1 Schnell on DeepInfra", () => {
             actualModel: "black-forest-labs/flux.1-schnell:deepinfra",
             providerBilling: { units: 0.005, unitCost: 1 },
         });
+    });
+
+    it("fits the self-hosted worker's sizes into DeepInfra's 128-1920 px range", async () => {
+        const requests: ProviderRequest[] = [];
+        mockPrunaFetch(requests);
+
+        for (const [width, height] of [
+            [2048, 2048],
+            [2560, 1440],
+            [112, 112],
+            [1024, 768],
+        ]) {
+            await callFluxSchnellDeepInfraAPI("a red apple", {
+                ...baseParams,
+                width,
+                height,
+                model: "black-forest-labs/flux.1-schnell:deepinfra",
+            });
+        }
+
+        expect(
+            requests.map(inputOf).map(({ width, height }) => [width, height]),
+        ).toEqual([
+            [1024, 1024],
+            [1365, 768],
+            [128, 128],
+            [1024, 768],
+        ]);
     });
 });
 
@@ -189,6 +232,7 @@ describe("prunaModel - p-video", () => {
 
         const result = await callPrunaVideoAPI("a butterfly on a flower", {
             ...baseParams,
+            model: "prunaai/p-video:replicate",
             width: 1280,
             height: 720,
             duration: 8,
@@ -206,11 +250,13 @@ describe("prunaModel - p-video", () => {
         expect(input.image).toBeUndefined();
         expect(result.mimeType).toBe("video/mp4");
         expect(result.durationSeconds).toBe(5);
-        expect(result.trackingData?.actualModel).toBe("prunaai/p-video");
+        expect(result.trackingData?.actualModel).toBe(
+            "prunaai/p-video:replicate",
+        );
         expect(result.trackingData?.usage?.completionVideoSeconds).toBe(5);
     });
 
-    it("passes an explicit 1080p resolution", async () => {
+    it("bills the measured DeepInfra duration at the explicit 1080p resolution", async () => {
         const requests: ProviderRequest[] = [];
         mockPrunaFetch(requests, {
             predict_time: 8,
@@ -220,12 +266,16 @@ describe("prunaModel - p-video", () => {
         // Resolution is explicit and independent of width/height.
         const result = await callPrunaVideoAPI("a butterfly on a flower", {
             ...baseParams,
+            model: "prunaai/p-video",
             resolution: "1080p",
             width: 1280,
             height: 720,
-            duration: 5,
+            duration: 8,
         });
 
+        expect(requests[0].url).toBe(
+            "https://api.deepinfra.com/v1/inference/PrunaAI/p-video",
+        );
         const input = inputOf(requests[0]);
         expect(input.resolution).toBe("1080p");
         expect(result.trackingData?.actualModel).toBe("prunaai/p-video");
@@ -238,6 +288,7 @@ describe("prunaModel - p-video", () => {
 
         await callPrunaVideoAPI("a paper boat", {
             ...baseParams,
+            model: "prunaai/p-video",
             width: 1024,
             height: 1024,
             aspectRatio: "9:16",
@@ -252,6 +303,7 @@ describe("prunaModel - p-video", () => {
 
         await callPrunaVideoAPI("animate this", {
             ...baseParams,
+            model: "prunaai/p-video",
             image: ["https://example.com/frame.jpg"],
         });
 
@@ -259,5 +311,78 @@ describe("prunaModel - p-video", () => {
         expect(input.image).toMatch(DATA_URI);
         // I2V derives dimensions from the image — no aspect_ratio sent.
         expect(input.aspect_ratio).toBeUndefined();
+    });
+});
+
+describe("prunaModel - output lost after a paid render", () => {
+    const lostDownload = () => new Response("gone", { status: 404 });
+    const billedUsageOf = (promise: Promise<unknown>, withInput = false) =>
+        promise.then(
+            () => undefined,
+            ({ billedUsage, billedPricingInput }: UpstreamError) =>
+                withInput
+                    ? { usage: billedUsage, input: billedPricingInput }
+                    : billedUsage,
+        );
+
+    it("charges p-video's reported seconds when the download fails", async () => {
+        mockPrunaFetch(
+            [],
+            { predict_time: 6, video_output_duration_seconds: 5 },
+            lostDownload,
+        );
+        const billed = await billedUsageOf(
+            callPrunaVideoAPI("a butterfly", {
+                ...baseParams,
+                model: "prunaai/p-video:replicate",
+                duration: 8,
+            }),
+        );
+        expect(billed).toEqual({ completionVideoSeconds: 5 });
+    });
+
+    it("charges lip sync's reported seconds when the download fails", async () => {
+        mockPrunaFetch(
+            [],
+            { predict_time: 9, video_output_duration_seconds: 7 },
+            lostDownload,
+        );
+        const billed = await billedUsageOf(
+            callPrunaLipsyncAPI({
+                ...baseParams,
+                model: "prunaai/p-video-2-pro-lipsync",
+                duration: undefined,
+                fps: undefined,
+                audio: undefined,
+                reference_videos: ["https://example.com/in.mp4"],
+                reference_audios: ["https://example.com/in.mp3"],
+            } as ImageParams),
+        );
+        expect(billed).toEqual({ completionVideoSeconds: 7 });
+    });
+
+    it("charges an upscale at the resolution Replicate rendered when its output has no content length", async () => {
+        mockPrunaFetch([], {
+            predict_time: 9,
+            billing: {
+                resolution_target: "4k",
+                video_output_duration_seconds: 4,
+            },
+        });
+        const billed = await billedUsageOf(
+            callPrunaUpscaleTurboAPI({
+                ...baseParams,
+                model: "prunaai/p-video-upscale",
+                duration: undefined,
+                audio: undefined,
+                resolution: "720p",
+                reference_videos: ["https://example.com/in.mp4"],
+            } as ImageParams),
+            true,
+        );
+        expect(billed).toEqual({
+            usage: { completionVideoSeconds: 4 },
+            input: { resolution: "4k" },
+        });
     });
 });

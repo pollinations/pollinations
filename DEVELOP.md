@@ -1,5 +1,23 @@
 # Setup the development environment
 
+## Start here: no secrets needed
+
+You do not need SOPS keys to contribute. The pull-request checks run without any secrets, so you can run the same checks locally:
+
+```bash
+npm ci                                      # install workspace dependencies
+npm test --workspace @pollinations/sdk      # SDK tests
+npm test --workspace @pollinations/ui       # UI package tests
+npm test --workspace pollinations-gen       # gen.pollinations.ai tests
+npm run typecheck --workspace pollinations-gen
+npm test --workspace pollinations-enter      # enter.pollinations.ai tests
+npm run typecheck --workspace pollinations-enter
+```
+
+Before opening a PR, format and lint the files you changed with `npm run format:changed` (Biome).
+
+The SOPS section below is for maintainers who need to run the services against real providers. If your change needs secrets to test, say so in the issue or PR and a maintainer will help.
+
 
 ##### SOPS
 We use [sops](https://github.com/getsops/sops) with [age](https://github.com/FiloSottile/age) encryption for secrets management.
@@ -21,11 +39,12 @@ mv /path/to/keys.txt $HOME/.config/sops/age/
 
 By default, sops will look for your key file in `$HOME/.config/sops/age/keys.txt`. If you want to use a different location, set `SOPS_AGE_KEY_FILE` to your preferred path.
 
-To decrypt service env files, run the command that matches the service:
+From the repository root, run the command for the service you are developing. Each writes its local `.dev.vars` file.
+
 ```bash
-sops --output-type dotenv decrypt secrets/dev.vars.json > .dev.vars   # enter.pollinations.ai
-sops --output-type dotenv decrypt secrets/env.json > .env             # generation service secrets
-``` 
+npm run decrypt-vars --workspace pollinations-enter
+npm run decrypt-vars --workspace pollinations-gen
+```
 
 The variables are kept encrypted in `**/secrets/*.json`. If you need to edit them, run `sops edit /secrets/file.json`. This will open an editor and when you save the file, write it to the encrypted file. `enter.pollinations.ai` uses `secrets/{dev,staging,prod}.vars.json` for app/runtime secrets. Economics provider access is documented in `.claude/skills/economics-provider-collection/`. Follow the repository secret-mutation approval rules before changing any credential. (hint: set the editor env variable: `export EDITOR=/path/to/your/editor` to open with your favorite editor)
 
@@ -46,7 +65,7 @@ To run multiple services simultaneously during development:
 # Install dependencies for all services
 npm run install:all
 
-# Run all services (enter, gen) with auto-restart
+# Run all services (enter, gen, media) with auto-restart
 npm run dev
 
 # Run individual services
@@ -251,7 +270,7 @@ graph TD
     end
 
     subgraph CICD["🔧 GitHub Actions · CI/CD"]
-        GH["29 workflows\n5 deploys · 7 crons\nPolli bot · app review\nBiome · CodeQL · tests"]:::cicd
+        GH["Deployments · scheduled jobs\nPolli bot · app review\nBiome · CodeQL · tests"]:::cicd
         SOPS_S["🔒 SOPS + AGE\n28 secrets"]:::cicd
     end
 

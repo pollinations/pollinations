@@ -124,7 +124,7 @@ describe("canonical categories", () => {
     it("keeps personal purchases paid by the company out of expenses", () => {
         expect(
             transactionCategory(
-                transaction("self-issued", "cloud", "Personal Pollen pack"),
+                transaction("self-issued", "cloud", "Personal credit pack"),
             ),
         ).toBe("balance_sheet");
         expect(categoryLabel("balance_sheet")).toBe("Cash adjustments");

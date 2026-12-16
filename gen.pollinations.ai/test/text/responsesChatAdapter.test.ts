@@ -1,3 +1,4 @@
+import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
 import { callChatViaResponses } from "../../src/text/responses/chatClient.js";
@@ -845,6 +846,64 @@ describe("Chat Completions over Responses", () => {
         expect(events[5]).toBe("[DONE]");
     });
 
+    it.each(["", "\n", "\n\n", "\r\n", "\r\n\r\n"])(
+        "recovers buffered Chat output from an upstream stream ending in %j",
+        async (ending) => {
+            mockStream([
+                `data: ${JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                        id: "resp_buffered_eof",
+                        status: "completed",
+                        output: [
+                            {
+                                type: "message",
+                                id: "msg_1",
+                                content: [
+                                    { type: "output_text", text: "Sunny." },
+                                ],
+                            },
+                        ],
+                        usage: usage(),
+                    },
+                })}${ending}`,
+            ]);
+            const completion = await callChatViaResponses(
+                [{ role: "user", content: "Hi" }],
+                {
+                    model: "provider-model",
+                    modelConfig: {
+                        ...modelConfig,
+                        responsesStreamUpstream: true,
+                    },
+                },
+            );
+            expect(completion.choices?.[0]).toMatchObject({
+                finish_reason: "stop",
+                message: { content: "Sunny." },
+            });
+            expect(completion.usage?.total_tokens).toBe(15);
+        },
+    );
+
+    it("rejects a truncated upstream stream when buffering a Chat response", async () => {
+        mockStream([
+            'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+        ]);
+        await expect(
+            callChatViaResponses([{ role: "user", content: "Hi" }], {
+                model: "provider-model",
+                modelConfig: {
+                    ...modelConfig,
+                    responsesStreamUpstream: true,
+                },
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            message: expect.stringContaining("without a final response"),
+        });
+    });
+
     it("accepts a terminal SSE event closed by EOF", async () => {
         mockStream([
             `data: ${JSON.stringify({
@@ -932,6 +991,54 @@ describe("Chat Completions over Responses", () => {
             },
         ]);
     });
+
+    it.each([false, true])(
+        "keeps input video and output image tokens for billing (stream=%s)",
+        async (stream) => {
+            const response = {
+                id: "resp_media",
+                object: "response",
+                model: "provider-model",
+                status: "completed",
+                output: [
+                    {
+                        type: "message",
+                        content: [{ type: "output_text", text: "Done." }],
+                    },
+                ],
+                usage: {
+                    input_tokens: 1000,
+                    input_tokens_details: { video_tokens: 900 },
+                    output_tokens: 600,
+                    output_tokens_details: { image_tokens: 500 },
+                    total_tokens: 1600,
+                },
+            };
+            if (stream)
+                mockStream([
+                    `data: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+                ]);
+            else
+                vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                    Response.json(response),
+                );
+            const completion = await callChatViaResponses(
+                [{ role: "user", content: "Hi" }],
+                { model: "provider-model", modelConfig, stream },
+            );
+            const usage = stream
+                ? (await streamEvents(completion)).find((event) => event.usage)
+                      ?.usage
+                : completion.usage;
+
+            expect(openaiUsageToUsage(usage)).toMatchObject({
+                promptTextTokens: 100,
+                promptVideoTokens: 900,
+                completionTextTokens: 100,
+                completionImageTokens: 500,
+            });
+        },
+    );
 
     it("fails closed when non-streaming usage is absent", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(

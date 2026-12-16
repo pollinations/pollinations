@@ -217,11 +217,11 @@ createServer(async (request, response) => {
         if (request.method === "POST" && url.pathname === "/generate")
             return await generate(response);
         send(response, 404, "Not found.", "text/plain");
-    } catch (error) {
+    } catch {
         send(
             response,
             500,
-            error instanceof Error ? error.message : String(error),
+            "Something went wrong. Please try again.",
             "text/plain",
         );
     }

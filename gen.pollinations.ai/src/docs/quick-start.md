@@ -1,5 +1,7 @@
 ## Quick Start
 
+Call image, text and audio models with the OpenAI SDK or a plain URL, using an API key from enter.pollinations.ai.
+
 ### Text (Python, OpenAI SDK)
 
 ```python
@@ -29,8 +31,10 @@ curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
 
 ### 3D (cURL)
 
+This example requires paid balance. A key that can spend only Quest balance cannot run this request.
+
 ```bash
-curl "https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?image=https://inferenceport.ai/img/trellis.jpg&model=microsoft%2Ftrellis-2&resolution=low" \
+curl --fail "https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?image=https://inferenceport.ai/img/trellis.jpg&model=microsoft%2Ftrellis-2&resolution=low" \
   -H "Authorization: Bearer YOUR_API_KEY" -o model.glb
 ```
 

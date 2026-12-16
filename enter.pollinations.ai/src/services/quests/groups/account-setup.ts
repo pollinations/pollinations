@@ -18,7 +18,7 @@ import {
  *                          account 3+ days old)
  *   - early_adopter  -> user.created_at           (registered 9+ months ago)
  *   - top_up_since_launch -> stripe_checkout_credits (one launch-era checkout)
- *   - top_up_100_since_launch -> stripe_checkout_credits (>=100 launch-era Pollen)
+ *   - top_up_100_since_launch -> stripe_checkout_credits (>=$100 in qualifying top-ups)
  *   - first_auto_top_up -> stripe_auto_top_up_attempt (one paid auto top-up
  *                          on or after the quest's launch)
  *
@@ -144,7 +144,7 @@ const firstAutoTopUpQuest: QuestDefinition = {
     balanceBucket: "tier",
 };
 
-/** Quests earned by buying Pollen; the monthly standings mark their earners. */
+/** Quests earned by topping up the paid balance; the monthly standings mark their earners. */
 export const TOP_UP_QUEST_IDS = [
     legacyFirstTopUpQuest.id,
     legacyOverHundredPollenQuest.id,

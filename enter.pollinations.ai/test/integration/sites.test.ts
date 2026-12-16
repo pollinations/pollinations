@@ -1,4 +1,5 @@
 import { env, SELF } from "cloudflare:test";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import {
     account as accountTable,
     user as userTable,
@@ -200,6 +201,35 @@ describe("/api/account/sites", () => {
         expect(await sixth.text()).toContain("at most 5 sites");
     });
 
+    test("the configured account can add sites above the standard count limit", async () => {
+        fakeCloudflare(() => []);
+        const userId = "test-unlimited-sites-user";
+        const db = drizzle(env.DB);
+        await db.insert(userTable).values({
+            id: userId,
+            name: "Official Sites",
+            email: "sites@example.com",
+        });
+        await db.insert(siteTable).values(
+            Array.from({ length: 5 }, (_, index) => ({
+                name: `existing-${index}`,
+                userId,
+                createdAt: new Date(),
+            })),
+        );
+        const token = await signSessionToken(env, userId);
+
+        expect((await upload(token, "sixth-site")).status).toBe(200);
+        const inline = await sites(token, "PUT", "/seventh-site", {
+            files: [{ file: "index.html", data: "<h1>Hello</h1>" }],
+        });
+        expect(inline.status).toBe(200);
+        const list = await sites(token, "GET");
+        expect(await list.json()).toMatchObject({
+            limits: { sites: Number.MAX_SAFE_INTEGER },
+        });
+    });
+
     test("keeps names owned by another account", async ({ accountToken }) => {
         const calls = fakeCloudflare();
         const db = drizzle(env.DB);
@@ -260,6 +290,7 @@ describe("/api/account/sites", () => {
             files: [
                 { file: "index.html", data: "<h1>Hi</h1>" },
                 { file: "/img/logo.png", data: png, encoding: "base64" },
+                { file: "captions.vtt", data: "WEBVTT" },
             ],
         });
         expect(response.status).toBe(200);
@@ -272,6 +303,7 @@ describe("/api/account/sites", () => {
         expect(manifest).toEqual({
             "/index.html": { hash: expect.any(String), size: 11 },
             "/img/logo.png": { hash: expect.any(String), size: 9 },
+            "/captions.vtt": { hash: expect.any(String), size: 6 },
         });
         const form = calls[1].body as FormData;
         const html = form.get(manifest["/index.html"].hash) as Blob;
@@ -280,6 +312,8 @@ describe("/api/account/sites", () => {
         const logo = form.get(manifest["/img/logo.png"].hash) as Blob;
         expect(logo.type).toBe("image/png");
         expect(await logo.text()).toBe(png);
+        const captions = form.get(manifest["/captions.vtt"].hash) as Blob;
+        expect(captions.type).toBe("text/vtt");
         const metadata = JSON.parse(
             await ((calls[2].body as FormData).get("metadata") as Blob).text(),
         );

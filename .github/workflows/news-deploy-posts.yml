@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   posts:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write  # the delivery record on the news branch
@@ -43,7 +44,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || 'main' }}
+          ref: main
 
       - uses: actions/setup-node@v5
         with:
@@ -61,6 +62,7 @@ jobs:
             /.github/workflows/
             /operations/infrastructure/deployment/
             /apps/*/deploy.json
+            /apps/*/*/deploy.json
             /operations/*/deploy.json
             /operations/*/*/deploy.json
 
@@ -73,7 +75,7 @@ jobs:
         run: pip install requests pyyaml
 
       - name: Pollinations bot token
-        # Reads each PR's Area, Work type and Source from the Dev project.
+        # Reads each PR's Area and Source from the Dev project.
         id: bot
         uses: actions/create-github-app-token@v3
         with:

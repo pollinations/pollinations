@@ -71,8 +71,6 @@ describe("genericOpenAIClient", () => {
     );
 
     it.each([
-        ["mistralai/mistral-large-4", false],
-        ["mistralai/mistral-large-4", true],
         // Reasoning on Mistral Small 4 also returns content as thinking chunks.
         ["mistralai/mistral-small-4", false],
         ["mistralai/mistral-small-4", true],
@@ -252,7 +250,7 @@ describe("genericOpenAIClient", () => {
 
     it("translates Mistral request controls while hiding reasoning locally", async () => {
         const resolved = resolveModelConfig([], {
-            model: "mistralai/mistral-large-4",
+            model: "mistralai/mistral-small-4",
             seed: 42,
             include_reasoning: false,
             reasoning: { effort: "high" },
@@ -693,6 +691,42 @@ describe("genericOpenAIClient", () => {
         ).toBe(false);
         expect(JSON.stringify({ ...completion })).not.toContain(
             "upstreamRequestUrl",
+        );
+    });
+
+    it("keeps the provider's request ID for tracking, off the response body", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json(
+                {
+                    id: "chatcmpl_test",
+                    object: "chat.completion",
+                    model: "provider-model",
+                    choices: [
+                        {
+                            index: 0,
+                            message: { role: "assistant", content: "ok" },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 1,
+                        completion_tokens: 1,
+                        total_tokens: 2,
+                    },
+                },
+                { headers: { "apim-request-id": "azure-request-1" } },
+            ),
+        );
+
+        const completion = await genericOpenAIClient(
+            [{ role: "user", content: "hello" }],
+            { model: "provider-model" },
+            { endpoint: "https://azure.test/chat" },
+        );
+
+        expect(completion.upstreamRequestId).toBe("azure-request-1");
+        expect(JSON.stringify({ ...completion })).not.toContain(
+            "azure-request-1",
         );
     });
 

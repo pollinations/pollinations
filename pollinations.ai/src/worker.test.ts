@@ -36,6 +36,16 @@ describe("hostname redirects", () => {
         ],
         [
             "GET",
+            "https://pollinations.myceli.ai/apps?category=image",
+            "https://pollinations.ai/apps?category=image",
+        ],
+        [
+            "GET",
+            "https://pollinations.myceli.ai/legal/PRIVACY_POLICY.md",
+            "https://pollinations.ai/legal/PRIVACY_POLICY.md",
+        ],
+        [
+            "GET",
             "https://www.pollinations.ai/apps?category=image",
             "https://pollinations.ai/apps?category=image",
         ],
@@ -50,6 +60,69 @@ describe("hostname redirects", () => {
         expect(await response.text()).toBe("");
         expect(fetchAsset).not.toHaveBeenCalled();
     });
+});
+
+describe("well-known discovery delegation", () => {
+    test.each([
+        ["GET", "/.well-known/api-catalog"],
+        ["HEAD", "/.well-known/api-catalog"],
+        ["GET", "/.well-known/agent-skills/index.json"],
+        ["HEAD", "/.well-known/agent-skills/index.json"],
+        ["GET", "/.well-known/agent-skills/polli/SKILL.md"],
+        ["HEAD", "/.well-known/agent-skills/polli/SKILL.md"],
+    ])("redirects %s %s to gen", async (method, path) => {
+        const fetchAsset = vi.fn();
+        const response = await worker.fetch(
+            new Request(`https://pollinations.ai${path}`, { method }),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("Location")).toBe(
+            `https://gen.pollinations.ai${path}`,
+        );
+        expect(fetchAsset).not.toHaveBeenCalled();
+    });
+
+    test("keeps staging on staging.gen", async () => {
+        const fetchAsset = vi.fn();
+        const response = await worker.fetch(
+            new Request(
+                "https://staging.pollinations.ai/.well-known/api-catalog",
+            ),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("Location")).toBe(
+            "https://staging.gen.pollinations.ai/.well-known/api-catalog",
+        );
+        expect(fetchAsset).not.toHaveBeenCalled();
+    });
+
+    test("leaves other methods to the asset layer", async () => {
+        const fetchAsset = vi.fn(async () => new Response("", { status: 405 }));
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/.well-known/api-catalog", {
+                method: "POST",
+            }),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(405);
+        expect(fetchAsset).toHaveBeenCalledOnce();
+    });
+});
+
+test("legal files on the canonical host pass through unchanged", async () => {
+    const file = new Response("# Privacy", {
+        headers: { "Content-Type": "text/markdown; charset=utf-8" },
+    });
+    const response = await worker.fetch(
+        new Request("https://pollinations.ai/legal/PRIVACY_POLICY.md"),
+        { ASSETS: { fetch: async () => file } },
+    );
+    expect(response).toBe(file);
 });
 
 describe("legacy image links", () => {
@@ -139,6 +212,29 @@ const htmlAsset = () =>
     });
 
 describe("page shell fallback", () => {
+    test.each(["GET", "HEAD"])(
+        "passes through the prebuilt 404 in one asset lookup for %s",
+        async (method) => {
+            const missing = new Response(
+                method === "HEAD" ? null : "branded missing page",
+                {
+                    status: 404,
+                    headers: { "content-type": "text/html" },
+                },
+            );
+            const fetchAsset = vi.fn().mockResolvedValue(missing);
+            const request = new Request(
+                "https://pollinations.ai/no-such-page",
+                { method },
+            );
+            const response = await worker.fetch(request, {
+                ASSETS: { fetch: fetchAsset },
+            });
+            expect(response).toBe(missing);
+            expect(fetchAsset).toHaveBeenCalledExactlyOnceWith(request);
+        },
+    );
+
     test.each([
         ["/apps", 200, false],
         ["/Play/", 200, false],
@@ -161,7 +257,15 @@ describe("page shell fallback", () => {
                     ASSETS: {
                         fetch: async (request) => {
                             if (new URL(request.url).pathname !== "/")
-                                return new Response(null, { status: 404 });
+                                return new Response(
+                                    "<!doctype html><title>Page not found</title>",
+                                    {
+                                        status: 404,
+                                        headers: {
+                                            "content-type": "text/html",
+                                        },
+                                    },
+                                );
                             if (request.headers.has("If-None-Match"))
                                 return new Response(null, { status: 304 });
                             return htmlAsset();

@@ -7,9 +7,11 @@ import {
 } from "cloudflare:test";
 import { Buffer } from "node:buffer";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { Logger } from "@logtape/logtape";
+import { getLogger } from "@logtape/logtape";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
+    type AgentRunClaims,
+    MAX_AGENT_RUN_DEPTH,
     signAgentRunToken,
     verifyAgentRunToken,
 } from "@shared/auth/agent-run-token.ts";
@@ -66,12 +68,14 @@ import {
     parseListingPayload,
     resolveEffectiveProxyListing,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import {
     communityEndpoint as communityEndpointTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { handleError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
 import { DEFAULT_EMBEDDING_MODEL } from "@shared/registry/embeddings.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
@@ -99,7 +103,7 @@ import {
 import { generateText } from "ai";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
@@ -107,21 +111,21 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../src/audio/communityEndpoint.ts";
-import { getCommunityModelRegistryEntries } from "../src/community-models.ts";
+import { getCommunityModelSnapshot } from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
-import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
     communityEndpointFetch,
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
+import { generateTextPortkey } from "../src/text/generateTextPortkey.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -246,7 +250,7 @@ fixtureTest(
             createdAt: new Date(),
             updatedAt: new Date(),
         });
-        const before = await getCommunityModelRegistryEntries(env);
+        const before = await loadedCommunityModels();
         expect(
             before.filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
@@ -256,6 +260,13 @@ fixtureTest(
             .update(userTable)
             .set({ banned: true })
             .where(eq(userTable.id, ownerUserId));
+        // A missing shared snapshot must not restore the owner's former
+        // permissions from stale community data.
+        const { keys } = await env.KV.list({ prefix: "community-catalog:" });
+        await env.KV.delete(keys[0].name);
+        const unavailable = await getGenerationModelRegistry(env);
+        expect(unavailable.visibleEntries().length).toBeGreaterThan(0);
+        expect(unavailable.resolve(before[0].id)).toBeNull();
         const context = createExecutionContext();
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -264,7 +275,7 @@ fixtureTest(
         );
         await waitOnExecutionContext(context);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(0);
@@ -274,12 +285,18 @@ fixtureTest(
             .where(eq(userTable.id, ownerUserId));
         await resetGenerationModelRegistryCache(env);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(2);
     },
 );
+
+async function loadedCommunityModels() {
+    const snapshot = await getCommunityModelSnapshot(env);
+    if (!snapshot) throw new Error("Expected a fresh community catalog");
+    return snapshot.entries;
+}
 
 type CommunityEndpointInsert = typeof communityEndpointTable.$inferInsert;
 type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
@@ -303,7 +320,7 @@ type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
  * Insert rows the way Enter writes them. Tests can keep their readable flat
  * fixtures while this helper packs the variant fields into `payload`.
  */
-function insertCommunityEndpoints(
+async function insertCommunityEndpoints(
     values: CommunityEndpointFixture | CommunityEndpointFixture[],
 ) {
     const rows = (Array.isArray(values) ? values : [values]).map((row) => {
@@ -386,9 +403,11 @@ function insertCommunityEndpoints(
             payload: JSON.stringify(payload),
         };
     });
-    return db.insert(communityEndpointTable).values(rows);
+    await db.insert(communityEndpointTable).values(rows);
+    // Publish as the next minute cron would.
+    await resetGenerationModelRegistryCache(env);
 }
-const testLog = { getChild: () => testLog } as unknown as Logger;
+const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
 // user.github_id is unique, so every test owner needs its own id. Rotate
 // through the allowlist to keep each one both distinct and allowed.
@@ -444,6 +463,7 @@ async function maturePendingCommunityEndpoint(id: string): Promise<void> {
             ),
         })
         .where(eq(communityEndpointTable.id, id));
+    await resetGenerationModelRegistryCache(env);
 }
 
 async function createEnterCommunityApi(): Promise<Hono<Env>> {
@@ -454,11 +474,24 @@ async function createEnterCommunityApi(): Promise<Hono<Env>> {
     const { communityEndpointsRoutes } = (await import(routePath)) as {
         communityEndpointsRoutes: Hono;
     };
+    // In Enter the account router authenticates before this router runs.
+    const { auth } = (await import(
+        new URL(
+            "../../enter.pollinations.ai/src/middleware/auth.ts",
+            import.meta.url,
+        ).href
+    )) as {
+        auth: (options: {
+            allowSessionCookie: boolean;
+            allowApiKey: boolean;
+        }) => MiddlewareHandler;
+    };
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             await next();
         })
+        .use("*", auth({ allowSessionCookie: false, allowApiKey: true }))
         .route("/api/community-endpoints", communityEndpointsRoutes)
         .onError(handleError);
 }
@@ -487,6 +520,8 @@ async function createEnterFrontendApi(): Promise<Hono<Env>> {
 
 const enterTestEnv = {
     ...env,
+    // Enter’s test Worker has no action limiter. Gen’s binding is for sandbox creation.
+    ACTION_RATE_LIMITER: undefined,
     GEN_BASE_URL: "https://gen.pollinations.ai",
 };
 
@@ -496,7 +531,10 @@ async function fetchEnterApi(
     envOverride: typeof env = enterTestEnv,
 ): Promise<Response> {
     const ctx = createExecutionContext();
-    return app.fetch(request, envOverride, ctx);
+    const response = await app.fetch(request, envOverride, ctx);
+    // Publish Enter's writes as the next minute cron would.
+    if (request.method !== "GET") await resetGenerationModelRegistryCache(env);
+    return response;
 }
 
 async function fetchGen(
@@ -517,10 +555,7 @@ async function fetchGen(
 // The account API is bearer-only: the dashboard calls it with a short-lived
 // session token, signed here for the user.
 async function sessionAuthorization(userId: string): Promise<string> {
-    return `Bearer ${await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    })}`;
+    return `Bearer ${await signSessionToken(env, userId)}`;
 }
 
 async function expectCommunityChatRequest(
@@ -1668,7 +1703,7 @@ describe("community endpoint helpers", () => {
                 "fetch",
                 vi.fn(async () =>
                     Response.json({
-                        data: [{ b64_json: "iVBORw0KGgo=" }],
+                        data: [{ b64_json: TEST_PNG_BASE64 }],
                         usage: OPENAI_IMAGE_USAGE,
                     }),
                 ),
@@ -1710,6 +1745,59 @@ describe("community endpoint helpers", () => {
             });
         });
 
+        // "a sprout" is 8 bytes, so up to 1,032 text tokens; 65,536 tokens per
+        // input image; 1024x1024 output is at most 16,384 tokens.
+        it.each([
+            [1032, 0, 16_384, 0, "bills"],
+            [1033, 0, 16_384, 0, "rejects"],
+            [12, 1, 16_384, 0, "rejects"],
+            [12, 0, 16_385, 0, "rejects"],
+            [12, 65_536, 16_384, 1, "bills"],
+            [12, 65_537, 16_384, 1, "rejects"],
+        ])(
+            "text %i, input image %i, output %i tokens with %i input images: %s",
+            async (text, inputImage, output, inputImages, outcome) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async (input) =>
+                        String(input) === TEST_INPUT_IMAGE_URL
+                            ? new Response(new Uint8Array(TEST_PNG_BYTES))
+                            : Response.json({
+                                  data: [{ b64_json: "iVBORw0KGgo=" }],
+                                  usage: {
+                                      input_tokens: text + inputImage,
+                                      output_tokens: output,
+                                      total_tokens: text + inputImage + output,
+                                      input_tokens_details: {
+                                          text_tokens: text,
+                                          image_tokens: inputImage,
+                                      },
+                                  },
+                              }),
+                    ),
+                );
+
+                const call = callCommunityImageEndpoint(
+                    await imageEndpoint("tokens"),
+                    "a sprout",
+                    {
+                        ...imageParams,
+                        image: Array(inputImages).fill(TEST_INPUT_IMAGE_URL),
+                    },
+                    secret,
+                );
+                if (outcome === "bills") {
+                    await expect(call).resolves.toMatchObject({
+                        trackingData: {
+                            usage: { completionImageTokens: output },
+                        },
+                    });
+                } else {
+                    await expect(call).rejects.toMatchObject({ status: 502 });
+                }
+            },
+        );
+
         it("forwards edits as multipart and bills provider image-token usage", async () => {
             const fetchMock = vi.fn(async (input, init) => {
                 const request = new Request(input, init);
@@ -1732,6 +1820,9 @@ describe("community endpoint helpers", () => {
                 expect(formData.get("size")).toBe("1024x1024");
                 expect(formData.get("quality")).toBe("medium");
                 expect(formData.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(formData.get("n")).toBeNull();
 
                 return Response.json({
                     data: [{ b64_json: TEST_PNG_BASE64 }],
@@ -2070,6 +2161,45 @@ describe("community endpoint helpers", () => {
             },
         );
 
+        it.each([
+            [{ duration: 5 }, 6, "bills"],
+            [{ duration: 5 }, 6.5, "rejects"],
+            [{}, 121, "bills"],
+            [{}, 121.5, "rejects"],
+        ])(
+            "requested %j, reported %s seconds: %s",
+            async (params, duration, outcome) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async () =>
+                        Response.json({
+                            data: [{ b64_json: TEST_MP4_BASE64 }],
+                            usage: { duration },
+                        }),
+                    ),
+                );
+
+                const call = callCommunityVideoEndpoint(
+                    await videoEndpoint(),
+                    "a sprout",
+                    params,
+                    secret,
+                );
+                if (outcome === "bills") {
+                    await expect(call).resolves.toMatchObject({
+                        trackingData: {
+                            usage: { completionVideoSeconds: duration },
+                        },
+                    });
+                } else {
+                    await expect(call).rejects.toMatchObject({
+                        status: 502,
+                        message: expect.stringContaining("usage.duration"),
+                    });
+                }
+            },
+        );
+
         it("preserves upstream video failures", async () => {
             vi.stubGlobal(
                 "fetch",
@@ -2242,6 +2372,56 @@ describe("community endpoint helpers", () => {
             await expect(call).rejects.toThrow("response_format=verbose_json");
             await expect(call).rejects.toMatchObject({ status: 502 });
         });
+
+        // Each upload may report its measured audio plus a 30-second window,
+        // at most 24 hours; unreadable bytes may report what they hold at
+        // 2 kbit/s (4,000 bytes: 16 seconds).
+        const uploads = {
+            "4,000 unreadable bytes": new Uint8Array(4_000),
+            "1-second WAV": pcmToWav(new Uint8Array(32_000), 16_000),
+            "quiet 200-second WAV": pcmToWav(new Uint8Array(20_000), 50),
+            "100,000-second WAV": pcmToWav(new Uint8Array(200_000), 1),
+        };
+        it.each([
+            ["4,000 unreadable bytes", 46, "bills"],
+            ["4,000 unreadable bytes", 46.5, "rejects"],
+            ["1-second WAV", 31, "bills"],
+            ["1-second WAV", 31.5, "rejects"],
+            ["quiet 200-second WAV", 230, "bills"],
+            ["quiet 200-second WAV", 230.5, "rejects"],
+            ["100,000-second WAV", 86_430, "bills"],
+            ["100,000-second WAV", 86_430.5, "rejects"],
+        ] as const)(
+            "%s reporting %s seconds: %s",
+            async (upload, seconds, outcome) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async () =>
+                        Response.json({ text: "Hello", usage: { seconds } }),
+                    ),
+                );
+
+                const call = callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    {
+                        file: new File([uploads[upload]], "sample.wav", {
+                            type: "audio/wav",
+                        }),
+                    },
+                    secret,
+                );
+                if (outcome === "bills") {
+                    const response = await call;
+                    expect(
+                        response.headers.get(
+                            USAGE_TYPE_HEADERS.promptAudioSeconds,
+                        ),
+                    ).toBe(String(seconds));
+                } else {
+                    await expect(call).rejects.toMatchObject({ status: 502 });
+                }
+            },
+        );
 
         it("fails rather than billing zero when the upstream reports no duration", async () => {
             vi.stubGlobal(
@@ -2541,6 +2721,23 @@ describe("community endpoint helpers", () => {
             ).toEqual(TEST_MP3_BYTES);
         });
 
+        it("fails audio over the community response cap", async () => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(
+                    new Uint8Array(MAX_COMMUNITY_MEDIA_RESPONSE_BYTES + 1),
+                    { headers: { "Content-Type": "audio/mpeg" } },
+                ),
+            );
+
+            await expect(
+                callCommunitySpeechEndpoint(
+                    await speechEndpoint(),
+                    { input: "Hello", voice: "alloy", responseFormat: "mp3" },
+                    secret,
+                ).then((response) => response.arrayBuffer()),
+            ).rejects.toThrow("Community speech response is too large");
+        });
+
         it("uses the existing UTF-16 character count for billing", async () => {
             vi.stubGlobal(
                 "fetch",
@@ -2649,9 +2846,10 @@ describe("community endpoint helpers", () => {
         });
     });
 
-    it("builds direct Chat gateway context with the saved token", async () => {
-        const secret = "test-secret";
-        const endpoint: CommunityEndpointRuntime = {
+    async function chatEndpoint(
+        secret: string,
+    ): Promise<CommunityEndpointRuntime> {
+        return {
             type: "proxy",
             id: "community-endpoint-id",
             ownerUserId: "owner-id",
@@ -2678,6 +2876,11 @@ describe("community endpoint helpers", () => {
                 completionTextPrice: 0.1,
             }),
         };
+    }
+
+    it("builds direct Chat gateway context with the saved token", async () => {
+        const secret = "test-secret";
+        const endpoint = await chatEndpoint(secret);
         const modelDefinition = communityModelDefinition(endpoint);
 
         const context = await communityEndpointGatewayContext({
@@ -2707,6 +2910,40 @@ describe("community endpoint helpers", () => {
         });
         expect(context.modelDef).toBe(modelDefinition);
         expect(context).not.toHaveProperty("messages");
+    });
+
+    it("fails a community answer read whole once it outgrows the JSON cap", async () => {
+        const secret = "test-secret";
+        const endpoint = await chatEndpoint(secret);
+        const messages = [{ role: "user", content: "hi" }];
+        const context = await communityEndpointGatewayContext({
+            endpoint,
+            modelDefinition: communityModelDefinition(endpoint),
+            requestData: { model: endpoint.modelId, messages },
+            secret,
+            portkeyGatewayUrl: "https://portkey.test",
+            userApiKey: "sk_user_key",
+            parentRequestId: "parent-request-id",
+        });
+        // 3 MiB: over the cap for an answer read whole, under the stream cap.
+        let sent = 0;
+        const cancel = vi.fn();
+        const body = new ReadableStream<Uint8Array>(
+            {
+                pull(controller) {
+                    if (sent++ === 3) return controller.close();
+                    controller.enqueue(new Uint8Array(1024 * 1024));
+                },
+                cancel,
+            },
+            { highWaterMark: 0 },
+        );
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+
+        await expect(generateTextPortkey(messages, context)).rejects.toThrow(
+            "Community endpoint response is too large",
+        );
+        await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
     });
 
     describe("endpoint agents", () => {
@@ -2871,7 +3108,7 @@ describe("community endpoint helpers", () => {
                     userApiKey: "sk_user_key",
                     parentRequestId: "parent-request-id",
                     parentApiKeyId: "parent-key-id",
-                    parentRunExpiresAt,
+                    parentRun: { depth: 1, expiresAt: parentRunExpiresAt },
                 });
                 const nestedClaims = await verifyAgentRunToken(
                     String(nested.modelConfig?.authKey),
@@ -2890,6 +3127,40 @@ describe("community endpoint helpers", () => {
             expect(topLevelClaims.expiresAt - topLevelClaims.issuedAt).toBe(
                 AGENT_RUN_TOKEN_TTL_SECONDS,
             );
+        });
+
+        it("mints each nested agent call one level deeper and refuses past the limit", async () => {
+            const endpoint = endpointAgent();
+            const callAgent = (parentRun?: AgentRunClaims) =>
+                communityEndpointGatewayContext({
+                    endpoint,
+                    modelDefinition: communityModelDefinition(endpoint),
+                    requestData: {
+                        messages: [{ role: "user", content: "hi" }],
+                    },
+                    secret,
+                    portkeyGatewayUrl: "https://portkey.test",
+                    userApiKey: "sk_user_key",
+                    parentRequestId: "parent-request-id",
+                    parentApiKeyId: "parent-key-id",
+                    parentRun,
+                });
+
+            // A call with a regular key starts at depth 1; each call made
+            // with the previous hop's run token goes one level deeper.
+            let parentRun: AgentRunClaims | undefined;
+            for (let depth = 1; depth <= MAX_AGENT_RUN_DEPTH; depth++) {
+                const context = await callAgent(parentRun);
+                parentRun = await verifyAgentRunToken(
+                    String(context.modelConfig?.authKey),
+                    secret,
+                );
+                expect(parentRun.depth).toBe(depth);
+            }
+            await expect(callAgent(parentRun)).rejects.toMatchObject({
+                status: 400,
+                message: `Agents can call other agents at most ${MAX_AGENT_RUN_DEPTH} levels deep`,
+            });
         });
 
         // The complement of the test above, and the reason an agent listing
@@ -3339,7 +3610,7 @@ for (const api of ["chat_completions", "responses"] as const) {
 
 fixtureTest(
     "routes Chat and adapted Responses through an exact community Chat URL with its saved token",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `openai-${crypto.randomUUID().slice(0, 8)}`;
         const modelId = communityModelId(ownerGithubUsername, modelName);
@@ -3362,8 +3633,8 @@ fixtureTest(
                 "Bearer sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -3979,19 +4250,24 @@ fixtureTest(
                 "private, no-store",
             );
         }
-        const { key: fundedCallerKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
+        const { key: fundedCallerKey, userId: fundedId } =
+            await createTestApiKey({
+                user: { tierBalance: 0.001, packBalance: 0 },
+            });
         const freePublicResponse = await callFreePublicModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
         });
         expect(privateModelFlags().at(-1)).toBe(false);
+        expect(await getUserBalance(db, fundedId)).toMatchObject({
+            tierBalance: 0.001,
+            packBalance: 0,
+        });
         // Its charge is known to be 0, so a key with no budget left may call
         // it; a new prompt keeps the text cache out of it.
         const { key: noBudgetKey } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
         const noBudgetResponse = await callFreePublicModel(
@@ -4393,7 +4669,7 @@ fixtureTest(
 
 fixtureTest(
     "stores large inline chat media once per user and sends their URLs upstream",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `vision-${crypto.randomUUID().slice(0, 8)}`;
         await insertCommunityEndpoints({
@@ -4475,10 +4751,9 @@ fixtureTest(
             MEDIA: {
                 has: (id: string) => media.has(id),
                 get: (id: string) => media.get(id),
-                upload: async (...args: Parameters<typeof media.upload>) => {
-                    const result = await media.upload(...args);
-                    uploads.push(result.id);
-                    return result;
+                storeInput: (...args: Parameters<typeof media.storeInput>) => {
+                    uploads.push(args[0]);
+                    return media.storeInput(...args);
                 },
             } as unknown as typeof media,
         });
@@ -4552,25 +4827,28 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        expect(uploads).toHaveLength(4);
-        const [firstUrl, secondUrl, videoUrl, fileUrl] = uploads.map(
+        // Gen hands every inline file to Media under one id per content, and
+        // Media keeps the copy it stored within the hour.
+        const stored = [...new Set(uploads)];
+        expect(stored).toHaveLength(4);
+        const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
             (id) => `https://media.pollinations.ai/${id}`,
         );
         expect(upstreamMediaUrls).toEqual([
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
         ]);
-        const stored = await media.get(uploads[0]);
-        expect(stored?.headers.get("content-type")).toBe("image/png");
+        const firstFile = await media.get(stored[0]);
+        expect(firstFile?.headers.get("content-type")).toBe("image/png");
         const storedBytes = Buffer.from(
-            await (stored as Response).arrayBuffer(),
+            await (firstFile as Response).arrayBuffer(),
         );
         expect(storedBytes.equals(first)).toBe(true);
         for (const [index, contentType] of [
             "video/mp4",
             "application/pdf",
         ].entries()) {
-            const response = await media.get(uploads[index + 2]);
+            const response = await media.get(stored[index + 2]);
             expect(response?.headers.get("content-type")).toBe(contentType);
             await response?.arrayBuffer();
         }
@@ -4764,16 +5042,16 @@ fixtureTest.each(
 fixtureTest.each(
     ["responses", "chat/completions"].flatMap((route) =>
         [false, true].flatMap((stream) =>
-            ["valid", "missing", "malformed"].map((usageKind) => ({
+            ["valid", "missing", "malformed", "failed"].map((outcome) => ({
                 route,
                 stream,
-                usageKind,
+                outcome,
             })),
         ),
     ),
 )(
-    "bills managed $route stream=$stream with $usageKind final usage and a paid MCP call",
-    async ({ route, stream, usageKind }) => {
+    "handles tool calls and billing on managed $route stream=$stream with a $outcome model response",
+    async ({ route, stream, outcome }) => {
         const ownerGithubUsername = `agent-owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `managed-${crypto.randomUUID().slice(0, 8)}`;
         const agentId = crypto.randomUUID();
@@ -4919,7 +5197,7 @@ fixtureTest.each(
                                     message.role === "tool" &&
                                     message.content.includes("exa proxied"),
                             ),
-                        ).toBe(true);
+                        ).toBe(outcome !== "failed");
                     }
                     const message =
                         modelCalls === 1
@@ -4939,16 +5217,19 @@ fixtureTest.each(
                               }
                             : { role: "assistant", content: "managed answer" };
                     const finishReason =
-                        modelCalls === 1 ? "tool_calls" : "stop";
+                        outcome === "failed"
+                            ? "error"
+                            : modelCalls === 1
+                              ? "tool_calls"
+                              : "stop";
                     const usage =
-                        modelCalls >= 2 && usageKind === "missing"
+                        modelCalls >= 2 && outcome === "missing"
                             ? undefined
                             : {
                                   prompt_tokens: 10,
                                   completion_tokens: 5,
                                   total_tokens: 15,
-                                  ...(modelCalls >= 2 &&
-                                  usageKind === "malformed"
+                                  ...(modelCalls >= 2 && outcome === "malformed"
                                       ? {
                                             prompt_tokens_details: {
                                                 cache_write_tokens: -1,
@@ -5048,8 +5329,30 @@ fixtureTest.each(
             }),
         );
         const body = await response.text();
+        if (outcome === "failed") {
+            expect(response.status, body).toBe(stream ? 200 : 502);
+            expect(body).toContain(
+                stream
+                    ? "Agent model failed to complete the response"
+                    : "Chat Completions provider failed to complete the response",
+            );
+            if (stream && route === "responses") {
+                expect(body).toContain('"type":"response.failed"');
+                expect(body).not.toContain('"type":"response.completed"');
+            }
+            // JSON failures can try the declared provider backup within this step.
+            expect(modelCalls).toBe(stream ? 1 : 2);
+            expect(mcpCalls).toBe(0);
+            const balanceAfter = await getUserBalance(db, caller.userId);
+            expect(balanceAfter.packBalance).toBe(balanceBefore.packBalance);
+            expect(
+                tinybirdEvents.filter((event) => event.isBilledUsage === true),
+            ).toEqual([]);
+            return;
+        }
+
         // Invalid non-stream usage retries the declared OpenAI backup.
-        expect(modelCalls).toBe(!stream && usageKind !== "valid" ? 3 : 2);
+        expect(modelCalls).toBe(!stream && outcome !== "valid" ? 3 : 2);
         expect(mcpCalls).toBe(1);
         expect(runtimeClientIps.every((ip) => ip === testClientIp)).toBe(true);
         expect(runtimeToken).toMatch(/^ag_/);
@@ -5061,7 +5364,7 @@ fixtureTest.each(
             parentApiKeyId: caller.id,
             managedAgentId: agentId,
         });
-        if (usageKind === "valid") {
+        if (outcome === "valid") {
             expect(response.status, body).toBe(200);
             expect(body).toContain("managed answer");
             if (route === "responses") {
@@ -5078,7 +5381,7 @@ fixtureTest.each(
             expect(body).not.toContain('"type":"response.completed"');
         }
 
-        const expectedBilledModelCalls = usageKind === "valid" ? 2 : 1;
+        const expectedBilledModelCalls = outcome === "valid" ? 2 : 1;
         const balanceAfter = await getUserBalance(db, caller.userId);
         expect(
             balanceBefore.packBalance - balanceAfter.packBalance,
@@ -5305,8 +5608,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -5404,8 +5707,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -6034,6 +6337,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6043,6 +6354,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -6494,8 +6806,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -6815,6 +7127,15 @@ fixtureTest(
                 });
             }
 
+            // An uploaded edit image is read back from media.
+            if (request.url.startsWith("https://media.pollinations.ai/")) {
+                return (
+                    (await env.MEDIA.get(
+                        new URL(request.url).pathname.slice(1),
+                    )) ?? new Response(null, { status: 404 })
+                );
+            }
+
             if (request.url === TEST_COMMUNITY_IMAGE_URL) {
                 expect(request.headers.get("authorization")).toBeNull();
                 expect(request.redirect).toBe("manual");
@@ -6880,7 +7201,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");
@@ -7094,11 +7415,13 @@ fixtureTest(
         });
 
         // Changing the response format does not create another edit, even
-        // for multipart requests without an explicit seed or authentication.
+        // for multipart requests without an explicit seed. Uploaded files
+        // belong to an account, so a multipart edit needs one.
         editFormData.set("response_format", "url");
         const cachedEditResponse = await fetchGen(
             new Request("https://gen.pollinations.ai/v1/images/edits", {
                 method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}` },
                 body: editFormData,
             }),
         );
@@ -7448,7 +7771,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         await maturePendingCommunityEndpoint(registered.id);
 
         const caller = await createTestApiKey({
-            user: { tierBalance: 100, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
         const coordinatedEnv = withInlineGenerationCoordinator(env);
@@ -7552,7 +7875,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         expect(generationCalls).toBe(1);
         const balanceAfter = await getUserBalance(db, caller.userId);
         expect(
-            balanceBefore.tierBalance - balanceAfter.tierBalance,
+            balanceBefore.packBalance - balanceAfter.packBalance,
         ).toBeCloseTo(0.36, 10);
         await vi.waitFor(() =>
             expect(
@@ -7669,8 +7992,8 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         }
         expect(generationCalls).toBe(2);
         expect(
-            balanceAfter.tierBalance -
-                (await getUserBalance(db, caller.userId)).tierBalance,
+            balanceAfter.packBalance -
+                (await getUserBalance(db, caller.userId)).packBalance,
         ).toBeCloseTo(0.36, 10);
         expect(
             ingestedEvents.filter(
@@ -7703,7 +8026,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
 
 fixtureTest(
     "registers an OpenAI-compatible transcription endpoint and bills it through transcription APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `stt-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
@@ -7926,7 +8249,7 @@ fixtureTest(
 
 fixtureTest(
     "registers an OpenAI-compatible embedding endpoint and bills it through embeddings APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `embed-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
@@ -8467,9 +8790,7 @@ fixtureTest(
                 completionTextPrice: 0.00002,
             },
         });
-        const pendingRegistryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const pendingRegistryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -8514,7 +8835,7 @@ fixtureTest(
             fallbacks: [secondCreated.modelId],
         });
         await resetGenerationModelRegistryCache(env);
-        const privateEntry = (await getCommunityModelRegistryEntries(env)).find(
+        const privateEntry = (await loadedCommunityModels()).find(
             (entry) => entry.id === created.modelId,
         );
         expect(privateEntry?.communityEndpoint).toMatchObject({
@@ -8629,9 +8950,7 @@ fixtureTest(
 
         await resetGenerationModelRegistryCache(env);
 
-        const registryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const registryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -8644,7 +8963,7 @@ fixtureTest(
         });
         expect(registryEntry?.communityEndpoint.perUserRpm).toBe(0.5);
 
-        const registryEntries = await getCommunityModelRegistryEntries(env);
+        const registryEntries = await loadedCommunityModels();
         expect(
             registryEntries.filter((entry) =>
                 [
@@ -8974,7 +9293,7 @@ fixtureTest(
             inputModalities: modalities,
             outputModalities,
         });
-        const entry = (await getCommunityModelRegistryEntries(env)).find(
+        const entry = (await loadedCommunityModels()).find(
             (entry) => entry.communityEndpoint.id === id,
         );
         expect(entry?.definition).toMatchObject({
@@ -9058,7 +9377,7 @@ fixtureTest(
                 capabilities,
             })),
         );
-        const entries = await getCommunityModelRegistryEntries(env);
+        const entries = await loadedCommunityModels();
         const [floret, polli, plain] = ids.map((id) =>
             entries.find((entry) => entry.communityEndpoint.id === id),
         );
@@ -9324,7 +9643,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     await expect(fallbackCandidatesResponse.json()).resolves.toEqual({
         data: [],
     });
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.id === registration.modelId,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -9443,9 +9762,9 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     );
     expect(invalidEndpointAgentUpdateResponse.status).toBe(400);
     await resetGenerationModelRegistryCache(env);
-    const endpointAgentRegistryEntry = (
-        await getCommunityModelRegistryEntries(env)
-    ).find((entry) => entry.communityEndpoint.id === endpointAgentId);
+    const endpointAgentRegistryEntry = (await loadedCommunityModels()).find(
+        (entry) => entry.communityEndpoint.id === endpointAgentId,
+    );
     expect(endpointAgentRegistryEntry?.communityEndpoint).toMatchObject({
         type: "endpoint_agent",
         api: "responses",
@@ -9474,6 +9793,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         community?: boolean;
         agent?: boolean;
         base_model?: string;
+        mcp_servers?: string[];
         pricing?: Record<string, string>;
         capabilities?: string[];
         input_modalities?: string[];
@@ -9485,6 +9805,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
             id: string;
             agent?: boolean;
             base_model?: string;
+            mcp_servers?: string[];
             pricing?: Record<string, string>;
             capabilities?: string[];
             input_modalities?: string[];
@@ -9513,6 +9834,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         community: true,
         agent: true,
         base_model: promptAgent.baseModel,
+        mcp_servers: promptAgent.mcpServers,
         pricing: baseModelInfo?.pricing,
         capabilities: agentCapabilities,
         input_modalities: baseModelInfo?.input_modalities,
@@ -9530,6 +9852,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         agent: true,
         tags: [{ name: "text" }, { name: "community" }, { name: "agent" }],
         base_model: promptAgent.baseModel,
+        mcp_servers: promptAgent.mcpServers,
         pricing: baseModelInfo?.pricing,
         capabilities: agentCapabilities,
         input_modalities: openaiBaseModel?.input_modalities,
@@ -9655,7 +9978,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         deployedCommitSha: commit,
     });
 
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.communityEndpoint.id === agent.id,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -9827,6 +10150,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
             method: "POST",
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -9842,6 +10166,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
             method: "POST",
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -10355,13 +10680,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",
@@ -10523,6 +10848,27 @@ fixtureTest(
         }
     },
 );
+
+it("skips a publisher's fallback unless the key may use that model", async () => {
+    const { primaryModelId, fallbackModelId } =
+        await createCommunityFallbackPair({
+            prefix: "permissions",
+        });
+    const resolve = (allowed: string[]) =>
+        resolveModelDefinition(
+            primaryModelId,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => allowed.includes(entry.id),
+        );
+    expect((await resolve([primaryModelId])).fallbackEntries).toBeUndefined();
+    const both = await resolve([primaryModelId, fallbackModelId]);
+    expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
+        fallbackModelId,
+    ]);
+});
 
 fixtureTest(
     "serves a failed community model from its fallback and bills the fallback",
@@ -10869,12 +11215,10 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
-        const response = await fetchGen(
-            new Request(
-                `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`,
-                { headers: { Authorization: `Bearer ${apiKey}` } },
-            ),
-        );
+        const url = `https://gen.pollinations.ai/image/green%20sprout?model=${encodeURIComponent(primaryModelId)}`;
+        const response = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
 
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("image/png");
@@ -10886,6 +11230,33 @@ fixtureTest(
         expect(
             Array.from(new Uint8Array(await response.arrayBuffer())),
         ).toEqual(TEST_PNG_BYTES);
+
+        // The unfiltered chain remains shared, even for a keyless media URL.
+        const other = await createTestApiKey({ user: { packBalance: 1 } });
+        for (const headers of [
+            undefined,
+            { Authorization: `Bearer ${other.key}` },
+        ]) {
+            const cached = await fetchGen(url, { headers });
+            expect(cached.status).toBe(200);
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+        }
+        expect(upstreamHosts).toEqual([primaryHostname, fallbackHostname]);
+
+        // A primary-only key can neither replay the cached fallback nor call it.
+        const restricted = await createTestApiKey({
+            allowedModels: [primaryModelId],
+            user: { packBalance: 1 },
+        });
+        const failed = await fetchGen(url, {
+            headers: { Authorization: `Bearer ${restricted.key}` },
+        });
+        expect(failed.status).toBe(502);
+        expect(upstreamHosts).toEqual([
+            primaryHostname,
+            fallbackHostname,
+            primaryHostname,
+        ]);
     },
 );
 

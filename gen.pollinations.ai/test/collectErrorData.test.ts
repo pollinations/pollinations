@@ -25,15 +25,29 @@ describe("collectErrorData", () => {
         expect(JSON.stringify(data)).not.toContain("private-marker");
     });
 
+    it("keeps the original 429 on a 502 from the upstream", () => {
+        const error = UpstreamError.fromProvider(429, {
+            message: "Too many requests",
+        });
+
+        expect(collectErrorData(error.status, error)).toMatchObject({
+            upstreamStatus: 429,
+            errorResponseCode: "BAD_GATEWAY",
+            errorMessage: "rate_limited",
+        });
+    });
+
     it("keeps a user image URL and the provider message out of analytics", () => {
         const error = new UserImageError(
             "Cannot download private-marker",
             "failed_to_download_image",
             new URL("https://private-marker.example/image"),
+            429,
         );
         const data = collectErrorData(400, error);
 
         expect(data.errorResponseCode).toBe("failed_to_download_image");
+        expect(data.upstreamStatus).toBeUndefined();
         expect(JSON.stringify(data)).not.toContain("private-marker");
     });
 

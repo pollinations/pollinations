@@ -1032,6 +1032,75 @@ it.each([
     },
 );
 
+it("serves Maverick through pinned Parasail after Azure throttles and records both statuses", async () => {
+    const model = "meta/llama-4-maverick";
+    const fallback = `${model}:openrouter:parasail-fp8`;
+    const { response, text, calls, balance, events } = await chatThroughHandler(
+        model,
+        ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
+        async (request) => {
+            if (new URL(request.url).hostname !== "openrouter.ai") {
+                return new Response(null, { status: 429 });
+            }
+            expect(await request.json()).toMatchObject({
+                model: "meta-llama/llama-4-maverick",
+                provider: { only: ["parasail/fp8"], allow_fallbacks: false },
+            });
+            return Response.json({
+                id: "maverick-recovered",
+                object: "chat.completion",
+                model: "meta-llama/llama-4-maverick",
+                choices: [
+                    {
+                        index: 0,
+                        message: {
+                            role: "assistant",
+                            content: "Recovered answer",
+                        },
+                        finish_reason: "stop",
+                    },
+                ],
+                usage: {
+                    prompt_tokens: 100,
+                    completion_tokens: 20,
+                    total_tokens: 120,
+                    prompt_tokens_details: {
+                        cached_tokens: 30,
+                        image_tokens: 20,
+                    },
+                },
+            });
+        },
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(fallback);
+    expect(calls).toBe(2);
+
+    const generationEvents = events.filter(
+        (event) => event.eventType === "generate.text",
+    );
+    expect(generationEvents).toHaveLength(2);
+    expect(generationEvents.find((event) => !event.isFinal)).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "azure",
+        responseStatus: 502,
+        upstreamStatus: 429,
+        errorMessage: "rate_limited",
+        isBilledUsage: false,
+    });
+    const final = generationEvents.find((event) => event.isFinal);
+    expect(final).toMatchObject({
+        modelUsed: fallback,
+        modelProviderUsed: "openrouter",
+        responseStatus: 200,
+        isBilledUsage: true,
+    });
+    expect(final?.totalCost).toBeCloseTo(0.000052328, 12);
+    expect(final?.totalPrice).toBeCloseTo(0.00003375, 12);
+    expect(balance.packBalance).toBeCloseTo(100 - 0.00003375, 10);
+});
+
 it("falls back from a failed completion and only bills the successful provider", async () => {
     const model = "openai/gpt-5-nano";
     const { response, text, calls, events } = await chatThroughHandler(

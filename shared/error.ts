@@ -623,12 +623,13 @@ function createUpstreamErrorResponse(
  * errors (400/413/415/422) as-is since those can reflect user input we failed to
  * validate.
  */
+const REMAP_TO_502 = new Set([401, 402, 403, 404, 409, 410, 429, 524]);
+
 export function remapUpstreamStatus(status: number): ContentfulStatusCode {
     // A timeout waiting on our provider is a gateway failure, not a caller's
     // incomplete request. Keep upstreamStatus separately for retry decisions.
     if (status === 408) return 504;
-    const remapTo502 = new Set([401, 402, 403, 404, 409, 410, 429, 524]);
-    if (remapTo502.has(status)) return 502;
+    if (REMAP_TO_502.has(status)) return 502;
     return status as ContentfulStatusCode;
 }
 

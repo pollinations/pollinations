@@ -15,3 +15,6 @@ export const keyForPath = (path) =>
 
 export const pathForKey = (key) =>
     key.endsWith(SUFFIX) ? key.slice(0, -SUFFIX.length) : key;
+
+// Issues and merged PRs are indexed under pseudo paths no checked-out file uses.
+export const GITHUB_ITEM = /^(issues|pulls)\/(\d+)\.md$/;

@@ -1,14 +1,31 @@
 name: Repo MCP / Sync search index
 
-# Every 6 hours, makes the Cloudflare AI Search instance behind
-# gen.pollinations.ai/mcp/repo match main. Each run compares the whole index,
-# so a failed or skipped run is caught up by the next one.
-# apps/mcp/repo/sync-index.js decides which files are indexed.
+# On every push to main, and every 6 hours as catch-up, makes the Cloudflare AI
+# Search instance behind gen.pollinations.ai/mcp/repo match main. Each run
+# compares the whole index, so a failed or skipped run is caught up by the next
+# one. Runs are serialized by the concurrency group below.
+# apps/mcp/repo/sync-index.js decides which files are indexed, and also indexes
+# every issue and the pull requests merged in the last 90 days (read-only token).
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 on:
+  push:
+    branches: [main]
+    # Binary media is never indexed; the sync itself uploads only changed files
+    # (by blob hash) and deletes removed or renamed ones.
+    paths-ignore:
+      - '**.png'
+      - '**.jpg'
+      - '**.jpeg'
+      - '**.gif'
+      - '**.webp'
+      - '**.svg'
+      - '**.mp4'
+      - '**.woff2'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -33,4 +50,5 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
           CLOUDFLARE_AI_SEARCH_TOKEN: ${{ secrets.CLOUDFLARE_AI_SEARCH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node apps/mcp/repo/sync-index.js

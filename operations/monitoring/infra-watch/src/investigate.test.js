@@ -425,3 +425,57 @@ test("at most DAILY_LIMIT investigations per UTC day", () => {
         count: 1,
     });
 });
+
+test("ask rejects inherited Object.prototype tool names and disables redirects", async () => {
+    const seenInits = [];
+    const seenToolResults = [];
+    let turn = 0;
+    const fetchImpl = async (_url, init) => {
+        seenInits.push(init);
+        const body = JSON.parse(init.body);
+        if (turn++ === 0) {
+            return Response.json({
+                choices: [
+                    {
+                        message: {
+                            role: "assistant",
+                            tool_calls: [
+                                {
+                                    id: "c1",
+                                    type: "function",
+                                    function: {
+                                        name: "constructor",
+                                        arguments: "{}",
+                                    },
+                                },
+                                {
+                                    id: "c2",
+                                    type: "function",
+                                    function: {
+                                        name: "toString",
+                                        arguments: "{}",
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                ],
+            });
+        }
+        seenToolResults.push(
+            ...body.messages
+                .filter((m) => m.role === "tool")
+                .map((m) => JSON.parse(m.content)),
+        );
+        return Response.json({
+            choices: [{ message: { content: "unclear" } }],
+        });
+    };
+    const out = await ask("sk_test", { alert: {} }, {}, { fetchImpl });
+    assert.equal(out, "unclear");
+    assert.equal(seenInits[0].redirect, "error");
+    assert.deepEqual(seenToolResults, [
+        { error: "unknown tool" },
+        { error: "unknown tool" },
+    ]);
+});

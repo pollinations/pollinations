@@ -66,8 +66,11 @@ import {
     modelOf,
     paymentsFailing,
     pings,
+    recordSignInProbes,
     STRANDED_HOLD_SECONDS,
     signInFailing,
+    signInProbeError,
+    signInProbeFailures,
     step,
     waiting,
 } from "./rules.js";
@@ -161,6 +164,47 @@ const enterHealth = (key) =>
             ? null
             : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
     }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
+
+// Starts a sign-in as the dashboard does and follows the provider's authorize
+// URL without signing in: an error, null when sign-in works, or undefined
+// when rate-limited, which tells nothing. Any other failure counts, a
+// timeout too: only two in a row alert. The header keeps it out of the
+// sign-in funnel the rules read.
+const SIGN_IN_START = "https://enter.pollinations.ai/api/auth/sign-in/social";
+const SIGN_IN_PROBE_MS = 5 * 60_000;
+// Where each provider's authorize URL must point, so a wrong URL that
+// answers 200 can't pass for a working sign-in.
+const SIGN_IN_HOSTS = { github: "github.com", google: "accounts.google.com" };
+const signInProbe = (provider) =>
+    withTimeout(20_000, async (signal) => {
+        const start = await fetch(SIGN_IN_START, {
+            method: "POST",
+            signal,
+            headers: {
+                "Content-Type": "application/json",
+                Origin: "https://enter.pollinations.ai",
+                "X-Infra-Watch-Probe": "1",
+            },
+            body: JSON.stringify({ provider, callbackURL: "/account" }),
+        });
+        if (!start.ok) {
+            start.body?.cancel();
+            return start.status === 429
+                ? undefined
+                : `sign-in start HTTP ${start.status}`;
+        }
+        const { url } = await start.json().catch(() => ({}));
+        if (URL.parse(url)?.hostname !== SIGN_IN_HOSTS[provider])
+            return "no valid provider URL";
+        const res = await fetch(url, { signal, redirect: "manual" });
+        res.body?.cancel();
+        return signInProbeError(
+            provider,
+            res.status,
+            res.headers.get("location"),
+            url,
+        );
+    }).catch((error) => `sign-in probe: ${error.message}`);
 
 // Include title-only changes when deciding whether to edit a posted card.
 const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);
@@ -298,6 +342,7 @@ export class Watch extends DurableObject {
             payments,
             gpuPools,
             signIn,
+            signInProbes,
             memory,
             { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
@@ -313,6 +358,7 @@ export class Watch extends DurableObject {
             this.gpuPools(),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
+            this.signInProbes(now),
             this.memory(now),
             this.lockouts(saved.open?.lockout?.info.accounts),
             auditD1(
@@ -382,7 +428,8 @@ export class Watch extends DurableObject {
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
-        if (signIn) Object.assign(found, signInFailing(signIn));
+        if (signIn || Object.keys(signInProbes).length)
+            Object.assign(found, signInFailing(signIn ?? [], signInProbes));
         if (memory) Object.assign(found, memoryKills(memory));
         else
             found.memoryFeed = {
@@ -929,6 +976,25 @@ export class Watch extends DurableObject {
 
     // Use the same live registry entries as Gen's image router. A failed
     // read is unknown, not evidence that a missing GPU has recovered.
+    // Probes GitHub and Google sign-in every SIGN_IN_PROBE_MS and returns the
+    // providers whose last two probes failed. Between probes, the saved
+    // result stands.
+    async signInProbes(now) {
+        const saved = (await this.ctx.storage.get("signinProbe")) ?? {};
+        if (now - (saved.at ?? 0) >= SIGN_IN_PROBE_MS - 30_000) {
+            const [github, google] = await Promise.all(
+                ["github", "google"].map(signInProbe),
+            );
+            saved.at = now;
+            saved.providers = recordSignInProbes(saved.providers, {
+                github,
+                google,
+            });
+            await this.ctx.storage.put("signinProbe", saved);
+        }
+        return signInProbeFailures(saved.providers);
+    }
+
     async gpuPools() {
         try {
             return Object.fromEntries(

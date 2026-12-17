@@ -7,10 +7,11 @@ import {
 } from "../src/utils/stripe-fraud-ban.ts";
 import {
     cappedFraudScore,
-    collectStripeFraudScores,
+    collectStripePayments,
     FRAUD_BAN_EXCLUDED_USER_ID,
     FRAUD_SCAN_START_SECONDS,
     hasConfirmedFraud,
+    scoreStripePayments,
 } from "../src/utils/stripe-fraud-score.ts";
 import { test } from "./fixtures.ts";
 
@@ -59,7 +60,7 @@ async function queryD1(body: Query | { batch: Query[] }) {
 }
 const client = () => new Stripe("sk_test_mock", { maxNetworkRetries: 0 });
 
-test("hourly scan reads every page; dry run is read-only; apply bans and expires checkouts", async ({
+test("fraud scan reads every page; dry run is read-only; apply bans and expires checkouts", async ({
     sessionToken,
     mocks,
 }) => {
@@ -136,6 +137,20 @@ test("hourly scan reads every page; dry run is read-only; apply bans and expires
         }),
     ).toMatchObject({ candidates: 0, applied: 0, report: [] });
     expect(mocks.stripe.state.checkoutSessions[0].status).toBe("open");
+    // A partial lookup must never act on the earlier match.
+    let reads = 0;
+    await expect(
+        runFraudBanCheck(
+            stripe,
+            async (body) => {
+                if ("batch" in body) throw Error("Unexpected write");
+                if (++reads === 2) throw Error("D1 unavailable");
+                return queryD1(body);
+            },
+            { apply: true },
+        ),
+    ).rejects.toThrow("D1 unavailable");
+    expect(mocks.stripe.state.checkoutSessions[0].status).toBe("open");
     expect(
         await runFraudBanCheck(stripe, queryD1, { apply: true }),
     ).toMatchObject({ candidates: 1, applied: 1, report: [{ id: user.id }] });
@@ -161,6 +176,76 @@ test("hourly scan reads every page; dry run is read-only; apply bans and expires
         )?.n,
     ).toBe(0);
     expect(mocks.stripe.state.checkoutSessions[0].status).toBe("expired");
+});
+
+test("looks up only referenced IDs in bounded batches and reports a shared match once", async ({
+    sessionToken,
+    mocks,
+}) => {
+    expect(sessionToken).toBeTruthy();
+    await mocks.enable("stripe");
+    const id = await env.DB.prepare(
+        "SELECT id FROM user LIMIT 1",
+    ).first<string>("id");
+    if (!id) throw Error("Missing user");
+    await env.DB.prepare(
+        "UPDATE user SET stripe_customer_id = 'cus_match' WHERE id = ?",
+    )
+        .bind(id)
+        .run();
+    // Both lookup keys for the real account fall in the second batch.
+    mocks.stripe.state.fraudCharges.push(
+        ...Array.from({ length: 100 }, (_, i) => ({
+            id: `ch_unknown_${i}`,
+            livemode: true,
+            customer: `cus_unknown_${i}`,
+            metadata: { userId: `unknown_${i}` },
+        })),
+        ...Array.from({ length: 6 }, (_, i) => ({
+            id: `ch_match_${i}`,
+            livemode: true,
+            ...(i % 2
+                ? { customer: "cus_match" }
+                : { metadata: { pollinations_user_id: id } }),
+        })),
+    );
+    mocks.stripe.state.fraudDisputes.push(
+        ...Array.from({ length: 6 }, (_, i) => ({
+            id: `dp_match_${i}`,
+            livemode: true,
+            reason: "fraudulent",
+            charge: `ch_match_${i}`,
+        })),
+    );
+    const sizes: number[] = [];
+    const result = await runFraudBanCheck(client(), async (body) => {
+        if ("batch" in body) throw Error("Unexpected write");
+        sizes.push(body.params.length);
+        const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${body.sql}`)
+            .bind(...body.params)
+            .first<string>("detail");
+        expect(plan).toMatch(/^SEARCH user USING INDEX/);
+        return queryD1(body);
+    });
+    expect(sizes).toEqual([100, 1, 100, 1]);
+    expect(result.unmapped).toBe(100);
+    expect(result.report).toEqual([
+        { id, name: expect.any(String), score: 0.75 },
+    ]);
+});
+
+test("email-only charges need no D1 lookup", async ({ mocks }) => {
+    await mocks.enable("stripe");
+    mocks.stripe.state.fraudCharges.push({
+        id: "ch_email_only",
+        livemode: true,
+        billing_details: { email: "buyer@example.com" },
+    });
+    expect(
+        await runFraudBanCheck(client(), async () => {
+            throw Error("Unexpected D1 request");
+        }),
+    ).toMatchObject({ charges: 1, unmapped: 1, report: [] });
 });
 
 test("incomplete Stripe scans cannot apply any bans", async ({
@@ -235,7 +320,7 @@ test("identity conflicts and email-only charges are not attributed", async ({
             outcome: { risk_level: "highest" },
         },
     );
-    const result = await collectStripeFraudScores(client(), [
+    const result = scoreStripePayments(await collectStripePayments(client()), [
         { id: "a", stripe_customer_id: "cus_a" },
         { id: "b", stripe_customer_id: null },
     ]);
@@ -258,8 +343,8 @@ test("shared customer checkouts are not expired for another account", async ({
             outcome: { risk_level: "highest" },
         })),
     );
-    const result = await collectStripeFraudScores(
-        client(),
+    const result = scoreStripePayments(
+        await collectStripePayments(client()),
         ["a", "b"].map((id) => ({ id, stripe_customer_id: null })),
     );
     expect(result.scores.size).toBe(2);
@@ -354,7 +439,7 @@ test("charges before the attribution window are skipped, not treated as a gap", 
         livemode: true,
         created: FRAUD_SCAN_START_SECONDS - 1,
     });
-    const result = await collectStripeFraudScores(client(), [
+    const result = scoreStripePayments(await collectStripePayments(client()), [
         { id: user.id, stripe_customer_id: "cus_window" },
     ]);
     expect(result.charges).toBe(1);

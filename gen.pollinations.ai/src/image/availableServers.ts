@@ -7,6 +7,7 @@ import {
 } from "@shared/gpu-registry.ts";
 import debug from "debug";
 import { isNetworkFailure } from "../fallback.ts";
+import { cloudflare530Code } from "../utils/upstream-response.ts";
 
 const logServer = debug("pollinations:server");
 
@@ -228,21 +229,22 @@ export const fetchFromWeightedServer = async (
 
         // Queue-full and Cloudflare's disconnected-tunnel error never reached
         // inference. Retry another worker; other 5xx may have started generation.
-        const tunnelDisconnected =
-            response.status === 530 &&
-            /(?:error code:\s*1033\b|\berror\s+1033\b)/i.test(
-                errorBody.replace(/<[^>]*>/g, " "),
-            );
+        const code = cloudflare530Code(error);
+        const tunnelDisconnected = code === "1033";
+        const failure =
+            response.status === 530
+                ? `530 host=${error.requestUrl?.hostname} cloudflare=${code ?? "unknown"}`
+                : response.status;
         if (
             (response.status !== 503 && !tunnelDisconnected) ||
             remainingServers.length === 0
         ) {
-            console.error(`[${type}] Pool worker returned ${response.status}`);
+            console.error(`[${type}] Pool worker returned ${failure}`);
             throw error;
         }
 
         console.warn(
-            `[${type}] Pool worker returned ${response.status}, retrying another worker`,
+            `[${type}] Pool worker returned ${failure}, retrying another worker`,
         );
     }
 };

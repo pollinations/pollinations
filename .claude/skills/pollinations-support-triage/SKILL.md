@@ -1,13 +1,13 @@
 ---
 name: pollinations-support-triage
-description: Review and answer private Pollinations support email. Use for inbox triage and individual account, usage or billing cases, with an HTML reply preview and English translation when needed.
+description: Review and answer private Pollinations support email. Use for inbox triage and individual account, usage or billing cases, with reply drafts in chat.
 ---
 
 # Pollinations email support
 
 Local, operator-led workflow. Follow the checkout's `AGENTS.md` and read
 [local-access.md](references/local-access.md) for mailbox coverage, sender
-identity, Workspace footer ownership and production access. Reuse existing
+identity and production access. Reuse existing
 credentials; never put secrets or customer content in the repository.
 
 For the scheduled 24-hour inbox briefing, use the [Support email runbook](../../../operations/scheduled-tasks/support-email.md).
@@ -30,13 +30,18 @@ For public replies on an issue, use the [GitHub support skill](../pollinations-s
    brief answer with concrete steps and useful links. Be warm and direct;
    acknowledge inconvenience without marketing, forced jokes or unsupported
    promises. Do not dump internal investigation details into the reply.
-5. Open the HTML preview before approval, including the English switch for any
-   non-English case. `Send` approves the exact current recipient-language reply.
-   After edits, refresh the preview and wait for renewed approval. `Next`,
-   `skip` and `ignore` advance locally without external changes.
+5. Show the sender, recipients, subject and proposed reply in chat. For
+   non-English replies, include an English translation for review only.
+   Create a separate preview or Gmail draft only when explicitly requested.
+   `Send` approves the current recipient-language reply. Show any edits in
+   chat and wait for approval again. `Next`, `skip` and `ignore` advance
+   without external changes.
 6. After an authorized send, verify recipient, sender, thread and stored body,
    retain source IDs and queue position, and present the next case. Check for an
    existing sent message before retrying an ambiguous timeout.
+
+For inbox scans, report the mailboxes, time window and any coverage gaps.
+Keep an existing Markdown checklist up to date as cases are resolved.
 
 ## Evidence before answers
 
@@ -59,73 +64,24 @@ if documentation is missing, record that gap locally and disclose it in the repl
 
 ## Compose the email
 
-Use [email.html](assets/email.html) as a copyable style example, not a fixed
-message. Write ordinary HTML and a matching plain-text alternative directly;
-there is no JSON input format or renderer. Replace example content and remove
-unused elements. Escape text and attributes from untrusted sources; never copy
-inbound HTML/scripts, tracking pixels, remote styles or executable links.
-
-Approved design C: white background, 15px system font, 1.6 line height, 18px
-paragraph spacing, yellow table headers, bold first-column labels and yellow
-callout edges. Keep it flat and conversational: no decorative banners, shadows,
-large cards or newsletter headline. Use tables, lists and callouts only when
-helpful; preserve code exactly and allow horizontal scrolling rather than
-splitting command flags. Keep tables narrow enough for mobile.
-
-Read current colors from `packages/ui/src/theme-palette.json`; the example's
-inline styles illustrate them. Brand assets belong to `packages/ui/src/brand/`
-and `packages/ui/README.md`; voice guidance is in the Voice & Identity section
-of `operations/news/prompts/brand/about.md`. Do not create another brand kit.
-Sign with the actual operator's name. For Workspace-covered senders, omit the
-wordmark from submitted HTML and plain text: Google adds it. Follow the access
-reference for uncovered senders and unknown coverage.
-
-## Local review page
-
-Generate the review UI as local session output. Keep one browser tab and serve
-one session directory containing `preview.html` and a separate `cases/<id>/`
-folder for each reply. Save each case's exact `email.html` and `email.txt`; for
-non-English replies also save `english.html` and its plain-text translation.
-Keep metadata, evidence and progress locally, not in outgoing email.
-
-The session page must show:
-
-- Mailboxes/addresses checked, date range/timezone, last check time, scan
-  completeness and access gaps. Never claim all past addresses were checked
-  without evidence. Counts stay provisional until scanning finishes.
-- Four category filters with unique-thread counts; **Needs reply** at top right
-  equals Urgent + To answer. Each case has sender, subject, date and one-sentence
-  summary. Filters and selections only affect local review state.
-- One selected case: From/To/subject, full relevant inbound text, summarized
-  prior replies, impact, confirmed facts, uncertainty and proposed response.
-  Remove only duplicate quotes, tracking and boilerplate from the source text.
-- The exact saved outgoing HTML, embedded from the case file. Include a clearly
-  labelled preview of the footer Google will append, outside the submitted body.
-- A **Recipient / English** switch for non-English cases. Translate all
-  substantive inbound text and reply content, including headings, table cells,
-  list items, callouts, link labels and closing. Preserve commands and URLs
-  identically. The English version is review-only and must never be sent.
-
-Serve only on loopback, for example:
-
-```bash
-python3 -m http.server <free-port> --bind 127.0.0.1 --directory /absolute/session
-```
-
-Open `/preview.html` in the local agent browser. Verify desktop/mobile layout,
-links, complete translation, identical commands/URLs and footer ownership.
-Refresh the same case after edits; never overwrite the queue page with an email.
-If previewing is blocked, resolve it before sending. Review-page buttons must
-never send mail. Send the exact reviewed files, not a regenerated copy.
+Follow [reply identity](references/local-access.md#reply-identity) for the sender
+and sign-off. Write simple HTML and matching plain text. Let the mail client
+choose colors. Keep tables narrow and preserve commands exactly. Escape
+untrusted text and attributes. Never copy inbound HTML, scripts, tracking
+pixels, remote styles or executable links. Follow the voice guidance in
+`operations/news/prompts/brand/about.md`.
 
 ## Draft and send
 
-Draft only when requested. With the verified gog client/account, use
+Draft only when requested. In connected Gmail, select the verified mailbox,
+set `from_address` explicitly and supply both MIME alternatives. For `gog`, use
 `gmail drafts create` or `gmail drafts update <draft-id>` with explicit `--from`,
-`--to`, `--subject`, `--reply-to-message-id`, `--body-file` and `--body-html`.
-Use the envelope shown in the preview; pass HTML through an argument array,
-not shell interpolation. Verify both MIME alternatives and threading after
-saving. After approval, send by draft ID and verify again.
+`--to`, `--subject`, `--body-file` and `--body-html`. Set the parent message ID
+only for replies (`reply_message_id` in Gmail, `--reply-to-message-id` in gog).
+Use the sender and recipients shown in chat. Pass HTML through an argument
+array without shell interpolation. Verify both MIME alternatives and threading after
+saving. After approval, send an existing draft by ID or send the exact reviewed
+reply directly. Verify the Sent copy in the original thread.
 
 No refunds, rewards, wallet writes, account changes or mailbox mutations from
 triage alone; hand financial actions to an approved workflow or the operator.

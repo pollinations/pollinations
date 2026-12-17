@@ -39,5 +39,5 @@ jobs:
       - name: Sync traffic
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
-          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
+          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_TRAFFIC_APPEND_TOKEN }}
         run: node operations/data-sync/github-traffic-to-tinybird.mjs

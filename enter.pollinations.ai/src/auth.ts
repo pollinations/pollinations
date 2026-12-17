@@ -12,18 +12,24 @@ import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import * as betterAuthSchema from "@shared/db/better-auth.ts";
 import {
     account as accountTable,
+    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import {
     getInstallationToken,
     githubAppCredentialsFromEnv,
 } from "@shared/github/app-auth.ts";
-import { AUTH_TRUSTED_ORIGINS } from "@shared/public-urls.ts";
+import {
+    AUTH_TRUSTED_ORIGINS,
+    isIsolatedStaging,
+    STAGING_WORKERS,
+} from "@shared/public-urls.ts";
 import {
     type BetterAuthOptions,
     type BetterAuthPlugin,
     betterAuth,
     type GenericEndpointContext,
+    type OAuth2UserInfo,
 } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
@@ -33,6 +39,8 @@ import {
     getSessionFromCtx,
 } from "better-auth/api";
 import { admin, openAPI } from "better-auth/plugins";
+import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
+import { github } from "better-auth/social-providers";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
@@ -56,21 +64,9 @@ function isDatabaseError(value: unknown): boolean {
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
-export const ADMIN_USER_IDS = ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv"];
 
-export function isAdminUser(user: {
-    id: string;
-    role?: string | null;
-    banned?: boolean | null;
-}) {
-    return (
-        !user.banned &&
-        (ADMIN_USER_IDS.includes(user.id) ||
-            user.role
-                ?.split(",")
-                .map((role) => role.trim())
-                .includes("admin") === true)
-    );
+function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
+    return session?.googleVerified === true && !session.impersonatedBy;
 }
 
 export function createAuth(
@@ -79,8 +75,13 @@ export function createAuth(
     onError?: (message: string) => void,
 ) {
     const db = drizzle(env.DB);
+    const isolatedStaging = isIsolatedStaging(env);
     const apiKeyPlugin = createApiKeyPlugin();
     const discordConfig = discordConfigFromEnv(env);
+    // createAuth is request-scoped. Only the Google callback can set this.
+    let verifiedGoogleEmail: string | undefined;
+    let signInName: string | undefined;
+    let signInImage: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
 
     /** The unbanned owner of the invite link's GitHub id. */
@@ -137,14 +138,23 @@ export function createAuth(
             message: `Only one ${connectableProviders[providerId]} account can be connected.`,
         });
 
-    const assertStagingSignIn = (user: {
-        githubId?: number;
-        email?: string | null;
-    }) => {
+    const assertStagingSignIn = (
+        user: {
+            githubId?: number | null;
+            email?: string | null;
+        },
+        browserCallback = false,
+    ) => {
         try {
             assertStagingAccess(env, user);
         } catch (error) {
             if (error instanceof StagingAccessDeniedError) {
+                // Profile mapper errors bypass Better Auth's errorURL. Only
+                // the browser callback redirects. Session APIs still return 403.
+                if (isolatedStaging && browserCallback)
+                    throw new APIError("FOUND", undefined, {
+                        Location: "/error?error=staging_is_invite-only",
+                    });
                 throw new APIError("FORBIDDEN", { message: error.message });
             }
             throw error;
@@ -152,7 +162,7 @@ export function createAuth(
     };
 
     const adminPlugin = admin({
-        adminUserIds: ADMIN_USER_IDS,
+        roles: { ...defaultRoles, team: userAc },
         bannedUserMessage: ACCOUNT_RESTRICTED_MESSAGE,
     });
 
@@ -162,6 +172,13 @@ export function createAuth(
             page: "/app/sign-in",
             // Confirm the existing session before signing in to a dashboard.
             shouldRedirect: () => true,
+        },
+        // The registered OAuth clients are internal. A GitHub session can
+        // still use the public product, but cannot continue to these apps.
+        postLogin: {
+            page: "/app/sign-in",
+            consentReferenceId: () => undefined,
+            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
         },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
@@ -174,15 +191,97 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: ({ user }) => ({
-            role: isAdminUser(user) ? "admin" : "user",
-        }),
+        customUserInfoClaims: async ({ user, jwt }) => {
+            const admin =
+                typeof user.role === "string" &&
+                user.role.split(",").some((role) => role.trim() === "admin");
+            if (user.banned || !admin || typeof jwt.sid !== "string")
+                return { role: "user" };
+            // Also covers access tokens issued before the Google requirement.
+            // Check the session that issued this token, never the user's other logins.
+            const session = await db
+                .select({
+                    googleVerified: sessionTable.googleVerified,
+                    impersonatedBy: sessionTable.impersonatedBy,
+                })
+                .from(sessionTable)
+                .where(
+                    and(
+                        eq(sessionTable.id, jwt.sid),
+                        eq(sessionTable.userId, user.id),
+                    ),
+                )
+                .get();
+            return {
+                role: isVerifiedGoogleSession(session) ? "admin" : "user",
+            };
+        },
     });
 
     const openAPIPlugin = openAPI({
         disableDefaultReference: true,
     });
 
+    function recordGithubProfile(
+        profile: {
+            id: string | number;
+            login: string;
+            name?: string | null;
+            avatar_url?: string;
+        },
+        email?: string | null,
+    ) {
+        const id = Number(profile.id);
+        assertStagingSignIn({ githubId: id, email }, isolatedStaging);
+        signInName = profile.name?.trim() || profile.login;
+        signInImage = profile.avatar_url;
+        githubProfile = { id, username: profile.login };
+    }
+
+    // Staging developers can inspect D1. Save only display fields on the
+    // provider account, including on subsequent logins and re-links.
+    const getAccountFields = isolatedStaging
+        ? async (_tokens: unknown, user: OAuth2UserInfo) => {
+              // The invitation can change during the trip to the provider.
+              const link = (await getOAuthState())?.link;
+              if (link) {
+                  const owner = await db
+                      .select({
+                          email: userTable.email,
+                          githubId: userTable.githubId,
+                      })
+                      .from(userTable)
+                      .where(eq(userTable.id, link.userId))
+                      .get();
+                  assertStagingSignIn(owner ?? {});
+              }
+              return {
+                  providerProfile: {
+                      name: user.name,
+                      email: user.email,
+                      emailVerified: user.emailVerified,
+                      image: user.image,
+                      login: githubProfile?.username,
+                  },
+              };
+          }
+        : undefined;
+    function withoutStagingTokens<T extends object>(account: T) {
+        if (!isolatedStaging) return;
+        return {
+            data: {
+                ...account,
+                accessToken: null,
+                refreshToken: null,
+                idToken: null,
+            },
+        };
+    }
+
+    const githubOptions = {
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+    };
     return betterAuth({
         // Always anchor auth (callbacks, cookies, redirects) to the public
         // Pollinations hostname, never the Myceli upstream. The proxy
@@ -209,19 +308,32 @@ export function createAuth(
             // scales freshAge by 1e3 twice (update-user.mjs), so the threshold
             // lands ~1000x too high and never fires. Enforce it here instead.
             before: createAuthMiddleware(async (authContext) => {
+                if (
+                    isolatedStaging &&
+                    [
+                        "/list-accounts",
+                        "/link-social",
+                        "/unlink-account",
+                    ].includes(authContext.path)
+                ) {
+                    const session = await getSessionFromCtx(authContext);
+                    if (session) assertStagingSignIn(session.user);
+                }
                 if (authContext.path === "/sign-in/social") {
                     if (authContext.body.provider === "discord")
                         throw discordConnectOnly();
-                    ctx?.waitUntil(
-                        captureProductEvent(env, "sign_in_started", "", {
-                            ...referringSource(
-                                authContext.headers,
-                                env.BETTER_AUTH_URL,
-                            ),
-                            ...visitorCountry(authContext.headers),
-                            provider: authContext.body.provider,
-                        }),
-                    );
+                    // Infra Watch's probe stays out of the funnel it alerts on.
+                    if (!authContext.headers?.has("x-infra-watch-probe"))
+                        ctx?.waitUntil(
+                            captureProductEvent(env, "sign_in_started", "", {
+                                ...referringSource(
+                                    authContext.headers,
+                                    env.BETTER_AUTH_URL,
+                                ),
+                                ...visitorCountry(authContext.headers),
+                                provider: authContext.body.provider,
+                            }),
+                        );
                 }
                 // The path is the route pattern, not the resolved URL, so the
                 // provider comes from params. Only with a code: a denial at
@@ -266,29 +378,43 @@ export function createAuth(
                             ),
                         );
                 }
-                // GitHub stays connected once linked: quests and community
-                // models key on users.github_id.
                 if (authContext.path === "/unlink-account") {
                     const accountId = authContext.body?.accountId;
                     const session = await getSessionFromCtx(authContext);
                     if (session && typeof accountId === "string") {
                         const [account] = await db
-                            .select({ id: accountTable.id })
+                            .select({ providerId: accountTable.providerId })
                             .from(accountTable)
                             .where(
                                 and(
                                     eq(accountTable.id, accountId),
                                     eq(accountTable.userId, session.user.id),
-                                    eq(accountTable.providerId, "github"),
                                 ),
                             )
                             .limit(1);
-                        if (account)
+                        // Quests and community models key on users.github_id.
+                        if (account?.providerId === "github")
                             throw new APIError("BAD_REQUEST", {
                                 code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
                                 message:
                                     "GitHub can't be disconnected once connected.",
                             });
+                        if (account?.providerId === "google") {
+                            // Discord counts as an account but cannot sign in.
+                            if (!(await hasAccount(session.user.id, "github")))
+                                throw new APIError("BAD_REQUEST", {
+                                    code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+                                    message:
+                                        "Keep at least one sign-in method connected.",
+                                });
+                            // The remaining login must have opened this session.
+                            if (session.session.signInProvider !== "github")
+                                throw new APIError("FORBIDDEN", {
+                                    code: "GITHUB_SESSION_REQUIRED",
+                                    message:
+                                        "Sign in with GitHub before disconnecting Google.",
+                                });
+                        }
                     }
                 }
                 if (authContext.path !== "/delete-user") return;
@@ -314,6 +440,13 @@ export function createAuth(
             // implicit join at sign-in does not. Counted here because the
             // account create hooks run after the request state is gone.
             after: createAuthMiddleware(async (authContext) => {
+                // The preview serves its dashboard from get-session directly.
+                // Recheck the invite even if the cookie predates a removal.
+                if (isolatedStaging && authContext.path === "/get-session") {
+                    const user = authContext.context.session?.user;
+                    if (user) assertStagingSignIn(user);
+                    return;
+                }
                 if (authContext.path !== "/callback/:id") return;
                 const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
@@ -335,7 +468,42 @@ export function createAuth(
             schema: betterAuthSchema,
             provider: "sqlite",
         }),
+        session: { additionalFields: authAdditionalFields.session },
         databaseHooks: {
+            session: {
+                create: {
+                    before: async (session, context) => {
+                        const signInProvider = callbackProvider(context);
+                        if (
+                            signInProvider !== "google" &&
+                            signInProvider !== "github"
+                        )
+                            return;
+                        const data = {
+                            ...session,
+                            signInProvider,
+                            signInName,
+                            signInImage,
+                        };
+                        if (signInProvider !== "google" || !verifiedGoogleEmail)
+                            return { data };
+                        // Public accounts can link identities with different emails.
+                        const owner = await db
+                            .select({ email: userTable.email })
+                            .from(userTable)
+                            .where(eq(userTable.id, session.userId))
+                            .get();
+                        return {
+                            data: {
+                                ...data,
+                                googleVerified:
+                                    owner?.email.toLowerCase() ===
+                                    verifiedGoogleEmail,
+                            },
+                        };
+                    },
+                },
+            },
             user: {
                 // Admin removal skips deleteUser.beforeDelete. Sessions and
                 // logins are already gone here, so a failure is logged rather
@@ -388,6 +556,9 @@ export function createAuth(
                 },
             },
             account: {
+                update: {
+                    before: async (account) => withoutStagingTokens(account),
+                },
                 create: {
                     // Also covers implicit links on sign-in, which skip
                     // the /link-social check above.
@@ -404,6 +575,7 @@ export function createAuth(
                         ) {
                             throw accountAlreadyConnected(account.providerId);
                         }
+                        return withoutStagingTokens(account);
                     },
                     after: async (account) => {
                         if (account.providerId !== "github") return;
@@ -445,18 +617,20 @@ export function createAuth(
                 : undefined,
         },
 
-        trustedOrigins: [
-            ...AUTH_TRUSTED_ORIGINS,
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-            ...(env.ENVIRONMENT === "production"
-                ? []
-                : [
-                      "http://localhost:3457",
-                      "http://localhost:4180",
-                      "http://localhost:4000",
-                  ]),
-        ],
+        trustedOrigins: isolatedStaging
+            ? [STAGING_WORKERS.enter]
+            : [
+                  ...AUTH_TRUSTED_ORIGINS,
+                  "http://localhost:3000",
+                  "http://127.0.0.1:3000",
+                  ...(env.ENVIRONMENT === "production"
+                      ? []
+                      : [
+                            "http://localhost:3457",
+                            "http://localhost:4180",
+                            "http://localhost:4000",
+                        ]),
+              ],
         user: {
             additionalFields: authAdditionalFields.user,
             deleteUser: {
@@ -467,6 +641,11 @@ export function createAuth(
             },
         },
         account: {
+            additionalFields: isolatedStaging
+                ? {
+                      providerProfile: { type: "json", required: false },
+                  }
+                : undefined,
             accountLinking: {
                 allowDifferentEmails: true,
                 // Better Auth requires this to link Discord accounts without a
@@ -477,26 +656,46 @@ export function createAuth(
         },
         socialProviders: {
             github: {
-                clientId: env.GITHUB_CLIENT_ID,
-                clientSecret: env.GITHUB_CLIENT_SECRET,
+                ...githubOptions,
+                getAccountFields,
+                prompt: isolatedStaging ? "select_account" : undefined,
+                // The raw profile does not include GitHub's email verification.
+                // Reuse Better Auth's lookup before admitting an email invite.
+                getUserInfo: isolatedStaging
+                    ? async (tokens) => {
+                          const info =
+                              await github(githubOptions).getUserInfo(tokens);
+                          if (!info) return null;
+                          recordGithubProfile(
+                              info.data,
+                              info.user.emailVerified ? info.user.email : null,
+                          );
+                          return info;
+                      }
+                    : undefined,
                 mapProfileToUser: (profile) => {
-                    assertStagingSignIn({
-                        githubId: Number(profile.id),
-                        email: profile.email,
-                    });
-                    githubProfile = {
-                        id: Number(profile.id),
-                        username: profile.login,
-                    };
+                    recordGithubProfile(profile, profile.email);
                     return {};
                 },
             },
             google: {
+                getAccountFields,
                 clientId: env.GOOGLE_CLIENT_ID,
                 clientSecret: env.GOOGLE_CLIENT_SECRET,
                 prompt: "select_account",
                 mapProfileToUser: (profile) => {
-                    assertStagingSignIn({ email: profile.email });
+                    if (isolatedStaging && !profile.email_verified) {
+                        throw new APIError("FORBIDDEN", {
+                            message: "Verified email required",
+                        });
+                    }
+                    signInName = profile.name?.trim() || undefined;
+                    signInImage = profile.picture;
+                    verifiedGoogleEmail =
+                        profile.email_verified === true
+                            ? profile.email.toLowerCase()
+                            : undefined;
+                    assertStagingSignIn({ email: profile.email }, true);
                     return {};
                 },
             },

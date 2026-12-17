@@ -315,8 +315,10 @@ describe("Veo Replicate fallback", () => {
             videoCapabilities:
                 IMAGE_SERVICES["google/veo-3.1-fast"].videoCapabilities,
             allowedDurations: [4, 6, 8],
-            maxReferenceImages: 2,
         });
+        expect(
+            IMAGE_SERVICES["google/veo-3.1-fast:replicate"],
+        ).not.toHaveProperty("maxReferenceImages");
         expect(getVisibleImageModels()).not.toContain(
             "google/veo-3.1-fast:replicate",
         );

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 const targets = {
     ENTER_API_TOKEN_REMOTE: "https://gen.pollinations.ai",
-    ENTER_API_TOKEN_STAGING: "https://staging.gen.pollinations.ai",
+    ENTER_API_TOKEN_STAGING: "https://gen.pollinations.dev",
 };
 
 const tokens = Object.fromEntries(

@@ -1,9 +1,11 @@
 TOKEN tinybird_read READ
+TOKEN tinybird_d1_append APPEND
 
 DESCRIPTION >
-    Daily snapshot of D1 apikey table (key metadata, balances, rate limits)
+    Four-hour snapshots of D1 apikey table (key metadata, balances, rate limits)
 
 SCHEMA >
+    `snapshot_rows` UInt32 `json:$.snapshot_rows`,
     `id` String `json:$.id`,
     `name` Nullable(String) `json:$.name`,
     `start` Nullable(String) `json:$.start`,
@@ -29,5 +31,6 @@ SCHEMA >
     `synced_at` DateTime `json:$.synced_at`
 
 ENGINE "MergeTree"
-ENGINE_PARTITION_KEY "toYYYYMM(synced_at)"
-ENGINE_SORTING_KEY "id"
+ENGINE_PARTITION_KEY "toDate(synced_at)"
+ENGINE_SORTING_KEY "synced_at, id"
+ENGINE_TTL "synced_at + toIntervalHour(48)"

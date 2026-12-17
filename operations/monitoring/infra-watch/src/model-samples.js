@@ -3,7 +3,7 @@ import {
     getRegistryModelDefinition,
 } from "../../../../shared/registry/registry.ts";
 import { pipe } from "./investigate.js";
-import { modelCondition, NO_PROVIDER } from "./rules.js";
+import { modelCondition, NO_PROVIDER, worseSample } from "./rules.js";
 
 const MINUTE = 60_000;
 const SAMPLE_MS = 5 * MINUTE;
@@ -52,6 +52,8 @@ function sampleRoutes(model, rows) {
         route.fallback = fallback;
         route.attempts += Number(row.attempts);
         route.failures += Number(row.failures);
+        if (row.failures > 0 && row.last_error && row.provider !== "private")
+            route.error = row.last_error;
         route.excluded += Number(row.excluded ?? 0);
         routes.set(id, route);
     }
@@ -186,7 +188,9 @@ export async function measureModel(incident, model, now, tinybird) {
         }
         timeline.push(sample);
         if (timeline.length > MAX_SAMPLES) {
-            timeline.shift();
+            const oldest = timeline.shift();
+            incident.firstSample ??= oldest;
+            incident.earlierPeak = worseSample(incident.earlierPeak, oldest);
             incident.timelineTruncated = true;
         }
         if (sample.requests == null) break;

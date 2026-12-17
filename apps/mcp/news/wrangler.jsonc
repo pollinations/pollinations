@@ -11,18 +11,5 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "enabled": true, "invocation_logs": false }
-  },
-  "env": {
-    "staging": {
-      "name": "pollinations-news-mcp-staging",
-      "workers_dev": false,
-      "preview_urls": false,
-      "routes": [],
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": { "enabled": true, "invocation_logs": false }
-      }
-    }
   }
 }

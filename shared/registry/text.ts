@@ -1153,6 +1153,35 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: false,
     },
+    "mistralai/mistral-5-flash": {
+        supportedParameters: CHAT_PARAMETERS.mistralSmall4,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Mistral",
+        category: "text",
+        addedDate: new Date("2026-12-17").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Mistral endpoint at its 50% launch discount
+            // (2026-12-17), plus the 5.5% credit fee. Raise to the list rate
+            // when the discount ends.
+            promptTextTokens: perMillion(0.105) * 1.055,
+            promptCachedTokens: perMillion(0.0125) * 1.055,
+            promptImageTokens: perMillion(0.105) * 1.055,
+            completionTextTokens: perMillion(0.3) * 1.055,
+        },
+        title: "Mistral 5 Flash",
+        description:
+            "Work through harder reasoning, tool use and image analysis over a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "openai/gpt-audio-mini": {
         supportedParameters: CHAT_PARAMETERS.azureAudio,
         aliases: [

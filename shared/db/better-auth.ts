@@ -86,6 +86,7 @@ export const session = sqliteTable("session", {
     .references(() => user.id, { onDelete: "cascade" }),
   impersonatedBy: text("impersonated_by"),
   signInProvider: text("sign_in_provider"),
+  signInName: text("sign_in_name"),
   signInImage: text("sign_in_image"),
   googleVerified: integer("google_verified", { mode: "boolean" }).notNull().default(false),
 }, (table) => [

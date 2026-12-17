@@ -9,6 +9,8 @@ import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect } from "vitest";
+import type { ClientSession } from "../../frontend/src/auth.ts";
+import { sessionIdentity } from "../../frontend/src/lib/session-identity.ts";
 import { createAuth } from "../../src/auth.ts";
 import {
     discordConfigFromEnv,
@@ -153,6 +155,7 @@ test("Google opens the GitHub account with the same verified email", async ({
 }) => {
     await mocks.enable("google", "tinybird");
 
+    mocks.google.state.user.name = "Google Name";
     const callback = await signIn("google");
     expect(callback.headers.get("Location")).toBe("/");
 
@@ -167,15 +170,20 @@ test("Google opens the GitHub account with the same verified email", async ({
                 headers: { Cookie: cookie },
             },
         );
-        await expect(response.json()).resolves.toMatchObject({
-            session: {
-                signInProvider: provider,
-                signInImage:
-                    provider === "google"
-                        ? mocks.google.state.user.picture
-                        : mocks.github.state.user.avatar_url,
-            },
-        });
+        const result = await response.json<ClientSession>();
+        const identity = {
+            signInProvider: provider,
+            signInName:
+                provider === "google"
+                    ? "Google Name"
+                    : mocks.github.state.user.name,
+            signInImage:
+                provider === "google"
+                    ? mocks.google.state.user.picture
+                    : mocks.github.state.user.avatar_url,
+        };
+        expect(result.session).toMatchObject(identity);
+        expect(sessionIdentity(result)).toEqual(identity);
     }
 
     const accounts = await providersByEmail("test@example.com");
@@ -184,6 +192,32 @@ test("Google opens the GitHub account with the same verified email", async ({
         "google",
     ]);
     expect(new Set(accounts.map((account) => account.userId)).size).toBe(1);
+});
+
+test("an older Google session never borrows the linked GitHub name or photo", async ({
+    mocks,
+    sessionToken: _githubSession,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const cookie = sessionCookieFrom(await signIn("google"));
+    await drizzle(env.DB)
+        .update(sessionTable)
+        .set({ signInProvider: null, signInName: null, signInImage: null })
+        .where(eq(sessionTable.signInProvider, "google"));
+
+    const response = await SELF.fetch(
+        "http://localhost:3000/api/auth/get-session",
+        {
+            headers: { Cookie: cookie },
+        },
+    );
+    const result = await response.json<ClientSession>();
+    expect(result.user.githubUsername).toBe(mocks.github.state.user.login);
+    expect(sessionIdentity(result)).toEqual({
+        signInProvider: "google",
+        signInName: "Google",
+        signInImage: null,
+    });
 });
 
 test("Discord cannot be the only account left after disconnecting Google", async ({
@@ -375,9 +409,19 @@ test("GitHub opens the Google account with the same verified email", async ({
 }) => {
     await mocks.enable("google", "github", "tinybird");
     await signIn("google");
+    mocks.github.state.user.name = "";
 
     const callback = await signIn("github");
     expect(callback.headers.get("Location")).toBe("/");
+    const response = await SELF.fetch(
+        "http://localhost:3000/api/auth/get-session",
+        {
+            headers: { Cookie: sessionCookieFrom(callback) },
+        },
+    );
+    await expect(response.json()).resolves.toMatchObject({
+        session: { signInName: mocks.github.state.user.login },
+    });
     // Joining by email at sign-in is not a connect.
     expect(
         mocks.tinybird.state.productEvents.filter((row) =>
@@ -611,6 +655,13 @@ test("isolated Enter shows both provider profiles and refreshes them without ret
     ).toEqual(["github"]);
     const link = await isolatedSignIn("google", allowed, session);
     expect(link.headers.get("location")).toBe(`${origin}/account`);
+    // Linking Google must not change the existing GitHub session.
+    const current = await request("get-session");
+    expect(sessionIdentity(await current.json<ClientSession>())).toEqual({
+        signInProvider: "github",
+        signInName: mocks.github.state.user.name,
+        signInImage: mocks.github.state.user.avatar_url,
+    });
     const list = async () => {
         const response = await request("list-accounts");
         expect(response.status).toBe(200);

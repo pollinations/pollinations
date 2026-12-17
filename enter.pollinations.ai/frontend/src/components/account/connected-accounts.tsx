@@ -164,9 +164,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
             (!props.discordAvailable || config.isolatedStaging);
         const action = account ? "Disconnect" : "Connect";
         return (
-            <Surface className="flex flex-col gap-1.5 py-3">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:flex sm:justify-between">
-                    <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
+            <Surface className="flex items-center gap-2 py-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <div className="flex flex-wrap items-center gap-1 sm:gap-2">
                             <div className="flex items-center gap-1.5 sm:gap-2">
                                 <Icon className="size-5 shrink-0" />
@@ -184,64 +184,62 @@ export function ConnectedAccounts(props: ConnectionProps) {
                                 </Chip>
                             )}
                         </div>
-                        {account && (
-                            <div className="col-span-2 row-start-2">
-                                <Since date={account.createdAt} />
-                            </div>
-                        )}
+                        {account && <Since date={account.createdAt} />}
                     </div>
-                    {current ? (
-                        props.signOut
-                    ) : reason ? (
-                        <Tooltip
-                            ariaLabel={`Disconnect ${name} — unavailable`}
-                            content={reason}
-                            align="center"
-                            className="shrink-0 rounded-full"
-                            tapEnabled
-                        >
-                            <Button
-                                as="span"
-                                intent="commit"
-                                className={`${accountActionClass} pointer-events-none opacity-50`}
-                            >
-                                Disconnect
-                            </Button>
-                        </Tooltip>
+                    {account ? (
+                        <ProviderDetails
+                            key={account.id}
+                            account={account}
+                            providerName={name}
+                            username={
+                                provider === "github"
+                                    ? props.githubUsername
+                                    : undefined
+                            }
+                            signInImage={
+                                current ? props.signInImage : undefined
+                            }
+                        />
                     ) : (
-                        <Button
-                            type="button"
-                            className={accountActionClass}
-                            aria-label={`${action} ${name}`}
-                            data-theme={account ? undefined : "accent"}
-                            intent={account ? "commit" : undefined}
-                            disabled={!!pending || unavailable}
-                            loading={pending === provider}
-                            onClick={() => {
-                                if (!account) void connect(provider);
-                                else if (provider === "google")
-                                    setConfirmGoogle(true);
-                                else void disconnect(account);
-                            }}
-                        >
-                            {action}
-                        </Button>
+                        <AccessChips scopes={request} connected={false} />
                     )}
                 </div>
-                {account ? (
-                    <ProviderDetails
-                        key={account.id}
-                        account={account}
-                        providerName={name}
-                        username={
-                            provider === "github"
-                                ? props.githubUsername
-                                : undefined
-                        }
-                        signInImage={current ? props.signInImage : undefined}
-                    />
+                {current ? (
+                    props.signOut
+                ) : reason ? (
+                    <Tooltip
+                        ariaLabel={`Disconnect ${name} — unavailable`}
+                        content={reason}
+                        align="center"
+                        className="shrink-0 rounded-full"
+                        tapEnabled
+                    >
+                        <Button
+                            as="span"
+                            intent="commit"
+                            className={`${accountActionClass} pointer-events-none opacity-50`}
+                        >
+                            Disconnect
+                        </Button>
+                    </Tooltip>
                 ) : (
-                    <AccessChips scopes={request} connected={false} />
+                    <Button
+                        type="button"
+                        className={accountActionClass}
+                        aria-label={`${action} ${name}`}
+                        data-theme={account ? undefined : "accent"}
+                        intent={account ? "commit" : undefined}
+                        disabled={!!pending || unavailable}
+                        loading={pending === provider}
+                        onClick={() => {
+                            if (!account) void connect(provider);
+                            else if (provider === "google")
+                                setConfirmGoogle(true);
+                            else void disconnect(account);
+                        }}
+                    >
+                        {action}
+                    </Button>
                 )}
             </Surface>
         );

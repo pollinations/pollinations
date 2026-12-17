@@ -101,20 +101,18 @@ function AccountPage() {
                     </div>
                     <CopyButton
                         value={user.id}
-                        aria-label="Copy account ID"
-                        variant="button"
-                        intent="commit"
-                        className={accountActionClass}
+                        aria-label="Copy ID for Pollinations account"
+                        className="inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-theme-text-muted hover:text-theme-text-strong"
                     >
                         {(copied) => (
-                            <span className="inline-flex items-center gap-2">
+                            <>
                                 <CopyStateIcon
-                                    className="size-4"
+                                    className="size-3.5"
                                     copied={copied}
                                     aria-hidden="true"
                                 />
                                 {copied ? "Copied" : "Copy ID"}
-                            </span>
+                            </>
                         )}
                     </CopyButton>
                 </Surface>

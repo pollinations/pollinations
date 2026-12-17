@@ -62,7 +62,7 @@ export function AccessChips({
     return (
         <div className="flex flex-wrap items-center gap-1 text-xs text-theme-text-muted sm:gap-1.5 sm:text-sm">
             {children ?? (
-                <span className="sm:mr-1">
+                <span className="max-sm:basis-full sm:mr-1">
                     {connected ? "Access granted" : "Access requested"}
                 </span>
             )}

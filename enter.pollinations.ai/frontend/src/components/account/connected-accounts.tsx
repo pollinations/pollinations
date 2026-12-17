@@ -19,6 +19,9 @@ import { AccessChips } from "./access-chips.tsx";
 import { discordDisconnectMessage } from "./discord-connection.ts";
 import { ProviderIdentity } from "./provider-identity.tsx";
 
+export const accountRowClass =
+    "flex items-center gap-1 pl-1 pr-2 sm:gap-2 sm:pl-2 sm:pr-4";
+export const accountIconClass = "mx-2 size-6 shrink-0 text-theme-text-strong";
 export const accountActionClass =
     "w-24 shrink-0 whitespace-nowrap px-2 sm:w-28";
 
@@ -164,16 +167,14 @@ export function ConnectedAccounts(props: ConnectionProps) {
             (!props.discordAvailable || config.isolatedStaging);
         const action = account ? "Disconnect" : "Connect";
         return (
-            <Surface className="flex items-center gap-2 py-3">
+            <Surface className={`${accountRowClass} py-3`}>
+                <Icon className={accountIconClass} />
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-                            <div className="flex items-center gap-1.5 sm:gap-2">
-                                <Icon className="size-5 shrink-0" />
-                                <Text tone="strong" weight="semibold">
-                                    {name}
-                                </Text>
-                            </div>
+                            <Text tone="strong" weight="semibold">
+                                {name}
+                            </Text>
                             {account && (
                                 <Chip
                                     size="sm"
@@ -285,8 +286,8 @@ export function ConnectedAccounts(props: ConnectionProps) {
 function ConnectionTip({ provider }: { provider: Provider }) {
     const { Icon, description } = providers[provider];
     return (
-        <p className="flex items-start gap-1.5">
-            <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <p className="flex items-center gap-1.5">
+            <Icon aria-hidden="true" className="size-3.5 shrink-0" />
             <span>{description}</span>
         </p>
     );

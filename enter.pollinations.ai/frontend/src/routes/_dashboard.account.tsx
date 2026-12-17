@@ -24,6 +24,8 @@ import { useDeferredValue, useState } from "react";
 import { authClient } from "../auth.ts";
 import {
     accountActionClass,
+    accountIconClass,
+    accountRowClass,
     ConnectedAccounts,
     Since,
 } from "../components/account/connected-accounts.tsx";
@@ -89,20 +91,18 @@ function AccountPage() {
     return (
         <>
             <Section title="Profile" panelClassName="gap-3">
-                <Surface className="flex items-center justify-between gap-2 py-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                        <div className="flex items-center gap-1.5 sm:gap-2">
-                            <BrandMark className="size-5 text-theme-text-strong" />
-                            <Text tone="strong" weight="semibold">
-                                Pollinations
-                            </Text>
-                        </div>
+                <Surface className={`${accountRowClass} py-2`}>
+                    <BrandMark className={accountIconClass} />
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                        <Text tone="strong" weight="semibold">
+                            Pollinations
+                        </Text>
                         <Since date={user.createdAt} member />
                     </div>
                     <CopyButton
                         value={user.id}
                         aria-label="Copy ID for Pollinations account"
-                        className="inline-flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-theme-text-muted hover:text-theme-text-strong"
+                        className={`${accountActionClass} inline-flex min-h-7 items-center justify-center gap-1.5 text-xs font-medium leading-none text-theme-text-muted hover:text-theme-text-strong`}
                     >
                         {(copied) => (
                             <>
